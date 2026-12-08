@@ -32,7 +32,7 @@ HOOKS=(
   EnemyDie,EnemyDeathAnim,EnemyDyingOver,EnemyCommonTick             # enemies
   EnemyNoteCells,HarmlessTypeCheck,EnemyOnPlayerCell,PlayerEnemyContact  # enemies
   SightScanVert,SightScanHoriz,SightScanHorizTarget,SightScanVertTarget,SeesP1,SeesP1XRay   # enemies (sight)
-  ChaseDirToP1,ChaseStartLeg,ChaseStartHoriz,ChaseStartVert           # enemies (chase)
+  ChaseDirToP1,ChaseStartLeg,ChaseStartHoriz,ChaseStartVert,ChaseDetour,ChaseStep,ChaseUpdate  # enemies (chase)
   CarriedDrop,CarriedCopyTiles                                     # enemies (carriers)
   SunIntro,SunWalk,SunTurnPause,SunStrike,SunHurt,SunDying,SunFading   # bosses (the sun)
   SunSparkAppear,SunSparkBurn                                      # bosses (its sparks)

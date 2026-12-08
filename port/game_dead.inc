@@ -94,6 +94,7 @@ const DeadRange g_dead_scratch[] = {
     { 0x40, 0x42, DEAD_DROP, "the tile table pointer of a dropped carried object (C1:525E)" },
     { 0x58, 0x59, DEAD_DROP, "the heading of a dropped carried object (C1:525E)" },
     { 0x7F, 0x81, DEAD_DISPATCH, "the jump vector of the type routine (C1:61E8)" },
+    { 0x40, 0x47, DEAD_CHASE, "the cell, its centre and the probed cell of a chaser's step, detour and turns (C1:8843-8EA9)" },
 };
 const int g_ndead_scratch = sizeof g_dead_scratch / sizeof g_dead_scratch[0];
 

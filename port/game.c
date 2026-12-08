@@ -34,6 +34,7 @@ void Enemy_FinishStep(void), Enemy_KeepToLane(void), Enemy_StopAtCentre(void), O
 void Enemy_FlameCheck(void), Enemy_Hurt(void), Enemy_HurtStop(void), Enemy_HurtDone(void), Enemy_Dying(void);
 void Enemy_TimerDone(void), Enemy_Die(void), Enemy_DeathAnimation(void), Enemy_DyingOver(void), Enemy_CommonTick(void);
 void Enemy_AimAtPlayer(void), Enemy_StartLeg(void), Enemy_StartLegHorizontal(void), Enemy_StartLegVertical(void);
+void Enemy_ChaseDetour(void), Enemy_ChaseLeg(void), Enemy_ChaseUpdate(void);
 void Enemy_SightRow(void), Enemy_SightColumn(void), Enemy_SightRowTarget(void), Enemy_SightColumnTarget(void), Enemy_SeesPlayer(void), Enemy_SeesPlayerXRay(void);
 void Enemy_DropCarried(void), Enemy_CarriedTiles(void), Enemy_NoteCells(void), Enemy_HarmlessType(void), Enemy_OnPlayerCell(void), Enemy_PlayerContact(void), Enemy_Dispatch(void), Enemy_ObjectsUpdate(void);
 /* port/game/player.cpp */

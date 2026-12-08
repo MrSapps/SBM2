@@ -137,6 +137,53 @@ struct Sighting {
     bool in_sight() const { return (aligned_row || aligned_column) && line.in_sight(); }
 };
 
+// How far a step towards the target cell has got (the head of C1:6315, 6366, 8BC1 and 8EA9).
+enum class Reach {
+    Blocked,                // the target cell holds a wall or a bomb
+    NotThere,               // the enemy has not got to the target cell yet
+    NotCentred,             // in the target cell, but not near its centre yet
+    Centred,                // at the centre of the target cell: time to decide what next
+};
+// Why an enemy may not go on into the next cell (C1:63BB).
+enum class Blocker { None, Wall, Bomb, Taken };
+// Where the list scan of C1:6554 ended: `index` in the lists, `entry` what was read there.
+struct CellScan { bool taken; uint16_t index; uint16_t entry; };
+// An enemy tries to go on into the cell after its target cell (C1:63BB). `cell` is that cell and
+// `tile` what it holds; `index` is where the list scan ended (when it got that far).
+struct Continuation {
+    Blocker blocked;
+    uint16_t cell, tile, index;
+    explicit operator bool() const { return blocked == Blocker::None; }
+};
+
+// A chaser that cannot go on straight turns aside (C1:8BC1 and the routines under it).
+struct DetourTurn {
+    bool blocked;           // both sides are blocked
+    bool turned;            // it changed its heading (otherwise it was going that way already)
+    uint16_t probe;         // the side cell it looked at last
+};
+struct DetourStep {
+    Reach reach;
+    std::optional<DetourTurn> turn;     // at the centre of a cell: the turn
+    bool out_of_legs;                   // the leg counter ran out
+    std::optional<Continuation> cont;   // it tried to go on
+    bool over;                          // the detour is over: it stopped
+};
+// C1:8EA9: one step of a chase leg.
+struct ChaseLeg {
+    Reach reach;
+    std::optional<Continuation> cont;
+    bool aim_changed;                   // the player moved to another side: the leg is over
+    bool stopped;
+};
+// C1:8843: what a chaser does each frame.
+struct ChaseTick {
+    enum class Last { Velocity, Detour, Leg } last;
+    Reach finished;                     // how the finishing of the last step went (Velocity)
+    DetourStep detour;
+    ChaseLeg leg;
+};
+
 class Enemy : public Object {
 public:
     explicit Enemy(uint16_t p) : Object(p) {}
@@ -153,6 +200,7 @@ public:
     // C1:6554  Another enemy stands in `cell` or heads for it (the lists ObjectCells and
     // ObjectTargetCells, from the first enemy on).
     static bool cell_taken(uint16_t cell);
+    static CellScan scan_cells(uint16_t cell);
 
     // C1:62D7  The generic walker: the flame check and the tick, then it goes on with a move or
     // waits and picks a new direction.
@@ -167,13 +215,17 @@ public:
     void start_move() const;
     // C1:640A  Set the speed along the heading, from Speed and SpeedFrac (the move flags stay).
     void set_velocity() const;
-    // C1:63BB  Aim at the next cell on, if it is free. True: that cell is the new target.
-    bool try_continue() const;
+    // C1:63BB  Aim at the next cell on, if it is free (the result is true then): that cell is the
+    // new target.
+    Continuation try_continue() const;
     // C1:6366  One step of a move: stays in its lane and stops (waiting $20 frames) in front of a
     // wall or bomb, or at the centre of a cell whose next cell is blocked.
     StepResult move_step() const;
-    // C1:6315  The same up to the target cell, where the move simply ends.
-    StepResult finish_step() const;
+    // C1:6315  The same up to the target cell, where the move simply ends. `how` receives how far
+    // the step had got.
+    StepResult finish_step(Reach *how = nullptr) const;
+    // The head of the step routines: keeps to the lane, then looks at the target cell.
+    Reach reach() const;
     // C1:50A4  A flame on the enemy's cell hurts it; a hurt enemy with no hit point left starts
     // dying.
     FlameResult flame_check() const;
@@ -262,6 +314,30 @@ public:
     void start_leg_horizontal() const;
     void start_leg_vertical() const;
 
+    // The detour of a chaser (C1:8BA2-8E05): +$DC / +$DE say which side it turns to on the row /
+    // column axis (0: right / down, 1: left / up); a chaser prefers to turn back on the axis it
+    // is moving on and picks a random side on the other. +$CC counts the legs it may still go.
+    // C1:8E05  Choose the sides from the heading and the random word.
+    void choose_detour_sides() const;
+    // C1:8DCF / C1:8D99  Head along the row (right or left) / the column (down or up), one cell.
+    void turn_to(Axis axis) const;
+    // C1:8C18  At a cell centre: turn to the side that is free (the first side the heading
+    // prefers, then the other).
+    DetourTurn detour_turn() const;
+    // C1:8D29  The first move of a detour: aside along the other axis when that is free.
+    void first_detour_move() const;
+    // C1:8D0E  Start a detour.
+    void start_detour() const;
+    // C1:8BC1  One step of the detour; over when it stopped.
+    DetourStep detour_step() const;
+    // C1:8BA2  The detour (started on the first call); when it is over the chase goes on.
+    DetourStep detour() const;
+    // C1:8EA9  One step of a chase leg: it stops (and detours) when blocked or when the player
+    // has moved to another side.
+    ChaseLeg chase_leg() const;
+    // C1:8843  The chaser's frame: finish the step, then detour or start a leg and take a step.
+    ChaseTick chase_update() const;
+
     // C1:77AD  Put the coordinate across the direction of movement on the middle of the cell.
     void keep_to_lane() const;
 
@@ -269,10 +345,8 @@ private:
     Move move_flags() const { return Move(uint16_t(u16(off_move))); }
     void set_move_flags(Move f) const { u16(off_move) = uint16_t(f); }
 
-    // The shared head of move_step / finish_step: true when the enemy has to stop now (its target
-    // is a wall or a bomb, or it is at the centre of the target cell and, if `may_continue`, cannot
-    // go on).
-    bool must_stop(bool may_continue) const;
+    // The side step of a detour on an axis: +-2 along the row, +-$80 along the column.
+    uint16_t side_step(Axis axis) const;
     // Stand on the centre of the cell and wait; `keep` is what stays of the move flags.
     void stop_for_a_while(Move keep) const;
     // C1:64D6  Free the object's own entry in ObjectCells / ObjectTargetCells (its old target
@@ -341,3 +415,6 @@ extern "C" void Enemy_AimAtPlayer(void);
 extern "C" void Enemy_StartLeg(void);
 extern "C" void Enemy_StartLegHorizontal(void);
 extern "C" void Enemy_StartLegVertical(void);
+extern "C" void Enemy_ChaseDetour(void);
+extern "C" void Enemy_ChaseLeg(void);
+extern "C" void Enemy_ChaseUpdate(void);

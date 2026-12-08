@@ -444,6 +444,10 @@ static void fuzz_profile(Snes *s, const Hook *h)
         uint8_t *b = w + 0x10000 + p;
         uint16_t cell = (0x300 + rnd() % 0x200) & 0x7FE;
         unsigned what = rnd() % 3;
+        /* the bomb slots are $7F2000-$3FFF: before the stage has set them up (and the replay can be
+         * anywhere) they hold the run-length unpack buffer, whose words read as live, exploding bombs
+         * with flame lists that run off the map. Real bombs are placed in cleared slots. */
+        memset(w + 0x10000 + 0x2000, 0, 40 * 0x100);
         memset(b, 0, 0x100);
         b[1] = 0x80; b[4] = 2 + rnd() % 0x40; b[6] = rnd() % 4; b[7] = 1 + rnd() % 4;
         b[0xA] = cell; b[0xB] = cell >> 8;
@@ -509,6 +513,27 @@ static void fuzz_profile(Snes *s, const Hook *h)
         o[0x4C] = target; o[0x4D] = target >> 8;
         o[0x46] = rnd() % 9; o[0x47] = 0;
         o[0x6C] = 1 << (rnd() % 4); o[0x6D] = 0;
+        if (!strncmp(h->name, "Chase", 5)) {
+            /* a chaser part-way through a leg or a detour: its position at (or near) the centre of
+             * its cell half the time, so the steps get as far as the decisions; the state bits, the
+             * aim it started with and the detour sides at random */
+            unsigned ox = w[0x5F01] | w[0x5F02] << 8, oy = w[0x5EFB] | w[0x5EFC] << 8;
+            uint16_t cx = (uint16_t)((((cell & 0x7F) << 3) - ox + 8) & 0x1FF);
+            uint16_t cy = (uint16_t)((((cell & 0xF80) >> 3) - oy + 7) & 0x1FF);
+            if (rnd() & 1) {
+                cx = (uint16_t)(cx + (int)(rnd() % 7) - 3); cy = (uint16_t)(cy + (int)(rnd() % 7) - 3);
+                o[0x10] = cx; o[0x11] = cx >> 8; o[0x18] = cy; o[0x19] = cy >> 8;
+            }
+            uint16_t d0 = (uint16_t)(rnd() & 0xF), st = (uint16_t)(rnd() % 16);
+            if (st & 1) d0 |= 0x20;
+            if (st & 2) d0 |= 0x40;
+            if (st & 4) d0 |= 0x4000;
+            if (st & 8) d0 |= 0x8000;
+            o[0xD0] = d0; o[0xD1] = d0 >> 8;
+            o[0xCE] = (rnd() & 1) ? (d0 & 0xF) : (rnd() & 0xF); o[0xCF] = 0;
+            o[0xCC] = rnd() % 4; o[0xCD] = 0;
+            o[0xDC] = rnd() & 1; o[0xDD] = 0; o[0xDE] = rnd() & 1; o[0xDF] = 0;
+        }
         if (!strncmp(h->name, "SightScan", 9) || !strncmp(h->name, "SeesP1", 6)) {
             /* the first player somewhere in the map: in the enemy's row or column band half the time */
             uint8_t *p1 = w + 0x8000;

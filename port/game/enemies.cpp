@@ -77,13 +77,17 @@ constexpr uint16_t kPlayerSignalled = 0x0400;
 
 }  // namespace
 
-bool Enemy::cell_taken(uint16_t cell) {
+CellScan Enemy::scan_cells(uint16_t cell) {
     for (uint16_t i = kFirstEnemyEntry;; i += 2) {
         uint16_t there = wram::u16(wram::addr::ObjectCells + i);
-        if (there & 0x8000) return false;     // the end of the list
-        if (there == cell || wram::u16(wram::addr::ObjectTargetCells + i) == cell) return true;
+        if (there & 0x8000) return {false, i, there};     // the end of the list
+        if (there == cell) return {true, i, there};
+        uint16_t target = wram::u16(wram::addr::ObjectTargetCells + i);
+        if (target == cell) return {true, i, target};
     }
 }
+
+bool Enemy::cell_taken(uint16_t cell) { return scan_cells(cell).taken; }
 
 void Enemy::read_neighbours() const {
     uint16_t cell = u16(Cell);
@@ -154,14 +158,16 @@ void Enemy::set_velocity() const {
     }
 }
 
-bool Enemy::try_continue() const {
+Continuation Enemy::try_continue() const {
     uint16_t cell = uint16_t(u16(Cell) + u16(off_step));
     wram::u16(kLastCellTested) = cell;
     uint16_t tile = wram::tile(cell);
-    if ((tile & tile::Solid) || tile == tile::BombTicking) return false;
-    if (cell_taken(cell)) return false;
+    if (tile & tile::Solid) return {Blocker::Wall, cell, tile, 0};
+    if (tile == tile::BombTicking) return {Blocker::Bomb, cell, tile, 0};
+    CellScan scan = scan_cells(cell);
+    if (scan.taken) return {Blocker::Taken, cell, tile, scan.index};
     u16(off_target) = cell;
-    return true;
+    return {Blocker::None, cell, tile, scan.index};
 }
 
 void Enemy::keep_to_lane() const {
@@ -170,14 +176,14 @@ void Enemy::keep_to_lane() const {
     else u16(X) = at.x;
 }
 
-bool Enemy::must_stop(bool may_continue) const {
+Reach Enemy::reach() const {
     keep_to_lane();
     uint16_t target = target_cell();
     uint16_t tile = wram::tile(target);
-    if (tile == tile::BombTicking || (tile & tile::Solid)) return true;
-    if (u16(Cell) != target) return false;                 // not there yet
-    if (!near_cell_centre(rom::enemy_centre_tolerance(u16(off_speed)))) return false;
-    return !may_continue || !try_continue();
+    if (tile == tile::BombTicking || (tile & tile::Solid)) return Reach::Blocked;
+    if (u16(Cell) != target) return Reach::NotThere;
+    if (!near_cell_centre(rom::enemy_centre_tolerance(u16(off_speed)))) return Reach::NotCentred;
+    return Reach::Centred;
 }
 
 void Enemy::stop_for_a_while(Move keep) const {
@@ -187,13 +193,17 @@ void Enemy::stop_for_a_while(Move keep) const {
 }
 
 StepResult Enemy::move_step() const {
-    if (!must_stop(true)) return StepResult::Walking;
+    Reach r = reach();
+    if (r == Reach::NotThere || r == Reach::NotCentred) return StepResult::Walking;
+    if (r == Reach::Centred && try_continue()) return StepResult::Walking;
     stop_for_a_while(kKeepAfterStop);
     return StepResult::Stopped;
 }
 
-StepResult Enemy::finish_step() const {
-    if (!must_stop(false)) return StepResult::Walking;
+StepResult Enemy::finish_step(Reach *how) const {
+    Reach r = reach();
+    if (how) *how = r;
+    if (r == Reach::NotThere || r == Reach::NotCentred) return StepResult::Walking;
     stop_for_a_while(kKeepAfterFinish);
     return StepResult::Stopped;
 }
@@ -797,6 +807,18 @@ constexpr uint16_t kHorizontalAim = 0x0003;       // the Right and Left bits
 constexpr uint16_t kVerticalAim = 0x000C;         // the Down and Up bits
 constexpr uint16_t kDefaultAim = 0x000A;          // up and left
 constexpr uint16_t kBand = 0x01F8;                // positions compare in 8-pixel bands
+// The chaser's state word (+$D0): the aim in the low nibble and the progress of its leg.
+constexpr uint16_t kLegStarted = 0x0020;
+constexpr uint16_t kStepDone = 0x0040;            // the step towards the target cell is finished
+constexpr uint16_t kDetouring = 0x4000;           // a detour has been started
+constexpr uint16_t kDetourDue = 0x8000;           // the leg is over: detour
+constexpr uint16_t kDetourOver = 0x1FDF;          // what stays of the state when a detour is over
+constexpr uint16_t kRowSide = 0xDC;               // detour side along the row (0: right, 1: left)
+constexpr uint16_t kColumnSide = 0xDE;            // ... and along the column (0: down, 1: up)
+constexpr uint16_t kDetourLegs = 0xCC;            // legs a detour may still go
+constexpr uint16_t kFirstDetourLegs = 3;
+constexpr uint32_t kRandomRow = 0x000402;         // the random words the detour sides come from
+constexpr uint32_t kRandomColumn = 0x000400;
 }  // namespace
 
 Enemy::Noting Enemy::note_cells() const {
@@ -1012,6 +1034,154 @@ void Enemy::start_leg_vertical() const {
     u16(off_step) = step;
     u16(off_target) = uint16_t(step + u16(Cell));
     u16(off_heading) = u16(kChase) & kVerticalAim;
+}
+
+uint16_t Enemy::side_step(Axis axis) const {
+    return axis == Axis::Row ? (u16(kRowSide) ? uint16_t(-kRowStep) : kRowStep)
+                             : (u16(kColumnSide) ? uint16_t(-kColumnStep) : kColumnStep);
+}
+
+void Enemy::choose_detour_sides() const {
+    uint16_t heading = u16(off_heading);
+    if (moves_horizontally()) {
+        u16(kRowSide) = heading & uint16_t(Heading::Right) ? 1 : 0;
+        u16(kColumnSide) = wram::u16(kRandomColumn) & 1;
+    } else {
+        u16(kColumnSide) = heading & uint16_t(Heading::Down) ? 1 : 0;
+        u16(kRowSide) = wram::u16(kRandomRow) & 1;
+    }
+}
+
+void Enemy::turn_to(Axis axis) const {
+    uint16_t step = side_step(axis);
+    bool back = step & 0x8000;
+    Heading heading = axis == Axis::Row ? (back ? Heading::Left : Heading::Right)
+                                        : (back ? Heading::Up : Heading::Down);
+    u16(off_heading) = uint16_t(heading);
+    u16(off_step) = step;
+    u16(off_target) = uint16_t(u16(Cell) + step);
+    set_velocity();
+}
+
+namespace {
+bool blocked_tile(uint16_t tile) { return tile == tile::BombTicking || (tile & tile::Solid); }
+}
+
+DetourTurn Enemy::detour_turn() const {
+    // A walker on the row tries the column first, one on the column the row.
+    Axis first = moves_horizontally() ? Axis::Column : Axis::Row;
+    Axis second = first == Axis::Row ? Axis::Column : Axis::Row;
+    DetourTurn turn{false, false, 0};
+    for (Axis axis : {first, second}) {
+        uint16_t step = side_step(axis);
+        turn.probe = uint16_t(u16(Cell) + step);
+        if (blocked_tile(wram::tile(turn.probe))) continue;
+        if (u16(off_step) != step) {
+            stop_at_cell_centre();
+            turn_to(axis);
+            turn.turned = true;
+        }
+        return turn;
+    }
+    turn.blocked = true;
+    return turn;
+}
+
+void Enemy::first_detour_move() const {
+    // Aside along the other axis when that side is free, else along its own.
+    Axis other = moves_horizontally() ? Axis::Column : Axis::Row;
+    Axis own = other == Axis::Row ? Axis::Column : Axis::Row;
+    bool free = !blocked_tile(wram::tile(uint16_t(u16(Cell) + side_step(other))));
+    turn_to(free ? other : own);
+}
+
+void Enemy::start_detour() const {
+    u16(kChase) |= kDetouring;
+    choose_detour_sides();
+    first_detour_move();
+    u16(kDetourLegs) = kFirstDetourLegs;
+}
+
+DetourStep Enemy::detour_step() const {
+    DetourStep step{reach(), std::nullopt, false, std::nullopt, true};
+    if (step.reach == Reach::NotThere || step.reach == Reach::NotCentred) {
+        step.over = false;
+        return step;
+    }
+    if (step.reach == Reach::Centred) {
+        step.turn = detour_turn();
+        if (!step.turn->blocked) {
+            uint16_t legs = u16(kDetourLegs);
+            if (legs <= 1) {
+                step.out_of_legs = true;
+            } else {
+                u16(kDetourLegs) = uint16_t(legs - 1);
+                step.cont = try_continue();
+                if (*step.cont) {
+                    step.over = false;
+                    return step;
+                }
+            }
+        }
+    }
+    stop_at_cell_centre();
+    return step;
+}
+
+DetourStep Enemy::detour() const {
+    if (!(u16(kChase) & kDetouring)) start_detour();
+    DetourStep step = detour_step();
+    if (step.over) u16(kChase) &= kDetourOver;
+    return step;
+}
+
+ChaseLeg Enemy::chase_leg() const {
+    ChaseLeg leg{reach(), std::nullopt, false, true};
+    if (leg.reach == Reach::NotThere || leg.reach == Reach::NotCentred) {
+        leg.stopped = false;
+        return leg;
+    }
+    if (leg.reach == Reach::Centred) {
+        leg.cont = try_continue();
+        if (*leg.cont) {
+            aim_at_player();
+            leg.aim_changed = (u16(kChase) & kAimMask) != u16(kAimCopy);
+            if (!leg.aim_changed) {
+                leg.stopped = false;
+                return leg;
+            }
+        }
+    }
+    u16(off_wait) = 0;
+    stop_at_cell_centre();
+    u16(kChase) |= kDetourDue;
+    return leg;
+}
+
+ChaseTick Enemy::chase_update() const {
+    ChaseTick tick{};
+    if (!(u16(kChase) & kStepDone)) {
+        if (finish_step(&tick.finished) == StepResult::Walking) {
+            set_velocity();
+            tick.last = ChaseTick::Last::Velocity;
+            return tick;
+        }
+        u16(kChase) |= kStepDone;
+    }
+    if (u16(kChase) & kDetourDue) {
+        tick.detour = detour();
+        tick.last = ChaseTick::Last::Detour;
+        return tick;
+    }
+    if (!(u16(kChase) & kLegStarted)) {
+        u16(kChase) |= kLegStarted;
+        aim_at_player();
+        u16(kAimCopy) = u16(kChase) & kAimMask;
+        start_leg();
+    }
+    tick.leg = chase_leg();
+    tick.last = ChaseTick::Last::Leg;
+    return tick;
 }
 
 bool update_objects() {
@@ -1380,13 +1550,12 @@ void leave_leg(const Enemy &e) {
 }
 }  // namespace
 
-extern "C" void Enemy_AimAtPlayer(void) {
+namespace {
+// What C1:906D leaves in A, Y and the flags (the last thing it looks at is the y band).
+void aim_registers(const Enemy &e) {
     Cpu *c = g_cpu;
-    Enemy e = current();
     Object player(0x8000);
     uint16_t mine = e.u16(Object::Y) & 0x01F8, theirs = player.u16(Object::Y) & 0x01F8;
-    wram::u16(0x40) = mine;
-    e.aim_at_player();
     c->a = theirs;
     c->y = Object::Y;
     SetNZ16(uint16_t(theirs - mine));
@@ -1396,6 +1565,14 @@ extern "C" void Enemy_AimAtPlayer(void) {
         c->y = 0xD0;
         SetNZ16(c->a);
     }
+}
+}  // namespace
+
+extern "C" void Enemy_AimAtPlayer(void) {
+    Enemy e = current();
+    wram::u16(0x40) = e.u16(Object::Y) & 0x01F8;
+    e.aim_at_player();
+    aim_registers(e);
     leave();
 }
 
@@ -1408,4 +1585,244 @@ extern "C" void Enemy_StartLeg(void) {
     if (start.vertical_distance) wram::u16(0x42) = *start.vertical_distance;
     leave_leg(e);
     leave();
+}
+
+// ---------------------------------------------------------------------------------------------
+// The chase step, detour and tick. The asm callers may read what the original leaves in A, X, Y
+// and the flags; the routines below leave them as the last routine it ran did (the step ends on
+// one of a few paths, and each is replayed from the state it left).
+namespace {
+using enemy::Blocker;
+using enemy::ChaseLeg;
+using enemy::ChaseTick;
+using enemy::Continuation;
+using enemy::DetourStep;
+using enemy::Reach;
+
+constexpr uint16_t kTargetField = 0x4C;
+constexpr uint16_t kStepField = 0x4A;
+constexpr uint16_t kSpeedField = 0x46;
+constexpr uint16_t kSpeedFracField = 0x48;
+constexpr uint16_t kHeadingField = 0x6C;
+constexpr uint16_t kChaseField = 0xD0;
+constexpr uint16_t kAimCopyField = 0xCE;
+constexpr uint16_t kStoppedY = 0x1A;              // the last field C1:8074 clears
+constexpr uint16_t kVerticalHeadings = 4;         // headings from here are Down and Up
+constexpr uint16_t kChaseAimMask = 0x000F;
+
+inline void load_a(uint16_t v) { g_cpu->a = v; SetNZ16(v); }
+inline void load_y(uint16_t v) { g_cpu->y = v; SetNZ16(v); }
+inline void compare(uint16_t a, uint16_t b) { SetNZ16(uint16_t(a - b)); SetFlag(FC, a >= b); }
+
+// C0:EE1C: A = the y centre of the enemy's cell, C and V from its last add: the cell's row top on
+// screen plus 7, before the mask to the screen. (The cell and centre it leaves in $40-$44 are
+// dead: DEAD_CHASE.)
+inline void centre_regs(const Enemy &e) {
+    constexpr uint16_t kRowMask = 0x0F80, kHalfCell = 7;
+    uint16_t cell = e.u16(Object::Cell);
+    uint16_t row_top = uint16_t(((cell & kRowMask) >> 3) - wram::u16(wram::addr::StageOriginY));
+    load_a(stage::Map::centre(cell).y);
+    SetFlag(FC, uint32_t(row_top) + kHalfCell > 0xFFFF);
+    SetFlag(FV, add_overflows(row_top, kHalfCell));
+}
+
+// C1:8074 (stop on the cell centre): A = 0, Y = the last field it cleared, C and V from the cell
+// centre; X stays.
+inline void stop_regs(const Enemy &e) {
+    centre_regs(e);
+    g_cpu->a = 0;
+    load_y(kStoppedY);
+}
+
+// C1:640A: A = the speed fraction, X = the heading, Y = the last field it set.
+inline void velocity_regs(const Enemy &e) {
+    uint16_t heading = e.u16(kHeadingField);
+    bool vertical = heading >= kVerticalHeadings;
+    g_cpu->x = heading;
+    load_y(vertical ? 0x1E : 0x16);
+    g_cpu->a = e.u16(kSpeedFracField);
+    SetFlag(FC, vertical);
+}
+
+// C1:9BFB (near the cell centre): the distance on the axis that decided it, |position - centre|.
+void near_regs(const Enemy &e, uint16_t tolerance) {
+    Cpu *c = g_cpu;
+    stage::CellCentre at = stage::Map::centre(e.u16(Object::Cell));
+    centre_regs(e);
+    for (int axis = 0; axis < 2; axis++) {
+        uint16_t position = e.u16(axis ? Object::Y : Object::X), centre = axis ? at.y : at.x;
+        uint16_t d = uint16_t(position - centre);
+        SetFlag(FV, ((position ^ centre) & (position ^ d) & 0x8000) != 0);
+        if (d & 0x8000) d = uint16_t(-d);
+        c->a = d;
+        c->y = axis ? Object::Y : Object::X;
+        compare(d, tolerance);
+        if (d >= tolerance) { SetFlag(FC, 0); return; }
+    }
+    SetFlag(FC, 1);
+}
+
+// A step that is not over: the target cell is not reached (`clear_carry`: the carry is cleared
+// after the comparison), or it is but the enemy is not near its centre yet.
+void walking_regs(const Enemy &e, Reach reach, bool clear_carry) {
+    if (reach == Reach::NotThere) {
+        centre_regs(e);
+        uint16_t cell = e.u16(Object::Cell), target = e.u16(kTargetField);
+        g_cpu->x = target;
+        g_cpu->a = cell;
+        g_cpu->y = kTargetField;
+        compare(cell, target);
+        if (clear_carry) SetFlag(FC, 0);
+        return;
+    }
+    uint16_t speed = e.u16(kSpeedField);
+    g_cpu->x = uint16_t(speed << 1);
+    near_regs(e, rom::enemy_centre_tolerance(speed));
+}
+
+// C1:63BB: what it leaves after trying the cell on.
+void continuation_regs(const Enemy &e, const Continuation &k) {
+    Cpu *c = g_cpu;
+    SetFlag(FV, add_overflows(e.u16(Object::Cell), e.u16(kStepField)));
+    c->x = k.cell;
+    c->y = kStepField;
+    switch (k.blocked) {
+    case Blocker::Wall:
+        c->a = k.tile;
+        SetNZ16(k.tile);
+        SetFlag(FZ, 0);
+        SetFlag(FC, 1);
+        break;
+    case Blocker::Bomb:
+        c->a = k.tile;
+        SetNZ16(0);
+        SetFlag(FC, 1);
+        break;
+    case Blocker::Taken:
+        c->a = k.cell;
+        c->x = k.index;
+        SetNZ16(0);
+        SetFlag(FC, 1);
+        break;
+    case Blocker::None:
+        c->x = k.index;
+        load_y(kTargetField);
+        load_a(k.cell);
+        SetFlag(FC, 0);
+        break;
+    }
+}
+
+// The stop that ends a step: X is what the step left.
+void stopped_regs(const Enemy &e, uint16_t x) {
+    g_cpu->x = x;
+    stop_regs(e);
+}
+// ... and the detour reports it with the carry set.
+void detour_stopped_regs(const Enemy &e, uint16_t x) {
+    stopped_regs(e, x);
+    SetFlag(FC, 1);
+}
+
+// What C1:8BC1 leaves.
+void detour_step_regs(const Enemy &e, const DetourStep &step) {
+    switch (step.reach) {
+    case Reach::Blocked:
+        detour_stopped_regs(e, e.u16(kTargetField));
+        return;
+    case Reach::NotThere:
+    case Reach::NotCentred:
+        walking_regs(e, step.reach, true);
+        return;
+    case Reach::Centred:
+        break;
+    }
+    if (step.turn->blocked) {
+        detour_stopped_regs(e, step.turn->probe);
+        return;
+    }
+    uint16_t x = step.turn->turned ? e.u16(kHeadingField) : step.turn->probe;
+    if (step.out_of_legs) {
+        detour_stopped_regs(e, x);
+        return;
+    }
+    continuation_regs(e, *step.cont);
+    if (!*step.cont) detour_stopped_regs(e, g_cpu->x);
+}
+
+// What C1:8BA2 leaves.
+void detour_regs(const Enemy &e, const DetourStep &step) {
+    detour_step_regs(e, step);
+    if (step.over) {
+        g_cpu->y = kChaseField;
+        load_a(e.u16(kChaseField));
+    }
+}
+
+// What C1:8EA9 leaves.
+void leg_regs(const Enemy &e, const ChaseLeg &leg) {
+    Cpu *c = g_cpu;
+    switch (leg.reach) {
+    case Reach::Blocked:
+        c->x = e.u16(kTargetField);
+        break;
+    case Reach::NotThere:
+    case Reach::NotCentred:
+        walking_regs(e, leg.reach, false);
+        return;
+    case Reach::Centred:
+        continuation_regs(e, *leg.cont);
+        if (*leg.cont) {
+            aim_registers(e);
+            if (!leg.aim_changed) {
+                c->a = e.u16(kChaseField) & kChaseAimMask;
+                c->y = kAimCopyField;
+                compare(c->a, e.u16(kAimCopyField));
+                return;
+            }
+        }
+        break;
+    }
+    stopped_regs(e, c->x);
+    load_a(e.u16(kChaseField));
+    c->y = kChaseField;
+}
+
+inline void leave_chase() {
+    dead_scratch_poison(DEAD_ENEMIES);
+    dead_scratch_poison(DEAD_CHASE);
+    Ret_RTL();
+}
+}  // namespace
+
+extern "C" void Enemy_ChaseDetour(void) {
+    Enemy e = current();
+    DetourStep step = e.detour();
+    detour_regs(e, step);
+    leave_chase();
+}
+
+extern "C" void Enemy_ChaseLeg(void) {
+    Enemy e = current();
+    ChaseLeg leg = e.chase_leg();
+    leg_regs(e, leg);
+    leave_chase();
+}
+
+extern "C" void Enemy_ChaseUpdate(void) {
+    Enemy e = current();
+    ChaseTick tick = e.chase_update();
+    switch (tick.last) {
+    case ChaseTick::Last::Velocity:
+        walking_regs(e, tick.finished, true);
+        velocity_regs(e);
+        break;
+    case ChaseTick::Last::Detour:
+        detour_regs(e, tick.detour);
+        break;
+    case ChaseTick::Last::Leg:
+        leg_regs(e, tick.leg);
+        break;
+    }
+    leave_chase();
 }

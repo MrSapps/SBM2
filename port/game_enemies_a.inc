@@ -170,36 +170,6 @@ static void ChaseFaceDir(void)
     Ret_RTL();
 }
 
-/* C1:8843  ChaseUpdate  The chase step: finish the step; at its end detour or start
- * a new leg towards P1 (C1:906D, C1:8F58), else keep going (C1:8EA9). */
-static void ChaseUpdate(void)
-{
-    uint16_t d0 = obj_r(0xD0);
-    ea_ldbit(d0, 0xD0, 0x0040);
-    if (!(d0 & 0x0040)) {
-        CallLong(0xC16315);
-        if (!GetFlag(FC)) { CallLong(0xC1640A); Ret_RTL(); return; }
-        d0 = obj_r(0xD0) | 0x0040;
-        obj_w(0xD0, d0);
-        ea_ld(d0, 0xD0);
-    }
-    SetFlag(FZ, !(d0 & 0x8000));
-    if (d0 & 0x8000) { CallLong(0xC18BA2); Ret_RTL(); return; }
-    SetFlag(FZ, !(d0 & 0x0020));
-    if (!(d0 & 0x0020)) {
-        d0 |= 0x0020;
-        obj_w(0xD0, d0);
-        ea_ld(d0, 0xD0);
-        CallLong(0xC1906D);
-        uint16_t v = obj_r(0xD0) & 0x000F;
-        obj_w(0xCE, v);
-        g_cpu->a = v; ea_ldy(0xCE);
-        CallLong(0xC18F58);
-    }
-    CallLong(0xC18EA9);
-    Ret_RTL();
-}
-
 /* The part of the walker types after the hurt check: a move in progress goes
  * on, else read the neighbours and pick a random direction. */
 static void EnemyWalkOrPick(void)
@@ -1413,7 +1383,7 @@ static void JumpPad(void)
     { 0xC18777, "Enemy89Attack",     Enemy89Attack,     FM | FX, 0, 0 }, \
     { 0xC18890, "Enemy88Attack",     Enemy88Attack,     FM | FX, 0, 0 }, \
     { 0xC18A48, "ChaseFaceDir",      ChaseFaceDir,      FM | FX, 0, 0 }, \
-    { 0xC18843, "ChaseUpdate",       ChaseUpdate,       FM | FX, 0, 0 }, \
+    { 0xC18843, "ChaseUpdate",       Enemy_ChaseUpdate, FM | FX, 0, 0 }, \
     { 0xC186EB, "Enemy89",           Enemy89,           FM | FX, 0, 0 }, \
     { 0xC187BB, "Enemy88",           Enemy88,           FM | FX, 0, 0 }, \
     { 0xC18A8F, "Enemy85",           Enemy85,           FM | FX, 0, 0 }, \

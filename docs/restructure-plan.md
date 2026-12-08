@@ -15,7 +15,7 @@ game (or the bot) calls are plain functions in the header; everything else is fi
 | `items` | magnets, gold/switch panels, push blocks, barrels, item cells, exit gate | first (callee of bombs) |
 | `bombs` | bomb objects (`$7F2000`), BombList, fuse/animation, explosion, flame lists, blast map, owner bookkeeping | second (reworked) |
 | `player` | pad -> player object, movement, hit check, lives/hearts, bomb button (`BombButton`/`BombPlace`/`BombSetRange`) | |
-| `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | steps 1-3 done: walker core, damage and tick, dispatch/notes/contact/update loop |
+| `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | steps 1-7 done: walker core, damage and tick, dispatch/notes/contact/update loop, carriers, sight, chase legs, chase core |
 | `bosses` | boss objects and engines | |
 | `stage` | stage header, map decode, cell maps, block respawn/destroy, arena shrink | in progress: `stage.{hpp,cpp}` has `Map` (cell lookups), `Exit` (gold panels, gate), `Setup` (layer init, run-length decoders, cell lists) and `CellBitmaps` (object cell masks, with the C0:F117 merge). Left: block respawn/destroy, arena shrink, and the `_core` shim in `game.c` (`MapTileAtXY_core`, `CellCentreXY_core`) for the five `game_c0b.inc` callers and `NearCellCentre`, `EnemySnapCrossAxis`, `EnemyStopAtCentre`, which go once those routines are converted |
 | `items` | item cells, power-ups, gold panels, switches, exit gate, magnets | |
@@ -162,6 +162,12 @@ Step 5 (sight): `Enemy::look_along` (C1:9325/937D/93D2/942A) and `look_for_playe
 `Axis`, `Note`, `LineEnd`, `LineOfSight`, `Sighting`; the chase types are next.
 Step 6 (chase legs): `aim_at_player` (C1:906D), `start_leg` (C1:8F58), `start_leg_horizontal` /
 `start_leg_vertical` (C1:8FB3 / 9010); the detour and step routines (C1:8BA2-8EA9, 8843) are next.
+Step 7 (chase core): `choose_detour_sides` (C1:8E05), `turn_to` (C1:8DCF / 8D99), `detour_turn`
+(C1:8C18), `first_detour_move` (C1:8D29), `start_detour` (C1:8D0E), `detour_step` (C1:8BC1),
+`detour` (C1:8BA2), `chase_leg` (C1:8EA9) and `chase_update` (C1:8843), with `DetourStep`,
+`DetourTurn`, `ChaseLeg`, `ChaseTick`; the hand-written C1:8BC1-8E05 and C1:8843 are gone. The
+adapters (Enemy_ChaseDetour / ChaseLeg / ChaseUpdate) take the cell centre from `stage::Map::centre`
+(C and V of C0:EE1C's last add computed there, no `_core` call). Dead scratch DEAD_CHASE ($40-$47).
 Step 4 (carriers): `Enemy::drop_carried` (C1:51BE), `copy_carried_tiles` (C1:525E), `drops_carried`;
 the `carried_drop` bridge is gone. Dead scratch DEAD_ALLOC ($20, $7F-$81, $85-$87) and DEAD_DROP
 ($40-$42, $58).

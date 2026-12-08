@@ -579,6 +579,36 @@ static void DrawCreditsBlock(void)
     { 0xCC780A, "RecInsertDefault", RecInsertDefault, FX, 0, 0 }, \
     { 0xCC72EA, "AnimDrawPieces",   AnimDrawPieces,   FX, 0, 0 }, \
     { 0xCC15F5, "MenuCursorStep",   Scenes_MenuCursorStep, 0,  0, 0 }, \
+    { 0xCC03F4, "IntroOpen", Scenes_IntroOpen, 0, 0, NO_SHADOW }, \
+    { 0xCC04D0, "IntroWait", Scenes_IntroWait, 0, 0, 0 }, \
+    { 0xCC0529, "IntroFade", Scenes_IntroFade, 0, 0, 0 }, \
+    { 0xCC0554, "IntroSecondOpen", Scenes_IntroSecondOpen, 0, 0, 0 }, \
+    { 0xCC0610, "IntroSecondRun", Scenes_IntroSecondRun, FX, 0, 0 }, \
+    { 0xCC06A0, "IntroSecondFade", Scenes_IntroSecondFade, 0, 0, 0 }, \
+    { 0xCC06C4, "IntroBannerOpen", Scenes_IntroBannerOpen, 0, 0, 0 }, \
+    { 0xCC079E, "IntroBannerZoom", Scenes_IntroBannerZoom, 0, 0, 0 }, \
+    { 0xCC0817, "IntroBannerHold", Scenes_IntroBannerHold, 0, 0, 0 }, \
+    { 0xCC0852, "IntroSkip", Scenes_IntroSkip, 0, 0, 0 }, \
+    { 0xCC0889, "IntroSkipHold", Scenes_IntroSkipHold, 0, 0, 0 }, \
+    { 0xCC08C4, "IntroSprite1", Scenes_IntroSprite1, 0, 0, 0 }, \
+    { 0xCC0910, "IntroSprite2", Scenes_IntroSprite2, 0, 0, 0 }, \
+    { 0xCC095C, "IntroSprite3", Scenes_IntroSprite3, 0, 0, 0 }, \
+    { 0xCC0997, "IntroSprite4", Scenes_IntroSprite4, 0, 0, 0 }, \
+    { 0xCC09D2, "IntroSprite5", Scenes_IntroSprite5, 0, 0, 0 }, \
+    { 0xCC0A1E, "IntroSpriteDrift", Scenes_IntroSpriteDrift, 0, 0, 0 }, \
+    { 0xCC0A2E, "IntroReturnA", Scenes_Return, 0, 0, 0 }, \
+    { 0xCC0A2F, "IntroSecondSprite1", Scenes_IntroSecondSprite1, 0, 0, 0 }, \
+    { 0xCC0A71, "IntroSecondSprite2", Scenes_IntroSecondSprite2, 0, 0, 0 }, \
+    { 0xCC0AB3, "IntroSecondSprite3", Scenes_IntroSecondSprite3, 0, 0, 0 }, \
+    { 0xCC0AF5, "IntroSecondSprite4", Scenes_IntroSecondSprite4, 0, 0, 0 }, \
+    { 0xCC0B37, "IntroSecondSprite5", Scenes_IntroSecondSprite5, 0, 0, 0 }, \
+    { 0xCC0B79, "IntroSpriteWait", Scenes_IntroSpriteWait, 0, 0, 0 }, \
+    { 0xCC0B9F, "IntroSpriteShow", Scenes_IntroSpriteShow, 0, 0, 0 }, \
+    { 0xCC0BB6, "IntroReturnB", Scenes_Return, 0, 0, 0 }, \
+    { 0xCC0BB7, "IntroEmblemOpen", Scenes_IntroEmblemOpen, 0, 0, 0 }, \
+    { 0xCC0BE1, "IntroEmblemRun", Scenes_IntroEmblemRun, 0, 0, 0 }, \
+    { 0xCC0BF6, "IntroEmblemSecond", Scenes_IntroEmblemSecond, 0, 0, 0 }, \
+    { 0xCC0C0B, "IntroReturnC", Scenes_Return, 0, 0, 0 }, \
     { 0xCC2399, "StageSelectOpen", Scenes_StageSelectOpen, 0, 0, 0 }, \
     { 0xCC242A, "StageSelectChoose", Scenes_StageSelectChoose, 0, 0, 0 }, \
     { 0xCC247D, "StageSelectConfirm", Scenes_StageSelectConfirm, 0, 0, 0 }, \

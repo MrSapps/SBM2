@@ -49,6 +49,7 @@ HOOKS=(
   CheckPassword,PasswordDigitStep,PasswordRedrawMove,DrawPasswordDigits,DrawDigitRow   # scenes
   ListCursorStepHorizontal,ListCursorStepVertical,OptionRowStep,OptionRowStepFloor,OptionRowStepFloorB,RecordCountStep   # scenes
   CellMapsA,CellMapsB                                # stage (cell bit maps)
+  IntroBannerHold,IntroBannerOpen,IntroBannerZoom,IntroEmblemOpen,IntroEmblemRun,IntroEmblemSecond,IntroFade,IntroOpen,IntroReturnA,IntroReturnB,IntroReturnC,IntroSecondFade,IntroSecondOpen,IntroSecondRun,IntroSecondSprite1,IntroSecondSprite2,IntroSecondSprite3,IntroSecondSprite4,IntroSecondSprite5,IntroSkip,IntroSkipHold,IntroSprite1,IntroSprite2,IntroSprite3,IntroSprite4,IntroSprite5,IntroSpriteDrift,IntroSpriteShow,IntroSpriteWait,IntroWait   # scenes
   StageSelectOpen,StageSelectChoose,StageSelectConfirm,StageSelectFlash,StageSelectLeave,StageSelectArrowsAppear,StageSelectArrows,StageSelectDrawFrame,ArrowAStart,ArrowAShown,ArrowBStart,ArrowBShown,AnimDrawFrame   # scenes
 )
 fail=0

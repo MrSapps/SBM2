@@ -399,7 +399,8 @@ static void fuzz_profile(Snes *s, const Hook *h)
     s_fuzz_x = -1;
     if (!strncmp(h->name, "Sun", 3)) { fuzz_profile_boss(s, h); return; }
     if (is_boss_callee(h->name)) { fuzz_profile_boss_callee(s, h); return; }
-    if (!strcmp(h->name, "AnimDrawFrame") || !strncmp(h->name, "StageSelect", 11) || !strncmp(h->name, "Arrow", 5)) {
+    if (!strcmp(h->name, "AnimDrawFrame") || !strncmp(h->name, "StageSelect", 11) || !strncmp(h->name, "Arrow", 5) ||
+        !strncmp(h->name, "Intro", 5)) {
         /* (also the stage-select tasks, which draw their record's animation) an animation record whose frame table and piece lists are in RAM (a random pointer would
          * land in unmapped space, where the interpreter reads open bus) */
         uint16_t rec = (uint16_t)(0x1000 + 0x40 * (rnd() % 8));

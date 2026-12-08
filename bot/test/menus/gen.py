@@ -8,7 +8,10 @@ nothing-held paths:
   menus2.txt  title -> the password screen: digits up/down/left/right with holds, a wrong code,
               then the code 1111
 
-usage: gen.py DIR   (writes DIR/menus1.txt and DIR/menus2.txt)
+  menus3.txt  the intro left alone until its banner has played, then Start at the title
+  menus4.txt  Start pressed while the banner zooms
+
+usage: gen.py DIR   (writes DIR/menus1.txt .. menus4.txt)
 """
 import sys
 
@@ -91,7 +94,27 @@ def menus2():
     return s
 
 
+def menus3():
+    """The whole intro with no input until the title: both scenes, the banner (mode 7 zoom), its fade."""
+    s = Script()
+    s.t = 2600
+    s.press('start')
+    s.idle(200)
+    return s
+
+
+def menus4():
+    """Start pressed while the banner zooms (the skip path of the banner screen), then the title."""
+    s = Script()
+    s.t = 1500
+    s.press('start')
+    s.idle(400)
+    return s
+
+
 if __name__ == '__main__':
     d = sys.argv[1] if len(sys.argv) > 1 else '.'
     menus1().write(d + '/menus1.txt')
     menus2().write(d + '/menus2.txt')
+    menus3().write(d + '/menus3.txt')
+    menus4().write(d + '/menus4.txt')

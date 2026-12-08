@@ -1,6 +1,8 @@
 #include "scenes.hpp"
 
 #include "dead_scratch.h"
+#include <initializer_list>
+
 #include "sound.hpp"
 #include "wram.hpp"
 
@@ -558,11 +560,11 @@ constexpr uint32_t kFindRecord = 0xCC78F0, kRecInsertDefault = 0xCC780A, kFixAdd
 constexpr uint32_t kDrawCount = 0xCC6CC2, kMusicVolume = 0xCC816F;
 
 // The three-byte argument the helpers take at $6A (M8 afterwards, A = its high word's low byte).
-void pass_pointer(uint32_t pointer) {
+void pass_pointer(uint32_t pointer, uint8_t dp = 0x6A) {
     SetM8(0);
-    wram::u16(0x6A) = uint16_t(pointer);
+    wram::u16(dp) = uint16_t(pointer);
     SetM8(1);
-    wram::u8(0x6C) = uint8_t(pointer >> 16);
+    wram::u8(dp + 2) = uint8_t(pointer >> 16);
     g_cpu->a = uint16_t(pointer & 0xFF00) | uint8_t(pointer >> 16);
     SetNZ8(uint8_t(pointer >> 16));
 }
@@ -754,3 +756,429 @@ extern "C" void Scenes_ArrowBShown(void) {
     scenes::arrow_start(scenes::kScriptArrowB, 0, 0, scenes::kArrowBCode);
     Ret_RTL();
 }
+
+// --- the intro (CC:03F4-0C0B) -----------------------------------------------------------------------
+//
+// The scenes that play before the title: the first and second scene (backdrops with sprite tasks), then
+// the banner (a mode 7 zoom). Each screen is a task of the scene scheduler: it waits for the fade, lets
+// Start or A skip the rest, counts its timer down and hands over to the next code. Names, from the asm:
+//   CC:03F4 IntroOpen          song pack, music 3, the first scene's graphics and its five sprite tasks
+//   CC:04D0 IntroWait          hold; the timer runs out: a fade task (CC:7290)
+//   CC:0529 IntroFade          fade; when it ends the records are cleared and the second scene opens
+//   CC:0554 IntroSecondOpen    the second scene's graphics and sprite tasks
+//   CC:0610 IntroSecondRun     every 128 frames a palette fade slot; then like IntroWait
+//   CC:06A0 IntroSecondFade    like IntroFade; the banner opens next
+//   CC:06C4 IntroBannerOpen    mode 7 on, the banner's graphics, zoom 5.75
+//   CC:079E IntroBannerZoom    the zoom shrinks (4 per frame while large, then 2, then stops)
+//   CC:0817 IntroBannerHold    the zoom keeps shrinking by 1 during the fade; then the title (CC:0D63)
+//   CC:0852 IntroSkip          Start or A: music volume down, a fade task
+//   CC:0889 IntroSkipHold      like IntroBannerHold; then the title screen's setup (CC:0C0C)
+//   CC:08C4 0910 095C 0997 09D2  the first scene's sprite tasks (a bomber each; three with a shadow task)
+//   CC:0A1E IntroSpriteDrift   the sprites fall with the first scene's speed ($7F0020) and draw
+//   CC:0A2F 0A71 0AB3 0AF5 0B37  the second scene's sprite tasks (placed, with a start delay)
+//   CC:0B79 IntroSpriteWait    until the second scene's timer has dropped below the sprite's delay
+//   CC:0B9F IntroSpriteShow    draws every second frame while its 48 frames run out
+//   CC:0BB7 IntroEmblemOpen    the banner's emblem task; CC:0BE1 / 0BF6 restart its two scripts and draw
+//   CC:0A2E 0BB6 0C0B          nothing (tasks that only return)
+namespace scenes {
+namespace {
+
+constexpr uint32_t kFadeBusy = 0x7F4004;              // non-zero while the screen fades
+constexpr uint32_t kMode7A = 0x7F4012, kMode7B = 0x7F4014, kMode7C = 0x7F4016, kMode7D = 0x7F4018;
+constexpr uint32_t kMode7CentreX = 0x7F400C, kMode7CentreY = 0x7F400E;
+constexpr uint32_t kBackdropScrollY = 0x7F4024;
+constexpr uint32_t kObjectSelectReg = 0x2101, kBgModeReg = 0x2105, kSubscreenReg = 0x2130,
+                   kColourMathReg = 0x2131, kSubscreenDesignateReg = 0x212D;
+constexpr uint16_t kSkipButtons = uint16_t(Pad::Start) | uint16_t(Pad::A);
+
+constexpr uint32_t kSceneSpeed = 0x7F0020, kSceneTimer = 0x7F0022;   // the screen's own task (record 0)
+
+constexpr uint16_t kIntroWait = 0x04D0, kIntroFade = 0x0529, kSecondOpen = 0x0554, kSecondRun = 0x0610,
+                   kSecondFade = 0x06A0, kBannerOpen = 0x06C4, kBannerZoom = 0x079E, kBannerHold = 0x0817,
+                   kSkipHold = 0x0889, kTitleSetup = 0x0C0C, kTitleAfterBanner = 0x0D63;
+constexpr uint16_t kSpriteDrift = 0x0A1E, kSpriteWait = 0x0B79, kSpriteShow = 0x0B9F, kEmblemRun = 0x0BE1;
+
+constexpr uint16_t kIntroFirstTimer = 0x0240, kFadeFrames = 0x20, kSceneFallSpeed = 0x80;
+constexpr uint16_t kSecondSceneTimer = 0x01C0, kBannerTimer = 0x0140, kShowFrames = 0x30;
+constexpr uint16_t kPaletteFadePeriodMask = 0x7F;
+constexpr uint16_t kBannerZoomStart = 0x05C0, kBannerZoomSlow = 0x01E0, kBannerZoomStop = 0x0060;
+constexpr uint16_t kBannerScrollY = 0x20, kBannerCentre = 0x80;
+constexpr uint8_t kBannerBgMode = 7, kBannerObjects = 0x63;
+constexpr uint8_t kIntroMusic = 3;
+
+constexpr uint32_t kIntroSongPack = 0xC3A2A3;
+constexpr uint32_t kFirstGraphics[3] = { 0xCC70FD, 0xCC7039, 0xCC710F };      // banks, palettes, blocks
+constexpr uint32_t kSecondGraphics[3] = { 0xCC715F, 0xCC712F, 0xCC711F };
+constexpr uint32_t kBannerBanks = 0xCC71D1, kBannerPalettes = 0xCC71A1;
+constexpr uint32_t kBannerTiles = 0xC7D906, kBannerMap = 0xCD6E7E;
+constexpr uint32_t kFadeScriptA = 0xC2F0AF, kFadeScriptB = 0xC2F14F;
+constexpr uint32_t kEmblemScriptA = 0xC7788D, kEmblemScriptB = 0xC77897;
+constexpr uint32_t kFadeTask = 0xCC724F;
+constexpr uint8_t kFirstSceneLook = 0x20, kEmblemLook = 0x30;
+constexpr uint16_t kEmblemX = 0x88, kEmblemY = 0x80;
+
+// TODO(scenes): the helpers move into the graphics-loading, record and sound modules.
+constexpr uint32_t kLoadVramBanks = 0xCC7C4B, kLoadPalettes = 0xCC7C1A, kDrawBlockList = 0xCC7A64,
+                   kClearScroll = 0xCC7784, kClearRecords = 0xCC791F, kWriteRegTable = 0xCC7DED,
+                   kVramNibbleUnpack = 0xCC6105, kVramCopyBytes = 0xCC613A, kFadeSlotSetup = 0xCCE998,
+                   kSongPackUpload = 0xC3A385, kSoundCmdRaw = 0xCC814E, kFixAddY = 0xCC7ED3;
+
+// A task and the fields the intro keeps in it.
+class IntroTask {
+public:
+    explicit IntroTask(uint16_t x) : task_(x), x_(x) {}
+    const Task &task() const { return task_; }
+    wram::Ref<uint16_t> speed() const { return wram::u16(kTaskBase + x_ + 0x20); }
+    wram::Ref<uint16_t> timer() const { return wram::u16(kTaskBase + x_ + 0x22); }
+    wram::Ref<uint8_t> flips() const { return wram::u8(kTaskBase + x_ + 0x24); }
+    wram::Ref<uint16_t> zoom() const { return wram::u16(kTaskBase + x_ + 0x30); }
+    void set_code(uint16_t address) const { task_.set_code(address); }
+
+private:
+    Task task_;
+    uint16_t x_;
+};
+
+// A one-byte load into the low half of A.
+uint8_t load_a8(uint32_t address) {
+    SetM8(1);
+    const uint8_t v = wram::u8(address);
+    g_cpu->a = (g_cpu->a & 0xFF00) | v;
+    SetNZ8(v);
+    return v;
+}
+
+// `dec` on a word counter: true when it reached zero.
+bool ticked_out(wram::Ref<uint16_t> counter) {
+    SetM8(0);
+    const uint16_t left = uint16_t(counter - 1);
+    counter = left;
+    g_cpu->a = left;
+    SetNZ16(left);
+    return left == 0;
+}
+
+// The screen is fading: its code does nothing this frame.
+bool fading() { return load_a8(kFadeBusy) != 0; }
+
+// Start or A pressed (Z is the result of the bit test).
+bool skip_pressed() {
+    SetM8(0);
+    const uint16_t pressed = wram::u16(kPadNew);
+    g_cpu->a = pressed;
+    SetNZ16(pressed);
+    SetFlag(FZ, !(pressed & kSkipButtons));
+    return pressed & kSkipButtons;
+}
+
+void insert_task(uint32_t code) {
+    pass_pointer(code);
+    CallLong(kRecInsertDefault);
+}
+
+void insert_fade_task() { insert_task(kScriptDefaultRecord); }
+
+void load_scene_graphics(const uint32_t (&g)[3]) {
+    pass_pointer(g[0], 0x70);
+    CallLong(kLoadVramBanks);
+    pass_pointer(g[1], 0x70);
+    CallLong(kLoadPalettes);
+    pass_pointer(g[2], 0x70);
+    CallLong(kDrawBlockList);
+    CallLong(kClearScroll);
+}
+
+void intro_open() {
+    const IntroTask t(g_cpu->x);
+    pass_pointer(kIntroSongPack, 0x70);
+    CallLong(kSongPackUpload);
+    SetM8(1);
+    g_cpu->a = (g_cpu->a & 0xFF00) | kIntroMusic;
+    CallLong(kSoundCmdRaw);
+    CallLong(kScreenOff);
+    load_scene_graphics(kFirstGraphics);
+    for (const uint16_t code : { 0x08C4, 0x0910, 0x0997, 0x09D2, 0x095C }) insert_task(0xCC0000u | code);
+    insert_task(kFadeTask);
+    SetM8(0);
+    t.timer() = kIntroFirstTimer;
+    t.speed() = 0;
+    g_cpu->a = 0;
+    t.set_code(kIntroWait);
+}
+
+// Start or A skips the rest of the intro: the music fades and a fade task runs.
+void intro_skip(const IntroTask &t) {
+    SetM8(0);
+    t.speed() = kSceneFallSpeed;
+    t.timer() = kFadeFrames;
+    g_cpu->a = kFadeFrames;
+    insert_fade_task();
+    CallLong(kMusicVolume);
+    t.set_code(kSkipHold);
+}
+
+void intro_wait() {
+    const IntroTask t(g_cpu->x);
+    if (fading()) return;
+    if (skip_pressed()) return intro_skip(t);
+    SetM8(0);
+    t.speed() = kSceneFallSpeed;
+    g_cpu->a = kSceneFallSpeed;
+    if (!ticked_out(t.timer())) return;
+    t.timer() = kFadeFrames;
+    insert_fade_task();
+    t.set_code(kIntroFade);
+}
+
+void intro_fade() {
+    const IntroTask t(g_cpu->x);
+    SetM8(0);
+    t.speed() = kSceneFallSpeed;
+    g_cpu->a = kSceneFallSpeed;
+    if (!ticked_out(t.timer())) return;
+    CallLong(kClearRecords);
+    t.set_code(kSecondOpen);
+}
+
+void intro_second_open() {
+    const IntroTask t(g_cpu->x);
+    CallLong(kScreenOff);
+    load_scene_graphics(kSecondGraphics);
+    for (const uint16_t code : { 0x0A2F, 0x0A71, 0x0AB3, 0x0AF5, 0x0B37 }) insert_task(0xCC0000u | code);
+    insert_task(kFadeTask);
+    SetM8(0);
+    t.timer() = kSecondSceneTimer;
+    t.set_code(kSecondRun);
+}
+
+void intro_second_run() {
+    const IntroTask t(g_cpu->x);
+    SetM8(0);
+    const uint16_t phase = wram::u16(kFrame) & kPaletteFadePeriodMask;
+    g_cpu->a = phase;
+    SetNZ16(phase);
+    if (phase == 0) {
+        // every 128 frames a palette fade slot starts, alternating between two scripts
+        pass_pointer(kFadeScriptA);
+        SetM8(1);
+        const uint8_t n = uint8_t(t.flips() + 1);
+        t.flips() = n;
+        g_cpu->a = (g_cpu->a & 0xFF00) | (n & 1);
+        SetNZ8(n & 1);
+        if (n & 1) pass_pointer(kFadeScriptB);
+        SetM8(0);
+        g_cpu->a = 1;
+        g_cpu->y = 5;
+        SetNZ16(5);
+        CallLong(kFadeSlotSetup);
+    }
+    if (fading()) return;
+    if (skip_pressed()) return intro_skip(t);
+    if (!ticked_out(t.timer())) return;
+    t.timer() = kFadeFrames;
+    insert_fade_task();
+    t.set_code(kSecondFade);
+}
+
+void intro_second_fade() {
+    const IntroTask t(g_cpu->x);
+    if (!ticked_out(t.timer())) return;
+    CallLong(kClearRecords);
+    t.set_code(kBannerOpen);
+}
+
+void intro_banner_open() {
+    const IntroTask t(g_cpu->x);
+    CallLong(kScreenOff);
+    SetM8(1);
+    WriteLong8(kObjectSelectReg, kBannerObjects);
+    pass_pointer(kBannerBanks, 0x70);
+    CallLong(kLoadVramBanks);
+    pass_pointer(kBannerTiles);
+    CallLong(kVramNibbleUnpack);
+    pass_pointer(kBannerMap);
+    CallLong(kVramCopyBytes);
+    insert_task(0xCC0BB7);
+    pass_pointer(kBannerPalettes, 0x70);
+    CallLong(kLoadPalettes);
+    CallLong(kClearScroll);
+    SetM8(0);
+    wram::u16(kBackdropScrollY) = kBannerScrollY;
+    insert_task(kFadeTask);
+    SetM8(1);
+    WriteLong8(kBgModeReg, kBannerBgMode);
+    WriteLong8(kColourMathReg, 0);
+    WriteLong8(kSubscreenReg, 0);
+    WriteLong8(kSubscreenDesignateReg, 0);
+    SetM8(0);
+    wram::u16(kMode7B) = 0;
+    wram::u16(kMode7C) = 0;
+    wram::u16(kMode7A) = kBannerZoomStart;
+    wram::u16(kMode7D) = kBannerZoomStart;
+    wram::u16(kMode7CentreX) = kBannerCentre;
+    wram::u16(kMode7CentreY) = kBannerCentre;
+    t.zoom() = kBannerZoomStart;
+    t.timer() = kBannerTimer;
+    t.set_code(kBannerZoom);
+}
+
+void banner_show_zoom(uint16_t zoom) {
+    wram::u16(kMode7A) = zoom;
+    wram::u16(kMode7D) = zoom;
+}
+
+void intro_banner_zoom() {
+    const IntroTask t(g_cpu->x);
+    SetM8(0);
+    uint16_t zoom = t.zoom();
+    banner_show_zoom(zoom);
+    bool carry = zoom >= kBannerZoomStop;
+    if (carry) {
+        zoom -= 2;
+        carry = zoom >= kBannerZoomSlow;
+        if (carry) zoom -= 2;
+    }
+    SetFlag(FC, carry);
+    t.zoom() = zoom;
+    g_cpu->a = zoom;
+    if (fading()) return;
+    if (skip_pressed()) return intro_skip(t);
+    if (!ticked_out(t.timer())) return;
+    t.speed() = kSceneFallSpeed;
+    t.timer() = kFadeFrames;
+    insert_fade_task();
+    t.set_code(kBannerHold);
+}
+
+// The banner and the skipped intro end alike: the zoom shrinks by 1 while the timer runs.
+void banner_end(const IntroTask &t, uint16_t next) {
+    SetM8(0);
+    uint16_t zoom = t.zoom();
+    banner_show_zoom(zoom);
+    zoom = uint16_t(zoom - 1);
+    t.zoom() = zoom;
+    g_cpu->a = zoom;
+    SetNZ16(zoom);
+    if (!ticked_out(t.timer())) return;
+    CallLong(kClearRecords);
+    CallLong(kWriteRegTable);
+    t.set_code(next);
+}
+
+void place(const IntroTask &t, uint16_t x, uint16_t y) {
+    SetM8(0);
+    t.task().sprite_x() = x;
+    t.task().sprite_y() = y;
+}
+
+// A bomber of the first scene: (a shadow task), its place, its look and its script.
+void first_scene_sprite(uint16_t shadow, uint16_t x, uint16_t y, uint32_t script) {
+    const IntroTask t(g_cpu->x);
+    if (shadow) insert_task(0xCC0000u | shadow);
+    place(t, x, y);
+    SetM8(1);
+    t.task().sprite_flags() = kFirstSceneLook;
+    pass_pointer(script);
+    CallLong(kAnimStart);
+    t.set_code(kSpriteDrift);
+}
+
+void second_scene_sprite(uint16_t x, uint16_t y, uint16_t delay, uint8_t look, uint32_t script) {
+    const IntroTask t(g_cpu->x);
+    place(t, x, y);
+    t.timer() = delay;
+    SetM8(1);
+    t.task().sprite_flags() = look;
+    pass_pointer(script);
+    CallLong(kAnimStart);
+    t.set_code(kSpriteWait);
+}
+
+void intro_sprite_drift() {
+    SetM8(0);
+    const uint16_t speed = wram::u16(kSceneSpeed);
+    g_cpu->a = speed;
+    SetNZ16(speed);
+    wram::u16(0x40) = speed;
+    CallLong(kFixAddY);
+    draw_frame();
+}
+
+void intro_sprite_wait() {
+    const IntroTask t(g_cpu->x);
+    SetM8(0);
+    const uint16_t scene = wram::u16(kSceneTimer), mine = t.timer();
+    g_cpu->a = scene;
+    SetNZ16(uint16_t(scene - mine));
+    SetFlag(FC, scene >= mine);
+    if (scene >= mine) return;
+    t.timer() = kShowFrames;
+    t.set_code(kSpriteShow);
+}
+
+void intro_sprite_show() {
+    const IntroTask t(g_cpu->x);
+    SetM8(0);
+    uint16_t left = t.timer();
+    g_cpu->a = left;
+    SetNZ16(left);
+    if (left) {
+        left = uint16_t(left - 1);
+        t.timer() = left;
+        g_cpu->a = left;
+        SetNZ16(left);
+        SetFlag(FZ, !(left & 1));       // (bit #1: it draws on every second frame)
+        if (!(left & 1)) return;
+    }
+    draw_frame();
+}
+
+void intro_emblem_open() {
+    const IntroTask t(g_cpu->x);
+    place(t, kEmblemX, kEmblemY);
+    SetM8(1);
+    t.task().sprite_flags() = kEmblemLook;
+    t.set_code(kEmblemRun);
+}
+
+// One of the emblem's two layers: restart its script and draw.
+void emblem_layer(uint32_t script) {
+    pass_pointer(script);
+    CallLong(kAnimStart);
+    draw_frame();
+}
+
+}  // namespace
+}  // namespace scenes
+
+extern "C" void Scenes_IntroOpen(void) { scenes::intro_open(); Ret_RTL(); }
+extern "C" void Scenes_IntroWait(void) { scenes::intro_wait(); Ret_RTL(); }
+extern "C" void Scenes_IntroFade(void) { scenes::intro_fade(); Ret_RTL(); }
+extern "C" void Scenes_IntroSecondOpen(void) { scenes::intro_second_open(); Ret_RTL(); }
+extern "C" void Scenes_IntroSecondRun(void) { scenes::intro_second_run(); Ret_RTL(); }
+extern "C" void Scenes_IntroSecondFade(void) { scenes::intro_second_fade(); Ret_RTL(); }
+extern "C" void Scenes_IntroBannerOpen(void) { scenes::intro_banner_open(); Ret_RTL(); }
+extern "C" void Scenes_IntroBannerZoom(void) { scenes::intro_banner_zoom(); Ret_RTL(); }
+extern "C" void Scenes_IntroBannerHold(void) { scenes::banner_end(scenes::IntroTask(g_cpu->x), scenes::kTitleAfterBanner); Ret_RTL(); }
+extern "C" void Scenes_IntroSkip(void) { scenes::intro_skip(scenes::IntroTask(g_cpu->x)); Ret_RTL(); }
+extern "C" void Scenes_IntroSkipHold(void) { scenes::banner_end(scenes::IntroTask(g_cpu->x), scenes::kTitleSetup); Ret_RTL(); }
+extern "C" void Scenes_IntroSprite1(void) { scenes::first_scene_sprite(0x3473, 0x80, 0xFFE0, 0xC7FEEE); Ret_RTL(); }
+extern "C" void Scenes_IntroSprite2(void) { scenes::first_scene_sprite(0x34DB, 0xB4, 0xFFB0, 0xC7FEF3); Ret_RTL(); }
+extern "C" void Scenes_IntroSprite3(void) { scenes::first_scene_sprite(0, 0x80, 0xFF80, 0xC7FEF8); Ret_RTL(); }
+extern "C" void Scenes_IntroSprite4(void) { scenes::first_scene_sprite(0, 0x50, 0xFFB0, 0xC7FF05); Ret_RTL(); }
+extern "C" void Scenes_IntroSprite5(void) { scenes::first_scene_sprite(0x3515, 0x80, 0xFFB0, 0xC7FF12); Ret_RTL(); }
+extern "C" void Scenes_IntroSpriteDrift(void) { scenes::intro_sprite_drift(); Ret_RTL(); }
+extern "C" void Scenes_IntroSecondSprite1(void) { scenes::second_scene_sprite(0x40, 0x68, 0x160, 0x32, 0xC7FF28); Ret_RTL(); }
+extern "C" void Scenes_IntroSecondSprite2(void) { scenes::second_scene_sprite(0xC0, 0x68, 0x130, 0x34, 0xC7FF31); Ret_RTL(); }
+extern "C" void Scenes_IntroSecondSprite3(void) { scenes::second_scene_sprite(0x60, 0x88, 0x100, 0x36, 0xC7FF5A); Ret_RTL(); }
+extern "C" void Scenes_IntroSecondSprite4(void) { scenes::second_scene_sprite(0xA0, 0x88, 0xD0, 0x30, 0xC7FF17); Ret_RTL(); }
+extern "C" void Scenes_IntroSecondSprite5(void) { scenes::second_scene_sprite(0x80, 0xA8, 0xA0, 0x38, 0xC7FF5F); Ret_RTL(); }
+extern "C" void Scenes_IntroSpriteWait(void) { scenes::intro_sprite_wait(); Ret_RTL(); }
+extern "C" void Scenes_IntroSpriteShow(void) { scenes::intro_sprite_show(); Ret_RTL(); }
+extern "C" void Scenes_IntroEmblemOpen(void) { scenes::intro_emblem_open(); Ret_RTL(); }
+extern "C" void Scenes_IntroEmblemRun(void) {          // CC:0BE1: both layers
+    scenes::emblem_layer(scenes::kEmblemScriptA);
+    scenes::emblem_layer(scenes::kEmblemScriptB);
+    Ret_RTL();
+}
+extern "C" void Scenes_IntroEmblemSecond(void) { scenes::emblem_layer(scenes::kEmblemScriptB); Ret_RTL(); }   // CC:0BF6

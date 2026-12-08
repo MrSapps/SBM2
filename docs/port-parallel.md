@@ -36,6 +36,8 @@ the macro `HOOKS_<TAG>`), so several people can work at once without merge confl
 | R4 | `/home/snake/dev/SBM2/build/scen_agent_game_7t5p2s4u/run.inputs` | 33,521 | short run |
 | M1 | `bot/test/menus/menus1.txt` | 4,559 | battle menus: players (Select cycles the bomber), rules rows, stage select, with holds for the auto-repeat (bot/test/menus/gen.py) |
 | M2 | `bot/test/menus/menus2.txt` | 3,027 | the password screen: digits held up/down, cursor left/right, a wrong code, then 1111 |
+| M3 | `bot/test/menus/menus3.txt` | 2,550 | the intro left alone: both scenes, the banner zoom and its fade, then Start at the title |
+| M4 | `bot/test/menus/menus4.txt` | 1,670 | Start pressed while the banner zooms (the skip path) |
 
 Also `/home/snake/dev/SBM2/build/scen_agent_*/run.inputs` (hundreds of single-stage runs) and
 `port/input_hybrid.txt`. Use at most 2 hybrid processes at a time per work item

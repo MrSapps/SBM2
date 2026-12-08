@@ -1,0 +1,21 @@
+# Hook coverage for the final boss (stage $57, clearing it enters $60): the agent plays it from the start of the stage on the HOOKED port (frame-step), every hooked call
+# in the live run AND in the oracle sims is checked against the interpreter (SBM2_HOOKCHECK=2: go on after a mismatch, list them in
+# <run>/hookcheck.txt; SBM2_SIMCHECK=0: check the sims from frame 0 too, but only every SBM2_SIMEVERY-th one, each cut after
+# SBM2_SIMSECS; no oracle disk cache (SBM2_AGCACHE= empty), or cached results would skip every check). ~15 min. Any mismatch logs "hook check failed" and fails the scenario.
+# This found BossHurtTick writing bank CA instead of CC (sims that hit the boss jumped into CA:A920).
+# Needs build/gsave/stage_57.state (ROM derived, not in git). Regenerate:
+#   SBM2_STAGESAVE=1 SBM2_HOOKS=1 python3 bot/scenario.py run agent_game_hooks     (writes <run dir>/stage_XX.state, ~30 min)
+#   cp build/scen_agent_game_hooks_*/stage_57.state build/gsave/stage_57.state
+start 57
+agent 1
+budget 12500
+pass STAGE 60
+fail DEATH|agent error|hook check failed
+env SBM2_STOPAT=60
+env SBM2_HOOKS=1
+env SBM2_HOOKCHECK=2
+env SBM2_SIMCHECK=0
+env SBM2_SIMEVERY=120
+env SBM2_AGCACHE=
+env SBM2_SIMSECS=5
+load build/gsave/stage_57.state

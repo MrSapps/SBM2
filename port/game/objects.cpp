@@ -1,0 +1,206 @@
+#include "objects.hpp"
+
+#include "dead_scratch.h"
+#include "rom.hpp"
+#include "stage.hpp"
+#include "tiles.hpp"
+
+extern "C" {
+#include "hook.h"
+}
+
+namespace {
+constexpr uint16_t kFirstSpawnSlot = 0x8500;
+constexpr int kSpawnSlots = 0x1B;
+constexpr uint32_t kDefaultAi = 0xC22A00;   // the per-frame code of a fresh object
+}  // namespace
+
+std::optional<Object> Object::allocate() {
+    for (int i = 0; i < kSpawnSlots; i++) {
+        Object o(uint16_t(kFirstSpawnSlot + i * 0x100));
+        if (!(o.u16(State) & 0x8000)) {
+            return o;
+        }
+    }
+    return std::nullopt;
+}
+
+namespace {
+constexpr uint16_t kFirstEffectSlot = 0x8400;
+constexpr int kEffectSlots = 28;
+constexpr uint16_t kCellLow = 0xA8, kPosLow = 0xAA;   // bytes of the cell and position a new slot clears
+constexpr uint16_t kFramesPointer = 0x76;               // the 24-bit pointer to the animation's frame table
+constexpr uint16_t kAnimSetOffset = 0x6A, kAnimDirection = 0x6E, kFrame = 0x0C, kFrameCode = 0x70;
+constexpr uint16_t kDirectionBits = 0x0F00;
+constexpr uint16_t kNextSetStep = 0x20;               // the table entry of the direction variant
+}  // namespace
+
+std::optional<Object> Object::spawn_slot() {
+    for (int i = 0; i < kEffectSlots; i++) {
+        Object o(uint16_t(kFirstEffectSlot + i * 0x100));
+        if (!(o.u16(State) & 0x8000)) {
+            o.u8(kCellLow) = 0;
+            o.u8(kPosLow) = 0;
+            return o;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<Object> Object::spawn_from(uint32_t record, uint16_t tag) {
+    auto o = spawn_slot();
+    if (!o) return std::nullopt;
+    o->u16(0x0A) = tag;
+    o->u16(State) = wram::rom16(record);
+    o->u16(Flags) = wram::rom16(record + 2);
+    o->u16(X) = wram::rom16(record + 4);
+    o->u16(Y) = wram::rom16(record + 6);
+    o->u16(Kind) = wram::rom16(record + 8);
+    uint16_t owner = wram::rom16(record + 0x0A);
+    o->u16(0x06) = owner;
+    o->u16(0x2A) = owner;
+    o->u16(Anim) = wram::rom16(record + 0x0C);
+    o->u16(kFrame) = 0;
+    o->u16(0x0E) = 0;
+    o->u16(Status) = 0;
+    o->u16(0x6C) = 0;
+    o->u16(kAnimDirection) = 0;
+    o->start_animation();
+    return o;
+}
+
+void Object::start_animation() const {
+    uint16_t anim = u16(Anim);
+    uint32_t frames = rom::animation_frames(anim);
+    uint32_t sets = rom::animation_sets(anim);
+    for (int i = 0; i < 3; i++) u8(kFramesPointer + i) = uint8_t(frames >> (8 * i));
+    uint16_t at = u16(kAnimSetOffset);
+    uint16_t step = wram::rom16(sets + at);
+    if (u16(kAnimDirection) & kDirectionBits) step = wram::rom16(sets + uint16_t(at + kNextSetStep));
+    uint32_t code = (frames & 0xFF0000u) | uint16_t(uint16_t(frames) + step);
+    u8(kFrameCode) = wram::rom8(code);
+    u8(kFrameCode + 1) = wram::rom8(code + 1);
+    u8(kFrameCode + 2) = uint8_t(sets >> 16);
+    u16(kFrame) = 0;
+}
+
+void Object::clear() const {
+    for (uint16_t o = 0; o < 0x100; o += 2) u16(o) = 0;
+}
+
+void Object::init_fields() const {
+    for (uint16_t o : {0x50, 0x0C, 0x0E, 0x52, 0x14, 0x16, 0x1E, 0x08, 0x6A, 0x68, 0x88, 0x2A, 0x06, 0xC0})
+        u16(uint16_t(o)) = 0;
+    use_default_ai();
+    for (uint16_t o = 0xC0; o < 0xD0; o += 2) u16(o) = 0;
+}
+
+void Object::use_default_ai() const { set_ai(kDefaultAi); }
+
+void Object::set_ai(uint32_t code) const {
+    u8(AiRoutine) = uint8_t(code);
+    u8(AiRoutine + 1) = uint8_t(code >> 8);
+    u8(AiRoutine + 2) = uint8_t(code >> 16);
+}
+
+void Object::stop_x() const {
+    for (uint16_t f : {uint16_t(XSpeed), uint16_t(XSpeedFrac), uint16_t(0x24), uint16_t(0x26)}) u16(f) = 0;
+}
+
+void Object::stop_y() const {
+    for (uint16_t f : {uint16_t(YSpeed), uint16_t(YSpeedFrac), uint16_t(0x2C), uint16_t(0x2E)}) u16(f) = 0;
+}
+
+void Object::clear_fractions() const {
+    u16(XFrac) = 0;
+    u16(YFrac) = 0;
+}
+
+void Object::stop_at_cell_centre() const {
+    stage::CellCentre at = stage::Map::centre(u16(Cell));
+    u16(X) = at.x;
+    u16(Y) = at.y;
+    stop_y();
+    stop_x();
+    clear_fractions();
+}
+
+bool Object::near_cell_centre(uint16_t tolerance) const {
+    stage::CellCentre at = stage::Map::centre(u16(Cell));
+    auto distance = [](uint16_t a, uint16_t b) {
+        uint16_t d = uint16_t(a - b);
+        return (d & 0x8000) ? uint16_t(-d) : d;
+    };
+    return distance(u16(X), at.x) < tolerance && distance(u16(Y), at.y) < tolerance;
+}
+
+namespace {
+constexpr uint16_t kSoftBlock = 0xC2;         // a soft block as the map holds it
+constexpr uint16_t kSoftBlockOpened = 0x40;   // what it reads as once opened
+constexpr uint16_t kBossTouchTile = 0x41;     // every cell reads as this while the boss touches
+constexpr uint32_t kBossTouch = 0x7E1C78;
+}  // namespace
+
+uint16_t Object::update_tile() const {
+    uint16_t cell = stage::Map::cell_at(u16(X), u16(Y));
+    uint16_t tile = wram::tile(cell);
+    if (tile == kSoftBlock && u8(SoftBlockOpened)) tile = kSoftBlockOpened;
+    u8(Tile) = uint8_t(tile);
+    if (wram::u16(kBossTouch)) u8(Tile) = kBossTouchTile;
+    if (cell != u16(Cell)) u16(PreviousCell) = u16(Cell);
+    u16(Cell) = cell;
+    return cell;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hook adapters (game.c); the object is in [$6A].
+
+void leave_tile_update_registers(uint16_t before, uint16_t cell) {
+    Cpu *c = g_cpu;
+    c->a = cell;
+    c->x = cell;
+    c->y = Object::Cell;
+    SetNZ16(Object::Cell);
+    SetFlag(FC, cell >= before);
+    SetFlag(FV, false);
+    SetM8(0);
+}
+
+extern "C" void Object_TileUpdate(void) {
+    Object o(wram::u16(0x6A));
+    uint16_t before = o.u16(Object::Cell);
+    uint16_t cell = o.update_tile();
+    dead_scratch_poison(DEAD_OBJECTS);
+    leave_tile_update_registers(before, cell);
+    Ret_RTL();
+}
+
+extern "C" void Object_StopX(void) {
+    Object(wram::u16(0x6A)).stop_x();
+    g_cpu->a = 0;
+    g_cpu->y = 0x26;
+    SetNZ16(0x26);
+    Ret_RTL();
+}
+
+extern "C" void Object_StopY(void) {
+    Object(wram::u16(0x6A)).stop_y();
+    g_cpu->a = 0;
+    g_cpu->y = 0x2E;
+    SetNZ16(0x2E);
+    Ret_RTL();
+}
+
+extern "C" void Object_NearCellCentre(void) {
+    Object o(wram::u16(0x6A));
+    bool near = o.near_cell_centre(wram::u16(0x52));
+    // (The asm callers may read the cell centre the original left in $40-$45.)
+    uint16_t cell = o.u16(Object::Cell);
+    stage::CellCentre at = stage::Map::centre(cell);
+    wram::u16(0x40) = cell;
+    wram::u16(0x42) = at.x;
+    wram::u16(0x44) = at.y;
+    dead_scratch_poison(DEAD_ENEMIES);
+    SetFlag(FC, near);
+    Ret_RTL();
+}

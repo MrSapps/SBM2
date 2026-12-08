@@ -135,6 +135,13 @@ static int is_rom(uint32_t addr)
 
 static int vb_pending;
 static void vblank_run(void);
+#ifdef SBM2_AGENT
+#include "hook.h"
+/* SBM2_HOOKS=1 (implies frame-step): the native routines of port/game*.c
+ * run in place of the asm, on the live machine and on the oracle copies.
+ * hook_fn is the hook dispatcher (hook.c), chained from step_hook. */
+static int use_hooks;
+#endif
 static uint16_t *load_words(const char *path, uint32_t *n);
 #ifdef SBM2_AGENT
 /* agentrun without a script: the C driver (cd_*, below) plays the agent */
@@ -142,6 +149,36 @@ static int cdrv;
 static void cd_frame(void);
 static void cd_exec(uint32_t pc);
 #endif
+#ifdef SBM2_AGENT
+/* SBM2_PCTRACE=1: ring of the last pcs; a jump into $CA:0000-00FF (code that is
+ * not there) prints it and ends the run (debugging a hang of the hooked port) */
+static uint32_t pct_ring[256];
+static unsigned pct_n;
+static int pct_on = -1;
+static void pct_check(Snes *s, uint32_t pc)
+{
+    if (pct_on < 0) pct_on = getenv("SBM2_PCTRACE") != NULL;
+    if (!pct_on) return;
+    pct_ring[pct_n++ & 255] = pc;
+    if ((pc >> 16) == 0xCA) {
+        fprintf(stderr, "PCTRACE: pc %06X frame %u A %04X X %04X Y %04X P %02X SP %04X D %04X\n", pc, s->frame,
+                s->cpu.a, s->cpu.x, s->cpu.y, s->cpu.p, s->cpu.sp, s->cpu.d);
+        for (unsigned i = 0; i < 256; i++) fprintf(stderr, "%06X%c", pct_ring[(pct_n + i) & 255], i % 8 == 7 ? '\n' : ' ');
+        fprintf(stderr, "calllong crossed %ld at %06X\n", g_calllong_crossed, g_calllong_crossed_at);
+        fprintf(stderr, "stack:");
+        for (int i = 1; i <= 24; i++) fprintf(stderr, " %02X", s->wram[(uint16_t)(s->cpu.sp + i)]);
+        fprintf(stderr, "\n");
+        exit(9);
+    }
+}
+#endif
+static int pct_on_env(void) { return getenv("SBM2_PCTRACE") != NULL; }
+static int (*hook_fn)(Snes *);
+static int sim_hook(Snes *s)
+{
+    pct_check(s, (uint32_t)s->cpu.pb << 16 | s->cpu.pc);
+    return hook_fn ? hook_fn(s) : 0;
+}
 static int step_hook(Snes *s)
 {
     if (vb_pending) {
@@ -152,6 +189,7 @@ static int step_hook(Snes *s)
     uint32_t pc = (uint32_t)s->cpu.pb << 16 | s->cpu.pc;
 #ifdef SBM2_AGENT
     if (cdrv) cd_exec(pc);
+    pct_check(s, pc);
 #endif
     if (cdl_on && is_rom(pc)) {
         uint32_t o = rom_offset(pc);
@@ -162,7 +200,19 @@ static int step_hook(Snes *s)
         run_mem_cbs(CB_EXEC, pc, 0);
         if (loaded_state) return 1;   /* resume from the loaded state */
     }
-    return stopped >= 0;              /* stop: run no more instructions */
+    if (stopped >= 0) {               /* stop: run no more instructions */
+#ifdef SBM2_AGENT
+        /* a native hook waiting in CallLongC for the interpreter (hooks + twin check, stop
+         * requested inside the hook's call) would spin here for ever: leave after a while */
+        static long spin;
+        if (use_hooks && ++spin > 20000000) { fflush(NULL); _exit(stopped); }
+#endif
+        return 1;
+    }
+#ifdef SBM2_AGENT
+    if (hook_fn) return hook_fn(s);
+#endif
+    return 0;
 }
 
 static int frame_cb(Snes *s)
@@ -182,6 +232,10 @@ static int frame_cb(Snes *s)
     in_frame_cb = 0;
     if (loaded_state || stopped >= 0) return 1;
     for (int i = 0; i < nev[EV_INPUT_POLLED]; i++) call_ref(ev_ref[EV_INPUT_POLLED][i], 0, 0, 0);
+#ifdef SBM2_AGENT
+    if (cdrv) cd_frame();
+    if (loaded_state || stopped >= 0) return 1;
+#endif
     input[m.frame % INPUT_LEN] = live_pad;
     return 0;
 }
@@ -410,6 +464,7 @@ typedef struct SimJob {
     int16_t *wp2;
     int nwp2;
     int ph, p0, at2;  /* phase: 1 path, 2 post, 3 path2, 4 B (remote) */
+    int allowHit;     /* a heart lost is no death (AgSimReq.allowHit) */
     int detEnd;       /* press B (4 frames, every 20) this many times once path2 is done */
     int detWait;      /* ... after standing this many frames in cover */
     int sx, sy, still; /* path_pad: closest to the waypoint so far, frames since, waypoint */
@@ -441,12 +496,17 @@ static uint16_t path_pad(const Snes *s, const int16_t *wp, int n, int *at, int *
 
 static void sim_setup(SimJob *j, const uint16_t *seq, int np, int frames)
 {
+    j->allowHit = 0;
     memcpy(&j->s, &m, sizeof m);
     Snes *s = &j->s;
     s->cpu.ctx = s;
     s->cpu.read = bus_read ? bus_read : m.cpu.read;
     s->cpu.write = bus_write ? bus_write : m.cpu.write;
     s->hook = NULL;
+#ifdef SBM2_AGENT
+    s->hook = hook_fn;
+    if (pct_on_env()) s->hook = sim_hook;
+#endif
     s->on_vblank = NULL;
     s->on_frame = NULL;
     s->pads = NULL;
@@ -533,7 +593,58 @@ static uint64_t state_hash(const Snes *s)
     return h | 1;
 }
 
+static void *sim_run_(void *arg);
+#ifdef SBM2_AGENT
+#include <setjmp.h>
+#include <signal.h>
+#include <sys/time.h>
+static sigjmp_buf sim_jmp;
+static volatile sig_atomic_t sim_armed;
+static void sim_alarm(int sig) { (void)sig; if (sim_armed) { sim_armed = 0; siglongjmp(sim_jmp, 1); } }
+#endif
 static void *sim_run(void *arg)
+{
+#ifdef SBM2_AGENT
+    /* (SBM2_HOOKCHECK checks the live machine only; sims run one at a time with
+     * hooks. SBM2_SIMCHECK=frame: the sims from that frame on are checked too (every SBM2_SIMEVERY-th).
+     * With hooks a sim that never returns (a run into garbage code inside a
+     * hook's CallLong) is cut after SBM2_SIMSECS seconds (default 30) and
+     * counts as a death at frame 0.) */
+    int keep = g_hook_check;
+    const char *sc = getenv("SBM2_SIMCHECK");
+    /* SBM2_SIMEVERY=N: only every Nth sim of those is checked (a check makes a sim ~100x slower) */
+    static unsigned sim_n;
+    const char *ev = getenv("SBM2_SIMEVERY");
+    g_hook_check = sc && m.frame >= (uint32_t)atoi(sc) && (!ev || ++sim_n % (unsigned)atoi(ev) == 0);
+    if (use_hooks) {
+        static int init;
+        if (!init) { init = 1; signal(SIGALRM, sim_alarm); }
+        SimJob *j = arg;
+        const char *e = getenv("SBM2_SIMSECS");
+        struct itimerval tv = { {0, 0}, {e ? atoi(e) : 30, 0} };
+        if (sigsetjmp(sim_jmp, 1)) {
+            fprintf(stderr, "botrun: a sim ran past its time limit at frame %u: cut (death at 0)\n", m.frame);
+            j->dead = 0;
+            g_hook_check = keep;
+            return NULL;
+        }
+        sim_armed = 1;
+        setitimer(ITIMER_REAL, &tv, NULL);
+        void *r = sim_run_(arg);
+        sim_armed = 0;
+        struct itimerval off = {{0, 0}, {0, 0}};
+        setitimer(ITIMER_REAL, &off, NULL);
+        g_hook_check = keep;
+        return r;
+    }
+    void *r = sim_run_(arg);
+    g_hook_check = keep;
+    return r;
+#else
+    return sim_run_(arg);
+#endif
+}
+static void *sim_run_(void *arg)
 {
     SimJob *j = arg;
     Snes *s = &j->s;
@@ -592,12 +703,34 @@ static void *sim_run(void *arg)
             }
             hpend = tpend = 0;
         }
-        snes_step(s);
-        if (s->frame != fr) {
+        /* Frame-step: the live frame callback (cd_frame) runs at the wait loop's
+         * cmp, before the NMI that starts the next frame: offset k = frame - f0
+         * is that moment, so what timed mode does after a vblank it does here,
+         * before the step (the pad chosen at k is the one read by the NMI). */
+        int fsb = s->framestep && s->frame > f0 && !s->fs_raised &&
+                  s->wait_at[((uint32_t)s->cpu.pb << 16 | s->cpu.pc) & 0xFFFF] &&
+                  snes_wait_point(s, (uint32_t)s->cpu.pb << 16 | s->cpu.pc) == WAIT_CMP;
+        if (!fsb) snes_step(s);
+        if (fsb || (!s->framestep && s->frame != fr)) {
             /* input[F + 1] (buf[F + 1 - f0]) is read when frame F + 1 begins */
-            int i = (int)(s->frame - f0) + 1;
+            int i = (int)(s->frame - f0) + (fsb ? 0 : 1);
             hpend = !j->resume && i - 1 <= SIM_HASH_D ? i - 1 : 0;
             tpend = j->trace && i - 1 < j->tcap ? i - 1 : 0;
+            if (fsb) {
+                hpend = tpend = 0;
+                int kk = i;
+                if (!j->resume && kk <= SIM_HASH_D) j->hash[kk] = state_hash(s);
+                if (j->trace && kk < j->tcap) {
+                    j->trace[2 * kk] = (int16_t)((s->wram[0x8010] | s->wram[0x8011] << 8) + (s->wram[0x5F01] | s->wram[0x5F02] << 8));
+                    j->trace[2 * kk + 1] = (int16_t)((s->wram[0x8018] | s->wram[0x8019] << 8) + (s->wram[0x5EFB] | s->wram[0x5EFC] << 8));
+                    if (j->etrace) agent_enemy_cells(s->wram, j->etrace + AG_ESLOTS * kk);
+                    if (j->btrace)
+                        for (int b = 0; b < j->nboss; b++) {
+                            int16_t *q = j->btrace + 2 * (j->nboss * kk + b);
+                            agent_boss_xy(s->wram, j->bossBase[b], &q[0], &q[1]);
+                        }
+                }
+            }
             if (j->nwp && i >= j->npre && i <= j->frames + 2) j->buf[i] = sim_pad(j, s, i, &at);
             if (j->det && i >= j->det && i < j->det + 4 && i <= j->frames + 2) j->buf[i] |= PAD_B;
             /* (world 2 soft blocks grow back within a run: a change seen on
@@ -617,7 +750,7 @@ static void *sim_run(void *arg)
             j->pcell = pc;
             memcpy(j->ecell, ec, sizeof ec);
             uint16_t lock = s->wram[0x8052] | s->wram[0x8053] << 8;
-            if (sim_heart_death && s->wram[0x80EF] < h0) {
+            if (sim_heart_death && !j->allowHit && s->wram[0x80EF] < h0) {
                 uint16_t at8 = s->wram[0x80A8] | s->wram[0x80A9] << 8;
                 uint16_t ex = s->wram[0x5D72] | s->wram[0x5D73] << 8;
                 if (at8 == ex) { j->dead = -2; break; }  /* (the stage change resets them) */
@@ -631,6 +764,8 @@ static void *sim_run(void *arg)
                 if (!lockAt) lockAt = s->frame;
                 else if (s->frame - lockAt >= 90) { j->dead = (int)(lockAt - f0); break; }
             } else lockAt = 0;  /* (a jump: $1801 in the air, $0809 landing, $0801 on a pad) */
+            if (fsb && (int)(s->frame - f0) >= j->frames && !lockAt) break;
+            if (fsb) snes_step(s);
         }
     }
     j->h0 = h0;
@@ -654,6 +789,12 @@ static uint16_t *lua_seq(lua_State *Ls, int idx, int *np)
  * left by the exit). The real
  * machine is untouched. */
 #define SIM_THREADS 4
+/* The hooks keep their machine in globals (hook.c): one sim at a time. */
+#ifdef SBM2_AGENT
+#define SIM_NTH() (use_hooks ? 1 : SIM_THREADS)
+#else
+#define SIM_NTH() SIM_THREADS
+#endif
 static SimJob *jobs[SIM_THREADS];
 static int sim_ret(lua_State *Ls, SimJob *j)
 {
@@ -794,7 +935,7 @@ static int sim_cache_find(SimJob *j, const uint16_t *key, size_t nkey, SimRes *r
 {
     for (int e = 0; e < SIM_CACHE_N; e++) {
         SimEntry *c = &sim_cache[e];
-        if (!c->used || c->gen != live_gen || c->heart != sim_heart_death) continue;
+        if (!c->used || c->gen != live_gen || c->heart != (sim_heart_death | j->allowHit << 1)) continue;
         if (c->F == m.frame && c->clock0 == m.clock && c->nkey == nkey && !memcmp(c->key, key, nkey * 2)) {
             *res = c->res; c->stamp = ++sim_stamp; sim_hits0++;
             return 1;
@@ -803,7 +944,7 @@ static int sim_cache_find(SimJob *j, const uint16_t *key, size_t nkey, SimRes *r
     if (j->nwp) return 0;    /* (closed-loop paths: only the same run again) */
     for (int e = 0; e < SIM_CACHE_N; e++) {
         SimEntry *c = &sim_cache[e];
-        if (!c->used || !c->end || c->gen != live_gen || c->heart != sim_heart_death) continue;
+        if (!c->used || !c->end || c->gen != live_gen || c->heart != (sim_heart_death | j->allowHit << 1)) continue;
         uint32_t d = m.frame - c->F;
         if (m.frame <= c->F || d > SIM_HASH_D || !c->hash[d]) continue;
         int have = c->frames - (int)d;           /* frames of this run already run */
@@ -841,7 +982,7 @@ static void sim_cache_put(const SimJob *j, uint16_t *key, size_t nkey, const Sim
     }
     SimEntry *c = &sim_cache[v];
     free(c->key);
-    c->used = 1; c->F = m.frame; c->clock0 = m.clock; c->gen = live_gen; c->heart = sim_heart_death;
+    c->used = 1; c->F = m.frame; c->clock0 = m.clock; c->gen = live_gen; c->heart = sim_heart_death | j->allowHit << 1;
     c->key = key; c->nkey = nkey; c->res = *res; c->stamp = ++sim_stamp;
     if (!j->nwp && j->dead == -1) {
         if (!c->end) c->end = malloc(sizeof(Snes));
@@ -885,8 +1026,9 @@ static int l_simulateMany(lua_State *Ls)
      * $7F) summed, at the end */
     for (int t = 0; t < 6; t++) lua_createtable(Ls, n, 0);
     int out = lua_gettop(Ls) - 5;
-    for (int b = 0; b < n; b += SIM_THREADS) {
-        int k = n - b < SIM_THREADS ? n - b : SIM_THREADS;
+    int nthr = SIM_NTH();
+    for (int b = 0; b < n; b += nthr) {
+        int k = n - b < nthr ? n - b : nthr;
         pthread_t th[SIM_THREADS];
         uint16_t *keys[SIM_THREADS];
         size_t nkeys[SIM_THREADS];
@@ -991,7 +1133,8 @@ typedef struct { uint32_t magic; int32_t dead, en, hp, px, py, ph, cap; uint64_t
 static uint64_t ag_key(uint64_t live, const AgSimReq *r, int cap)
 {
     uint64_t h = mix64(live, SBM2_CORE_ID, strlen(SBM2_CORE_ID));
-    int32_t v[8] = {r->npre, r->npath, r->npost, r->npath2, r->detEnd, r->frames, cap, sim_heart_death};
+    if (use_hooks) h = mix64(h, "hooks", 5);
+    int32_t v[8] = {r->npre, r->npath, r->npost, r->npath2, r->detEnd, r->frames, cap, sim_heart_death | r->allowHit << 1};
     h = mix64(h, v, sizeof v);
     if (r->npre) h = mix64(h, r->pre, (size_t)r->npre * 2);
     if (r->npath) h = mix64(h, r->path, (size_t)r->npath * 4);
@@ -1125,6 +1268,7 @@ static void ag_run(const AgSimReq *rq, AgSimRes *rs, int n)
 {
     static int nth;
     if (!nth) { const char *e = getenv("SBM2_SIMTHREADS"); nth = e ? atoi(e) : SIM_THREADS; if (nth < 1 || nth > SIM_THREADS) nth = SIM_THREADS; }
+    if (SIM_NTH() == 1) nth = 1;
     for (int b = 0; b < n; b += nth) {
         int k = n - b < nth ? n - b : nth;
         pthread_t th[SIM_THREADS];
@@ -1146,6 +1290,7 @@ static void ag_run(const AgSimReq *rq, AgSimRes *rs, int n)
             if (r->npath2) memcpy(j->wp2, r->path2, (size_t)r->npath2 * 4);
             j->nwp2 = r->npath2;
             j->detEnd = r->detEnd;
+            j->allowHit = r->allowHit;
             j->detWait = 0;
             j->det = 0;
             j->resume = 0;
@@ -1408,6 +1553,11 @@ static void cd_bossLines(char *out, size_t cap)
 
 static void cd_frame(void)
 {
+    if (g_hook_check_failed) {
+        cd_logf("%6d hook check failed (hookcheck.txt)", cd.frame);
+        if (!getenv("SBM2_HOOKCHECK") || getenv("SBM2_HOOKCHECK")[0] == '2') g_hook_check_failed = 0;   /* =2: go on, list them all */
+        else { cd_finish(5, "hook check"); return; }
+    }
     if (!cd.loaded) {
         /* the start: the run's pad log is the state's sidecar, the prefix, then the recording */
         cd.loaded = 1;
@@ -1449,6 +1599,21 @@ static void cd_frame(void)
         } else {
             cd.stage = st;
             cd_logf("%6d STAGE %02X hearts %02X", cd.frame, st, m.wram[0x80EF]);
+            /* SBM2_STAGESAVE=1: the machine at each stage start, as a port state
+             * (stage_XX.state in the run dir; SBM2_LOAD takes it) */
+            if (getenv("SBM2_STAGESAVE")) {
+                char sp[1024];
+                snprintf(sp, sizeof sp, "%s/stage_%02X.state", cd.out, st);
+                FILE *sf = fopen(sp, "wb");
+                if (sf) {
+                    uint8_t one = 1;
+                    fwrite(MAGIC, 1, 8, sf);
+                    fwrite(&one, 1, 1, sf);
+                    fwrite(&m, sizeof m, 1, sf);
+                    if (m.sram_size) fwrite(m.sram, 1, m.sram_size, sf);
+                    fclose(sf);
+                }
+            }
             int w = cd_seedWait(st);
             if (w > 0) { cd.holdUntil = cd.frame + w; cd_logf("%6d SEED %d wait %d", cd.frame, cd.seed, w); }
         }
@@ -1570,7 +1735,7 @@ static void cd_init(void)
     cd.stage = cd.deadAt = cd.lockAt = -1;
     cd.t0 = ag_now();
     m.pad_rec_len = 0;
-    m.pad_record = 1;
+    m.pad_record = !g_hook_check;
     if (cd.loaded) cd.valid = 1;
 }
 
@@ -2006,7 +2171,7 @@ int main(int argc, char **argv)
          * replay it timed, exactly. Older scenarios' prefixes (Mesen, older
          * builds) replay in frame-step as they always have. */
         const char *tm0 = getenv("SBM2_TIMED"), *pt = getenv("SBM2_PREFIX_TIMED");
-        int fs = (tm0 && !strcmp(tm0, "0")) || !(pt && *pt == '1');
+        int fs = (tm0 && !strcmp(tm0, "0")) || getenv("SBM2_HOOKS") || !(pt && *pt == '1');
         if (!log || (fs ? replay_words(log, n, prefix) : replay_timed(log, n, prefix))) {
             fprintf(stderr, "botrun: bad prefix %s\n", prefix);
             return 2;
@@ -2024,6 +2189,51 @@ int main(int argc, char **argv)
     /* SBM2_TIMED=0: frame-step (one video frame per logic frame, no lag).
      * Default: the timed machine, which has Mesen's lag frames. */
     const char *tm = getenv("SBM2_TIMED");
+#ifdef SBM2_AGENT
+    {
+        const char *hk = getenv("SBM2_HOOKS");
+        if (hk && *hk == '1') {
+            use_hooks = 1;
+            tm = "0";
+            /* SBM2_HOOKS_OFF=name,name: hooks left out (a hook that fails the check) */
+            uint8_t *en = malloc((size_t)g_nhooks);
+            memset(en, 1, (size_t)g_nhooks);
+            const char *off = getenv("SBM2_HOOKS_OFF");
+            while (off && *off) {
+                char nm[128];
+                size_t n = strcspn(off, ",");
+                if (n >= sizeof nm) n = sizeof nm - 1;
+                memcpy(nm, off, n);
+                nm[n] = 0;
+                int hi = hook_find(nm);
+                if (!strcmp(nm, "ALL")) memset(en, 0, (size_t)g_nhooks);
+                else if (nm[0] == '@') {   /* @CC7: every hook whose address starts with CC7 */
+                    for (int k = 0; k < g_nhooks; k++) {
+                        char ad[16];
+                        snprintf(ad, sizeof ad, "%06X", (unsigned)g_hooks[k].addr);
+                        if (!strncmp(ad, nm + 1, strlen(nm + 1))) en[k] = 0;
+                    }
+                }
+                else if (hi < 0) fprintf(stderr, "botrun: no hook %s\n", nm);
+                else en[hi] = 0;
+                off += n + (off[n] == ',');
+            }
+            hook_install(&m, en);
+            /* SBM2_HOOKCHECK=1: the twin check on every hooked call (slow); a
+             * failure is printed to OUT/hookcheck.txt and ends the run */
+            if (getenv("SBM2_HOOKCHECK") || getenv("SBM2_SIMCHECK")) {
+                char hp[1024];
+                snprintf(hp, sizeof hp, "%s/hookcheck.txt", getenv("SBM2_OUT") ? getenv("SBM2_OUT") : "build/agent");
+                if (!freopen(hp, "w", stdout)) fprintf(stderr, "botrun: can't write %s\n", hp);
+                setvbuf(stdout, NULL, _IOLBF, 0);
+                g_hook_check = getenv("SBM2_HOOKCHECK") != NULL;
+                m.pad_record = 0;   /* (the shadow would share the pad log buffer) */
+            }
+            hook_fn = m.hook;
+            m.hook = step_hook;
+        }
+    }
+#endif
     if (tm && !strcmp(tm, "0")) {
         m.framestep = 1;
         m.on_frame = frame_cb;

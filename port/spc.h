@@ -60,6 +60,7 @@ typedef struct {
     SpcEvent *q;
     size_t qhead, qlen, qcap;
     uint64_t wait_since, delay, last_apply;
+    uint64_t hold;              /* no event is applied before this cycle (the CPU's reaction time after a handshake) */
     long syncs, timeouts;
     uint64_t max_lag;
     int debug;                  /* log the first handshakes that time out */

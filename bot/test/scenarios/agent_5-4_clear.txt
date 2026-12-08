@@ -1,0 +1,7 @@
+# The C++ agent clears 5-4 from its start (the puzzle with panels, remote bombs and throws), no deaths.
+start 54
+agent 1
+budget 25000
+pass STAGE 55
+fail DEATH|agent error
+env SBM2_STOPAT=55

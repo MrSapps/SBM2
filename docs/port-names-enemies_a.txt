@@ -1,0 +1,37 @@
+C1:8A09 EnemyAttackStart ; attack stage 1: +$C0 bit 1, animation $12, wait $20 (Enemy88/89)
+C1:88D4 EnemyBlastWait ; counts +$BC down after the blast, then rest animation $16, finally EnemyResetAI
+C1:8A48 ChaseFaceDir ; animation +$6A from direction +$6C when it changes (+$DA remembers)
+C1:8843 ChaseUpdate ; the chase step (finish step / detour / new leg towards P1)
+C1:8AEB SeesP1XRay ; SeesP1 through walls, range 8
+C1:6698 Enemy86Wait ; +$BC counts to $40, carry set when done
+C1:906D ChaseDirToP1 ; +$D0 low nibble = direction bits towards P1 (1 right, 2 left, 4 down, 8 up)
+C1:9217 ChargeVert ; type 1: start a vertical charge
+C1:929E ChargeHoriz ; type 1: start a horizontal charge
+C1:91D3 ChargeSight ; type 1: P1 in line and in range -> charge, carry set
+C1:9178 ChargeCheck ; type 1: move step that looks for P1 at cell centres
+C1:9128 ChargeStep ; type 1: charging (wait +$CA, then velocity from +$CC..$DE)
+C1:90D2 EnemyType1 ; type 1: walker that charges at P1
+C1:9325 SightScanVertTarget ; vertical scan to P1's cell; +$4C = next cell on a hit
+C1:93D2 SightScanHorizTarget ; horizontal scan to P1's cell; +$4C = next cell on a hit
+C1:947F EnemyType0 ; type 0: drift, flash, tile update, Type0Work
+C1:9490 Type0Finish ; at animation $0FFF the saved tile ($7FD000) goes back into the map
+C1:94B1 Type0PlacePlayer ; P1 hit by flame above this cell: P1 placed here
+C1:94F6 Type0Work ; type 0 work (see Type0Finish/PlacePlayer; flame turns carried object)
+C1:9C2C Type26Stop ; stop, +$C0 = $8000, animation 4
+C1:9C53 ObjAnimRestart ; +$0C = 0, +$68 bit 15 cleared
+C1:9661 PlayerGrab ; carry: P1 within 8 px on this cell; grabs P1
+C1:99E5 Type26Anim ; animation by +$C4 (lists C5:D8E8/D8F0/D8F8), restarts it
+C1:991F Type26Carry ; carried state: count +$CA, P1 y-1, release
+C1:9954 Type26Grab ; grabbed state: move, +$C2 counts
+C1:989E EnemyType26 ; types 26/27: pad that grabs P1 standing on it
+C1:6B4D EnemyType24Clear ; clears the movement fields +$4A..+$4E, +$6C/+$6E, +$AC.., +$BA..+$DF
+C1:67FD EnemyType24Gate ; $7E5E48 nonzero: ticks and carry set
+C1:6CBE EnemyType24ProbeR ; tile 6 px right of the object is $C6? (carry)
+C1:6C9E EnemyType24ProbeL ; ... 6 px left
+C1:6C5E EnemyType24ProbeU ; ... 6 px up
+C1:6C7E EnemyType24ProbeD ; ... 6 px down
+C1:6BF4 EnemyType24Tiles ; any probe sees $C6: AI reset
+C1:6CDE EnemyType24Linger ; $7E5E22 frames on one cell; after $C0 the cell is marked in $7F8000
+C1:6D96 EnemyType24Contact ; +$50 state / scan of the list at $7E2960 for contact
+C1:6E0E EnemyType24Recover ; back to the saved animation
+C1:6D3C EnemyType25 ; types 37/39/40 (same frame as EnemyType24, other side check C1:71FA)

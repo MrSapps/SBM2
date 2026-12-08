@@ -1,0 +1,254 @@
+C0:FE20 NmiStageUploads ; NMI body of the stage screen: VRAM/OAM uploads, scroll regs, HDMA enable from $38
+C0:A329 ObjAccelX ; x velocity += or -= x acceleration (+$24/+$26), zero on borrow
+C0:A2B8 ObjAccel ; applies x and y accelerations to the velocities
+C0:A228 ObjReachTarget ; flags clear and direction toggled when the target x (+$34.36) / y (+$3C.3E) is reached
+C0:D8E8 StageRespawnTick ; stage-specific random block respawn ticker ($7E5D0A/0C, record $7F0B00)
+C0:D88F RespawnAnimStep ; steps the respawn animation record at $7F0B00 (graphics words C5:E386)
+C0:D98D RespawnPick ; stage 2x: picks a free listed cell for the respawn
+C0:D9F0 CellNearObject ; carry set when cell $52 is at/next to a cell of an object of list $7E2620
+C0:DA42 AnimBlocksTick ; runs AnimBlockTick for every object of list $7E2860
+C0:DA60 AnimBlockTick ; animation object: delay, next frame record, cell tile/graphics
+C0:DCB4 BlocksDestroyTick ; runs BlockDestroyTick for every object of list $7E2860 on odd frames
+C0:DCDA BlockDestroyTick ; block being destroyed: tile $C2/$41 and its frame table C5:[C5F3ED]
+C0:A7FA ObjFreeze ; object with +$C = $0FFF freezes and is parked
+C0:A474 ObjUpdate ; one update of a live object (hit check, motion, accel, move, flash, control)
+C0:B819 ProbeUp ; tile above the point ($7E5BF8, $7E5BFA) into +$B7
+C0:AE99 ProbeRight ; tile right of the point into +$B5
+C0:B2A3 ProbeLeft ; tile left of the point into +$B6
+C0:B3D1 ProbeDown ; tile below the point into +$B8
+C0:BEFE ProbeCornerBR ; tile at the object's bottom-right corner into +$B0
+C0:BF37 ProbeCornerTR ; top-right corner into +$B1
+C0:BF70 ProbeCornerTL ; top-left corner into +$B2
+C0:BFA9 ProbeCornerBL ; bottom-left corner into +$B3
+C0:B8FE ScanUp ; scans up while solid, y to +$18
+C0:B4B6 ScanDown ; scans down while solid, y to +$18
+C0:B252 ScanLeft ; scans left while solid, x to +$10
+C0:B380 ScanRight ; scans right while solid, x to +$10
+C0:B97B SlideTop ; slide out of a blocked top side (x axis)
+C0:BAA4 SlideBottom ; slide out of a blocked bottom side (x axis)
+C0:BBCD SlideRight ; slide out of a blocked right side (y axis)
+C0:BCF6 SlideLeft ; slide out of a blocked left side (y axis)
+C0:AF7F ObjStopX2 ; same as ObjStopX (zero x velocity and acceleration)
+C0:AF97 ObjStopY2 ; same as ObjStopY
+C0:AF76 ObjStopAll ; Stops the object: ObjStopX then ObjStopY.
+C0:B94D StopSnapX ; Stop (x / y) then snap.
+C0:B964 StopSnapY ; see port/game_c0b.inc
+C0:F02A PpuRegsFromTable ; A = palette set: writes the PPU registers listed in C5:FC8D from the 16-byte block C5:FC97 + A * 16.
+C0:CD53 ObjFollowRoute ; Walker route follower: steps the 4-byte records at [$94] (from the list pointer of D504): direction word | count; at the end clears the flags.
+C0:F64D DmaSetupF64D ; see port/game_c0b.inc
+C0:F314 DmaSetupF314 ; see port/game_c0b.inc
+C0:F2F5 DmaSetupF2F5 ; see port/game_c0b.inc
+C0:F815 DmaSetupF815 ; see port/game_c0b.inc
+C0:F601 SetupMaps76 ; , F1E0, E303, F3E4: plain call sequences of stage setup.
+C0:F1E0 SetupCellBitmaps ; see port/game_c0b.inc
+C0:E303 BlastClearAll ; see port/game_c0b.inc
+C0:F3E4 StageSetupAll ; see port/game_c0b.inc
+C0:E3D3 BlastClearCellA ; Clears BlastMap at the cell in [$82]+$A.
+C0:F5D3 ScrollDefaults ; Scroll defaults: $7E5EFD/$5F03, and the battle origin.
+C0:F8B3 DmaSetupF8B3 ; Clears VRAM $5800.., then selects the layer pointer (stage / battle) and DMAs. [not in the hook table: not yet exact]
+C0:F50D BattleCellRestoreRandom ; Battle mode: for each cell of the field with tile type 2, with probability 1/2 restore it (CellRestore) until the count at C5:EA4D[stage] is used up. [not in the hook table: not yet exact]
+C0:F428 BuildRespawnList ; On stages with a respawn table, lists every empty (tile $C2, no item) cell of the 32x32 map into $7F0300 (cell) / $7F0700 (graphics index). [not in the hook table: not yet exact]
+C0:FDEF NmiBattleUploads ; NMI body of the battle screen (like NmiStageUploads). [not in the hook table: not yet exact]
+C0:D4BB ObjRandomNeighbour ; Random neighbour cell ($C1CE34 table) of the object: carry clear when not solid; when solid clears direction/flag bits and ends the list at [$97]. [not in the hook table: not yet exact]
+C0:D441 ObjMakeWanderList ; Every 4th frame: fills the object's list at [$97] with up to one random direction/time pair (ends at a random solid neighbour). [not in the hook table: not yet exact]
+C0:ACD4 ObjSpawnByWish ; Stage 1 only: from the wish bits ($7E5BFC) picks a direction (2/4/8/$10), checks the cell (AC4B / AC8D) and spawns a template object ($C2:016D) moving [not in the hook table: not yet exact]
+C0:AFAF ObjDropBlock ; The object stops and, when it carries a block (+$FF), throws it one cell in its direction: finds the target (B1F8 / B155), starts the block object and [not in the hook table: not yet exact]
+C0:B951 SnapXHook ; (see SnapX / SnapY above) as routines. [not in the hook table: not yet exact]
+C0:B968 SnapYHook ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:DE13 BlockReplaceQueue ; Battle: takes the next queued graphics word of $7E3C48 for the block at +0: carry set when the block was replaced (tile $44, object freed). [not in the hook table: not yet exact]
+C0:E8F8 Stage5CellCheck ; Stage 5: the cell at [$70]+2 holding item $0E runs E919. [not in the hook table: not yet exact]
+C0:EF44 SpecialCellAdd ; A = tile type: registers a special cell ($4A from [$6D], $4C) in the list at $7F0000 (16 bytes per entry, $20 entries) unless already listed. [not in the hook table: not yet exact]
+C0:A6FD ObjTimerUpkeep ; Object upkeep: timer-up objects ($7E5C56 clear) with +$7E high byte 4 reset to the start position; else with +$60 bit 15 run the C1 hooks; continues a [not in the hook table: not yet exact]
+C0:CE91 ObjChaseTarget ; Chasing walker: with a target ($D4 bit 15) in $88, compares the x then the y distance with $5A; within range queues a move toward it in the list [$97] [not in the hook table: not yet exact]
+C0:CDF1 ObjAheadTurn ; Looks at the cell ahead (+$DA): tile 1 / $43 / in a blast makes the walker turn away (NearCellCentre); carry clear when the cell is free. [not in the hook table: not yet exact]
+C0:CA26 PickVertical ; Vertical candidates ($7E5DC0..C6): $52 = 4/8 (the direction), $54 = its length. [not in the hook table: not yet exact]
+C0:CA75 PickHorizontal ; Horizontal candidates ($7E5DB8..BE): $58 = 1/2, $56 = its length. [not in the hook table: not yet exact]
+C0:CAC4 EscapeMoveCAC4 ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:CB06 EscapeMoveCB06 ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:CB48 EscapeMoveCB48 ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:CB8A EscapeMoveCB8A ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:E651 ObjPtr70 ; $70 = pointer 7E:(0x80|+7).. : low 0, high [+6]|$80, bank $7E. [not in the hook table: not yet exact]
+C0:E432 ObjCountByte ; Countdown byte +$F8 of the object at [$70] and the result byte +$F1. [not in the hook table: not yet exact]
+C0:E42E ObjPtr70Count ; E651 then E432. [not in the hook table: not yet exact]
+C0:D843 ArenaShrinkGate ; Battle: when the timer shows 0:3x with 5E06/5E08 == 3, sets flag $7E5D0E bit 0; with it set runs the arena shrink (D5BB) until bit 1. [not in the hook table: not yet exact]
+C0:D5BB ArenaShrinkStep ; Arena shrink step (every 3rd call): takes the next cell of the script C5:E1C9 / the cell list C5:E25A, turns it into a solid block ($C1) and plays a s [not in the hook table: not yet exact]
+C0:F05B CellMapsAll ; Merges the 8 pairs of cell bit maps (CellMapsA/B) at $4C = $2000 + n*$400, $4A = $4C + $200. [not in the hook table: not yet exact]
+C0:CE32 ObjWalkerUpkeep ; Per-object upkeep of the walkers (unless +$BE bit 15): tile update, remember the cell in +$DE, then D112, D0E7, CE59, D441. [not in the hook table: not yet exact]
+C0:E076 BlastTableStep ; With the bomb list empty ($7E2960 bit 15), walks the table C5:D46A: clears BlastMap at the next listed cell, or restarts at its end. [not in the hook table: not yet exact]
+C0:F4A1 RecordBattleCells ; Battle mode: records cell and graphics index of the 11x13 map window (start x $20, y $30) into $7F0B10 / $7F0D10. [not in the hook table: not yet exact]
+C0:F23B DecodeStageRows ; Decodes the 5 cell-run rows of the stage ([$7F] from C5:F86B, battle C5:F793 by stage) into the scratch buffer; BlastCellType steps by $2000. [not in the hook table: not yet exact]
+C0:F36F LoadStageHeader ; Loads the stage's 3-byte pointer ($7F, C5:DF41 / battle C5:F9E5) and copies the first 3 bytes it points to into $76..$78. [not in the hook table: not yet exact]
+C0:DDF7 CellRestore_c0b ; CellRestore Cell $42: tile back from CellItems, BlastMap cleared; cell $44: graphics back from TileGfxMap2. [not in the hook table: not yet exact]
+C0:DD76 BlockGone ; Block gone: cell +2 -> $42, +0 -> $44; battle mode asks DE13, else C1:2200. [not in the hook table: not yet exact]
+C0:DD9B FindThrownObj ; Finds the object of list $7E2620 whose +$38 is cell $42 and has +4 bit 14: turns it into the thrown state and puts it at the cell centre. [not in the hook table: not yet exact]
+C0:D008 PickTarget1 ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:CF7C PickTarget2 ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:CFC2 PickTarget3 ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:D04E PickTarget4 ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:D0E7 ObjSenseA ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:D112 ObjSenseB ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:CE59 ObjSenseC ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:D13D RayD13D ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:D17B RayD17B ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:D1B9 RayD1B9 ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:D1FC RayD1FC ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:D344 RayD344 ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:D382 RayD382 ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:D3C0 RayD3C0 ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:D403 RayD403 ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:D23A RayPickD23A ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:D2BC RayPickD2BC ; see port/game_c0b.inc [not in the hook table: not yet exact]
+C0:EFD3 BombLink ; Finds the live bomb whose cell ($7F2002) is [$6D]: marks it and ends its link list entry. [not in the hook table: not yet exact]
+C0:A834 ObjThaw ; A frozen ($0FFF) object: zeroes its velocities (or takes input), copies the cell/speed state back and clears the control flag. [not in the hook table: not yet exact]
+C0:E919 StageSwitchNote ; Stage 5: looks the cell $7E5CEC up in the table C5:E55C; plays sound $6A once and stores the object's +$C byte << 8 into $7E5CF0 (listed) / $7E5CEE. [not in the hook table: not yet exact]
+C0:F3C2 CopyHeader70 ; Copies 6 bytes from [$7F]+Y to $70..$75. [not in the hook table: not yet exact]
+C0:F7EE SetupRunPtrs ; Copies [$70]+2..5 and bank $72 into $79..$7E, then continues at F708. [not in the hook table: not yet exact]
+
+# Round 4: lifted from the ROM bytes (L_C0xxxx = routine at C0:xxxx, exact registers and flags)
+C0:AE98 L_C0AE98
+C0:CA26 L_C0CA26
+C0:CA75 L_C0CA75
+C0:CE91 L_C0CE91
+C0:CF7C L_C0CF7C
+C0:CFC2 L_C0CFC2
+C0:D008 L_C0D008
+C0:D04E L_C0D04E
+C0:D52B L_C0D52B
+C0:D6A8 L_C0D6A8
+C0:D6FC L_C0D6FC
+C0:D716 L_C0D716
+C0:D730 L_C0D730
+C0:D74A L_C0D74A
+C0:D764 L_C0D764
+C0:D77E L_C0D77E
+C0:D798 L_C0D798
+C0:D7CC L_C0D7CC
+C0:D7F3 L_C0D7F3
+C0:DD76 L_C0DD76
+C0:DE13 L_C0DE13
+C0:E2F7 L_C0E2F7
+C0:E651 L_C0E651
+C0:F05B L_C0F05B
+C0:F23B L_C0F23B
+C0:F36F L_C0F36F
+C0:F3C2 L_C0F3C2
+C0:F50D L_C0F50D
+C0:F7EE L_C0F7EE
+C0:F8B3 L_C0F8B3
+C0:FBD1 L_C0FBD1
+C0:FD7C L_C0FD7C
+
+# Round 5
+C0:FB11 StageWaitB
+C0:FC95 StageWaitA
+C0:A675 L_C0A675
+C0:A743 L_C0A743
+C0:A834 L_C0A834
+C0:AFAF L_C0AFAF
+C0:B951 L_C0B951
+C0:B968 L_C0B968
+C0:C67F L_C0C67F
+C0:C6F0 L_C0C6F0
+C0:C761 L_C0C761
+C0:C7D2 L_C0C7D2
+C0:CA11 L_C0CA11
+C0:CAC4 L_C0CAC4
+C0:CB06 L_C0CB06
+C0:CB48 L_C0CB48
+C0:CB8A L_C0CB8A
+C0:CCCC L_C0CCCC
+C0:E42E L_C0E42E
+C0:E432 L_C0E432
+C0:EE71 L_C0EE71
+C0:EFD3 L_C0EFD3
+C0:AC4B L_C0AC4B
+C0:AC8D L_C0AC8D
+C0:B155 L_C0B155
+C0:B1F8 L_C0B1F8
+C0:C09E L_C0C09E
+C0:D7B2 L_C0D7B2
+C0:DB1D L_C0DB1D
+C0:DF87 L_C0DF87
+C0:FA33 L_C0FA33
+C0:FA48 L_C0FA48
+C0:ACD4 L_C0ACD4
+C0:EF44 L_C0EF44
+C0:CBCC L_C0CBCC
+C0:CE59 L_C0CE59
+C0:D5BB L_C0D5BB
+C0:FA82 L_C0FA82
+C0:FAA1 L_C0FA82@FAA1
+C0:FAA5 L_C0FA82@FAA5
+C0:FAA9 L_C0FAA9
+C0:FAB2 L_C0FAA9@FAB2
+C0:FACA L_C0FAA9@FACA
+C0:FAD8 L_C0FAA9@FAD8
+C0:FADC L_C0FAA9@FADC
+C0:FAE0 L_C0FAA9@FAE0
+C0:FAE4 L_C0FAA9@FAE4
+C0:FAE8 L_C0FAA9@FAE8
+C0:FAEF L_C0FAA9@FAEF
+C0:FAF3 L_C0FAA9@FAF3
+C0:FAF7 L_C0FAA9@FAF7
+C0:FAFB L_C0FAA9@FAFB
+C0:FAFF L_C0FAA9@FAFF
+C0:FB03 L_C0FAA9@FB03
+C0:FB07 L_C0FAA9@FB07
+C0:FB0B L_C0FAA9@FB0B
+C0:FB0F L_C0FAA9@FB0F
+C0:FBFA L_C0FBFA
+C0:FC0B L_C0FBFA@FC0B
+C0:FC0F L_C0FBFA@FC0F
+C0:FC13 L_C0FBFA@FC13
+C0:FC1C L_C0FBFA@FC1C
+C0:FC25 L_C0FBFA@FC25
+C0:FC3D L_C0FBFA@FC3D
+C0:FC4B L_C0FBFA@FC4B
+C0:FC4F L_C0FBFA@FC4F
+C0:FC53 L_C0FBFA@FC53
+C0:FC57 L_C0FBFA@FC57
+C0:FC5B L_C0FBFA@FC5B
+C0:FC62 L_C0FBFA@FC62
+C0:FC66 L_C0FBFA@FC66
+C0:FC6A L_C0FBFA@FC6A
+C0:FC6E L_C0FBFA@FC6E
+C0:FC72 L_C0FBFA@FC72
+C0:FC76 L_C0FBFA@FC76
+C0:FC7A L_C0FBFA@FC7A
+C0:FC7E L_C0FBFA@FC7E
+C0:FC82 L_C0FBFA@FC82
+C0:FC86 L_C0FBFA@FC86
+C0:FC8A L_C0FBFA@FC8A
+
+# Round 5
+C0:AC6E L_C0AC6E
+C0:C0E8 L_C0C0E8
+C0:C139 L_C0C139
+C0:C1E3 L_C0C1E3
+C0:DBA0 L_C0DBA0
+C0:FD42 L_C0FD42
+C0:FD46 L_C0FD42@FD46
+C0:FD4A L_C0FD42@FD4A
+C0:FD57 L_C0FD42@FD57
+C0:FD6A L_C0FD42@FD6A
+
+# Round 5
+C0:A474 L_C0A474
+C0:B54E L_C0B54E
+C0:B5E2 L_C0B5E2
+C0:FBA6 L_C0FBA6
+C0:FBB3 L_C0FBA6@FBB3
+C0:FBC6 L_C0FBA6@FBC6
+C0:FA48 L_C0FA33@FA48
+C0:FA4C L_C0FA33@FA4C
+C0:FA50 L_C0FA33@FA50
+C0:FA64 L_C0FA33@FA64
+C0:FA68 L_C0FA33@FA68
+C0:FA6C L_C0FA33@FA6C
+C0:FA78 L_C0FA33@FA78
+C0:FA4C L_C0FA48@FA4C
+C0:FA50 L_C0FA48@FA50
+C0:FA64 L_C0FA48@FA64
+C0:FA68 L_C0FA48@FA68
+C0:FA6C L_C0FA48@FA6C
+C0:FA78 L_C0FA48@FA78

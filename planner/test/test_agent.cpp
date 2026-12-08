@@ -2734,3 +2734,36 @@ TEST("agent: no plan without gate hits: plans with them") {
   a.decide(w, liveOf(w), o);
   CHECK(a.takeLog().find("no plan") == std::string::npos);
 }
+
+// Walled in by push blocks, one at each side of P1's cell (5-4, fire 10, glove,
+// 4 hearts, whole game: a push move's cover cell; no bomb spot escapes its own
+// blast, "no plan" for 20000 frames, the timer): a bomb on P1's own cell
+// pushes them off; the hit is allowed (the sim must not call it a death) while
+// a heart is left.
+TEST("agent: walled in by push blocks: a bomb on P1's own cell, the hit allowed") {
+  World w = mk({"#########",
+                "#..X.X..#",
+                "#########"}, 4, 1);
+  w.p.hearts = 3;
+  w.p.bombs = 1;
+  FakeOracle o;
+  o.answer = [&](const SimReq&, SimOut& r) { r.dead = -1, r.px = 72, r.py = 24, r.mapChanged = true; };
+  Agent a = agentFor("exit");
+  a.decide(w, liveOf(w), o);
+  std::string lg = a.takeLog();
+  CHECK(lg.find("do break out: bomb at (4,1)") != std::string::npos);
+  CHECK(!o.seen.empty() && o.seen[0].allowHit && !o.seen[0].pre.empty() && (o.seen[0].pre[0] & kPadA));
+  // A last heart, or a way out (no block to push, a free cell to stand on): no.
+  World v = w;
+  v.p.hearts = 1;
+  Agent b = agentFor("exit");
+  b.decide(v, liveOf(v), o);
+  CHECK(b.takeLog().find("break out") == std::string::npos);
+  World u = mk({"#########",
+                "#.......#",
+                "#########"}, 4, 1);
+  u.p.hearts = 3, u.p.bombs = 1;
+  Agent c = agentFor("exit");
+  c.decide(u, liveOf(u), o);
+  CHECK(c.takeLog().find("break out") == std::string::npos);
+}

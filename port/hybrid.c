@@ -31,8 +31,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include "hook.h"
+#include "native.h"
+#include "ppu.h"
 
 #define WRAM 0x20000
+#include "dead_scratch.h"
 
 static Snes rec, ma, mb;
 static uint8_t ref[WRAM], ignore[WRAM];
@@ -111,6 +114,7 @@ static int compare(long frame)
     for (uint32_t i = 0; i < WRAM; i++) {
         if (i >= 0x100 && i <= a->sp) continue;
         if (ma.wram[i] == mb.wram[i]) continue;
+        if (dead_scratch(i)) continue;
         nbytes++;
         if (nr && i - hi[nr - 1] < 16) hi[nr - 1] = i;
         else if (nr < 16) { lo[nr] = hi[nr] = i; nr++; }
@@ -128,6 +132,27 @@ static int compare(long frame)
     }
     for (int r = 0; r < 0x40; r++)
         if (ma.ppu[r] != mb.ppu[r]) { printf("  PPU $21%02X: A %02X  B %02X\n", r, ma.ppu[r], mb.ppu[r]); bad = 1; }
+    if (ma.ppu_state && mb.ppu_state) {
+        const Ppu *pa = ma.ppu_state, *pb = mb.ppu_state;
+        for (int i = 0; i < 0x8000; i++)
+            if (pa->vram[i] != pb->vram[i]) {
+                printf("  VRAM word $%04X: A %04X  B %04X\n", i, pa->vram[i], pb->vram[i]);
+                bad = 1;
+                break;
+            }
+        for (int i = 0; i < 256; i++)
+            if (pa->cgram[i] != pb->cgram[i]) {
+                printf("  CGRAM %02X: A %04X  B %04X\n", i, pa->cgram[i], pb->cgram[i]);
+                bad = 1;
+                break;
+            }
+        for (int i = 0; i < 544; i++)
+            if (pa->oam[i] != pb->oam[i]) {
+                printf("  OAM byte %03X: A %02X  B %02X\n", i, pa->oam[i], pb->oam[i]);
+                bad = 1;
+                break;
+            }
+    }
     if (memcmp(ma.dma, mb.dma, sizeof ma.dma)) { printf("  DMA registers differ\n"); bad = 1; }
     if (ma.wram_addr != mb.wram_addr) { printf("  $2181 address differs\n"); bad = 1; }
     if (bad) printf("frame %ld: A and B differ (last hook run in B: %s)\n", frame,
@@ -170,21 +195,42 @@ static long compare_ref(long frame, int verbose)
 int main(int argc, char **argv)
 {
     if (argc < 3) {
-        fprintf(stderr, "usage: hybrid <rom> <input> [-n N] [-L] [-N] [-c] [-W FILE] "
-                "[-R TRACE] [-i LO-HI]... [-o NAME]... [-x NAME]... [-D N:FILE]...\n");
+        fprintf(stderr, "usage: hybrid <rom> <input> [-n N] [-L] [-N] [-c] [-T] [-V] [-X|-Xabort] [-W FILE] "
+                "[-R TRACE] [-i LO-HI]... [-o NAME]... [-x NAME]... [-D N:FILE]...\n"
+                "       [--fuzz NAME[,NAME]|ALL [--seeds N] [--calls M] [--fuzz-light] [--fuzz-start F] [--fuzz-every K] [--set ADDR=VAL[:w]]... [--fuzz-only S:C]]\n");
         return 2;
     }
     long frames = -1;
-    int logic_input = 0, hooks = 1;
-    uint8_t enable[64];
+    int logic_input = 0, hooks = 1, strict = 0, native = 0, video = 0;
+    uint8_t *enable = malloc((size_t)g_nhooks);   /* (one flag per hook: the table grows with every routine) */
     int only = 0;
     const char *wpath = NULL, *rpath = NULL, *ppath = NULL;
-    memset(enable, 1, sizeof enable);
+    memset(enable, 1, (size_t)g_nhooks);
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "-n") && i + 1 < argc) frames = atol(argv[++i]);
         else if (!strcmp(argv[i], "-L")) logic_input = 1;
         else if (!strcmp(argv[i], "-N")) hooks = 0;
         else if (!strcmp(argv[i], "-c")) g_hook_check = 1;
+        else if (!strcmp(argv[i], "--fuzz") && i + 1 < argc) {
+            g_fuzz.names = argv[++i]; g_hook_check = 1;
+            if (!g_fuzz.seeds) g_fuzz.seeds = 3;
+            if (!g_fuzz.calls) g_fuzz.calls = 100;
+        }
+        else if (!strcmp(argv[i], "--seeds") && i + 1 < argc) g_fuzz.seeds = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--calls") && i + 1 < argc) g_fuzz.calls = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--fuzz-light")) g_fuzz.light = 1;
+        else if (!strcmp(argv[i], "--fuzz-start") && i + 1 < argc) g_fuzz.start = atol(argv[++i]);
+        else if (!strcmp(argv[i], "--fuzz-every") && i + 1 < argc) g_fuzz.every = atol(argv[++i]);
+        else if (!strcmp(argv[i], "--fuzz-only") && i + 1 < argc) {
+            if (sscanf(argv[++i], "%d:%d", &g_fuzz.only_seed, &g_fuzz.only_call) != 2) { fprintf(stderr, "--fuzz-only S:C\n"); return 2; }
+        }
+        else if (!strcmp(argv[i], "--set") && i + 1 < argc) {
+            if (hook_fuzz_set(argv[++i])) { fprintf(stderr, "--set ADDR=VAL[:w]\n"); return 2; }
+        }
+        else if (!strcmp(argv[i], "-T")) native = 1;
+        else if (!strcmp(argv[i], "-V")) video = 1;
+        else if (!strcmp(argv[i], "-X")) strict = 1;
+        else if (!strcmp(argv[i], "-Xabort")) strict = 2;
         else if (!strcmp(argv[i], "-P") && i + 1 < argc) ppath = argv[++i];
         else if (!strcmp(argv[i], "-W") && i + 1 < argc) wpath = argv[++i];
         else if (!strcmp(argv[i], "-w") && i + 1 < argc) watch = strtol(argv[++i], NULL, 16) & 0x1FFFF;
@@ -204,7 +250,7 @@ int main(int argc, char **argv)
             int k = hook_find(argv[i + 1]);
             if (k < 0) { fprintf(stderr, "no hook %s\n", argv[i + 1]); return 2; }
             if (argv[i][1] == 'o') {
-                if (!only) memset(enable, 0, sizeof enable);
+                if (!only) memset(enable, 0, (size_t)g_nhooks);
                 only = 1;
                 enable[k] = 1;
             } else enable[k] = 0;
@@ -253,8 +299,17 @@ int main(int argc, char **argv)
         if (pads) { m[k]->pads = pads; m[k]->npads = len; m[k]->pad_markers = markers; }
         else { m[k]->input = script; m[k]->input_len = vlen; }
     }
+    if (video) {
+        if (g_hook_check) { fprintf(stderr, "-V and -c do not combine (the shadow copies share the PPU)\n"); return 2; }
+        for (int k = 0; k < 2; k++) {
+            m[k]->ppu_state = calloc(1, sizeof(Ppu));
+            m[k]->ppu_state->nodraw = 1;
+        }
+    }
+    g_native = native;
     if (hooks) hook_install(&mb, enable);
-    if (ppath) mb.prof = calloc(1 << 24, 4);
+    if (strict) hook_strict(&mb, strict == 2);
+    if (ppath) mb.prof = calloc(1 << 24, 4), mb.prof_entry = calloc(1 << 24, 4);
     if (watch >= 0) { real_write = ma.cpu.write; ma.cpu.write = watch_write; }
 
     long n;
@@ -262,7 +317,9 @@ int main(int argc, char **argv)
     for (n = 0; n < frames && !(pads && ma.pad_pos >= len); n++) {
         g_last_hook = -1;
         cur_frame = n;
-        if (run_frame(&ma) || run_frame(&mb)) {
+        g_fuzz_frame = n;
+        if (hook_fuzz_finished()) break;
+        if (run_frame(&ma) || (native ? native_run_frame(&mb) : run_frame(&mb))) {
             printf("frame %ld: no wait-loop exit (A at %02X:%04X, B at %02X:%04X)\n", n,
                    ma.cpu.pb, ma.cpu.pc, mb.cpu.pb, mb.cpu.pc);
             printf("  A: nmitimen %02X raised %d x %04X  B: nmitimen %02X raised %d\n",
@@ -291,8 +348,15 @@ int main(int argc, char **argv)
         fclose(rf);
     }
     for (int k = 0; k < ndumps; k++) if (dump_at[k] < 0) dump_wram(dump_path[k]);
-    if (!bad) printf("OK: %ld logic frames match\n", n);
+    if (g_fuzz.names && !bad)
+        printf("FUZZ: %ld forced calls of %s matched the interpreter (seeds %d, %d calls each)\n",
+               g_fuzz_done_calls, g_fuzz.names, g_fuzz.seeds, g_fuzz.calls);
+    else if (!bad) printf("OK: %ld logic frames match\n", n);
     if (pads) printf("pad log: %u of %u entries used, %u did not fit\n", ma.pad_pos, len, ma.pad_desync);
+    if (strict) hook_strict_report();
+    if (g_calllong_crossed)
+        printf("CallLong crossed a frame boundary %ld times (first: call to %06X): make those CO_CALLs\n",
+               g_calllong_crossed, g_calllong_crossed_at);
     if (hooks) {
         printf("hook calls (fallbacks):\n");
         for (int i = 0; i < g_nhooks; i++)
@@ -302,6 +366,9 @@ int main(int argc, char **argv)
     if (ppath) {
         FILE *f = fopen(ppath, "w");
         for (uint32_t pc = 0; f && pc < 1 << 24; pc++) if (mb.prof[pc]) fprintf(f, "%06X %u\n", pc, mb.prof[pc]);
+        /* entry points reached by interpreted calls/jumps (and not run as a hook) */
+        for (uint32_t pc = 0; f && pc < 1 << 24; pc++)
+            if (mb.prof_entry[pc] && mb.prof[pc]) fprintf(f, "E %06X %u\n", pc, mb.prof_entry[pc]);
         if (f) fclose(f);
     }
     snes_free(&ma);

@@ -1,0 +1,34 @@
+CC:03E1 JumpThroughPtr ; jml [$6A]
+CC:7E88 FixAddX ; $7F0010,x (24-bit fixed point) += signed $40
+CC:7ED3 FixAddY ; $7F0013,x += signed $40
+CC:7E75 FixAddXFlip ; negates $40 when bit 7 of $7F001F,x set, then FixAddX
+CC:72C0 AnimStart ; starts an animation record at $7F0000,x from the script at [$6A]
+CC:72EA AnimDrawPieces ; draws the pieces of an animation record to the OAM buffer at $7F4000
+CC:223A CursorStepUnique ; steps [$6D] until fewer than 2 of $1CB7..$1CBD equal it
+C3:A4B5 SoundQueuePush ; push $40..$43 on the sound command ring ($0900, index $3E)
+C3:A436 SoundQueuePump ; sends the next queued sound command to the APU ports
+CC:814E SoundCmdRaw ; queue sound command A
+CC:815D SoundCmd ; queue sound command A + $40
+CC:816F SoundCmdVol ; queue (0,$18,$7E,0)
+CC:8182 SoundCmdFade ; queue (0,$12,0,0)
+CC:8193 Sound12 ; SoundCmd(#$12)
+CC:819C Sound11 ; SoundCmd(#$11) (menu move sound)
+CC:81A5 Sound2F ; SoundCmd(#$2F)
+CC:81AE Sound13 ; SoundCmd(#$13)
+CC:81B7 Sound30 ; SoundCmd(#$30)
+CC:81C0 Sound1B ; SoundCmd(#$1B)
+CC:81C9 Sound1C ; SoundCmd(#$1C)
+CC:81D2 Sound1D ; SoundCmd(#$1D)
+CC:81DB Sound0C ; SoundCmd(#$0C)
+CC:E4BE ObjSpriteDraw ; draws the current frame of an animated sprite object (DP,x) into free OAM slots, steps its frame
+CC:7235 ScreenOff ; $2100 = $30 = $80
+CC:7241 ScreenApplyFade ; $2100 = $30 = $7F4003
+CC:78F0 FindRecord ; finds the record at $7F0040+ whose first word equals $6A
+CC:791F ClearRecords ; clears $7F0000-$7F0FFF and sets the two list terminators
+CC:7A9E BlockToVram ; copies 16x16 tiles ([$6A] indices, table [$6D]) to VRAM from word $44
+CC:E655 BossObjInsert ; inserts a boss object into the list at $1000 ordered by byte 3
+CC:7810 RecInsert ; inserts an animation record into the list at $7F0040 ordered by byte 3
+CC:780A RecInsertDefault ; $40 = $80, then RecInsert
+CC:15F5 MenuCursorStep ; vertical menu cursor stepping with auto repeat
+CC:1B5A PasswordCursorStep ; password screen cursor stepping with auto repeat
+CC:0F9F DrawCreditsBlock ; 5x8 tiles to VRAM $4134 from CB:E7E2

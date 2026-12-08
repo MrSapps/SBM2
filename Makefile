@@ -1,7 +1,7 @@
 ASAR := tools/asar
 ROM  := build/sbm2.sfc
 
-.PHONY: all compare disasm coverage clean verify trace verify-hybrid bot-test planner-test ppu-test spc-test spc-check overlay-test
+.PHONY: fuzz all compare disasm coverage clean verify trace verify-hybrid bot-test planner-test ppu-test spc-test spc-check overlay-test
 all: compare
 
 $(ROM): $(wildcard src/*.asm)
@@ -9,6 +9,10 @@ $(ROM): $(wildcard src/*.asm)
 	head -c 1048576 /dev/zero > $@.tmp
 	$(ASAR) --no-title-check src/main.asm $@.tmp
 	mv $@.tmp $@
+
+# Fuzz every module adapter against the interpreter (tools/fuzz_modules.sh; docs/restructure-plan.md).
+fuzz: build/port/hybrid
+	tools/fuzz_modules.sh
 
 compare: $(ROM)
 	@cmp $(ROM) baserom.sfc && echo "OK: $(ROM) matches baserom.sfc"
@@ -28,7 +32,7 @@ coverage:
 
 # C port runtime: 65816 interpreter + bus, checked against a Mesen WRAM trace.
 CC      ?= cc
-CFLAGS  ?= -O2 -Wall -Wextra -std=c99
+CFLAGS  ?= -O2 -Wall -Wextra -Wno-missing-field-initializers -std=c99
 PORT_INPUT  ?= port/input.txt
 PORT_TRACE  ?= build/trace/ref.bin
 PORT_FRAMES ?= 6000
@@ -46,18 +50,55 @@ verify: build/port/verify $(PORT_TRACE)
 	build/port/verify baserom.sfc $(PORT_INPUT) $(PORT_TRACE) $(VERIFY_FLAGS)
 
 # Hybrid port: interpreter vs interpreter + native routines, frame-step mode.
-HYBRID_SRC := port/hybrid.c port/hook.c port/game.c port/snes.c port/cpu.c port/ppu.c
-build/port/hybrid: $(HYBRID_SRC) port/hook.h port/snes.h port/cpu.h port/ppu.h
+HYBRID_SRC := port/hybrid.c port/native.c port/hook.c port/game.c port/snes.c port/cpu.c port/ppu.c
+# The mechanically generated hooks: translations of ROM code, made at build time from the ROM
+# (baserom.sfc in this directory or a parent, or $SBM2_ROM) and never committed (.gitignore).
+# Each generator skips the addresses hooked in the hand-written port files, so those are its
+# inputs; the generated files themselves are not (no cycle). A stamp per generator: when an
+# input changes the generator reruns (it rewrites its file only if the output changed, so
+# game.c is recompiled only then); the file's own rule only remakes a missing file.
+GAME_GEN := port/game_c0a_gen.inc port/game_c1a_gen.inc
+GEN_ROM := $(or $(SBM2_ROM),$(shell d="$$PWD"; while [ "$$d" != / ]; do [ -f "$$d/baserom.sfc" ] && { echo "$$d/baserom.sfc"; break; }; d=$$(dirname "$$d"); done))
+GEN_PORT := $(filter-out $(GAME_GEN),$(wildcard port/*.c port/*.inc))
+GEN_PY := tools/sbm2/opcodes.py tools/sbm2/trace.py
+build/gen/c1a.stamp: tools/sbm2/gen_c1a.py tools/sbm2/gen_c1a_lists.txt docs/port-round4/c1cc.txt $(GEN_PY) $(GEN_PORT) $(GEN_ROM)
+	@mkdir -p build/gen
+	SBM2_ROM=$(GEN_ROM) python3 -I tools/sbm2/gen_c1a.py
+	@touch $@
+build/gen/c0a.stamp: tools/sbm2/hookgen.py tools/sbm2/hookgen_c0a_entries.txt tools/sbm2/symbols.txt $(GEN_PY) $(GEN_PORT) $(GEN_ROM)
+	@mkdir -p build/gen
+	SBM2_ROM=$(GEN_ROM) python3 -I tools/sbm2/hookgen.py --c0a
+	@touch $@
+port/game_c1a_gen.inc: build/gen/c1a.stamp
+	@test -f $@ || SBM2_ROM=$(GEN_ROM) python3 -I tools/sbm2/gen_c1a.py
+port/game_c0a_gen.inc: build/gen/c0a.stamp
+	@test -f $@ || SBM2_ROM=$(GEN_ROM) python3 -I tools/sbm2/hookgen.py --c0a
+GAME_INC := $(filter-out $(GAME_GEN),$(wildcard port/game_*.inc)) $(GAME_GEN)
+# The structured game modules (port/game/*.cpp, docs/restructure-plan.md): compiled once, linked
+# into every target that has the game (hybrid, play, sbm2, agentrun). No exceptions / RTTI, so
+# no libstdc++ is needed.
+GAME_CXX_SRC := $(wildcard port/game/*.cpp)
+GAME_CXX_OBJ := $(patsubst port/%.cpp,build/port/%.o,$(GAME_CXX_SRC))
+GAME_HPP := $(wildcard port/game/*.hpp) port/wram.hpp port/wram_names.hpp
+build/port/game/%.o: port/game/%.cpp $(GAME_HPP) port/hook.h port/snes.h port/cpu.h
+	@mkdir -p build/port/game
+	$(CXX) -O2 -g -std=c++17 -Wall -Wextra -fno-exceptions -fno-rtti -Iport -Iport/game -c -o $@ $<
+build/port/hybrid: $(HYBRID_SRC) $(GAME_CXX_OBJ) $(GAME_INC) port/hook.h port/native.h port/snes.h port/cpu.h port/ppu.h
 	@mkdir -p build/port
-	$(CC) $(CFLAGS) -o $@ $(HYBRID_SRC)
+	$(CC) $(CFLAGS) -o $@ $(HYBRID_SRC) $(GAME_CXX_OBJ)
+
+# Asset extractor: graphics to PNG, music to .spc/WAV, samples/effects to WAV.
+build/port/extract: port/extract.c port/snes.c port/cpu.c port/ppu.c port/spc.c port/spc_dsp.c port/snes.h port/ppu.h port/spc.h build/port/gauss.h
+	@mkdir -p build/port
+	$(CC) $(CFLAGS) -Ibuild/port -o $@ port/extract.c port/snes.c port/cpu.c port/ppu.c port/spc.c port/spc_dsp.c -lz -lm
 
 # Front-end: the hybrid with the PPU drawing (SDL2 window if available).
 PLAY_SRC := port/play.c port/overlay.c port/ppu.c port/hook.c port/game.c port/snes.c port/cpu.c port/spc.c port/spc_dsp.c
 SDL_CFLAGS := $(shell pkg-config --cflags sdl2 2>/dev/null)
 SDL_LIBS := $(shell pkg-config --libs sdl2 2>/dev/null)
-build/port/play: $(PLAY_SRC) port/hook.h port/snes.h port/cpu.h port/ppu.h port/overlay.h port/spc.h build/port/ovfont.h build/port/gauss.h
+build/port/play: $(PLAY_SRC) $(GAME_CXX_OBJ) $(GAME_INC) port/hook.h port/snes.h port/cpu.h port/ppu.h port/overlay.h port/spc.h build/port/ovfont.h build/port/gauss.h
 	@mkdir -p build/port
-	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -Ibuild/port $(if $(SDL_LIBS),-DHAVE_SDL $(SDL_CFLAGS)) -o $@ $(PLAY_SRC) $(SDL_LIBS) -lm
+	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -Ibuild/port $(if $(SDL_LIBS),-DHAVE_SDL $(SDL_CFLAGS)) -o $@ $(PLAY_SRC) $(GAME_CXX_OBJ) $(SDL_LIBS) -lm
 
 # The overlays' font (DejaVu Sans Mono, rasterised; needs Pillow).
 build/port/ovfont.h: port/mkfont.py
@@ -121,11 +162,14 @@ build/port/botrun: $(BOTRUN_SRC) port/snes.c port/cpu.c port/ppu.c port/snes.h p
 AGENT_CXX := $(filter-out planner/test/%,$(wildcard planner/*.cpp))
 AGENT_OBJ := build/port/agentobj
 # The oracle cache's key (SBM2_AGCACHE): whatever decides a run's outcome.
-AGENT_CORE_ID = $(shell cat port/snes.c port/cpu.c port/ppu.c port/*.h port/core_unity.c port/botrun.c planner/agent_api.h | md5sum | cut -c1-16)
-build/port/agentrun: $(BOTRUN_SRC) port/snes.c port/cpu.c port/ppu.c port/*.h planner/*.cpp planner/*.hpp planner/agent_api.h
+AGENT_CORE_ID = $(shell cat port/snes.c port/cpu.c port/ppu.c port/*.h port/*.inc port/game/*.cpp port/game/*.hpp port/hook.c port/game.c port/core_unity.c port/botrun.c planner/agent_api.h | md5sum | cut -c1-16)
+build/port/agentrun: $(BOTRUN_SRC) port/hook.c port/game.c port/snes.c port/cpu.c port/ppu.c port/*.h $(GAME_INC) $(GAME_CXX_OBJ) planner/*.cpp planner/*.hpp planner/agent_api.h
 	@mkdir -p $(AGENT_OBJ)
 	$(CC) -O2 -std=gnu99 -DLUA_USE_LINUX -DSBM2_AGENT -DSBM2_CORE_ID=\"$(AGENT_CORE_ID)\" -I$(LUA_SRC) -Iport -Iplanner -c port/botrun.c -o $(AGENT_OBJ)/botrun.o
 	$(CC) -O2 -std=gnu99 -Iport -c port/core_unity.c -o $(AGENT_OBJ)/core.o
+	$(CC) -O2 -g -std=gnu99 -Iport -c port/hook.c -o $(AGENT_OBJ)/hook.o
+	$(CC) -O2 -g -std=gnu99 -Iport -c port/game.c -o $(AGENT_OBJ)/game.o
+	@for f in $(GAME_CXX_OBJ); do cp $$f $(AGENT_OBJ)/game_$$(basename $$f) || exit 1; done
 	@for f in $(LUA_CORE); do [ $(AGENT_OBJ)/lua_$$f.o -nt $(LUA_SRC)/$$f.c ] || \
 	  $(CC) -O2 -std=gnu99 -DLUA_USE_LINUX -I$(LUA_SRC) -c $(LUA_SRC)/$$f.c -o $(AGENT_OBJ)/lua_$$f.o || exit 1; done
 	$(CXX) -O2 -g -std=c++17 -Wall -Wextra -Iplanner -o $@ $(AGENT_OBJ)/*.o $(AGENT_CXX) -lm -ldl -lpthread
@@ -157,3 +201,17 @@ build/planner/plan: $(PLANNER_SRC) planner/*.hpp planner/tools/plan_main.cpp
 bot-test: build/tools/lua
 	build/tools/lua bot/test/test_planner.lua
 	build/tools/lua bot/test/test_models.lua
+
+# Standalone playable game: the native driver (port/native.c) with the SDL2 front-end
+# (port/sdl_main.cpp): window, sound, keyboard / game controller. Needs the SDL2 development
+# files (sdl2-config); the ROM is read at run time.
+CXX      ?= c++
+SBM2_C   := port/native.c port/hook.c port/game.c port/snes.c port/cpu.c port/ppu.c port/spc.c port/spc_dsp.c
+SBM2_OBJ := $(patsubst port/%.c,build/port/sbm2.o/%.o,$(SBM2_C))
+SDL2_CONFIG ?= sdl2-config
+build/port/sbm2.o/%.o: port/%.c $(GAME_INC) port/hook.h port/native.h port/snes.h port/cpu.h port/ppu.h port/spc.h build/port/gauss.h
+	@mkdir -p build/port/sbm2.o
+	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -Ibuild/port -c -o $@ $<
+build/port/sbm2: port/sdl_main.cpp $(SBM2_OBJ) $(GAME_CXX_OBJ) port/hook.h port/native.h port/snes.h port/cpu.h port/ppu.h port/spc.h
+	@command -v $(SDL2_CONFIG) >/dev/null || { echo "sbm2 needs the SDL2 development files ($(SDL2_CONFIG) not found)"; exit 1; }
+	$(CXX) -O2 -Wall -Wextra -std=c++17 $$($(SDL2_CONFIG) --cflags) -Iport -o $@ port/sdl_main.cpp $(SBM2_OBJ) $(GAME_CXX_OBJ) $$($(SDL2_CONFIG) --libs) -lm

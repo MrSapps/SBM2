@@ -1,0 +1,61 @@
+// Thrown bombs (docs/restructure-plan.md): the bomb that flies through the air when a player
+// throws it, when a hurt player dies and drops it, and when a belt carries it away.
+//
+// A thrown bomb is an object of the 28 effect slots ($7E8400 on) that starts from the record at
+// C2:0151, holds the bomb it stands for in +$40 and follows a path from a ROM table. Replaces
+// the asm routines C0:2CAF (the throw), C0:A743 (a dying player's bomb), C0:DF87 (a bomb on a
+// belt) and the landing searches C0:2DCF-2ECD and C1:2015-210B.
+#pragma once
+#include <cstdint>
+#include <optional>
+
+#include "bombs.hpp"
+#include "objects.hpp"
+
+namespace thrown {
+
+// The directions a bomb flies in (the same codes as the thrower's facing, +$5E).
+enum Direction : uint16_t { Right = 2, Left = 4, Down = 8, Up = 0x10 };
+
+class Thrown : public Object {
+public:
+    // Field offsets (on top of Object's); the thrower has the same facing and bomb kind.
+    static constexpr uint16_t Mode = 0x02;
+    static constexpr uint16_t Owner = 0x06;
+    static constexpr uint16_t Timer = 0x08;
+    static constexpr uint16_t DebrisCode = 0x4A;  // (debris only)
+    static constexpr uint16_t Bomb = 0x40;        // the bomb it stands for
+    static constexpr uint16_t BombKind = 0x42;    // byte: the bomb's animation set
+    static constexpr uint16_t Path = 0x43;        // 24-bit pointer to the flight path (ROM)
+    static constexpr uint16_t Distance = 0x48;    // cells the throw covers
+    static constexpr uint16_t Facing = 0x5E;      // a Direction
+    static constexpr uint16_t Sprite = 0x6A;
+
+    explicit Thrown(Object o) : Object(o) {}
+
+    // C0:2CAF (second half)  `thrower` throws its bomb: it starts at the thrower's position and
+    // flies the way the thrower faces, as far as the first player (battle) or object (stage) in
+    // the way, three cells if there is none. `tag` is the caller's object index.
+    static std::optional<Thrown> throw_from(Object thrower, uint16_t tag);
+    // C0:A743  A dying player's bomb flies off one cell, in a direction taken from the frame's
+    // random number.
+    static std::optional<Thrown> scatter_from(Object dying, uint16_t tag);
+    // C0:DF87  A bomb on a belt cell leaves its cell as a thrown bomb that slides away; the bomb
+    // itself is frozen meanwhile.
+    static std::optional<Thrown> slide_from(bombs::Bomb on_belt, uint16_t tag);
+    // C0:EE71  A dissolving block on `cell` (graphics index `gfx`) breaks up: its debris flies
+    // off in the next direction of the effect's rolling counter and the cell is restored.
+    static std::optional<Thrown> debris_of(uint16_t cell, uint16_t gfx, uint16_t tag);
+
+private:
+    void start_over(Object thrower);
+    void aim(uint16_t direction, uint16_t distance);
+    void fly(uint16_t direction, uint16_t distance);
+};
+
+}  // namespace thrown
+
+// Hook-table adapter (game.c): C0:A743 with the dying player in [$6A].
+extern "C" void Thrown_Scatter(void);
+// C0:EE71 with the cell in $7E5C0E, its graphics index in $7E5C10 and the caller's object index in $1C.
+extern "C" void Thrown_Debris(void);

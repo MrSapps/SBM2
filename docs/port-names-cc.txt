@@ -1,0 +1,89 @@
+CC:E2AF BossDmaTilemap ; when a boss exists: DMA $7F:1080 (960 bytes) to VRAM $5800
+CC:E3A1 BossScrollOffsets ; $5EFF/$5F00 = $40 - $11,x ; $5EF9/$5EFA = $42 - $14,x
+CC:E36E BossScrollOffsetsA ; $40 = $42 = $30, then BossScrollOffsets
+CC:E3D0 CopyWords16 ; 16 words from [$70] to [$73]
+CC:E32E BossTilemapFromTable ; 128 bytes at [$73] -> word table [$76] -> $7F:1080 rows
+CC:2CB8 CopyBlock64 ; 64 bytes from a table-selected source to a table-selected destination ($44 & 3)
+CC:E70A BossObjDelete ; unlinks the object at DP X from the boss object list and clears its code pointer
+CC:E998 BossSlotSetup ; sets up slot (A & 15) of the fade table at $7F:1000
+CC:7C1A LoadPalettes16 ; 16 pointer records at [$70] -> 16 words each to $7E:2420
+CC:7D2F CopyPalette16 ; words from [$6D],y to $7E:2420,x until y = $20
+CC:3E41 VramFill16K ; VRAM fill from $42/$43, 16 KB, fixed-source DMA of $0040
+CC:E787 BossMoveY ; $13,x += signed $40 (carry into $15,x)
+CC:E74E BossMoveX ; $10,x += signed $40 (carry into $12,x)
+CC:E73D BossMoveXFacing ; negates $40 when bit 7 of $0F,x is set, then BossMoveX
+CC:A118 BossWobbleY ; boss vertical wobble from $1036 on ticks selected by $1032 & $34,x
+CC:A538 BossContactP1 ; (named) spawns the contact marker child every other frame
+CC:E64F BossSpawnChild ; (named) $40 = $80, then BossObjInsert
+CC:E90F ColorChannelStep ; one channel of a colour fade (8-bit A)
+CC:E88A ColorFadeStep ; fades one 15-bit colour at [$6A] toward [$6D]
+CC:E446 BossUnpackRle ; run-length unpack of 32 groups of 16 words from [$6D] to $00:1840
+CC:E95E BossSlotsClear ; clears the 16 slots of the $7F:1000 table, numbers +4
+CC:6C2B DrawMenuColumn4 ; 4-row cursor column to VRAM
+CC:44EE DrawMenuColumn2 ; 2-row cursor column to VRAM
+CC:6CC2 DrawMenuCursor ; cursor frame tiles to VRAM
+CC:661F DrawMenuRows3A ; 4 rows of 3 tiles (table CC:6816)
+CC:69C1 DrawMenuRows3B ; 4 rows of 3 tiles (table CC:6A82)
+CC:6105 VramNibbleUnpack ; 8 KB at [$6A] split into nibble words to VRAM
+CC:7DED WriteRegTable ; (reg, value) byte pairs from CC:7E0A to $2100+reg
+CC:EAC4 BossEngineTick ; (named) runs the boss controller and the object list
+CC:5A92 Random ; random word from the table at CC:5ACE, index at $7F4008
+CC:5A61 RandomMul ; random word times Y, high word in A
+CC:9C76 BossNoDieWhileP1Dies ; (named)
+CC:9EAA BossSpawnSpark ; spark object while HP < 5 on a frame mask
+CC:9E5F BossTouchBoxes ; two P1 touch boxes set bits 1/0 of $32,x
+CC:7BC3 BlitTiles8x8 ; 8x8 tile block from [$6A] through the table [$6D]
+CC:55F4 DmaTwoRows ; two VRAM DMAs (address, address + $100)
+CC:1ABA DrawPasswordCells ; 4 password cells to VRAM
+CC:EB31 BossEngineReset ; (named) clears $1000-$17FF, builds the empty list
+CC:EB8F BossEngineStart ; starts the boss engine when none exists
+CC:14C0 PasswordRepeat ; button repeat counter $1CCF/$1CD1, sound $0D
+C3:A647 SoundStreamByte ; next byte of the sound data stream at [$0B]
+CC:7CC2 DmaVram8K ; DMA 8 KB from [$6A] to VRAM $40
+CC:7C4B LoadVramBanks ; 8 KB banks: UnpackRuns + DmaVram8K from the pointers at [$70]
+CC:7B24 BlitTiles16x16 ; 16x16 tile block with animated palette
+CC:7A64 DrawBlockList ; list of BlockToVram records at [$70]
+CC:613A VramCopyBytes32 ; 32 rows of 32 bytes to VRAM (VMAIN 0)
+CC:43E2 DrawTwoTiles ; two tiles at VRAM $40C7 chosen by $7F0020,x
+CC:4BB8 AllNonzero4 ; $7F402A = all four words $7E5E66.. nonzero
+CC:51E6 ClampFall ; $7F002E,x += $7F002C,x clamped to [$F900, $0700)
+CC:29DF CopyTableBytes ; four bytes from a table-selected source to a table-selected destination
+CC:37B5 ScrollEveryOther ; $7F4024++ every other frame
+CC:2722 BossEndInvuln ; BossP1Invuln = 0, restores P1 hearts
+CC:28FC CopyPalette6 ; 6 words from C4:7BC5 to $7E:2446
+CC:DCA5 ObjDrawBelowP1 ; ObjSpriteDraw into the buffer at $7E:2300 for objects above P1's y
+CC:5032 DrawPiecesRepeat ; draws an animation record [$6A] times, X += $20
+CC:A573 BoxHasP1 ; (named) computed inline by BossContactP1 and CC9E5F for exact registers
+CC:4471 CursorRangeA ; value at [$70] stepped between $7F4020 and $7F401E, redraw CC:44EE
+CC:6BAE CursorRangeB ; same, redraw CC:6C2B
+CC:66E0 MenuStepA ; menu row value step (table CC:680A special case), redraw CC:661F
+CC:689B MenuStepB ; same, redraw CC:69C1
+CC:6563 MenuStepC ; menu row value step without the special case, redraw CC:661F
+CC:19E0 PasswordDigitStep ; digit 0..9 step with repeat, redraw CC:1A9C
+CC:61AA CursorStepSwitch ; value at $1CCD step, redraw CC:6CC2, switches the task to CC:6295
+C3:A385 SongPackUpload ; uploads the song pack [$70] through C3:A5CE (port loop called as is)
+CC:E49E AnimStartDP ; AnimStart for a DP record
+CC:E2F3 TilemapScriptStep ; countdown, next entry of the script at [$79], then CCE32E
+CC:E7D4 ColorFadeSlot ; fade slot at $7F1000,x: copy or 16 CCE88A steps
+CC:A247 ClearBossMap ; clears $7F:1080 (960 bytes)
+CC:79CB DrawMenuA ; set up and draw (661F)
+CC:79FE DrawMenuB ; set up and draw (69C1)
+CC:7A31 DrawMenuC ; set up and draw (661F)
+CC:7982 DrawCursorColumns3 ; DrawCursorColumn for the three cells
+CC:29C5 CopyBlocks4A ; CC29DF for $44 = 0..3
+CC:2AB3 CopyBlocks4B ; CC2B01 for $44 = 0..3
+CC:292B CopyBlocks4C ; CC2952 for $44 = 0..3
+CC:2C91 CopyBlocks4D ; CC2CB8 for $44 = 0..3
+CC:2BA8 CopyBlocks4E ; CC2BC2 for $44 = 0..3
+CC:2B01 CopyBlock32A ; 32-byte block copy (source [$79])
+CC:2BC2 CopyBlock32B ; 32-byte block copy (fixed tables)
+CC:2952 CopyTableBytesB ; CC29DF with source [$79]
+CC:7784 ClearScroll ; clears $7F4022/24/26/28
+CC:96AF AddScoreHundreds
+CC:7B8B DrawBlockList8
+CC:7AEA DrawBlockListB24
+CC:556B AnimScriptStep
+CC:5466 DrawTileStream
+CC:1AA0 SetupBossPtrs1AA0
+CC:1A9C Sound11SetupBossPtrs
+CC:7CFC LoadPalettePair

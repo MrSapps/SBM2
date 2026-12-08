@@ -862,6 +862,15 @@ void snes_step(Snes *s)
         if (s->pad_record) record_nmi(s);
     }
     if (s->hook && !s->cpu.nmi && !s->cpu.wai && !s->cpu.stp && s->hook(s)) return;
-    if (s->prof) s->prof[(uint32_t)s->cpu.pb << 16 | s->cpu.pc]++;
+    if (s->prof) {
+        uint32_t pc = (uint32_t)s->cpu.pb << 16 | s->cpu.pc;
+        s->prof[pc]++;
+        uint8_t op = snes_peek(s, pc);
+        cpu_step(&s->cpu);
+        /* entry points: where interpreted jsl/jsr/jml/rtl-less calls land */
+        if (s->prof_entry && (op == 0x22 || op == 0x20 || op == 0xFC || op == 0x5C || op == 0xDC))
+            s->prof_entry[(uint32_t)s->cpu.pb << 16 | s->cpu.pc]++;
+        return;
+    }
     cpu_step(&s->cpu);
 }

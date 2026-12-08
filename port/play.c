@@ -164,6 +164,18 @@ static void future_step(Future *f, uint32_t t)
     if (f->age >= f->len) f->ended = 1;
 }
 
+/* P1's pad the game last read in a replay: the log entry before the read
+ * position (entries with low bits are NMI markers, not pads). */
+static uint16_t replay_pad(void)
+{
+    if (!m.pads) return m.joy[0];
+    for (long i = (long)m.pad_pos - 1; i >= 0 && i + 64 > (long)m.pad_pos; i--) {
+        if (i >= (long)m.npads) continue;
+        if (!(m.pads[i] & 0xF)) return m.pads[i];
+    }
+    return 0;
+}
+
 /* After a frame of the replay: the overlay's events for it, new futures
  * if a decision's runs should show, each future a frame on, then draw. */
 static void overlay_frame(uint32_t *canvas)
@@ -190,7 +202,7 @@ static void overlay_frame(uint32_t *canvas)
         win[i] = (OvWin){f->p.pixels, f->ev, f->age, f->ended, f->age < f->n ? f->buf[f->age] : 0};
     }
     /* P1's pad this frame: the one the game latched */
-    ov_frame(m.wram, m.frame, ppu.pixels, m.joy[0], win, nfut, canvas);
+    ov_frame(m.wram, m.frame, ppu.pixels, replay_pad(), win, nfut, canvas);
 }
 
 static void write_ppm(const char *dir, uint32_t frame)

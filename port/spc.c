@@ -10,6 +10,8 @@ enum { FN = 0x80, FV = 0x40, FP = 0x20, FB = 0x10, FH = 0x08, FI = 0x04, FZ = 0x
 /* The handshake a sync waits for: past this, it is taken as met (and
  * counted) so a mismatch can't stall the sound for good. */
 #define SYNC_TIMEOUT 64000
+#define HANDSHAKE_REACTION 16      /* cycles the CPU takes to answer a handshake it saw */
+#define PROGRAM_START_TIME 32000   /* cycles a started program gets before the next port event */
 
 void spc_init(Spc *s)
 {
@@ -576,7 +578,7 @@ static void apply(Spc *s)
     if (!s->qlen && s->delay && s->cycles - s->last_apply >= 4096) s->delay = 0;
     while (s->qlen) {
         SpcEvent *e = &s->q[s->qhead];
-        if (e->t + s->delay > s->cycles) return;
+        if (e->t + s->delay > s->cycles || s->cycles < s->hold) return;
         if (e->sync) {
             if (s->out[e->port] != e->val) {
                 /* (wait_since: the cycle the wait began, + 1; 0 = none) */
@@ -596,6 +598,11 @@ static void apply(Spc *s)
             }
             s->syncs++;
             s->wait_since = 0;
+            s->hold = s->cycles + HANDSHAKE_REACTION;
+            /* The game's "start the uploaded program" (port 1 = $07) is answered with $87. It goes on at
+             * once, and the first command after it would reach the program while it is still starting
+             * up (and be lost): give it the time the CPU's own work would have. */
+            if (e->port == 1 && e->val == 0x87) s->hold = s->cycles + PROGRAM_START_TIME;
         } else {
             s->in[e->port] = e->val;
         }

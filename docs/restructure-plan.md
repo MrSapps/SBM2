@@ -1,0 +1,167 @@
+# Restructuring the native game into modules (plan, 2026-12-07)
+
+Where we are: the game runs natively (`build/port/sbm2`, `docs/native-plan.md`), but the code is
+a port of the asm: 65816 registers in `g_cpu`, routines named by address, generated `G_`/`gen_`/
+`L_` code, direct-page scratch everywhere. This plan turns it into readable C++ **module by
+module**, each step provably behaviour-preserving.
+
+## Module map
+
+One module = one subsystem = `port/game/<name>.cpp` + `<name>.hpp`. Entry points the rest of the
+game (or the bot) calls are plain functions in the header; everything else is file-local.
+
+| module | what it owns | status |
+|---|---|---|
+| `items` | magnets, gold/switch panels, push blocks, barrels, item cells, exit gate | first (callee of bombs) |
+| `bombs` | bomb objects (`$7F2000`), BombList, fuse/animation, explosion, flame lists, blast map, owner bookkeeping | second (reworked) |
+| `player` | pad -> player object, movement, hit check, lives/hearts, bomb button (`BombButton`/`BombPlace`/`BombSetRange`) | |
+| `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | steps 1-3 done: walker core, damage and tick, dispatch/notes/contact/update loop |
+| `bosses` | boss objects and engines | |
+| `stage` | stage header, map decode, cell maps, block respawn/destroy, arena shrink | in progress: `stage.{hpp,cpp}` has `Map` (cell lookups), `Exit` (gold panels, gate), `Setup` (layer init, run-length decoders, cell lists) and `CellBitmaps` (object cell masks, with the C0:F117 merge). Left: block respawn/destroy, arena shrink, and the `_core` shim in `game.c` (`MapTileAtXY_core`, `CellCentreXY_core`) for the five `game_c0b.inc` callers and `NearCellCentre`, `EnemySnapCrossAxis`, `EnemyStopAtCentre`, which go once those routines are converted |
+| `items` | item cells, power-ups, gold panels, switches, exit gate, magnets | |
+| `hud` | score/timer digits, hearts, stage banner | |
+| `scenes` | title, menus, password, stage select, results (the CC bank) | started: `scenes.{hpp,cpp}` has `MenuCursor` (CC:15F5/1B5A) and the battle character picker (CC:223A); the CC bank's sound calls (CC:814E-81DB) are `sound::send_*`/`Effect` |
+| `sound` | sound command queue and the SPC upload (C3:A303-A657) | done: `sound.{hpp,cpp}` |
+| `video` | NMI body, OAM/VRAM/CGRAM uploads, scroll/HDMA tables, object drawing | |
+| `frame` | the frame driver: `StageFrame`, `MainLoopFrame`, boot (`ResetBoot`), wait points | |
+
+Order: callees before callers (`items`, then `bombs`, then `player`, `hud`, `stage`), `scenes` last.
+
+## Rules
+
+The bar: module code reads like game logic, not like the asm it replaces. Reviewing
+`bombs.cpp` against this bar (user review, 2026-12-07) found register-shaped helpers
+(`call_magnet_blast(cell, type)`), raw hex, scratch variables written by number. The rules below
+are the fix; every module is held to them.
+
+1. **WRAM is the single game state.** The 128 KiB image stays in `Snes.wram`. Nothing else is
+   game state: no statics or globals that live across a frame (the bot copies the machine every
+   frame; an oracle copy must be a `memcpy`). Addresses come from `tools/sbm2/symbols.txt`
+   (`tools/sbm2/gen_wram.py` -> `port/wram_names.hpp`).
+2. **Entities are small classes over their WRAM record**, with methods named for what the game
+   does: `Bomb`, `Flame`/`Blast`, `Magnet`, `Player`, later `Enemy`. A class holds only the
+   address of its record; fields are accessor methods (`bomb.range()`), behaviour is methods
+   (`bomb.explode()`, `magnet->deflect(flame)`). Lookups are static factories returning an optional
+   (`if (auto m = Magnet::at(cell)) ...`). Lists (`BombList`, the magnet list) are iterable
+   ranges, not index arithmetic.
+3. **No bare hex in module code.** Tile types, state bits, directions, sound ids, object kinds
+   are enums / constexprs with names (`Tile::BombLit` for `$43`, `Dir::Up`, `Sound::BombPlace`);
+   ROM tables are read through named accessors (`rom::bomb_anim(set)`, not `$C5F4E7`). The numeric
+   value is written once, next to its name, with the evidence (docs/mechanics.md, the asm).
+4. **Convert callees before callers.** A module whose callers are not converted yet keeps an
+   adapter (exact registers where an asm caller reads them, `IGN_*` otherwise). A module that calls
+   something not converted yet goes through `port/game/bridge.hpp` only; each bridge there carries
+   a `TODO(module)` naming the module that removes it, and the list of bridges only shrinks. So:
+   items (magnets, panels, switches, push blocks, item cells) before bombs, bombs before player.
+5. **Functions read like game logic**: `update()`, `explode()`, `blast_tick()`, `place()`, short
+   comments on what the game does, the original address cited once at the top of the function. No
+   `goto`, no register names, no `a`/`x`/`y` locals.
+6. **Scratch is not state.** The original uses direct page words (`$4C`, `$6A`, `$7F`, `$40`...) as
+   working registers. A module keeps such values in locals and does not write them. This is allowed
+   once the "dead scratch" mask (below) lists the range as unread by any non-native code and
+   documents why; until then a routine still writes what the checkers compare.
+7. **Adapters**: a hook-table entry is a thin function that reads A/X/Y/`$6A` from the CPU, calls the
+   module function, sets the exit registers and `Ret_RTL`. Exact registers (hook `ignore = 0`)
+   only where a non-native caller reads them (`hybrid -X` lists those); a routine whose callers are
+   all native is declared with the `IGN_*` flags it does not need, the callers named in a comment.
+   Dormant hooks and old code are deleted in the same commit.
+8. **Frame waits** stay continuation hooks (`CO_BEGIN`/`CO_CALL`); a module never blocks.
+
+## Safety net
+
+Every step must leave these identical (the second column is the reference):
+
+* `build/port/sbm2 ROM --replay RUN --check` vs `--check --interp`: per-frame WRAM hash,
+  on R4, R1, R3 (`build/scen_agent_game_*/run.inputs`) and `bot/test/battle/battle1-3.txt`;
+* `build/port/hybrid ROM RUN -c` (every hooked call checked against the interpreter, registers
+  included for exact hooks) on the same runs, for as long as hooks exist;
+* `hybrid -T -V -X`: the twin with video memory, and the list of what is still interpreted
+  (must not grow);
+* the bot: `agent_game` scenario (0 deaths, same frame count).
+
+Dead scratch mask: `sbm2 --check` (WRAM hash), `hybrid` (frame compare) and the per-hook shadow
+compare skip the direct-page ranges listed in `port/game_dead.inc` (`port/dead_scratch.h`), each
+with the module that stops writing it and the reason it is dead. Everything real stays compared
+exactly: objects, maps, players, score, RNG, timers, VRAM / OAM / CGRAM. How a range gets in:
+
+1. `SBM2_SCRATCHLOG=1 hybrid -c ...` lists, per hook, the low-RAM bytes it leaves different from
+   the interpreter (and adopts the interpreter's value so the run continues in step).
+2. The module's adapter calls `dead_scratch_poison(owner)` as it returns; with `SBM2_POISON=1` that
+   fills the owner's ranges with $A5. If any later code read such a byte the replays would
+   diverge from the interpreter -- so a range stays only while `sbm2 --check` / `hybrid -c` on
+   R4, R1, R3 and battle1-3 (and a bot run) still match.
+
+Fuzzing the adapters (unit tests of what each routine does). Replays only reach the situations the
+bot happened to play (the eased stage, a thrower, a hurt rider never occur). `hybrid` can also force
+extra calls of a hook at points of a replay:
+
+    build/port/hybrid ROM RUN --fuzz NAME[,NAME...]|ALL [--seeds N] [--calls M]
+                      [--fuzz-start FRAME] [--fuzz-every K] [--set ADDR=VAL[:w]]... [--fuzz-only S:C]
+
+After frame `--fuzz-start` (3000), every K-th hook call (25) is followed by a forced call of the next
+named hook: `[$6A]` is a random player or listed object, its record is filled with telling values
+(zero, bit masks, map-range cells), scratch `$40-$5F` and A / X / Y / flags are random (M/X as the
+hook row requires), and `--set` pokes WRAM (`--set 1A=1` forces the eased stage). The existing
+shadow check then runs native and interpreter and compares registers, flags (minus the row's
+`ignore`), WRAM (minus the dead mask), PPU and DMA registers; the forced call is undone, so the replay
+itself is unchanged. N seeds x M calls are made; call C of seed S always draws the same inputs, so a
+mismatch prints `hook NAME (ADDR): WRAM $7E8114: interpreter 2, native 3  fuzz seed 1 call 0` and
+`--fuzz-only 1:0` repeats just that call. `make fuzz` (`tools/fuzz_modules.sh [SEEDS [CALLS [RUN..]]]`)
+fuzzes every adapter of the `port/game` modules, plus the eased stage; every module step runs it with
+the replays. A new adapter is added to the list in that script.
+
+Steps are small: one routine group per commit, replays green before the next.
+
+## How the bot links the library
+
+`build/port/agentrun` (botrun.c + the C++ planner) must build against the *same* game objects as
+`sbm2` and `hybrid` -- the modules in `port/game/` compiled once, not a copy. The Makefile keeps
+one list `GAME_OBJ` (`hook.c game.c native.c port/game/*.cpp ...`); each target links it
+(`$(CXX)` for anything with C++ modules). `AGENT_CORE_ID` (the oracle cache key) hashes
+`port/game/*` too. Planner code reads the game through `wram.hpp` views and the module headers
+(`bombs::at`, ...) rather than raw offsets, so the planner and the game agree on layouts.
+
+## First modules (status)
+
+Done in this shape: `magnet.{hpp,cpp}` (class `Magnet`: update, pull a bomb, catch an object,
+turn when a flame reaches it), `items.{hpp,cpp}` (panels and switch, a flame meeting a bomb, an
+item or a trap, the burn queue), `objects.{hpp,cpp}` (`Object`: allocate, clear, defaults; cell
+helpers), `bombs.{hpp,cpp}` (`Bomb`, `FlameEntry`: update, explode, flame_reaches, blast_tick,
+finish_blast, extend, barrel), `player.{hpp,cpp}` (`Player`: bomb button, hit check, die).
+`sound.{hpp,cpp}` (`Queue`: push/pump of the command ring, `Upload`: the counter handshake that loads the SPC700; sound effect ids are `sound::Effect`, the ports `sound::Port`; the old `bridge::sound` is gone, callers use `sound::play`). Names for tile codes, tile types, floor codes and game-mode bits live in `tiles.hpp`;
+ROM tables are read through `rom.hpp`.
+
+Also done: `player_motion.cpp` (`Player::update_motion`, `save_motion`, `apply_input`), and
+`thrown.{hpp,cpp}` (class `Thrown` over `Object`: a bomb thrown by a player, scattered by a dying
+one, or slid away from a belt cell; the landing search; `Object::spawn_from` + `start_animation`
+are the shared effect-slot spawner that C0:2F1B/2196/21B0/21DC do for asm callers still).
+`Player::special_move`, `thrower_places`, `pick_up_bomb` replace C0:2CAF, 3055, 2F6E.
+
+Also done: `sound.{hpp,cpp}` (C3:A303-A657, `sound::play`).
+
+No bridges are left: `bridge.hpp` is gone (the ember object and a dissolving block's debris are
+`items::flame_over_ember` and `Thrown::debris_of`, on `Object::spawn_from`). A module that has to call
+unconverted game code adds the header again, with a `TODO(module)` per bridge. The enemies module
+(c0a) can use `spawn_from` / `start_animation` instead of its copies of C0:2196-21DC.
+
+`enemies.{hpp,cpp}` step 1 (walker core): `Enemy` (extends `Object`): neighbours, random direction,
+start/continue/step/finish a move, keep to the lane, stop at the centre, the generic walker of the
+plain types; `Object` gained stop_x/stop_y/clear_fractions/stop_at_cell_centre/near_cell_centre.
+Still bridged: EnemyFlameCheck (C1:50A4) and EnemyCommonTick (C1:65D2), removed by step 2 (damage
+and the tick). The adapters still leave the cell centre in $40-$45 (asm callers read it) and keep
+`LastCellTested` ($46) as real state: C1:6466 reads it back when it frees the enemy's own list entry.
+
+Step 2 (damage and the tick): flame_check, hurt, let_go, recover, start_dying, timer_done, die,
+start_death_animation, end_dying, common_tick, with enum class Move/AnimFlag/FlameResult/TimerResult.
+Step 3 (the loop): `Enemy::note_cells` (C1:64FE), `scan_harmless_types` (C1:5624), `on_cell`
+(C1:558E), `touch_player` (C1:5518, uses `Player::die`), `awake_screen` + `dispatch` (C1:61E8) and
+`enemy::update_objects` (C1:52C5). Still bridged (bridge.hpp): the per-type routines (entered with
+the dispatch registers), the non-enemy update C1:5383, the animation step/wrap/timer, the rider
+dismount C1:29E0/2A3F. Dead scratch added: DEAD_CONTACT ($22, $97-$99) and DEAD_DISPATCH ($7F-$81).
+Step 5 (sight): `Enemy::look_along` (C1:9325/937D/93D2/942A) and `look_for_player` (C1:8AF9/8AEB) with
+`Axis`, `Note`, `LineEnd`, `LineOfSight`, `Sighting`; the chase types are next.
+Step 6 (chase legs): `aim_at_player` (C1:906D), `start_leg` (C1:8F58), `start_leg_horizontal` /
+`start_leg_vertical` (C1:8FB3 / 9010); the detour and step routines (C1:8BA2-8EA9, 8843) are next.
+Step 4 (carriers): `Enemy::drop_carried` (C1:51BE), `copy_carried_tiles` (C1:525E), `drops_carried`;
+the `carried_drop` bridge is gone. Dead scratch DEAD_ALLOC ($20, $7F-$81, $85-$87) and DEAD_DROP
+($40-$42, $58).

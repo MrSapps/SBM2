@@ -4,6 +4,12 @@ if WATCH_LUA and WATCH_LUA ~= "" then dofile(WATCH_LUA) end
 -- next to ckpt.mss, run.inputs at the end; rollbacks rewind it.
 local BOT_DIR = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "."
 local inputlog = dofile(BOT_DIR .. "/inputlog.lua")
+-- World view snapshots (docs/worldview.md): a ring of the last ones, written
+-- next to each death as wv_<death>_<frame>.txt; SBM2_WVAT="f1,f2" also
+-- writes wv_<frame>.txt at those frames; SBM2_WV=0 turns it off. Reads only.
+WVmod = os.getenv("SBM2_WV") ~= "0" and dofile(BOT_DIR .. "/worldview.lua") or nil
+WVring, WVat = {}, {}
+for f in (os.getenv("SBM2_WVAT") or ""):gmatch("%d+") do WVat[tonumber(f)] = true end
 -- SBM2 bot v0: single-player normal game.
 --
 -- Reads the tile map and player 1 from WRAM, flees bomb blasts with BFS, and
@@ -1974,6 +1980,9 @@ local function think()
         r16(P1 + P_X), r16(P1 + P_Y), table.concat(es, " ")) .. string.format(" stats[E0..FF] %s after: %s",
         table.concat(st, " "), table.concat(recent, " | ")))
       writeFile(string.format("%s/death_%06d.png", OUT, frame), emu.takeScreenshot())
+      if WVmod and r16(P1 + 0xA8) ~= r16(0x5D72) then
+        for _, it in ipairs(WVring) do writeFile(string.format("%s/wv_%06d_%06d.txt", OUT, frame, it[1]), it[2]) end
+      end
       -- SBM2_STOPEARLY (scenarios): the first death settles the run.
       if STOPEARLY and r16(P1 + 0xA8) ~= r16(0x5D72) then StopNow = true end
       logMapNext = true  -- (the map then: what the blast model got wrong)
@@ -6349,6 +6358,14 @@ ride.flushEvery = tonumber(os.getenv("SBM2_FLUSHEVERY") or "")  -- frames; to wa
 ride.origLog = os.getenv("SBM2_ORIGLOG")  -- log the stage origin and pressed buttons with each plan line
 local function onFrame()
   if StopNow then flushLog(); emu.stop(0); return end
+  if WVmod and (frame % 8 == 0 or WVat[frame]) then
+    local text = WVmod.encode(WVmod.capture(function(a) return emu.read(a, WRAM, false) end, frame))
+    if WVat[frame] then writeFile(string.format("%s/wv_%06d.txt", OUT, frame), text) end
+    if frame % 8 == 0 then
+      table.insert(WVring, { frame, text })
+      if #WVring > 40 then table.remove(WVring, 1) end
+    end
+  end
   if ride.flushEvery and frame % ride.flushEvery == 0 then flushLog() end
   Boss.frame()
   -- The ending (stage $60): the game is beaten. Let it play a while, save

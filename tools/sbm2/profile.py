@@ -14,12 +14,21 @@ for line in open(os.path.join(ROOT, 'tools', 'sbm2', 'symbols.txt')):
     m = re.match(r'([0-9A-F]{2}):([0-9A-F]{4})\s+(\S+)', line)
     if m:
         starts[int(m[1] + m[2], 16)] = m[3]
-hooked = {int(a, 16) for a in re.findall(r'\{ 0x([0-9A-F]{6}),',
-                                         open(os.path.join(ROOT, 'port', 'game.c')).read())}
+hooked = {int(a, 16) for f in glob.glob(os.path.join(ROOT, 'port', 'game*.[ci]*'))
+          for a in re.findall(r'\{ 0x([0-9A-F]{6}),', open(f).read())}
+lines = [l.split() for l in open(sys.argv[1])]
+# entry points the run saw (interpreted jsl/jsr/jml and native CallLong/JumpLong
+# targets that were then interpreted): routine starts too
+for l in lines:
+    if l[0] == 'E':
+        a = int(l[1], 16)
+        starts.setdefault(a, 'sub_%06X' % a)
 addrs = sorted(starts)
 tot, total = {}, 0
-for line in open(sys.argv[1]):
-    pc, n = line.split()
+for l in lines:
+    if l[0] == 'E':
+        continue
+    pc, n = l
     pc, n = int(pc, 16), int(n)
     total += n
     i = bisect.bisect_right(addrs, pc) - 1

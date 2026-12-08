@@ -7,6 +7,7 @@ there to the moment under test, run-length encoded per logic frame:
 
     # what this checks
     start 34              stage start state
+    load PATH             optional: a port state (SBM2_STAGESAVE=1 writes them) instead of the stage start
     budget 3000           frames the bot gets from the moment on
     pass STAGE 35         regex the bot log must match (search)
     fail rollback         optional: regex that fails it at once
@@ -99,7 +100,7 @@ def parse(path):
         elif k == 'env':
             a, _, b = v.partition('=')
             sc['env'][a] = b
-        elif k in ('start', 'budget', 'pass', 'fail', 'seed', 'agent'):
+        elif k in ('start', 'budget', 'pass', 'fail', 'seed', 'agent', 'load'):
             sc[k] = v
         else:
             raise SystemExit(f'{path}: unknown key {k}')
@@ -156,7 +157,7 @@ def run_one(sc, verbose):
         # (plus the frames the pads play: the bot takes over after them)
         f0 = int(open(fp).read().strip() or 0) + sc['pads'].count(1)
         extra = {'SBM2_FRAME0': str(f0), 'SBM2_FRAMES': str(f0 + int(sc['budget']))}
-    env = dict(os.environ, SBM2_OUT=out, SBM2_FRAMES=sc['budget'], SBM2_LOAD=start_state(sc['start']),
+    env = dict(os.environ, SBM2_OUT=out, SBM2_FRAMES=sc['budget'], SBM2_LOAD=sc.get('load') or start_state(sc['start']),
                SBM2_PREFIX=pre, SBM2_NOASSIST='1', SBM2_SEED=sc['seed'], SBM2_CKPT='1000000', **sc['env'])
     env.update(extra)
     # The agent oracle's disk cache (port/botrun.c ag_sim; exact, keyed by

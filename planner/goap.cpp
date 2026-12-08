@@ -1,3 +1,5 @@
+#include <cstdio>
+#include <cstdlib>
 #include "goap.hpp"
 
 #include "blast.hpp"
@@ -109,6 +111,8 @@ class Search {
         return greedy(out, bestPartial);
       }
       const Node& nd = nodes_[n];
+      if (traceOn_)  // (debug: SBM2_PLAN_TRACE=1 prints each expansion: id parent task g h stand)
+        std::fprintf(stderr, "X %d %d %d %d %d %d %d\n", n, nd.parent, nd.step, nd.g, nd.h, nd.standC, nd.standR);
       if (nd.h < nodes_[bestPartial].h || (nd.h == nodes_[bestPartial].h && nd.g < nodes_[bestPartial].g))
         bestPartial = n;
       for (Node& s : successors(n)) {
@@ -127,6 +131,7 @@ class Search {
  private:
   int cellIdx(int c, int r) const { return r * w_.cols + c; }
 
+  bool traceOn_ = std::getenv("SBM2_PLAN_TRACE") != nullptr;
   std::string key(const Node& n) const {
     std::string k(reinterpret_cast<const char*>(&n.at), sizeof n.at);
     k.append(n.done.begin(), n.done.end());

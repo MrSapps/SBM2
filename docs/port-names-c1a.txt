@@ -1,0 +1,89 @@
+C1:28D2 CellCF_SpawnObject ; tile $CF at the cell named by [$70]+2: spawns the type-$9000 object (C1:28CD wraps it)
+C1:0C73 CollectActiveObjects ; list of active objects of $7EF000.. into $7E2820
+C1:0CAF DrawActiveObjectList ; path start, piece setup and draw for the listed objects
+C1:05F7 ObjWishTargets ; per listed object, wish bits -> target cell offset in $7E2720
+C1:0156 RememberObjPosYs ; +$1A/+$18 -> $7E5C2E/30
+C1:0169 ObjStepX ; horizontal tile step with graphics update
+C1:01A0 ObjStepX2 ; same as C1:0169
+C1:01D7 ObjStepY ; vertical tile step
+C1:020E ObjStepY2 ; same as C1:01D7
+C1:0087 InitCpuRegsFromList ; writes (reg,value) pairs from C5:FBCD to $4200+reg
+C1:00A2 InitPpuRegsFromList ; writes (reg,value) pairs from C5:FB4F to $2100+reg
+C1:06D8 ObjStuckCounter ; counts frames at the same target; past the limit takes a route cell
+C1:16D2 HudTimerDigits ; two HUD digit words to VRAM $5C29/$5C38
+C1:1D41 HudGlyphCell ; HUD glyph cell at VRAM $5C2E
+C1:21B8 PickRandomC2Cell ; random $C2 cell not yet in the list $7E3C48
+C1:2200 HiddenBlockReveal ; cell $42 in the list: reveal (C1:223D) or restore; frees the object
+C1:223D HiddenBlockSetTile ; cell $52 becomes tile $44, graphics from a ROM table
+C1:2DDF InitObjFromRecord ; new object [$85] from level record [$82]
+C1:0DE8 InitStageIntroObject ; helper object at $7E8500
+C1:0EEE DecodeStartRuns ; decodes the C5:A002 cell runs
+C1:0C3C ExitScrollTick ; $7E5E34 / $7EF010 countdown
+C1:2EC4 FindFreeObject ; free object slot -> $85, carry set when none
+C1:2B7C ObjPaletteSlot ; level-record object type -> palette slot (+6, +$2A)
+C1:2BF7 CopyPaletteSlot ; 16 palette words from ROM to $7E2420 + $7E5D6A
+C1:2C25 LevelCellBlockHandOff ; cell block to C0:150B
+C1:2D9E ObjCopyRouteList ; ROM (word,byte) list into +$90..
+C1:2C52 EnemyInitFromRecord ; enemy fields from the type's ROM record
+C1:2CF1 ObjEnemyPaletteSlot ; enemy type -> palette slot (+$88/+$8A), first use decodes runs
+C1:2F2E LevelLoadStart ; record pointer $82 per stage, slot tables emptied
+C1:2B33 SpawnLevelObjects ; spawns every object of the level record list
+C1:2ABF SpawnExitGateObject ; exit gate object at $7E8400
+C1:46E9 MagnetBlastRotate ; blast turns the magnet at the cell by 2
+C1:33CD FuseCellsToItems ; marks object, fuse cells become item $0E
+C1:3B07 SavePlayerConfigCopy ; button config copy $7E80E0 -> $7E5ECE
+C1:3B9B RestorePlayerConfig ; saved config back / defaults by password index
+C1:3A13 LoadFixedWindow ; scroll window C5:DB74
+C1:3978 LoadStageWindow ; scroll window of the stage
+C1:3ACC PlayerWorld6Tweak ; player object fields for world digit >= 6
+C1:3A7C PlayerStartPosition ; player-1 start position from the stage record
+C1:56EC StageStartVars ; timer, HUD words, per-stage variables cleared, PPU window regs
+C1:1356 HudRefresh ; HUD pieces in turn
+C1:2166 HiddenBlocksSetup ; stages < 7: random hidden block cells
+C1:480F MagnetAdd ; adds the magnet at Scratch6000+X to the slot list
+C1:47E6 BuildMagnetList ; magnets from Scratch6000
+C1:476A InitMagnets ; four magnet kinds from the item map
+C1:278C AllocBombSlot ; free bomb slot at $7F2000.. -> $7C, carry set when none
+C1:27B2 NextStageNumber ; CurrentStage + 1 with world rollover
+C1:355A TileAnimStreamLoad ; tile animation stream from ROM to $7E2C00
+C1:2675 CellListToObjectList ; Scratch6000 pairs into the 8-byte list at [$97]
+C1:2660 SwitchListInit ; list $7E5AAC
+C1:24A8 ButtonListInit ; list $7E5AB4
+C1:24F0 HiddenBlockListInit ; list $7E5ABC
+C1:2543 TileListInit6A ; list $7E5AC4
+C1:25B3 GoldPanelListInit ; list $7E5B56
+C1:25F4 TileListInit68 ; list $7E5AD4
+C1:25C8 FindTile68List ; tile $68 cells
+C1:2609 InitSwitchFlag ; tile $64/$6E -> SwitchState
+C1:24BD FindHiddenBlockF5 ; tile $F5 -> W2HiddenBlockList
+C1:2505 FindTile6AList ; stages with bit 6
+C1:2466 FindButtonLists ; stages with bit 5
+C1:2451 StageItemLists ; all the lists above
+C1:275F BarrelBombFill ; bomb slot [$7C] for a barrel blast
+C1:2736 BarrelBlastCentre ; one barrel blast centre
+C1:26AA BarrelExplode ; barrel blast: five centres
+C1:3E11 ObjHitFrameC8 ; object at animation frame $C8 once: route word from C5:FC4B, bits set, C0:AF76
+C1:3ECD ObjHitFrameCA ; object at animation frame $CA once: swaps a word via C5:EAF7, flips +0 low bits
+C1:4F6A ObjHitStartDying ; hit by a type-$24..$28 effect: flags and sound, or start-dying state
+C1:4FFB ObjDieSetup ; +$50 = 7, +$68 bit 3, +$6A from the C5:D422 table by +$44
+C1:490B ListItemE7Cells ; cells with item $E7 -> $7E2FF0 (C0:3778)
+C1:48F4 ListItem0ECells ; cells with item $0E -> $7E30F0 (C0:3778)
+C1:48E4 ListFuseAndE7 ; both lists above, $7E5D5C = 0
+C1:5383 PlayerObjFramePipeline ; PlayerObjectUpdate, C0:8230, ObjFrameReload, ObjScreenWrap, ObjTimerTick
+C1:2A93 ExitGateSetup ; FindExitGate + SpawnExitGateObject
+C1:19EE HudDigitWordByTimer ; $7E5E0A picked by $7E5C54 (timer minute value)
+C1:0734 BattleObjRaiseByte ; battle mode: object with +$52 bit 4 raises the byte at [$7C]+4 to $38
+C1:0B76 TimeUpTrigger ; countdown at the 3:08 mark: end-of-time object and sound $4E
+C1:0399 StageMusicStart ; stage-start music of the world digit (table C5:D560)
+C1:0E8D StageIntroPtrSetup ; stage-intro sound/music pointer setup
+C1:0319 SoundPtrSetup ; sound pointer ($70-$72) from a ROM table
+C1:3C17 StageStartTail ; sound state, player start, battle defaults
+C1:3517 TileAnimStreamB ; tile-animation stream loader for the stage-digit table at C5:DCA4
+C1:0CE6 BattleIntroLoop ; battle intro: two one-frame NMI waits, then frames until +$7E85C0 bit 2 (continuation routine)
+
+# Round 4 (CC/C1/C3 entry points)
+CC:1F52 sub_CC1F52
+CC:2550 sub_CC2550
+CC:26E3 sub_CC26E3
+CC:26E4 sub_CC26E3 (shared body)
+# All other round-4 entries are mechanically generated (gen_XXXXXX = routine at that ROM address; gen_XXXXXX@YYYYYY = continuation entry after a frame wait).

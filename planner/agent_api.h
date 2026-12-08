@@ -24,6 +24,7 @@ typedef struct {
     int wantEnemies;                     /* fill AgSimRes.etrace */
     const uint16_t *bossBase; int nboss; /* boss objects: their HP summed at the end */
     int wantBoss;                        /* fill AgSimRes.btrace */
+    int allowHit;                        /* a heart lost is not a death (a break-out bomb on P1's own cell) */
 } AgSimReq;
 
 #define AG_BLASTS 8

@@ -9,3 +9,7 @@ build/
 # extracted from baserom.sfc at build time.
 /src/
 /tools/mesen2-src/
+# Mechanically generated translations of ROM code, made at build time from the ROM
+# (tools/sbm2/gen_c1a.py, tools/sbm2/hookgen.py --c0a): never commit.
+/port/game_c0a_gen.inc
+/port/game_c1a_gen.inc

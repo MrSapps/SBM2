@@ -1098,6 +1098,55 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
     dismountAt_ = frame_;
     return tryCands(cs, live, o, 1, false);
   };
+  // Walled in by push blocks (a push move's cover cell, the blasts then
+  // pushed a block to each side: 5-4 with fire 10, glove, 4 hearts: 20000
+  // frames of "no plan" in a one-cell pocket, the timer): no bomb spot
+  // escapes its own blast, so no plan or move ever lives. A bomb on P1's own
+  // cell pushes the blocks off, a hit that costs a heart (kept while it
+  // leaves one). Once per kBadSoftTTL.
+  auto breakOut = [&]() {
+    if (riding || w.p.hearts < 2 || w.p.bombs <= 0 || frame_ - breakOutAt_ < kBadSoftTTL ||
+        !canPlaceOn(w0.at(g.pc, g.pr)) || w.bombAt(g.pc, g.pr))
+      return false;
+    std::vector<int> reg{g.idx(g.pc, g.pr)};
+    std::vector<uint8_t> seen(size_t(w.cols * w.rows), 0);
+    seen[size_t(reg[0])] = 1;
+    for (size_t h = 0; h < reg.size() && reg.size() <= 3; h++)
+      for (auto& d : kDirs) {
+        int c = reg[h] % w.cols + d[0], r = reg[h] / w.cols + d[1];
+        if (!w.inside(c, r) || seen[size_t(g.idx(c, r))] || !walkableClass(w0.at(c, r)) || w.bombAt(c, r)) continue;
+        seen[size_t(g.idx(c, r))] = 1;
+        reg.push_back(g.idx(c, r));
+      }
+    if (reg.size() > 3) return false;  // (a pocket this small only)
+    bool frees = false;
+    for (const Cell& x : blastCells(w0, g.pc, g.pr, w.p.fire, w.p.pierce)) {
+      char t = w0.at(x.c, x.r);
+      if (breakable(t)) frees = true;
+      if (t == 'X') {
+        int dc = (x.c > g.pc) - (x.c < g.pc), dr = (x.r > g.pr) - (x.r < g.pr);
+        int tc = x.c + dc, tr = x.r + dr;
+        if (w0.inside(tc, tr) && (w0.at(tc, tr) == '.' || w0.at(tc, tr) == 'O') && !w0.bombAt(tc, tr)) frees = true;
+      }
+    }
+    if (!frees) return false;
+    Cand c;
+    // (the pads by hand: A, stand still, then B for a remote bomb; the
+    // path controller's detEnd needs a path)
+    c.req.pre = {kPadA, kPadA};
+    c.req.pre.resize(size_t(w.p.remote ? 34 : 2 + int(kNewFuse * eScale_ + 0.5)), 0);
+    if (w.p.remote)
+      for (int k = 0; k < mine + 1; k++) c.req.pre.insert(c.req.pre.end(), {kPadB, kPadB, kPadB, kPadB, 0, 0, 0, 0});
+    c.req.allowHit = true;
+    c.commit = int(c.req.pre.size()) + int(kFlameFrames * eScale_ + 0.5);
+    c.req.frames = c.commit + tail_;
+    c.endC = g.pc, c.endR = g.pr;
+    c.want = Cand::Change;
+    c.what = "break out: bomb at (" + std::to_string(g.pc) + "," + std::to_string(g.pr) + "), stay in it";
+    std::vector<Cand> cs{c};
+    breakOutAt_ = frame_;
+    return tryCands(cs, live, o, 1, false);
+  };
   Plan gp = plan(pw, goal_);
   // With softpass P1 walks through soft blocks but can't bomb from inside
   // one, so a target walled in by soft blocks (4-1: dormant enemies in
@@ -1205,6 +1254,7 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
             mw.map[size_t(g.idx(e.col(), e.row()))] = '.';
         if (mw.map != pw.map && plan(mw, more).ok && getOff()) return;
       }
+      if (pending.empty() && breakOut()) return;
       return survive(w, live, o, pending.empty() ? "no plan" : "waiting for a blast");
     }
   }
@@ -2427,7 +2477,7 @@ struct COracle : sbm2::Oracle {
       const sbm2::SimReq& r = reqs[i];
       rq[i] = {r.pre.data(), int(r.pre.size()), r.path.data(), int(r.path.size() / 2), r.post.data(),
                int(r.post.size()), r.path2.data(), int(r.path2.size() / 2), r.detEnd, r.frames, r.wantEnemies,
-               r.bossBase.data(), int(r.bossBase.size()), r.wantBoss};
+               r.bossBase.data(), int(r.bossBase.size()), r.wantBoss, r.allowHit};
       out[i].pads.assign(size_t(r.frames + 1), 0);
       out[i].trace.assign(size_t(2 * (r.frames + 1)), 0);
       if (r.wantEnemies) out[i].etrace.assign(size_t(AG_ESLOTS * (r.frames + 1)), -1);

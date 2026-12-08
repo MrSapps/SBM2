@@ -53,12 +53,43 @@ with the C routines, and compares them after every logic frame;
 `HYBRID_FLAGS=-c` also checks every native call against the interpreter
 (registers, flags, WRAM), `-N` disables the hooks, `-o/-x NAME` picks them.
 
+Some hooks are instruction-by-instruction translations of the ROM, so they
+are not in git: the build writes `port/game_c1a_gen.inc`
+(`tools/sbm2/gen_c1a.py`) and `port/game_c0a_gen.inc`
+(`tools/sbm2/hookgen.py --c0a`, entries in `tools/sbm2/hookgen_c0a_entries.txt`)
+from `baserom.sfc` (this directory or a parent, or `$SBM2_ROM`) before
+`game.c` compiles. Both generators have `--check`. Never commit those files.
+
 Mesen runs can be replayed there: `bot/inputlog.lua` logs every pad read and
 NMI from power-on (`.inputs`; savestates get a sidecar with the log up to
 them, as `bot/harness.lua`, `port/trace.lua` and `bot/world_states.py` do;
 `SBM2_WATCH_LUA=bot/inputlog_wrap.lua` adds it to bot.lua). Then
 `build/port/hybrid baserom.sfc run.inputs [-R trace.bin] [-c]` replays it;
 frame-step WRAM then equals Mesen's at every logic frame.
+
+## Extracting graphics and sound
+
+`build/port/extract` (`make build/port/extract`, needs zlib) replays a pad
+log and writes what the game shows and plays. It reads everything from
+`baserom.sfc` when it runs; the output goes under `build/` and is not
+committed:
+
+    build/port/extract baserom.sfc build/scen_agent_game_o3w9617t/run.inputs \
+        build/assets -t build/lib/stage_10.inputs     # the whole game
+
+* `gfx/NNN_<scene>/`: one folder per settled screen. It holds `screen.png`,
+  every BG layer as a whole image (`bgN.png`), the BG and sprite character
+  sets coloured with the palettes the screen uses (`bgN_tiles.png`,
+  `obj_tiles.png`), and `palette.png`. Mode 7 gets its 1024x1024 plane.
+* `sound/`: per song, a `.spc` snapshot (plays in any SPC player) and a WAV
+  render. Effects and jingles go in `sfx_<pack>_<id>.wav`, and every
+  instrument a voice played goes in `sample_NN_<crc>.wav` (BRR decoded).
+  The sound chip is the port's SPC700 + S-DSP (`port/spc.c`). Songs are
+  keyed by the song pack that `C3:A385` uploads, plus the first play
+  command after the upload.
+
+`-S` skips sound, `-G` skips graphics, `-s N` sets the song length in seconds
+(default 90), and `-n N` stops after N frames.
 
 ## Notes so far
 

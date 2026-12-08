@@ -1,0 +1,335 @@
+00:FD84 NmiHandler            ; NMI: forced blank, OAM/palette DMA, VRAM upload routine of the mode, sound pump, NmiCount++
+C0:0617 PlayerPadGfxTick     ; every other frame: blink counters, then the four players' pad-icon uploads (C0:06B7, 076B, 081D, 08CF)
+C0:06B7 PlayerPadGfx1        ; player 1 pad icon upload (blink via $7E5C60/$5C64)
+C0:076B PlayerPadGfx2        ; player 2 (battle)
+C0:081D PlayerPadGfx3        ; player 3 (battle)
+C0:08CF PlayerPadGfx4        ; player 4 (battle)
+C0:02AB PlayersSwapCells0    ; player 1 on the same cell as player 2/3/4: swap +F5/+E9, restart both (C0:01EE)
+C0:0445 PlayersSwapCells1    ; player 2 against players 3 and 4
+C0:055A PlayersSwapCells2    ; player 3 against player 4
+C0:05EA PlayersSwapCells     ; battle mode: runs the three above for the players that are alive
+C0:0A27 TimeNotUpTick        ; counts $7E5C56 down unless 0 or $FFFF
+C0:0A38 BattleEndCheck       ; battle: match end by pad abort, timer or players left (sets $B9 bit 14, $BE)
+C0:0AC8 BattleTeamsDead      ; battle: players 1+2 or players 3+4 all dead -> match over
+C0:0C36 FadeInStep           ; brightness $30 up by one every third frame to $0F
+C0:0E88 CopyTable3730        ; $1C0 bytes (overlapping word moves) C5:FD75 -> $7E3730
+C0:139E CopyPaletteBlocks    ; C1:DF5C/DF9C tables -> $7E25C0
+C0:14DD CopyWordsFrom70      ; copies $10 words * X from [$70] to [$6D],Y
+C0:14F4 CopyWordsFrom73      ; copies $10 words * X from [$73] to [$6D],Y
+C0:150B DmaToVramBlank       ; $2100 = $80, then C0:1514
+C0:1514 DmaToVram            ; DMA channel 7 to VRAM, source $6D-$6F, length $40/$41, dest $6A/$6B
+C0:1582 ClearPalette         ; CGRAM all zero
+C0:167C PadFilterPlayer2     ; drops opposite directions of player 2's pad word
+C0:16D3 PadFilterPlayer3
+C0:172A PadFilterPlayer4
+C0:1D63 ClearMapLists        ; $7F0000 and $7E3D88: $100 words = $FFFF
+C0:1D7A ClearBombObjects     ; first word of the 40 bomb objects = 0
+C0:1DCB TimesThree           ; A = n -> X = Y = 3 n, $40 = n
+C0:1E1D BattleObjectPass     ; battle mode object update pass (per-object call list)
+C0:1EB1 ClearObjectsAndLists ; OAM buffer, object area, NmiFrames, object list = $FFFF
+C0:1F79 CopyMapTables2       ; C7:0100/0140 -> $7F6C00/$7F6E00
+C0:1FB5 CopyMapTables1       ; per world tables -> $7F7100/$7F7300
+C0:207C UploadMapToVram      ; $7F6000 $4000 bytes -> VRAM $6000
+C0:211A UploadTileBlock      ; if $BB: DMA $7E7800 -> VRAM $6000 ($400 bytes)
+C0:2153 InitObjectFromTable  ; next object slot ($B5) from the C2:00E9 table, then C0:2196
+C0:2196 InitObjectRecord     ; C0:2401, +6C/+6E = 0, C0:21B0, C0:21DC
+C0:21B0 ObjSpritePtr         ; +76 and $7C = 3-byte pointer from C2:01A5 by +50
+C0:21DC ObjSpriteFrame       ; +70..+72 from the sprite table (C2:01CD) by +50/+6A/+6E
+C0:2401 ObjInitFromRecord    ; object fields from the 14-byte record at [$70]
+C0:2821 SortPlayersByY       ; four players sorted into $7E2A70, numbered (C0:2869)
+C0:2869 NumberPlayers        ; +08 = $30 + 8 n in list order
+C0:28F6 BuildObjectLists     ; $7E2620 / $7E26A0 lists of the active objects
+C0:2945 PlayerBombLogic      ; per player: bomb button, bomb ordering (2A7A), kick/stop (29FD)
+C0:2975 PlayerOnBombCell     ; carry: standing on a cell with tile $DC and flag bit 11
+C0:2994 ObjClearVelocities   ; zero eight velocity words of [$97]
+C0:29C0 ObjStopViaC08BDA     ; runs C0:8BDA on [$97] with $6A saved
+C0:29FD ObjBlockedByPlayer   ; stops enemies pushing against the player
+C0:2A7A BombOrder            ; sets up the owner's bomb list and flags the next bomb to explode
+C0:2AB5 BombOrderSort        ; sorts the collected bombs by fuse and flags the first
+C0:2B25 BombCollectOwner     ; collects the owner's live bombs into $7E29E0 / $7E2A10
+C0:362B ObjAnimStep          ; +F9/+FC animation step through C5:EE5D
+C0:3686 ObjSteppingFlag      ; +F5 0/1: +04 bit 7 handling and the +E0.. copies
+C0:36E6 StageDispatch36E6    ; jml through the stage table at C0:3707
+C0:4337 BattleTileHandler    ; by item code ($09, $11) or tile & $3F via C5:EBBF
+C0:5741 StageDispatch5741    ; jml through the stage table at C5:EB7F
+C0:5A73 CellMoverStep        ; object that moves cell by cell (blocks, ...): per-frame step
+C0:5B23 CellMoverCount       ; +C7 counter, new direction at $12/$16
+C0:5B89 CellMoverPartnerReset; partner object [+C8]: +00 = 0, +10 = $1FF, +18 = $F0
+C0:5BAE CellMoverArrived     ; carry: reached the target position (by direction +5E)
+C0:5DA7 CellMoverSteer       ; pad bits steer the mover and its partner
+C0:5F45 CellMoverPad         ; $40 = pad bits of the controller owning the object
+C0:65F1 StageSpecial65F1     ; runs C0:6616/6658 in the special stages
+C0:8230 ObjDispatch8230      ; jml through the table at C0:826D by +7E bits 8-11
+C0:9615 EnemyAltFill         ; outside stage 4: finds first entry of $7E3B48
+C0:9712 FindFreeCells        ; $7FE000 list of free playfield cells
+C0:986A ObjDispatch986A      ; object type 4: C0:980D then jml through C5:F145 by the gfx code
+C0:1D91 StageScriptRun       ; runs the stage object script at $B2: slots via C0:2153, then $1E/$20
+C0:2460 StageScriptStart     ; $B5 = 0, $B2-$B4 = C2:001E (battle C2:0000) + 2 * stage
+C0:0BD6 FadeOut              ; three NMI waits, brightness $0F down to 0 (continuations at BE5, C04, C2A)
+C0:0BDD FadeWaitTop         ; lda NmiCount at the top of the FadeOut wait loops (also 0BFC, 0C22); the cmp/beq loop stays interpreted
+C3:A5CE SoundUploadBlocks    ; APU upload: count/dest blocks via $0B-$0D pointer, handshake on $2140 (continuations at A602, A624)
+C0:FD80 ScriptJump           ; jml [$7F]: the script handler picked by the dispatch
+C0:2526 ScriptOpSkip         ; script op: $73 += 2, back to ScriptLoop
+C0:24FB ScriptOpSetPos79     ; script op: bytes 2,3 of the step and $75 -> object +$79..$7B, $73 += 4
+C0:2532 ScriptOpSetWord0C    ; script op: object +$0C = step & $0FFF; step pointer ($73+2) saved to +$70..$72
+C0:2631 ScriptOpPickJump     ; script op: handler from the table at C0:2659 by bits 8-11 of the step
+C0:2675 ScriptOpJump         ; script op: bytes 2-4 of the step become the step pointer $73-$75
+C0:F708 BuildCellMapsLoop    ; TileMap (1 byte) / TileGfxMap (2 bytes) for the 4 blocks of 32x32 cells from $7FE000
+C0:D504 PathPointer          ; $97-$99 = pointer into C5:D5B6 picked by the object slot
+C0:CD2C DirStepFromBits      ; object +$DA = cell step ($FFFE, 2, $FF80, $80) for the direction bits of +$6E
+C0:CDF1 PathBlockedCheck     ; clears the move bits and flags the path when the target cell is a wall/blast
+C0:CD53 PathFollow           ; steps the object along the path list at [$97] (4-byte entries)
+C0:C54B MovingObjUpdate      ; one update of a moving object: C106D8, CE32, C990, CC97, CD53, C843, C5DB
+C0:C5DB MovingObjCounter     ; +$EE counter; falls to C0:C628 when the cell ahead has bit 7
+C0:C843 MovingObjSlow        ; +$D8 counter to $80, then C0:C86D (or C0:C63D when +$52 bit 1)
+C0:CC97 MovingObjPathEnd     ; no direction bits: C0:C97F; else retire the path ($97 = $FFFF), CCCC, D441
+C0:CE32 MovingObjTileUpdate  ; ObjTileUpdate, +$DE = +$A8, then D112 / D0E7 / CE59 / D441
+C0:C990 MovingObjBlast       ; blast on the object's cell: C0:C9A8
+C0:C9A8 MovingObjBlastReact  ; C17EB5/E08/CA9/D5B, D504, then CBCC or $C000 and a direction handler
+C0:C97F MovingObjBlastCheck  ; if BlastMap at the object's cell is set: C0:C9A8
+C0:AE25 MoveTail             ; end of the four movement routines: remember a new direction in +$5E / +$6A
+C0:AED4 MoveDirA             ; move routine (ObjStopY, BombScanCy, cell +2) ending in MoveTail
+C0:B2DE MoveDirB             ; move routine (ObjStopY, BombScanDy, cell -2) ending in MoveTail
+C0:B854 MoveDirC             ; move routine (ObjStopX, BombScanAx, cell -$80) ending in MoveTail
+C0:B40C MoveDirD             ; move routine (ObjStopX, BombScanBx, cell +$80) ending in MoveTail
+C0:8282 EnemyStep8282        ; enemy-object update: 12F6C, 8302, type check, direction bookkeeping
+C0:F354 ClearVramBg3         ; fills 2048 VRAM words at $5800 with 0
+C0:F52B ScatterCellRestores  ; random cell restores over the type-2 tiles of the blast list
+C0:A6FD ObjTimerStep         ; object timer step (when time is not up): reset or C1:29E0/2A3F, then C0:A675
+C0:FDEF FrameUploadA         ; per-frame uploads and scroll registers (skipped in mode $1000 with $C0 set)
+C0:C88B NearPlayer1          ; distance < $5A to player 1 on both axes -> C0:CCE6
+C0:C8C8 NearPlayer2          ; same for player 2
+C0:C905 NearPlayer3          ; same for player 3
+C0:C942 NearPlayer4          ; same for player 4
+C0:C86D NearPlayers          ; $5A = radius for +$D2, then the four player checks
+00:FA27 ResetClearWram       ; reset code: zero $7E0000-$7FFFFF
+00:FA39 ResetClearLowRam     ; reset code: zero $0000-$1FFF
+C0:F415 ClearCellScratch     ; zero 2 KB at $7F0300
+C0:4384 NopRoutine4384       ; rtl
+C0:5762 NopRoutine5762       ; rtl
+C0:6615 NopRoutine6615       ; rtl
+C0:3747 NopRoutine3747       ; rtl
+C0:8281 NopRoutine8281       ; rtl
+C0:6301 NopRoutine6301       ; rtl
+C0:F428 CollectFreeCells     ; lists the C2 tiles without item at $7F0300 / $7F0700
+C0:E076 BlastClearStep       ; clears the next blast-map cell of the list at C5:D46A
+C0:E919 SoundByCellTable     ; table lookup (C5:E55C) of the cell; plays the sound once; keeps +$0C byte in $7E5CF0/EE
+C0:E8F8 SoundByCell          ; stage 5: cell at [$70]+2 holding item $0E starts the E919 lookup
+C0:6302 Call11080            ; jsl C1:1080
+C0:6743 PushOpA              ; pushed object: clear bit 0 of both objects, speeds 0 / $8000
+C0:6766 PushOpB              ; pushed object: set bit 0 of both objects, speeds 0 / $8000
+C0:6789 PushOpC              ; every other frame: +$C0 up, other object +$18 up
+C0:67A6 PushOpD              ; every other frame: +$C0 down, other object +$18 down
+C0:67C3 PushDirFromPad       ; direction from the pad bits of $40: +$C2, +$5E, +$6A
+C0:6819 PushDistanceCheck    ; carry set when the push distance is reached; $7E5D02 = 1 on type $43
+C0:6852 PushStart            ; push begins: +$1C = 4, +$2E = $4000, other object's motion words cleared
+C0:68B6 PushPrepare          ; C0:A743 for the neighbour, then +$52 = $0801, direction word from +$5E
+C0:6616 PushTrigger          ; +$6E bit 14 starts the push (once); else clears +$0E bit 8
+C0:66F5 PushStateMachine     ; picks the direction (5F45 / 67C3) and runs the handler on the other object
+C0:6658 PushableObjUpdate    ; pushable object entry: 66F5, distance test, then the push finish
+C0:D843 BonusPhaseTrigger    ; timer 3:3 and countdown digits 0 -> $7E5D0E bit 0; else C0:D5BB
+C0:F4A1 ListBlockCells       ; 13 x 11 block of cells/graphics into $7F0B10 / $7F0D10
+C0:DD9B ObjFlyToCell         ; object with +$38 = cell $42 and +$04 bit 14 flies to the cell centre
+C0:DDF7 CellRestore          ; TileMap = CellItems, BlastMap = 0, TileGfxMap from TileGfxMap2
+C0:F60E DmaBgRows            ; DMA $340 bytes from 7F:A0C0 to VRAM $4060 (unless mode bit 11)
+C0:CBF2 WallDirScan          ; first wall neighbour (+2, -2, -$80, +$80) -> [$97] direction; carry set
+C0:8302 EnemyTypeC1          ; type $C1 objects: C0:A675 or count +$EF down, +$B9 = $C0
+C0:3E78 CellItemIsC1         ; carry set when the item of the cell $7E5CEA is $C1
+C0:3E8A CellPowerSpotCheck   ; tile $44 and graphics $020A: C0:EE71
+C0:804C PlayerInputMasked    ; PlayerApplyInput unless the player's bit is set in $7E5C8C
+C0:3C38 FallBlockStepA       ; stage effect A: graphics word, tile and blast marker of one cell
+C0:3E2B FallBlockStepB       ; stage effect B (state $7E5CDE): same
+C0:3AD0 FallListA1           ; stage effect A cell list 1 (C3:3029 / C5:E64E)
+C0:3B2A FallListA2           ; stage effect A cell list 2 (C3:3055 / C5:E674)
+C0:3B84 FallListA3           ; stage effect A cell list 3 (C3:3081 / C5:E6B0)
+C0:3BDE FallListA4           ; stage effect A cell list 4 (C3:30AD / C5:E69A)
+C0:3A92 FallEffectA          ; every 3rd frame steps $7E5CE2 through the four lists
+C0:3DD1 FallListB1           ; stage effect B cell list 1 (C3:2F79 / C5:E596)
+C0:3CC3 FallListB2           ; stage effect B cell list 2 (C3:2FA5 / C5:E5CC)
+C0:3D1D FallListB3           ; stage effect B cell list 3 (C3:2FD1 / C5:E628)
+C0:3D77 FallListB4           ; stage effect B cell list 4 (C3:2FFD / C5:E602)
+C0:3C85 FallEffectB          ; every 3rd frame steps $7E5CDE through the four lists
+C0:3A89 FallEffects          ; both stage effects
+C0:CCE6 BumpStart            ; +$52 bit 1 clear and cell not $0E: +$6E bit 7, +$0E bit 10 clear, +$D8 = 0
+C0:E318 BlastClearList88     ; clears BlastMap for the 6-byte list at [$82]+$C4
+C0:E355 BlastClearList5E     ; same for [$82]+$88 (keeps the last cell in $5E)
+C0:E394 BlastClearListA      ; same for [$82]+$4C (keeps the last cell in $5E)
+C0:E3E7 BlastClearListB      ; same for [$82]+$10 (stops at a cell >= $2000)
+C0:E3D3 BlastClearPair       ; clears BlastMap at [$82]+$0A
+C0:80EC PlayerReset1         ; player 1: object pointer, PlayerPickSpeed, zero the speeds
+C0:8128 PlayerReset2         ; player 2
+C0:8164 PlayerReset3         ; player 3
+C0:81A0 PlayerReset4         ; player 4
+C0:81DC PlayerInput1         ; player 1 pointer, then C0:804C
+C0:81F1 PlayerInput2         ; player 2
+C0:8206 PlayerInput3         ; player 3
+C0:821B PlayerInput4         ; player 4
+C0:D344 ScanRightC2          ; distance to a C2 cell going right -> $7E5DD4
+C0:D382 ScanLeftC2           ; going left -> $7E5DD2
+C0:D3C0 ScanUpC2             ; going up -> $7E5DD0
+C0:D403 ScanDownC2           ; going down -> $7E5DCE
+C0:D13D ScanRight44          ; same scans for tile $44
+C0:D17B ScanLeft44
+C0:D1B9 ScanUp44
+C0:D1FC ScanDown44
+C0:D23A ScanPick44           ; the first valid scan result -> [$97] direction and distance + 1, object parked
+C0:D2BC ScanPickC2           ; same for the C2 scans (zero distance returns)
+C0:D112 ScanAllC2            ; every 4th frame (phase 3): D504, the C2 scans, D2BC
+C0:D0E7 ScanAll44            ; every 4th frame (phase 2): D504, the 44 scans, D23A
+C0:5A59 ClearBit10           ; +$02 bit 10 cleared unless the object stands on tile $11
+C0:AF7F ZeroSpeedsA          ; object +$14 +$16 +$24 +$26 = 0
+C0:AF97 ZeroSpeedsB          ; object +$1C +$1E +$2C +$2E = 0
+C0:AF76 ZeroSpeeds           ; both
+C0:C628 SetBit14             ; +$6E bit 14, +$0E bit 8 cleared
+C0:C66E NearPlayersPush      ; the four push-proximity checks
+C0:C63D PushCounter          ; +$D6 counter against C1:CDF0 table, then C66E, +$6E direction bits kept
+C0:D4BB RandomWallCheck      ; random neighbour cell; a wall stops the object (carry set)
+C0:D441 RandomWalkStart      ; every 4th frame: random directions via D4BB written to [$97]
+C0:8974 BombCarryUpdate      ; carried/thrown bomb object update ($6A object, $7C bomb in bank $7F)
+C0:3761 FindPowerSpots       ; FindItemInMap for tile $14 into $7E:2FF0
+C0:3748 FindPowerSpotsOnce   ; FindPowerSpots once (bit 0 of $7E5D58)
+C0:6321 TileFObjUpdate       ; object on tile $0F: +$CE countdown, then clears +$0E bit 3 / +$52 bit 0
+C0:1CEA StageRandomSlots     ; fills $7E:3C48 and picks random free slots for the list at C5:F225
+C0:69D8 Stage2Players        ; stage 2: reset the four players, proximity masks, input routines
+C0:93F6 ThrownBombStep       ; thrown bomb script step ($73 from +$43) or end: sound $5F, tile $44
+C0:7EAE PairNear12           ; player pair proximity (sets bit 0 of $7E5C8C)
+C0:7EF3 PairNear13           ; bit 1
+C0:7F38 PairNear14           ; bit 2
+C0:7F7D PairNear23           ; bit 3
+C0:7FC2 PairNear24           ; bit 4
+C0:8007 PairNear34           ; bit 5
+C0:97A0 BuildQueueList       ; list at $7E:3B48 from the byte table at C5:FF7D
+C0:2E0E PlayerScanUp         ; player in the 4 cells ahead (-$80 steps) -> Y
+C0:2E4F PlayerScanDown       ; +$80 steps
+C0:2E90 PlayerScanLeft       ; -2 steps
+C0:2ECD PlayerScanRight      ; +2 steps
+C0:2F0A RestoreObjPtr        ; $6A/$6C from $7E:5BFE
+C0:2F1B AllocObject          ; saves $6A/$6C, takes the first free of 28 objects at $7E:8400; carry set if none
+C0:2F6E TakeOverSlot         ; object takes over the matching live slot at its cell
+C0:2BB9 ScriptPtrFromTable   ; +$43..$45 of object $6A from the C5:CAA0 table row
+C0:2C03 ScriptPtrFromTable73 ; same for object $73
+C0:2C59 ScriptPtrFromTable73B ; same, C5:C0B6 table
+C0:2DCF ScanDirResult        ; player scan for the facing in +$5E, result index to +$48 of object $73
+C0:2CAF SpawnDropped         ; spawns the type at C2:0151 from the object
+C0:83C2 EnemyKindSetup       ; speeds/facing from the C5:EB09 table row for kind X
+C0:843E EnemyFacing          ; facing (+$5E) from the stage mode and position
+C0:319A G_C0319A ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:31EB G_C031EB ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:3583 G_C03583 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:3163 G_C03163 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:1EE8 G_C01EE8 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:3185 G_C03185 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:131C G_C0131C ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:01EE G_C001EE ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:1498 G_C01498 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:8F02 G_C08F02 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:096C G_C0096C ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:107E G_C0107E ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:4C0C G_C04C0C ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:0940 G_C00940 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:8D6A G_C08D6A ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:42D9 G_C042D9 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:13D8 G_C013D8 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:11B7 G_C011B7 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:154B G_C0154B ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:456D G_C0456D ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:426E G_C0426E ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:427B G_C0427B ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:4C65 G_C04C65 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:1277 G_C01277 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:1037 G_C01037 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:5F25 G_C05F25 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:1446 G_C01446 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:07F7 G_C007F7 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:08A9 G_C008A9 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:963E G_C0963E ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:93A2 G_C093A2 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:0FB0 G_C00FB0 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:96B9 G_C096B9 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:0D55 G_C00D55 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:101C G_C0101C ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:8C14 G_C08C14 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:93D1 G_C093D1 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:980D G_C0980D ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:98C2 G_C098C2 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:1B9B G_C01B9B ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:2007 G_C02007 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:10F7 G_C010F7 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:991D G_C0991D ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:0B05 G_C00B05 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9231 G_C09231 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9B58 G_C09B58 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:8CF0 G_C08CF0 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:8CA3 G_C08CA3 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:838C G_C0838C ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:8BDA G_C08BDA ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:0745 G_C00745 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:99DF G_C099DF ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:113E G_C0113E ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:11FE G_C011FE ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:12BE G_C012BE ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:52E4 G_C052E4 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:0F5E G_C00F5E ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:190D G_C0190D ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:8E82 G_C08E82 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:1AF3 G_C01AF3 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:140D G_C0140D ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:914A G_C0914A ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:1A38 G_C01A38 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:5182 G_C05182 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9787 G_C09787 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:10DC G_C010DC ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:119C G_C0119C ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:125C G_C0125C ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9354 G_C09354 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:91BB G_C091BB ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:8F5B G_C08F5B ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:8F8C G_C08F8C ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:92FB G_C092FB ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:8FC0 G_C08FC0 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:0B8A G_C00B8A ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:4DE1 G_C04DE1 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9BA8 G_C09BA8 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9BF6 G_C09BF6 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:50E0 G_C050E0 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:909B G_C0909B ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:4C66 G_C04C66 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:4F64 G_C04F64 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:0B52 G_C00B52 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9ACD G_C09ACD ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:90ED G_C090ED ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9850 G_C09850 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:19CB G_C019CB ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:90C4 G_C090C4 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9116 G_C09116 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9130 G_C09130 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9072 G_C09072 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:0D34 G_C00D34 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9013 G_C09013 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:903E G_C0903E ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9058 G_C09058 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9C19 G_C09C19 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:8E0A G_C08E0A ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9C5B G_C09C5B ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9986 G_C09986 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9B1D G_C09B1D ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:939E G_C0939E ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:9965 G_C09965 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:99C5 G_C099C5 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+00:FA14 G_00FA14 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+00:FA33 G_00FA33 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+00:FA44 G_00FA44 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+00:FD83 Rti ; IRQ/COP/BRK vector: rti
+C0:3055 G_C03055 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:4E20 G_C04E20 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:4EC2 G_C04EC2 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:5006 G_C05006 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:51AE G_C051AE ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:6376 G_C06376 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:6A45 G_C06A45 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:8537 G_C08537 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:8613 G_C08613 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:87FC G_C087FC ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:895F G_C0895F ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:8C6F G_C08C6F ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)
+C0:8CC6 G_C08CC6 ; mechanically translated from the ROM code (tools/sbm2/hookgen.py)

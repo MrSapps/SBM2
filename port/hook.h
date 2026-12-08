@@ -18,13 +18,20 @@ typedef struct Hook {
     const char *name;
     void (*fn)(void);
     uint8_t p_clear, p_set;   /* P bits that must be 0 / 1 on entry */
-    uint8_t ignore;           /* outputs the shadow check skips (IGN_*) */
+    uint16_t ignore;          /* outputs the shadow check skips (IGN_*) */
+    uint8_t n, stride;        /* also at addr + k * stride, k < n (n = 0: addr only);
+                               * continuations after a table of jsl's */
 } Hook;
 
 enum { IGN_A = 1, IGN_X = 2, IGN_Y = 4, IGN_NZ = 8, IGN_C = 16, IGN_V = 32,
        /* frame drivers: no shadow check of the whole call (NMIs fall inside
         * it); the hooks it reaches are still checked one by one */
-       NO_SHADOW = 64 };
+       NO_SHADOW = 64,
+       /* the hook may start in emulation mode (e = 1): the reset code */
+       EMU_OK = 128,
+       /* the M flag on exit; only for rows whose every caller sets the width it needs (say so in a
+        * comment on the row) */
+       IGN_M = 256 };
 
 extern Snes *g_snes;
 extern Cpu *g_cpu;
@@ -80,22 +87,31 @@ void JumpLong(uint32_t addr);
 /* JSL into ROM code (interpreted, hooks still active) and wait for its RTL. */
 void CallLong(uint32_t addr);
 
-/* Frame drivers (hooks that run a whole frame of calls) must not run past a
- * frame boundary (an NMI wait loop inside something they call). They are
- * written as resumable functions: CallLongR(addr, ret) is a jsl from the
- * original code whose next instruction is at ret (so the stack looks the
- * same); it returns 0 when the callee reached a frame boundary; the driver
- * then returns at once, and is called again (g_resuming set) when the callee
- * finally returns to ret. PT_* keep its place:
- *   static int st; PT_BEGIN(st); ... PT_CALL(st, addr, ret); ... PT_END(st);
- * (locals that live across PT_CALL must be static). */
-int CallLongR(uint32_t addr, uint32_t ret);
-extern void (*g_driver)(void);
-extern int g_resuming;
-#define PT_BEGIN(st) if (!g_resuming) st = 0; switch (st) { case 0:
-#define PT_CALL(st, addr, ret) do { st = __LINE__; if (!CallLongR(addr, ret)) return; \
-                               if (0) { case __LINE__:; } } while (0)
-#define PT_END(st) } st = 0
+/* Continuation routines: the way to write a routine that may span frames
+ * (a wait loop inside a callee) with no native state across the frame.
+ * One C function is registered in the hook table at its entry and at the
+ * return address of every call that may cross a frame (the address of the
+ * instruction after the jsl). It switches on g_entry_pc, the address it was
+ * entered at:
+ *     CO_BEGIN;  ...  CO_CALL(0xCC7235, 0xCC0066);  ...  CO_END;
+ * CO_CALL runs the jsl like the original (return address on the SNES stack);
+ * if the callee returns, the code goes on inline; if it reaches a frame
+ * boundary first, the function returns at once, the interpreter (or the
+ * native frame driver) carries on, and when the callee returns to ret the
+ * hook there enters the function again at that case. Values that live
+ * across a CO_CALL must live where the original keeps them (registers,
+ * WRAM, SNES stack), never in C locals or statics. The case labels jump
+ * into blocks (allowed in C), so no initialised locals across a CO_CALL. */
+extern uint32_t g_entry_pc;
+int CallLongC(uint32_t addr, uint32_t ret);
+#define CO_BEGIN switch (g_entry_pc) { default:
+#define CO_CALL(addr, ret) do { if (!CallLongC(addr, ret)) return; } while (0); \
+    __attribute__((fallthrough)); case ret:
+#define CO_END }
+/* Set when a plain CallLong ran through a frame boundary (a bug: that call
+ * must be a CO_CALL); hybrid reports it. */
+extern long g_calllong_crossed;
+extern uint32_t g_calllong_crossed_at;
 
 /* Table of all hooks (game.c). */
 extern const Hook g_hooks[];
@@ -111,5 +127,35 @@ extern int g_hook_check_failed;
 extern long *g_hook_calls, *g_hook_fallbacks;
 extern int g_last_hook;
 int hook_find(const char *name);
+/* Strict mode (hybrid -X): count interpreted instructions on s that are not part of a frame
+ * wait loop, per routine entry; abort_on_first stops at the first one. */
+void hook_strict(Snes *s, int abort_on_first);
+void hook_strict_report(void);
+void hook_strict_run_break(void);
+/* Fuzzing (hybrid --fuzz): at points of a replay, hooks are called an extra time on randomised
+ * inputs (the object record, scratch, registers) and the native result is compared with the
+ * interpreter's by the shadow check. Each forced call is undone afterwards, so the replay itself
+ * is unchanged. Call 'index' of seed S (S >= 1) draws its inputs from a generator seeded by
+ * (S, index): a failure names both and `--fuzz-only S:INDEX` repeats just that call. */
+typedef struct HookFuzz {
+    const char *names;       /* comma separated hook names, or "ALL" (every hook of bank $C0 from $A000) */
+    int seeds, calls;        /* seeds 1..seeds, `calls` forced calls each */
+    long start;              /* first logic frame to force at (default 3000) */
+    long every;              /* hook calls between forced calls (default 25) */
+    int only_seed, only_call;/* (> 0 / >= 0) run just this one */
+    int light;               /* registers and flags only: the game state stays as the replay has it */
+    int nset;
+    struct { uint32_t offset; uint16_t value; int word; } set[16];   /* WRAM poked before each call */
+} HookFuzz;
+extern HookFuzz g_fuzz;      /* armed when g_fuzz.names is set */
+extern long g_fuzz_frame;    /* hybrid: the logic frame being run */
+extern long g_fuzz_done_calls;
+int hook_fuzz_finished(void);
+int hook_fuzz_set(const char *spec);   /* "ADDR=VAL[:w]": ADDR = hex offset in bank $7E; returns 0 on success */
+
+/* Native mode (port/native.c): CallLong / the frame driver run the hook at the current PC
+ * directly instead of going through snes_step. hook_exec returns 1 if a hook ran. */
+extern int g_native;
+int hook_exec(Snes *s);
 
 #endif

@@ -1,0 +1,65 @@
+C1:3F90 ObjOffscreen ; active object: x/y rounded to bytes, on-screen bit 12 / bit 13 / record wiped when off screen
+C1:3D8D ObjLandCheck ; object finishing a move: clears bit 12 of +2, or restarts the move (+$6A, +$50, +$52, +$0E)
+C1:3D83 ObjLandCheckIfActive ; runs C1:3D8D for an active object
+C1:3D54 CutsceneLockCheck ; stage type 6: ends the lock, carry set while $7E5E48 scripted wait runs
+C1:3C7F StageWaitTimer ; stage timer $7E5E3E (limit $C0 or per-stage table C1:CEB8), carry set while waiting
+C1:3CE7 StageObjectUpdate ; per-frame stage update: object lists, player target cells, tile handler, world update, exit
+C1:0652 PlayerTargetCell ; $7E2720 = player 1 cell + step of the held direction
+C1:210C FindEmptyCells ; lists up to 128 cells with tile 0 into $7FE100
+C1:53D4 ObjTimerTick ; +$0C countdown; $0FFF = frozen marker; 0 calls C0:249D
+C1:0B2C PausePad1 ; start pressed on pad 1 (latch bit $80 of $7E5E36), carry set when newly pressed
+C1:0A04 PausePad2 ; same for pad 2 (latch $40)
+C1:0A4E PausePad3 ; same for pad 3 (latch $20)
+C1:0A98 PausePad4 ; same for pad 4 (latch $10)
+C1:0AE2 PausePad5 ; same for pad 5 (latch $08)
+C1:09C3 PauseToggle ; any pad's start toggles the pause latch bit 0 of $7E5E36, sound $4D
+C1:0971 PauseUpdate ; per-frame pause handling
+C1:4DBB ObjDrawIfActive ; active object not hidden (bit 13): DrawPieces
+C1:1D94 HudItemCell ; HUD glyph cell at VRAM $5C2F
+C1:226F ClearBlastMap ; $7F8000 zeroed ($2000 bytes)
+C1:4E82 EnemyPathStart ; copies the route word at +$6A into +$70/+$72, sets bit 15 of +$68
+C1:4281 WorldStageUpdate ; jump through the per-world update table C5:D452
+C1:5489 PlayerObjectUpdate ; player hit checks, motion, platform drift, tile update
+C1:5518 PlayerEnemyContact ; player on a harmful enemy's cell: hurt/die
+C1:348D DmaTileRows ; $7E5EEE set: two 64-byte DMAs to VRAM from the records at $7E5EEF/F4
+C1:36A3 ScrollX ; stage horizontal scroll from player 1 x ($7E8010)
+C1:3733 ScrollY ; stage vertical scroll from player 1 y ($7E8018)
+C1:368C ScrollUpdate ; both axes unless frozen ($7E5DE8)
+C1:3830 ScrollSubPixel ; applies the scroll step to the sub-pixel offset $7E5EFF:5F0B
+C1:37EF ScrollDrift ; world 4 (not stage 7): offset drifts $8000 per frame
+C1:42A5 PalAnimA ; world palette animation (also 42FD, 4355, 43AD, 4410)
+C1:42FD PalAnimB
+C1:4355 PalAnimC
+C1:43AD PalAnimD
+C1:4410 PalAnimE
+C1:44DD MagnetSlot0 ; magnet slot at $7E5828 (also 44C9, 44B5, 44A1)
+C1:44C9 MagnetSlot1
+C1:44B5 MagnetSlot2
+C1:44A1 MagnetSlot3
+C1:4474 World1Update ; magnets: first frame init, then the four slots
+C1:334B TileAnimUpdate ; tile animation: DMA record or tick
+C1:581C UploadRowsDma ; $BB set: two 128-byte DMAs to VRAM $6000/$6100
+C1:486A World2Update ; furnace world per-frame update
+C1:4897 World2ButtonCheck ; pressed button (gfx $1CC8) opens the gate
+C1:4922 World2FuseIgnite ; lit machine: periodic fuse tiles
+C1:499B World2BombInFurnace ; lit bomb inside the furnace starts the machine
+C1:49D2 World2BombInFurnaceCell ; bomb cell in the furnace list? carry set: yes
+C1:4A02 World3Update
+C1:4A16 World4Update
+C1:4A1F World4PlatformCheck ; cell gfx $0B26 spawns the $DC platform
+C1:4B06 World5Update ; traps, crumble floor
+C1:4B43 CrumbleUpdate
+C1:4B8B CrumbleStep
+C1:4C4A TrapUpdate
+C1:4C77 TrapEntryShow ; one trap entry: armed / blinking graphics
+C1:4CAB TrapNearPlayer ; marks trap entries next to player 1
+C1:4D37 TrapClearMarks ; clears bit 15 of every trap entry
+C1:9490 ExitTimerDone ; exit object timer $0FFF: item byte back to tile
+C1:94B1 ExitSnapY ; player pushing into the exit above: snap y to cell centre
+C1:9601 ExitOpening ; exit counter / sound $4B / $71, fires the exit
+C1:9661 ExitCapture ; player 1 within 8 pixels of the exit cell centre: captured (carry set)
+C1:94F6 ExitUpdate ; exit object per-frame logic
+C1:00BD NopRoutine00BD ; lda #0 / beq: returns at once
+C1:5B3E NopRoutine5B3E ; lda #0 / bne: returns at once
+C1:232C PanelChecks ; Check8FPanels + CheckGoldPanels
+C1:23ED Check8FAllDone ; all $5AD4 entries marked: bit 14, kill all $8F

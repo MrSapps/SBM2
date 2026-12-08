@@ -1,0 +1,27 @@
+C1:BAD2 Enemy91Pre ; carry set = attack takes the frame (+$BE bit 0 -> Enemy91Attack, else TryAttack)
+C1:BB5E Enemy91Attack ; attack running: AttackHit, carry set; at +$0C=$0FFF reset and restore the cell
+C1:BBD9 Enemy91BombAt ; carry set if a bomb sits on cell +$EE (BombList scan)
+C1:BCC1 Enemy91LookRight ; 4 cells right for P1, starts the attack
+C1:BCF8 Enemy91LookLeft
+C1:BC4E Enemy91LookDown
+C1:BC85 Enemy91LookUp
+C1:BD2F Enemy91StartAttack ; attack animation, +$BE |= 1
+C1:BE1E Enemy92Pre ; carry set = lunge takes the frame
+C1:BEDF Enemy92Attack ; lunge running: AttackHit, carry set; at +$0C=$0FFF reset
+C1:BFDE EnemyShotTile ; shot $B2: solid/$43 tile removes it, else EnemyShotHit
+C1:BFFD EnemyShotHit ; shot $B2 against the other objects
+C1:C13F Enemy90Shoot ; shooter step, carry set = busy
+C1:C523 Enemy98Pre ; hide/reappear cycle of the teleporter
+C1:C56F Enemy98Cycle ; +$BA counts $C0 f, then pick cell
+C1:C5D2 Enemy98CellTaken ; carry set = cell $46 is taken by an object
+C1:C5F6 Enemy98Finish ; +$0C=$0FFF: back to walking
+C1:CB53 Enemy93ChaseAnim ; chase animation from direction (no +$50 reset)
+C1:CC2D Enemy8EMoveStep ; move step of the soft-block passer
+C1:CD39 Enemy8ETryStep ; next cell free? carry set = blocked
+C1:525E CarriedCopyTiles ; sub_C1525E: copies tile bytes to the dropped object
+C1:51BE CarriedDrop ; sub_C151BE: carried object dropped as a new $F1 object
+CC:96D9 BossBombObjHit
+CC:9775 BossBoxHitsObj ; box [$6D] against the object at [$70]; carry = inside
+CC:9F42 BossFollowCtl ; copy controller x/y ($1011/$1014) to the object
+CC:A573 BoxHasP1 ; box [$6D] against P1; carry = inside
+CC:A719 BossHurtAnim ; hurt flash script by hp

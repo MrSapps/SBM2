@@ -37,6 +37,7 @@ struct SimReq {
   bool wantEnemies = false;  // fill SimOut::etrace
   std::vector<uint16_t> bossBase;  // boss objects: SimOut::bossHp sums their HP
   bool wantBoss = false;           // fill SimOut::btrace
+  bool allowHit = false;           // a heart lost is not a death (the break-out bomb on P1's own cell)
 };
 
 struct SimOut {
@@ -178,6 +179,7 @@ class Agent {
   bool bombDropped(int cell) const;  // 3 fails, the last within kBadSoftTTL * 2
   std::map<int, int> badSoft_;  // soft block -> frame marked
   int dismountAt_ = -100000;  // the last "get off the mount" try (frame)
+  int breakOutAt_ = -100000;  // the last "break out" bomb on P1's own cell (frame)
   std::set<int> badSoftNow() const;
   // Power-ups (optional) whose moves failed: given up after 3 (cell -> fails).
   std::map<int, int> itemFails_;

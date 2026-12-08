@@ -1,0 +1,8 @@
+# 1-2 from its start (seed 3, run fullGA_s3, commit 25b40df): P1 bombed at (22,9) in the column-22 dead end with an $83 and a $94 coming down from (22,6)-(22,7), then stood on its own bomb; blast death at 12658.
+start 11r105
+budget 15500
+pass STAGE 12
+fail DEATH|GAME OVER
+env SBM2_NOREWIND=1
+seed 3
+pads

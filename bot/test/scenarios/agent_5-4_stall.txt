@@ -1,0 +1,11 @@
+# KNOWN FAILING (planner): loadout bombs 9, fire 10, remote, glove, kick; the agent loops on soft blocks, pushes and remote bombs ("no plan"), 24000 frames to the timer.
+# Needs build/gsave/stage_54.state: SBM2_STAGESAVE=1 SBM2_HOOKS=1 scenario.py run agent_game_hooks (writes stage_XX.state in its run dir).
+# 5-4 as the whole-game hooked frame-step run enters it: the agent looped on panels and remote bombs for 24000 frames.
+start 54
+agent 1
+budget 8000
+pass STAGE 55
+fail DEATH|agent error
+env SBM2_STOPAT=55
+env SBM2_HOOKS=1
+load build/gsave/stage_54.state

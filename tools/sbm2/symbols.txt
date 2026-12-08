@@ -23,6 +23,56 @@ C1:2335 CheckGoldPanels     ; mode 0: all panels became $70 -> Exit_PanelState |
 C1:2A9C FindExitGate        ; tile $C9 cell -> ExitGateCell
 C1:2ABF SpawnExitGateObject ; object slot $7E8400
 C1:44F6 MagnetUpdate        ; rotating magnets ($7E5828 list, tiles D2/D5/E0/E1)
+C1:4579 MagnetPull          ; bit 0 of [$97] clear and a ticking bomb on the target cell: spawn a carrier, take the bomb
+C1:458F MagnetFindBomb      ; carry clear: a ticking bomb (+4 >= 3, +0 bits 12/14 clear) on cell $7E5D8A
+C1:45D3 MagnetTakeBomb      ; mark the bomb (+0 bit 12), restore its cell, record it in the carrier [$85]
+C1:4637 MagnetSpawnCarrier  ; new $E9 object ($9000/$0C00) on the target cell
+C1:4683 MagnetCatchObject   ; the object at [$94] on the magnet's line becomes a carrier
+C1:2EC4 FindFreeObject      ; slot of $7E8500.. with bit 15 clear -> $85/$87, carry set if none
+C1:7000 ObjectClear         ; zero the $100 bytes of the object at [$85]
+C1:AA39 ObjectInitFields    ; zero a new object's fields; +$90 -> C2:2A00
+C0:DDF7 CellRestore         ; cell $42: TileMap = CellItems, BlastMap = 0; cell $44 graphics back
+C0:1ED5 ClearObjectArea     ; zero $7E8000-$7EFFFF
+C0:F5AF TileLayersInit      ; TileMap &= $FF; copies to $7FE000 and (+1) Scratch6000
+C1:2139 FindTileC2          ; lists the cells with tile $C2 into $7FE000
+C0:F2A0 DecodeCellRuns      ; run-length rows ($10 words, marker word) from [$7F]+$4E into Scratch6000
+C0:2024 DecodeRunsAt7C      ; the same from the pointer in [$7C] (row count from the header)
+C0:F6E5 BuildCellMaps       ; $7FE000 cell codes -> TileMap/TileGfxMap through the tileset at [$76], four 32x32 quadrants
+CC:7D95 UnpackRuns          ; run-length block from [$6D] to $7F2000 ($100 rows of $10 words)
+C1:1A24 HudDigits           ; three HUD digits (counter, $7E80F2 + 1, lives - 1) written to VRAM $5C37/$5C3E/$5C3B
+C1:08B8 HudClearRows        ; clears VRAM words $5D8C.. and $5DAC.. (8 each)
+C1:3367 TileAnimTick        ; animated-tile entries at [$7F] ($20 bytes each): time, frame, transfer due
+C1:340A TileAnimNextDma      ; first entry with a transfer due -> the DMA record at $7E5EEE
+C1:5888 UploadGfxRow        ; one row of tile graphics to VRAM by DMA (channel 2)
+CC:73ED AnimDrawFrame       ; draws the current frame of the animation at X into OAM, ticks its delay; carry = wrapped
+C0:9F8E DrawPieceToOam      ; a sprite piece: SpritePieceOffset/Attr/HighBits, then the copy to OAM
+C0:9F9A PieceToOamTail      ; the object's x/y/tile/attribute to its OAM slot (also jumped to from C0:9E05)
+C1:1AAE HudScore            ; HudDigits + the five score digits to VRAM $5C24 (leading zeros blank)
+CC:75EB PadEdges            ; five pads: current/previous/newly pressed words at $7F4030, $7F402E = any new
+CC:E7AF ScanEntries         ; 16 entries at $7F1000: bit 0 of +3 -> CC:E7D4
+CC:7731 WriteScrollRegs     ; BG scroll registers from $7F4022..$7F4028
+CC:779A DmaOam              ; DMA $7E2200 -> OAM
+CC:77CF DmaOamInit          ; DMA fills the OAM buffer from CC:7809
+C0:0F2C DmaPalette          ; DMA $7E2420 -> CGRAM
+CC:6B07 DrawCursorColumn    ; a menu's 4 cursor frames to VRAM
+CC:1BD7 DrawPasswordCursor  ; the password screen's 4 cursor tiles
+CC:6A8A MenuCursorMove      ; cursor up/down with repeat, redraw and sound
+C0:8D52 ObjStopY            ; +1C/+1E/+2C/+2E = 0
+C0:8D3A ObjStopX            ; +14/+16/+24/+26 = 0
+C0:A3E0 ObjMoveX            ; x += velocity (or -= with +0 bit 0)
+C0:A39F ObjMoveY            ; y += velocity (or -= with +0 bit 1)
+C1:5643 ObjDrift            ; a moving platform carries the object
+C1:5177 EnemyHurtStop       ; hurt $A4/$A6 lets go of its carried object
+C1:50EE EnemyDying          ; last hit point: +68 bit 1, +4 bit 5, +B9 = $FF
+C0:C055 PlayerSaveMotion    ; position/velocity copy to $7E5C2A..
+C0:C290 PlayerPickSpeed     ; speed words from table C5:FB07 by +F0
+C0:C2CE PlayerApplyInput    ; pad direction -> velocity
+C0:C01C PlayerMotionUpdate  ; per-frame player motion
+C0:C34D PlayerSlide         ; ice/acceleration steps
+C0:C388 SlideYDown          ; velocity step (unverified: never called in the replays)
+C0:C3F8 SlideYUp            ; "
+C0:C4D9 SlideXRight         ; "
+C0:C468 SlideXLeft          ; "
 C1:476A InitMagnets
 C1:47E6 BuildMagnetList
 
@@ -314,3 +364,193 @@ C1:6B90 EnemyType24         ; types $A4/$A6 (contact-harmless, list C5:D850)
 001C78 BossTouchP1          ; set this frame -> P1 tile-under = $41 -> death
 001C7A BossFrameCount
 7E5E38 PlayerCutsceneLock   ; nonzero: P1 frozen (boss intro / transitions)
+
+C1:8A09 EnemyAttackStart ; attack stage 1: +$C0 bit 1, animation $12, wait $20 (Enemy88/89)
+C1:88D4 EnemyBlastWait ; counts +$BC down after the blast, then rest animation $16, finally EnemyResetAI
+C1:8A48 ChaseFaceDir ; animation +$6A from direction +$6C when it changes (+$DA remembers)
+C1:6698 Enemy86Wait ; +$BC counts to $40, carry set when done
+C1:9217 ChargeVert ; type 1: start a vertical charge
+C1:929E ChargeHoriz ; type 1: start a horizontal charge
+C1:91D3 ChargeSight ; type 1: P1 in line and in range -> charge, carry set
+C1:9178 ChargeCheck ; type 1: move step that looks for P1 at cell centres
+C1:9128 ChargeStep ; type 1: charging (wait +$CA, then velocity from +$CC..$DE)
+C1:90D2 EnemyType1 ; type 1: walker that charges at P1
+C1:9325 SightScanVertTarget ; vertical scan to P1's cell; +$4C = next cell on a hit
+C1:93D2 SightScanHorizTarget ; horizontal scan to P1's cell; +$4C = next cell on a hit
+C1:947F EnemyType0 ; type 0: drift, flash, tile update, Type0Work
+C1:9490 Type0Finish ; at animation $0FFF the saved tile ($7FD000) goes back into the map
+C1:94B1 Type0PlacePlayer ; P1 hit by flame above this cell: P1 placed here
+C1:94F6 Type0Work ; type 0 work (see Type0Finish/PlacePlayer; flame turns carried object)
+C1:9C2C Type26Stop ; stop, +$C0 = $8000, animation 4
+C1:9C53 ObjAnimRestart ; +$0C = 0, +$68 bit 15 cleared
+C1:9661 PlayerGrab ; carry: P1 within 8 px on this cell; grabs P1
+C1:99E5 Type26Anim ; animation by +$C4 (lists C5:D8E8/D8F0/D8F8), restarts it
+C1:991F Type26Carry ; carried state: count +$CA, P1 y-1, release
+C1:9954 Type26Grab ; grabbed state: move, +$C2 counts
+C1:989E EnemyType26 ; types 26/27: pad that grabs P1 standing on it
+C1:6B4D EnemyType24Clear ; clears the movement fields +$4A..+$4E, +$6C/+$6E, +$AC.., +$BA..+$DF
+C1:67FD EnemyType24Gate ; $7E5E48 nonzero: ticks and carry set
+C1:6CBE EnemyType24ProbeR ; tile 6 px right of the object is $C6? (carry)
+C1:6C9E EnemyType24ProbeL ; ... 6 px left
+C1:6C5E EnemyType24ProbeU ; ... 6 px up
+C1:6C7E EnemyType24ProbeD ; ... 6 px down
+C1:6BF4 EnemyType24Tiles ; any probe sees $C6: AI reset
+C1:6CDE EnemyType24Linger ; $7E5E22 frames on one cell; after $C0 the cell is marked in $7F8000
+C1:6D96 EnemyType24Contact ; +$50 state / scan of the list at $7E2960 for contact
+C1:6E0E EnemyType24Recover ; back to the saved animation
+C1:6D3C EnemyType25 ; types 37/39/40 (same frame as EnemyType24, other side check C1:71FA)
+C1:BAD2 Enemy91Pre ; carry set = attack takes the frame (+$BE bit 0 -> Enemy91Attack, else TryAttack)
+C1:BB5E Enemy91Attack ; attack running: AttackHit, carry set; at +$0C=$0FFF reset and restore the cell
+C1:BBD9 Enemy91BombAt ; carry set if a bomb sits on cell +$EE (BombList scan)
+C1:BCC1 Enemy91LookRight ; 4 cells right for P1, starts the attack
+C1:BCF8 Enemy91LookLeft
+C1:BC4E Enemy91LookDown
+C1:BC85 Enemy91LookUp
+C1:BD2F Enemy91StartAttack ; attack animation, +$BE |= 1
+C1:BE1E Enemy92Pre ; carry set = lunge takes the frame
+C1:BEDF Enemy92Attack ; lunge running: AttackHit, carry set; at +$0C=$0FFF reset
+C1:BFDE EnemyShotTile ; shot $B2: solid/$43 tile removes it, else EnemyShotHit
+C1:BFFD EnemyShotHit ; shot $B2 against the other objects
+C1:C13F Enemy90Shoot ; shooter step, carry set = busy
+C1:C523 Enemy98Pre ; hide/reappear cycle of the teleporter
+C1:C56F Enemy98Cycle ; +$BA counts $C0 f, then pick cell
+C1:C5D2 Enemy98CellTaken ; carry set = cell $46 is taken by an object
+C1:C5F6 Enemy98Finish ; +$0C=$0FFF: back to walking
+C1:CB53 Enemy93ChaseAnim ; chase animation from direction (no +$50 reset)
+C1:CC2D Enemy8EMoveStep ; move step of the soft-block passer
+C1:CD39 Enemy8ETryStep ; next cell free? carry set = blocked
+C1:525E CarriedCopyTiles ; sub_C1525E: copies tile bytes to the dropped object
+C1:51BE CarriedDrop ; sub_C151BE: carried object dropped as a new $F1 object
+CC:9775 BossBoxHitsObj ; box [$6D] against the object at [$70]; carry = inside
+CC:9F42 BossFollowCtl ; copy controller x/y ($1011/$1014) to the object
+CC:A719 BossHurtAnim ; hurt flash script by hp
+CC:03E1 JumpThroughPtr ; jml [$6A]
+CC:7E88 FixAddX ; $7F0010,x (24-bit fixed point) += signed $40
+CC:7ED3 FixAddY ; $7F0013,x += signed $40
+CC:7E75 FixAddXFlip ; negates $40 when bit 7 of $7F001F,x set, then FixAddX
+CC:72C0 AnimStart ; starts an animation record at $7F0000,x from the script at [$6A]
+CC:72EA AnimDrawPieces ; draws the pieces of an animation record to the OAM buffer at $7F4000
+CC:223A CursorStepUnique ; steps [$6D] until fewer than 2 of $1CB7..$1CBD equal it
+C3:A4B5 SoundQueuePush ; push $40..$43 on the sound command ring ($0900, index $3E)
+C3:A436 SoundQueuePump ; sends the next queued sound command to the APU ports
+CC:814E SoundCmdRaw ; queue sound command A
+CC:815D SoundCmd ; queue sound command A + $40
+CC:816F SoundCmdVol ; queue (0,$18,$7E,0)
+CC:8182 SoundCmdFade ; queue (0,$12,0,0)
+CC:8193 Sound12 ; SoundCmd(#$12)
+CC:819C Sound11 ; SoundCmd(#$11) (menu move sound)
+CC:81A5 Sound2F ; SoundCmd(#$2F)
+CC:81AE Sound13 ; SoundCmd(#$13)
+CC:81B7 Sound30 ; SoundCmd(#$30)
+CC:81C0 Sound1B ; SoundCmd(#$1B)
+CC:81C9 Sound1C ; SoundCmd(#$1C)
+CC:81D2 Sound1D ; SoundCmd(#$1D)
+CC:81DB Sound0C ; SoundCmd(#$0C)
+CC:E4BE ObjSpriteDraw ; draws the current frame of an animated sprite object (DP,x) into free OAM slots, steps its frame
+CC:7235 ScreenOff ; $2100 = $30 = $80
+CC:7241 ScreenApplyFade ; $2100 = $30 = $7F4003
+CC:78F0 FindRecord ; finds the record at $7F0040+ whose first word equals $6A
+CC:791F ClearRecords ; clears $7F0000-$7F0FFF and sets the two list terminators
+CC:7A9E BlockToVram ; copies 16x16 tiles ([$6A] indices, table [$6D]) to VRAM from word $44
+CC:E655 BossObjInsert ; inserts a boss object into the list at $1000 ordered by byte 3
+CC:7810 RecInsert ; inserts an animation record into the list at $7F0040 ordered by byte 3
+CC:780A RecInsertDefault ; $40 = $80, then RecInsert
+CC:15F5 MenuCursorStep ; vertical menu cursor stepping with auto repeat
+CC:1B5A PasswordCursorStep ; password screen cursor stepping with auto repeat
+CC:0F9F DrawCreditsBlock ; 5x8 tiles to VRAM $4134 from CB:E7E2
+C0:9C7B ObjDrawPieces       ; draws an object's sprite pieces to OAM (flag bit 15 set, bit 13 clear)
+C0:9CBC ObjPiecesFreeSlots  ; pieces into free OAM slots from slot $14
+C0:9D03 ObjPiecesFixedSlots ; pieces into consecutive slots from +$08 (battle mode)
+C0:9D36 ObjPiecesPlain      ; pieces with the plain drawing (objects >= $8400)
+C0:9DBB PieceSpecialAttr    ; attr byte for tile index >= $3C0 from table C5:FC07
+C0:9E05 PieceDraw           ; one piece to OAM (offset, 9E15 attr, high bits, copy)
+C0:9E15 PieceAttrFromList   ; tile/attr of a piece from the object's tile list at +$88
+C0:9E7D PieceGfxAll         ; copy the graphics of every tile list entry, set $BB
+C0:9EA0 PieceGfxRows        ; two 64-byte rows of one tile list entry
+C0:9EDA CopyPieceGfx        ; mvn block copy C5:$4C -> 7E:($4A+$7800), $48 bytes
+C0:9F2F PieceTagTiles       ; tag tile list entries with the object id
+C0:9F58 PieceBuildList      ; build the tile list from the pieces' bytes 3-4
+C0:F085 CellMapsA           ; cell bit map merge from pattern $7F6100 (start $4C)
+C0:F14E CellMapsB           ; cell bit map merge from pattern $7F6300 (start $4A)
+C0:F1F5 CopyCellMaps        ; $7FF000 -> $7FB000, $7FD000 -> $7E4828
+C0:F672 DecodeMapRuns76     ; run-length decode of a map at [$76] into $7FE000
+C0:F840 DecodeMapRuns70     ; run-length decode of a map at [$70] into $7FE000
+C0:22E2 ObjDirTrack         ; tracks +$6E direction bits in +$6C and +$0E bits 12-13
+C0:2357 ObjDirFlags         ; [$6A] bits 0/1 follow the direction bits of +$6E
+C0:23AD ObjDirFlagsStage2   ; same for world 1 stage 3 (honours +$CA)
+C0:159E ScrollRegsFromStage ; BG scroll registers from the stage origin
+C0:209F DmaOamCh4           ; DMA channel 4: OAM buffer to OAM
+C0:0000 SceneScreenRegs     ; $212C-$2132 screen/colour math setup for the scene
+C0:0072 SceneScreenW2       ; world 2 variant
+C0:0104 SceneScreenW5       ; world 5 variant
+C0:01A4 LoadPalA            ; once: C1:D9A6 -> $7E2440
+C0:01C9 LoadPalB            ; once: C1:D8C6 -> $7E2440
+C0:A8D3 ObjWish             ; movement wish bits into $7E5BFC
+C0:A92A ObjWishCell         ; wish, carry set unless on the recorded cell
+C0:A978 ObjLinkCheck        ; carry = linked slot holds $DC
+C0:A94F ObjDirPack          ; keep one direction group in +$6E, +$5C = swapped*2
+C0:A98E ObjControl          ; object control: link path or wish handler dispatch (table C0:AC0B)
+C0:A120 ObjTimerTick        ; +$0C timer, at zero runs script step C0:249D
+C0:224A ObjFrameReload      ; frame data reload / toggle of +$0E bits 13-14
+C0:227A ObjFrameToggle      ; the toggle part of 224A
+C0:A4F7 ObjCellGfx          ; graphics index of the object's cell into +$AA
+C0:AA13 BombScanAx          ; neighbour bomb scan (x first); carry set when found
+C0:AA93 BombScanBx          ; same, other y sign
+C0:AB0F BombScanCy          ; y first
+C0:AB8B BombScanDy          ; y first, other x sign
+C0:249D ScriptStep          ; object script: load pointer from +$70, dispatch
+C0:24B2 ScriptLoop          ; script dispatch through table C0:24DE (jml [$7F])
+C1:3F90 ObjOffscreen ; active object: x/y rounded to bytes, on-screen bit 12 / bit 13 / record wiped when off screen
+C1:3D8D ObjLandCheck ; object finishing a move: clears bit 12 of +2, or restarts the move (+$6A, +$50, +$52, +$0E)
+C1:3D83 ObjLandCheckIfActive ; runs C1:3D8D for an active object
+C1:3D54 CutsceneLockCheck ; stage type 6: ends the lock, carry set while $7E5E48 scripted wait runs
+C1:3C7F StageWaitTimer ; stage timer $7E5E3E (limit $C0 or per-stage table C1:CEB8), carry set while waiting
+C1:3CE7 StageObjectUpdate ; per-frame stage update: object lists, player target cells, tile handler, world update, exit
+C1:0652 PlayerTargetCell ; $7E2720 = player 1 cell + step of the held direction
+C1:210C FindEmptyCells ; lists up to 128 cells with tile 0 into $7FE100
+C1:0B2C PausePad1 ; start pressed on pad 1 (latch bit $80 of $7E5E36), carry set when newly pressed
+C1:0A04 PausePad2 ; same for pad 2 (latch $40)
+C1:0A4E PausePad3 ; same for pad 3 (latch $20)
+C1:0A98 PausePad4 ; same for pad 4 (latch $10)
+C1:0AE2 PausePad5 ; same for pad 5 (latch $08)
+C1:09C3 PauseToggle ; any pad's start toggles the pause latch bit 0 of $7E5E36, sound $4D
+C1:0971 PauseUpdate ; per-frame pause handling
+C1:4DBB ObjDrawIfActive ; active object not hidden (bit 13): DrawPieces
+C1:1D94 HudItemCell ; HUD glyph cell at VRAM $5C2F
+C1:226F ClearBlastMap ; $7F8000 zeroed ($2000 bytes)
+C1:4E82 EnemyPathStart ; copies the route word at +$6A into +$70/+$72, sets bit 15 of +$68
+C1:5489 PlayerObjectUpdate ; player hit checks, motion, platform drift, tile update
+C1:348D DmaTileRows ; $7E5EEE set: two 64-byte DMAs to VRAM from the records at $7E5EEF/F4
+C1:36A3 ScrollX ; stage horizontal scroll from player 1 x ($7E8010)
+C1:3733 ScrollY ; stage vertical scroll from player 1 y ($7E8018)
+C1:368C ScrollUpdate ; both axes unless frozen ($7E5DE8)
+C1:3830 ScrollSubPixel ; applies the scroll step to the sub-pixel offset $7E5EFF:5F0B
+C1:37EF ScrollDrift ; world 4 (not stage 7): offset drifts $8000 per frame
+C1:42A5 PalAnimA ; world palette animation (also 42FD, 4355, 43AD, 4410)
+C1:42FD PalAnimB
+C1:4355 PalAnimC
+C1:43AD PalAnimD
+C1:4410 PalAnimE
+C1:44DD MagnetSlot0 ; magnet slot at $7E5828 (also 44C9, 44B5, 44A1)
+C1:44C9 MagnetSlot1
+C1:44B5 MagnetSlot2
+C1:44A1 MagnetSlot3
+C1:334B TileAnimUpdate ; tile animation: DMA record or tick
+C1:581C UploadRowsDma ; $BB set: two 128-byte DMAs to VRAM $6000/$6100
+C1:49D2 World2BombInFurnaceCell ; bomb cell in the furnace list? carry set: yes
+C1:4A1F World4PlatformCheck ; cell gfx $0B26 spawns the $DC platform
+C1:4C77 TrapEntryShow ; one trap entry: armed / blinking graphics
+C1:4CAB TrapNearPlayer ; marks trap entries next to player 1
+C1:4D37 TrapClearMarks ; clears bit 15 of every trap entry
+C1:9601 ExitOpening ; exit counter / sound $4B / $71, fires the exit
+C1:00BD NopRoutine00BD ; lda #0 / beq: returns at once
+C1:5B3E NopRoutine5B3E ; lda #0 / bne: returns at once
+C1:232C PanelChecks ; Check8FPanels + CheckGoldPanels
+C1:23ED Check8FAllDone ; all $5AD4 entries marked: bit 14, kill all $8F
+
+# --- object lists and enemies ---
+000400 RandomWord           ; a fresh random word every frame (RandomPerFrame, C0:0CAA)
+7E2620 ObjectList           ; pointers to the live objects, $FFFF-terminated; 0-7 = the players
+7E26A0 ObjectCells          ; per ObjectList entry: the object's cell (+$A8); 0 = hidden (EnemyNoteCells)
+7E2720 ObjectTargetCells    ; per ObjectList entry: the cell it heads for (+$4C); 0 = hidden
+0046 LastCellTested         ; the last cell an enemy tested for other enemies; EnemyPickRandomDir reads it back (real state)

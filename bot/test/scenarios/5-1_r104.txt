@@ -1,0 +1,8 @@
+# 5-1 from its start with only 2 hearts (state from run fullFA_s0, seed 0, after a 4-5 time-up). The
+# $8A x-ray chasers caught P1 twice in the opening (contact:8A at 236360 and 237705).
+start 50r104
+budget 12000
+pass STAGE 51
+fail DEATH|GAME OVER
+env SBM2_NOREWIND=1
+pads

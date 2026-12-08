@@ -1,0 +1,128 @@
+C1:64D6 EnemyListRemove ; Enemy lists: stop at the end ($FFFF) or at a cell entry equal to $46 (C set);
+C1:6631 ObjGfxCellUpdate ; Graphics cell of the object's x/y (TileGfxIndexAtXY) -> +$AA; A = the cell.
+C1:6813 Type24Tick ; type $24 per frame: start once ($5E4A bit 0), then by the side $5E4C.
+C1:6858 Type24ModeA ; By the bits of $5E4A: bit 1 clear -> the side routine; else bit 2 clear -> 689A / 6A58; else 6A12.
+C1:6879 Type24ModeC ; By the bits of $5E4A: bit 1 clear -> the side routine; else bit 2 clear -> 689A / 6A58; else 6A12.
+C1:689A Type24SlideRight ; Slide right / left in x until x >= $82 / < $83 ($5E4A bit 2, C6CE); bit 9 + animation $A/$E once.
+C1:68DD Type24ModeB ; By the bits of $5E4A: bit 1 clear -> the side routine; else bit 2 clear -> 689A / 6A58; else 6A12.
+C1:68FE Type24SideRightUp ; 
+C1:694F Type24SideRightDown ; 
+C1:69A0 Type24SideLeftDown ; 
+C1:6A12 Type24Climb ; Final climb: bit 11 + animation 8 once, y - 1; on tile 9 the object ends ($8500, $5E48 = 0).
+C1:6A58 Type24SlideLeft ; Slide right / left in x until x >= $82 / < $83 ($5E4A bit 2, C6CE); bit 9 + animation $A/$E once.
+C1:6AEC Type24Start ; Start: $5E4A bit 0, tiny bookkeeping on P1/object, snap, side = x >= $90 -> $5E4C; y >= $88 -> bit 1.
+C1:6E46 ShooterTick ; Shooter: +$C0 bit 0 -> EnemyType24Recover; else when the animation is over (+$0C = $0FFF) enter state 1 and look.
+C1:6E72 ShooterLook ; Look in the four directions (right, left, up, down); none: wait with the facing animation (6E9F), shoot
+C1:6E9F ShooterFaceDir ; Face the direction +$6C: animation $1A/$1E/$1C/$18, +$0C = 0, +$68 bit 15 off.
+C1:6ED8 ShooterLookDown ; The shooter looks right / left / up / down along its row (cells with item $C6 stop the
+C1:6F22 ShooterLookUp ; The shooter looks right / left / up / down along its row (cells with item $C6 stop the
+C1:6F6C ShooterLookLeft ; The shooter looks right / left / up / down along its row (cells with item $C6 stop the
+C1:6FB6 ShooterLookRight ; The shooter looks right / left / up / down along its row (cells with item $C6 stop the
+C1:7011 ShooterSpawnShot ; Spawn a shot object ($F1, $9000/$0C00) at the cell above (+$A8 - $80), from direction $58 and distance $56.
+C1:70E6 ShotScriptInit ; Shooter's script pointer for the new shot [$85]: +$6C = $58, +$BC = own +$BC, and the 3 bytes
+C1:715A ShooterTurn ; The shooter turns: stop and snap (C6CE), +$50 = 1, remember the animation (+$BA, +$66), animation by direction
+C1:71C9 ShooterTakeBomb ; A bomb [$97] is taken: bit 12, cell restored, the object records it (+$BC), C0:E303 with [$97].
+C1:71FA BombListWorldCheck ; For each bomb in BombList (state +0 bits 12/14/8 clear, bit 11 set): sub_C1722A.
+C1:722A WorldBombCheck ; Per stage world ($1A >> 4): 1 -> 7372, 3 -> 724E, 4 -> 75E3.
+C1:7372 World1BombPushCheck ; World 1 bomb [$97]: unless P1 is busy (+0 bit 11), look for P1 in line with it.
+C1:739A BombPushCellFree ; A = cell offset: is cell $5C + A walkable for the pushed bomb (no wall bit $80, not
+C1:73B7 BombPushScanRight ; Scan up to 10 cells right/left/down/up of $5C for P1's cell ($4E, $4C
+C1:73E6 BombPushScanLeft ; Scan up to 10 cells right/left/down/up of $5C for P1's cell ($4E, $4C
+C1:7415 BombPushScanDown ; Scan up to 10 cells right/left/down/up of $5C for P1's cell ($4E, $4C
+C1:7444 BombPushScanUp ; Scan up to 10 cells right/left/down/up of $5C for P1's cell ($4E, $4C
+C1:7473 BombPushStart ; X = direction bits: a pushed bomb [$97] (state byte +4 >= 3) becomes a sliding
+C1:755F PushedBombSetDir ; New object at [$85] from direction bits $4C (1 right, 2 left, 4 down, 8 up):
+C1:7755 ChaserCellStep ; Chaser at a cell: snap the cross axis; wall/bomb ahead -> stop; at the cell centre decide
+C1:77D0 ChaserDecide ; One chaser decision: aim at P1 (7850, 78A4 unless a state is pending), then act on
+C1:7850 ChaserAim ; Distance of the object to P1: dominant axis as direction bits in $7E5DB0/$5DAA
+C1:78A4 ChaserPickDir ; Pick the walking direction toward P1 ($7E5DB0), or the other axis ($5DB2/$5DB4);
+C1:7973 ChaserCountWalls ; Counts the walled neighbours of the object's cell in $42; all but one: C180F1.
+C1:79E2 ChaserTurnRound ; Stop at the cell centre, face the direction (+$6C): +$6A = 2/6/4/0, +$0C = 0, +$68 bit 15 off.
+C1:7A1F ChaserStuckTry ; Stuck chaser: count walls (C17973); on a blast/bomb cell give up ($8000), else try
+C1:7B0D ChaserStuck ; Without $5DAC bit 13: C17B67; else bit 1 of $5DCA: C17B34; $5DAC &= $0FFF.
+C1:7B34 ChaserCorridorGo ; Start the walk the corridor scan chose ($5DC8 direction class, $5DCA bit 0).
+C1:7B67 ChaserCorridorChoose ; Corridor scans in all four directions; none leads anywhere: turn round ($4000), else
+C1:7BC9 ChaserWalkRight ; Start walking along a corridor: face dir, stop unless already, set the target
+C1:7C01 ChaserWalkLeft ; Start walking along a corridor: face dir, stop unless already, set the target
+C1:7C39 ChaserWalkDown ; Start walking along a corridor: face dir, stop unless already, set the target
+C1:7C71 ChaserWalkUp ; Start walking along a corridor: face dir, stop unless already, set the target
+C1:7CA9 CorridorScanUp ; Corridor scan from the object's cell: up / down / left / right (step
+C1:7D5B CorridorScanDown ; Corridor scan from the object's cell: up / down / left / right (step
+C1:7E08 CorridorScanLeft ; Corridor scan from the object's cell: up / down / left / right (step
+C1:7EB5 CorridorScanRight ; Corridor scan from the object's cell: up / down / left / right (step
+C1:7F62 ChaserFreeCount ; The free-cell count (+$40) of the first direction bit set in $7E5DB0; C = count >= 3.
+C1:7FA0 ChaserRunAll ; All four free runs from the cell of the object ($5E).
+C1:7FB8 ChaserRunLeft ; Free run from $5E in one direction: counts cells (to $7E5DA2/A4/A6/A0) until
+C1:7FE7 ChaserRunUp ; Free run from $5E in one direction: counts cells (to $7E5DA2/A4/A6/A0) until
+C1:8016 ChaserRunDown ; Free run from $5E in one direction: counts cells (to $7E5DA2/A4/A6/A0) until
+C1:8045 ChaserRunRight ; Free run from $5E in one direction: counts cells (to $7E5DA2/A4/A6/A0) until
+C1:8098 EnemyAheadFree ; Do the next two cells ahead (+$4A steps, $40/$42) stay free? C clear = yes.
+C1:80D0 EnemyBombCountdown ; After a move: when the way ahead is free count down +$EC (reload +$EA); at 0 lay a bomb.
+C1:80F1 EnemyMaybeLayBomb ; A waiting chaser (+$50 = 0, +$F1 bombs left, not on tile bit 6, nobody on the cell):
+C1:813D CellHasBombObject ; Is there an object in ObjectList ($7E2620) with +$7E bit 8 or type $29 on this cell?
+C1:8184 EnemyLayBomb ; The chaser lays a bomb on its own cell: $5E = cell, $5C = C16631, slot, object, four
+C1:81BB EnemyBombObjInit ; The enemy's bomb object at [$7C]: $8800, +2 = $5C, +$A = $5E, +4 = $48, +8 = 1,
+C1:8290 EnemySetDirRight ; Set a direction (+$6C 1/2/4/8, animation +$6A, step +$4A, target cell +$4C)
+C1:82BF EnemySnapToCell ; Object position = centre of its cell (+$A8): x +$10, y +$18; +$68 bit 15 off.
+C1:82E1 EnemySetDirLeft ; Set a direction (+$6C 1/2/4/8, animation +$6A, step +$4A, target cell +$4C)
+C1:8310 EnemySetDirDown ; Set a direction (+$6C 1/2/4/8, animation +$6A, step +$4A, target cell +$4C)
+C1:833F EnemySetDirUp ; Set a direction (+$6C 1/2/4/8, animation +$6A, step +$4A, target cell +$4C)
+C1:84B0 ChaseTick ; Every enemy tick: +$EC + 1; below $40: C clear. Later: with +$C0 bit 12 (hurt) release the
+C1:84F7 ChaseKeep ; A chasing enemy: still sees P1 and < $140 frames: C set; else back to wandering.
+C1:8520 ChaseLook ; Wandering chaser at a cell centre looks for P1 (SeesP1, range 4): C set = it started a chase.
+C1:8559 ChaseClaim ; Seen P1: if another chaser holds $5D9A (bit 15) go back to wandering (C clear), else take over
+C1:8573 EnemyFaceDir ; Face the direction (+$6C) when it changed since +$DA: remember it, +$68 bit 15 off, +$50 = 0,
+C1:85D5 ChaseStart ; The chaser has seen P1: sub_C1C6CE, claim $5D9A/$5D9C, +$C0 bit 0, +$BE = 0, direction
+C1:861F ChaseTrackWords ; From the direction bits in $50 (1 right, 2 left, 4 down, 8 up): $8028 = $200/$100/$800/$400,
+C1:867B ChaseRelease ; Like 86A6 but only +$EC and the low nibble of +$C0 are touched.
+C1:86A6 ChaseGiveUp ; Back to wandering: clears $5D9A, the two P1-tracking words ($8020/22/28/30/32), +$0C, +$68,
+C1:89CA EnemyBlastObjInit ; Enemy bomb object at [$7C]: type $8020 (+$8024 when $50), +2 = $5C, +4 = 1, +6 = $301 ($901
+C1:8C2C DetourTurnVertWalker ; Detour for a vertical / horizontal walker: try the preferred side cell ($42 = +-2 by
+C1:8C8A DetourTurnHorizWalker ; Detour for a vertical / horizontal walker: try the preferred side cell ($42 = +-2 by
+C1:8CE8 DetourSideH ; Same speed ($4A = $42)? nothing; else stop at the centre and turn (8DCF / 8D99). C clear.
+C1:8CFB DetourSideV ; Same speed ($4A = $42)? nothing; else stop at the centre and turn (8DCF / 8D99). C clear.
+C1:8D99 DetourTurnVert ; Turn onto the cross axis: $42 = $80 (or $FF80 when +$DE) -> dir 4 (8); / $42 = 2 (or
+C1:8DCF DetourTurnHoriz ; Turn onto the cross axis: $42 = $80 (or $FF80 when +$DE) -> dir 4 (8); / $42 = 2 (or
+C1:8F11 EnemyFaceDirB ; Face the direction (+$6C) when it changed since +$DA: remember it, +$68 bit 15 off, +$50 = 0,
+C1:A72F PushBlockDone ; Block arrived and animation done (+$0C = $0FFF): the tile under it becomes $18/$40 or $E2/$0E
+C1:A797 PushBlockArrive ; Block moving: at the cell centre (box 2) fix the position, +$C0 bit 1, animation.
+C1:A7E9 PushBlockEnd ; End of a push: +$C0 bit 0, the block's old cell ($C8) emptied.
+C1:A810 PushBlockStart ; Start pushing: +$C0 bit 15, mark the cells (A887), graphics (A851), velocity (A827).
+C1:A827 PushBlockVelocity ; Push direction +$C2: +0 low nibble from C5:D8CC[+$C2 * 2], velocity words from C5:D8BC. A = last table word.
+C1:A851 PushBlockGfx ; Graphics cell under the block (TileGfxIndexAtXY of x/y) -> +$AA, both gfx maps = $1808.
+C1:A887 PushBlockMarkCells ; Push block: +$C8 = own cell (tile/item $C5), +$C6 = cell + +$C4 (the next cell), its tile saved
+C1:A90C BombOnCell ; X = a cell: is there a live bomb (state bits 12/14 clear) on it in BombList? C clear = yes ([$97] = it).
+C1:A93F FurnaceSwallow ; X = a cell with a bomb: the furnace swallows it: carrier (A9E7), bomb (A986), carrier type from
+C1:A986 FurnaceTakeBomb ; The furnace takes the bomb on cell +$C2: $85 object's +$C4 = bomb, bomb bit 12, cell restored, tile bit 6.
+C1:A9E7 FurnaceSpawnCarrier ; Furnace: new carrier object ($9002/$0C00, type $E3) one cell below ($C2 = furnace cell, $A8/$4C = cell + $80),
+C1:AAA8 FurnaceAnimOnce ; Furnace: animation $4 once (+$6A), +$68 = 0. C = (+$6A >= 4).
+C1:AB52 RobotObject ; Robot / bomb carrier: move, drift, tile, graphics cell, junction logic, bomb upkeep.
+C1:AB6B RobotThink ; At a cell centre (AF56): look in the four directions, then AB87.
+C1:AB87 RobotChoose ; Robot at a junction: sliding mode (+$C0 bit 15) -> AD18; else look for exits (ACD7, AC02, ABD6, ABAA).
+C1:ABAA RobotExits3 ; Count the exits ($C8..$CE) equal to 3 / 2 / 1: none: C clear; one: go there (AC77, $50 = that
+C1:ABD6 RobotExits2 ; Count the exits ($C8..$CE) equal to 3 / 2 / 1: none: C clear; one: go there (AC77, $50 = that
+C1:AC02 RobotExits1 ; Count the exits ($C8..$CE) equal to 3 / 2 / 1: none: C clear; one: go there (AC77, $50 = that
+C1:AC2E RobotFurnaceRecord ; Find in the 4 records at $7E5828 ($40 apart) the one with +2 = the cell +$5E+$10 of the robot: set its bit 0
+C1:AC77 RobotGoExit ; The slot ($C8 + 2 i) holding $50: heads that way (target +$4C += C5:D89C[i], direction bits, velocity
+C1:ACD7 RobotJunction ; First time at a junction: all four exit slots empty? No: C clear (counted in $40). Yes: robot mode
+C1:AD18 RobotSlide ; Scripted slide by table C5:D880 / D88E, +$D2 index; $8000 ends (+$C0 bit 14);
+C1:AD4B RobotSlideX ; 
+C1:AD76 RobotSlideY2 ; 
+C1:ADA1 RobotSlideX2 ; 
+C1:ADF7 RobotLookLeft ; Look up to 4 cells left/down/right/up of the robot for tile K (D5/D2/E1/E0) before
+C1:AE3F RobotLookDown ; Look up to 4 cells left/down/right/up of the robot for tile K (D5/D2/E1/E0) before
+C1:AE87 RobotLookRight ; Look up to 4 cells left/down/right/up of the robot for tile K (D5/D2/E1/E0) before
+C1:AECF RobotLookUp ; Look up to 4 cells left/down/right/up of the robot for tile K (D5/D2/E1/E0) before
+C1:AF19 RobotClc ; Always C clear.
+C1:AF56 RobotAtCentre ; Robot reached its target cell ($4C = $A8) at the centre (box 2): stop, snap to the centre,
+C1:AF90 RobotBombUpkeep ; The robot's bomb ([+$C4] = $7C): fuse counts down on odd frames; on tile 1 or tile 4 end it.
+C1:B0E0 RobotE2Tick ; Bomb-carrying robot: common tick, note the tile under it ($7E5C7E), fuse (B15B), end (B11A).
+C1:B0FD EnemyOnCell ; Does any enemy (cells $7E26A0 / $7E2720) occupy cell $46? C set = yes.
+C1:B11A RobotBombEnd ; On tile 1: fuse = 1 and end; else the next cell ahead ($46 = cell + +$4A) is wall / bomb / has an enemy: end.
+C1:B15B RobotBombFuse ; Every other frame (NmiFrames bit 0 clear): fuse byte [+$BC]+4 counts down (a word write); 0 or 1: B18A.
+C1:B1AE WalkerObject ; Scripted walker (script pointer +$AC, 3 bytes; records of 6: +0 flags, +2/+4 velocities;
+C1:B1CA WalkerScriptStep ; Scripted walker (script pointer +$AC, 3 bytes; records of 6: +0 flags, +2/+4 velocities;
+C1:B23B WalkerScriptEnd ; Scripted walker (script pointer +$AC, 3 bytes; records of 6: +0 flags, +2/+4 velocities;
+C1:B2D4 WalkerDrop ; Scripted walker (script pointer +$AC, 3 bytes; records of 6: +0 flags, +2/+4 velocities;
+C1:C6CE ObjStopAndSnap ; Snap to the centre of the cell (+$A8) / stop first.
+C1:C6D6 ObjSnapToCell ; Snap to the centre of the cell (+$A8) / stop first.

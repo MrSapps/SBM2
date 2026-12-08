@@ -32,5 +32,14 @@ int main(int argc, char** argv) {
               p.cost, p.expanded, ms, p.ok && !p.complete ? " (search limit: greedy tail)" : "");
   if (!p.ok || !p.why.empty()) std::printf("%s\n", p.why.c_str());
   std::printf("%s", p.str().c_str());
+  if (std::getenv("SBM2_PLAN_STEPS"))
+    for (size_t i = 0; i < p.tasks.size(); i++)
+      std::printf("T %zu %s %d %d\n", i, sbm2::taskName(p.tasks[i].kind), p.tasks[i].c, p.tasks[i].r);
+  if (std::getenv("SBM2_PLAN_STEPS"))
+    for (size_t i = 0; i < p.steps.size(); i++) {
+      const sbm2::Step& st = p.steps[i];
+      std::printf("S %zu %s %d %d %d %d\n", i, sbm2::taskName(p.tasks[size_t(st.task)].kind), p.tasks[size_t(st.task)].c, p.tasks[size_t(st.task)].r, st.standC, st.standR);
+      std::printf("C %zu %d\n", i, st.cost);
+    }
   return p.ok ? 0 : 1;
 }

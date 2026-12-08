@@ -1,0 +1,42 @@
+C0:9C7B ObjDrawPieces       ; draws an object's sprite pieces to OAM (flag bit 15 set, bit 13 clear)
+C0:9CBC ObjPiecesFreeSlots  ; pieces into free OAM slots from slot $14
+C0:9D03 ObjPiecesFixedSlots ; pieces into consecutive slots from +$08 (battle mode)
+C0:9D36 ObjPiecesPlain      ; pieces with the plain drawing (objects >= $8400)
+C0:9DBB PieceSpecialAttr    ; attr byte for tile index >= $3C0 from table C5:FC07
+C0:9E05 PieceDraw           ; one piece to OAM (offset, 9E15 attr, high bits, copy)
+C0:9E15 PieceAttrFromList   ; tile/attr of a piece from the object's tile list at +$88
+C0:9E7D PieceGfxAll         ; copy the graphics of every tile list entry, set $BB
+C0:9EA0 PieceGfxRows        ; two 64-byte rows of one tile list entry
+C0:9EDA CopyPieceGfx        ; mvn block copy C5:$4C -> 7E:($4A+$7800), $48 bytes
+C0:9F2F PieceTagTiles       ; tag tile list entries with the object id
+C0:9F58 PieceBuildList      ; build the tile list from the pieces' bytes 3-4
+C0:F085 CellMapsA           ; cell bit map merge from pattern $7F6100 (start $4C)
+C0:F14E CellMapsB           ; cell bit map merge from pattern $7F6300 (start $4A)
+C0:F1F5 CopyCellMaps        ; $7FF000 -> $7FB000, $7FD000 -> $7E4828
+C0:F672 DecodeMapRuns76     ; run-length decode of a map at [$76] into $7FE000
+C0:F840 DecodeMapRuns70     ; run-length decode of a map at [$70] into $7FE000
+C0:22E2 ObjDirTrack         ; tracks +$6E direction bits in +$6C and +$0E bits 12-13
+C0:2357 ObjDirFlags         ; [$6A] bits 0/1 follow the direction bits of +$6E
+C0:23AD ObjDirFlagsStage2   ; same for world 1 stage 3 (honours +$CA)
+C0:159E ScrollRegsFromStage ; BG scroll registers from the stage origin
+C0:209F DmaOamCh4           ; DMA channel 4: OAM buffer to OAM
+C0:0000 SceneScreenRegs     ; $212C-$2132 screen/colour math setup for the scene
+C0:0072 SceneScreenW2       ; world 2 variant
+C0:0104 SceneScreenW5       ; world 5 variant
+C0:01A4 LoadPalA            ; once: C1:D9A6 -> $7E2440
+C0:01C9 LoadPalB            ; once: C1:D8C6 -> $7E2440
+C0:A8D3 ObjWish             ; movement wish bits into $7E5BFC
+C0:A92A ObjWishCell         ; wish, carry set unless on the recorded cell
+C0:A978 ObjLinkCheck        ; carry = linked slot holds $DC
+C0:A94F ObjDirPack          ; keep one direction group in +$6E, +$5C = swapped*2
+C0:A98E ObjControl          ; object control: link path or wish handler dispatch (table C0:AC0B)
+C0:A120 ObjTimerTick        ; +$0C timer, at zero runs script step C0:249D
+C0:224A ObjFrameReload      ; frame data reload / toggle of +$0E bits 13-14
+C0:227A ObjFrameToggle      ; the toggle part of 224A
+C0:A4F7 ObjCellGfx          ; graphics index of the object's cell into +$AA
+C0:AA13 BombScanAx          ; neighbour bomb scan (x first); carry set when found
+C0:AA93 BombScanBx          ; same, other y sign
+C0:AB0F BombScanCy          ; y first
+C0:AB8B BombScanDy          ; y first, other x sign
+C0:249D ScriptStep          ; object script: load pointer from +$70, dispatch
+C0:24B2 ScriptLoop          ; script dispatch through table C0:24DE (jml [$7F])

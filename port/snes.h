@@ -97,8 +97,10 @@ typedef struct Snes {
      * the frame count goes up and before NMI and the auto-joypad read of
      * input[frame] (Mesen's endFrame, then inputPolled). */
     void (*on_vblank)(struct Snes *s);
-    /* Optional profile: interpreted instructions per 24-bit PC. */
+    /* Optional profile: interpreted instructions per 24-bit PC, and how often
+     * an interpreted jsl/jsr/jml landed on each PC (entry points). */
     uint32_t *prof;
+    uint32_t *prof_entry;
 } Snes;
 
 enum { WAIT_CMP = 1, WAIT_EXIT = 2, WAIT_LDA = 4, WAIT_BEQ = 8 };

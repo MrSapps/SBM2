@@ -1,7 +1,8 @@
 #!/bin/bash
 # Run a heavy job (replay check, hybrid -c, fuzz, agentrun, scenario.py) under the machine-wide budget:
 # at most $HEAVY_SLOTS jobs at once (default 3) across all users of this script, pinned to the last
-# $HEAVY_SLOTS cores, under nice 19 and a 2 GB address-space cap. Waits for a free slot.
+# $HEAVY_SLOTS cores, under nice 19, a 2 GB address-space cap and a hard time limit ($HEAVY_TIMEOUT,
+# default 7200 s; exit code 137 when it hits). Waits for a free slot.
 #   tools/heavy.sh build/port/hybrid baserom.sfc RUN -c
 set -u
 SLOTS=${HEAVY_SLOTS:-3}
@@ -14,7 +15,9 @@ while :; do
     exec {fd}>"$DIR/slot$i.lock"
     if flock -n "$fd"; then
       ulimit -v 2000000
-      taskset -c "$CPUS" nice -n 19 "$@"
+      # a hung job (e.g. a poisoned replay spinning) must never hold a slot for good: hard kill after
+      # $HEAVY_TIMEOUT seconds (default 2 h; the longest normal job, a whole-game replay check, takes well under that)
+      taskset -c "$CPUS" nice -n 19 timeout -s KILL "${HEAVY_TIMEOUT:-7200}" "$@"
       rc=$?
       exit $rc
     fi

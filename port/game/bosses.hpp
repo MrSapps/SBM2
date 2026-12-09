@@ -422,18 +422,88 @@ private:
     void enter(Phase p) const;
 };
 
-// The white-out after the head is gone: appears where it died, plays two animations, and ends the
-// boss music.
-class DropperFlash : public Boss {
+// The white-out after a boss is gone: plays two animations, blinks, and ends the boss music. Each
+// boss has its own look (the dropper's flash places itself where the head died; the robot's is
+// placed by the robot).
+class DeathFlash : public Boss {
 public:
     enum class Phase : uint8_t { Appear, First, Second };
-    using Boss::Boss;
+    struct Look {
+        uint8_t layer, sheet;                 // the sprite layer and sheet
+        uint16_t first_script, second_script; // the animations (bank $C7)
+        bool at_rest_position;                // starts where the controller's body died ($1A)
+        uint16_t states[3];                   // the three routines (the phases)
+    };
+    DeathFlash(uint16_t record, const Look &look) : Boss(record), look_(look) {}
     void appear() const;
     void first() const;
     void second() const;
 
 private:
     wram::Ref<uint16_t> blink_timer() const { return u16(0x22); }
+    void enter(Phase p) const;
+    const Look &look_;
+};
+
+// The 4-8 arena: the setup of the fight (C:BE05) and the record that stays behind, doing nothing,
+// while the robot (its child) fights.
+class RobotArena : public Boss {
+public:
+    using Boss::Boss;
+    // The setup spans frames like the sun's: the colours and the tile blocks go to the video memory.
+    static constexpr unsigned kTileBlocks = 11;
+    static constexpr uint16_t kFirstState = 0xBFCF;
+    static uint32_t upload_return(unsigned i);
+    void prepare() const;
+    void queue_tile_block(unsigned i) const;
+    Child begin() const;
+    void idle() const {}
+};
+
+// The robot of 4-8: walks the grid towards the player two cells at a time, hurt only by a flame
+// on the cell under its centre (a bomb there it swallows), and puts down a bomb of its own when
+// the player is near.
+class Robot : public Boss {
+public:
+    enum class Phase : uint8_t {
+        Arrive,   // set up where it stands
+        Enter,    // flickers in while the player is frozen
+        Walk,     // the fight
+        Dying,    // blinks while the blasts go off
+        Fading,   // gone: waits for the stage to end
+    };
+    using Boss::Boss;
+    void arrive() const;
+    void enter_arena() const;
+    void walk() const;
+    void dying() const;
+    void fading() const;
+
+private:
+    // The direction (0 up, 1 right, 2 down, 3 left), frames to the next step on the grid, frames
+    // until it may drop the next bomb.
+    wram::Ref<uint16_t> direction() const { return u16(0x36); }
+    wram::Ref<uint16_t> step_timer() const { return u16(0x38); }
+    wram::Ref<uint16_t> bomb_wait() const { return u16(0x3A); }
+    void enter(Phase p) const;
+    void step_on_grid() const;
+    void move_and_draw() const;
+    void sense_flame_under_centre() const;
+    void drop_bomb() const;
+    void begin_death() const;
+};
+
+// The bomb the robot puts down: not on the map while its fuse runs, then it lands on the cell it
+// is over and goes off.
+class RobotBomb : public Boss {
+public:
+    enum class Phase : uint8_t { Arm, Fuse };
+    using Boss::Boss;
+    void arm() const;
+    void fuse() const;
+
+private:
+    wram::Ref<uint16_t> fuse_timer() const { return u16(0x34); }
     void enter(Phase p) const;
 };
 
@@ -464,6 +534,18 @@ void DropperFace_Follow(void);        // C:B336
 void DropperFlash_Appear(void);       // C:AFA3
 void DropperFlash_First(void);        // C:AFD6
 void DropperFlash_Second(void);       // C:B003
+void Robot_Setup(void);               // C:BE05 (and where its tile uploads return to)
+void Robot_Idle(void);                // C:BFCF
+void Robot_Arrive(void);              // C:BFD0
+void Robot_Enter(void);               // C:C019
+void Robot_Walk(void);                // C:C050
+void Robot_Dying(void);               // C:C38B
+void Robot_Fading(void);              // C:C3F5
+void RobotFlash_Appear(void);         // C:C40F
+void RobotFlash_First(void);          // C:C43A
+void RobotFlash_Second(void);         // C:C467
+void RobotBomb_Arm(void);             // C:C554
+void RobotBomb_Fuse(void);            // C:C596
 void Sun_Intro(void);
 void Sun_Walk(void);
 void Sun_TurnPause(void);

@@ -155,94 +155,6 @@ static void ObjReachTarget(void)
     Ret_RTL();
 }
 
-/* C0:D8E8  Stage-specific random block/item respawn ticker (7F0B00 = active record). */
-static void StageRespawnTick(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t stage = ram16(0x1A);
-    uint16_t x2 = (uint16_t)(stage << 1);
-    SetFlag(FC, stage >> 15);   /* asl A */
-    c->x = x2;
-    uint16_t v = PeekLong16(0xC5E2A6 + x2);
-    c->a = v;
-    SetNZ16(v);
-    if (!v) { Ret_RTL(); return; }
-    uint16_t w = ram16(0x7F0B00);
-    c->a = w;
-    SetNZ16(w);
-    if (w) {
-        CallLong(0xC0D88F);
-        Ret_RTL();
-        return;
-    }
-    uint16_t a = ram16(0x7E5D7E);
-    c->a = a;
-    SetNZ16(a);
-    if (!(a & 0x8000)) {
-        uint16_t t = ram16(0x7E5D0A);
-        c->a = t;
-        SetNZ16(t);
-        if (t) {
-            t--;
-            c->a = t;
-            SetNZ16(t);
-            if (t) { ram16_set(0x7E5D0A, t); Ret_RTL(); return; }
-        }
-    } 
-    a = c->a;
-    a = stage & 0xF0;
-    c->a = a;
-    {
-        uint16_t r = (uint16_t)(a - 0x20);
-        SetFlag(FC, a >= 0x20);
-        SetFlag(FZ, a == 0x20);
-        SetFlag(FN, r & 0x8000);
-    }
-    if (a == 0x20) {
-        CallLong(0xC0D98D);
-        Ret_RTL();
-        return;
-    }
-    uint16_t idx = adc16(ram16(0x402) & 0x1E, ram16(0x7E5D0C), 0);
-    SetFlag(FC, fc);
-    SetFlag(FV, fv);
-    c->a = idx;
-    SetNZ16(idx);
-    ram16_set(0x7E5D0C, idx);
-    c->x = idx;
-    uint16_t cell = ram16(0x7F0300 + idx);
-    c->a = cell;
-    SetNZ16(cell);
-    if (!cell) {
-        ram16_set(0x7E5D0A, 0);
-        ram16_set(0x7E5D0C, 0);
-        c->a = 0;
-        SetNZ16(0);
-        Ret_RTL();
-        return;
-    }
-    c->x = cell;
-    ram16_set(0x52, cell);
-    uint16_t tile = ram16(TileMap + cell);
-    c->a = tile;
-    SetNZ16(tile);
-    if (tile) { Ret_RTL(); return; }
-    CallLong(0xC0D9F0);
-    if (GetFlag(FC)) { Ret_RTL(); return; }
-    uint16_t m = ram16(0x400) & 0x1E;
-    uint16_t nt = PeekLong16(0xC5E366 + m);
-    ram16_set(0x7E5D0A, nt);
-    uint16_t i = ram16(0x7E5D0C);
-    ram16_set(0x7F0B00, ram16(0x7F0700 + i));
-    ram16_set(0x7F0B02, ram16(0x7F0300 + i));
-    ram16_set(0x7F0B04, 0);
-    ram16_set(0x7F0B06, 4);
-    c->x = i;
-    c->a = 4;
-    SetNZ16(4);
-    Ret_RTL();
-}
-
 /* --- the mover cluster (an object sliding on the tile map; probes of the four
  * corners are kept in the object at +$B0..$B8 and the scratch words $7E5BF4..
  * $7E5C02, the snap targets in $7E5C2A..$7E5C30) --- */
@@ -696,128 +608,6 @@ static void ObjUpdate(void)
         CallLong(0xC0986A);
     }
     Ret_RTL();
-}
-
-/* C0:D9F0  Carry set when cell $52 is the cell of an object of list $7E2620
- * (+$A8) or the one beside it (+-2, +-$80); $54 = the last cell looked at. */
-static void CellNearObject(void)
-{
-    Cpu *c = g_cpu;
-    ram8_set(0x99, 0x7E);
-    c->a = (c->a & 0xFF00) | 0x7E;
-    ram16_set(0x40, 0);
-    for (;;) {
-        uint16_t x = ram16(0x40);
-        uint16_t o = ram16(0x7E2620 + x);
-        c->x = x; c->a = o; SetNZ16(o);
-        uint16_t r = cmp16(o, 0xFFFF);
-        SetFlag(FC, fc); SetNZ16(r);
-        if (o == 0xFFFF) { SetFlag(FC, 0); Ret_RTL(); return; }
-        ram16_set(0x97, o);
-        uint16_t pos = ind16(0x97, 0xA8), t = ram16(0x52);
-        c->y = 0xA8; c->a = pos; SetNZ16(pos);
-        ram16_set(0x54, pos);
-        r = cmp16(pos, t); SetFlag(FC, fc); SetNZ16(r);
-        if (pos == t) goto hit;
-        SetFlag(FC, 0);
-        c->a = c0b_adc(pos, 2); SetNZ16(c->a);
-        r = cmp16(c->a, t); SetFlag(FC, fc); SetNZ16(r);
-        if (c->a == t) goto hit;
-        c->a = pos; SetNZ16(pos);
-        SetFlag(FC, 1);
-        c->a = c0b_sbc(pos, 2); SetNZ16(c->a);
-        r = cmp16(c->a, t); SetFlag(FC, fc); SetNZ16(r);
-        if (c->a == t) goto hit;
-        c->a = pos; SetNZ16(pos);
-        SetFlag(FC, 0);
-        c->a = c0b_adc(pos, 0x80); SetNZ16(c->a);
-        r = cmp16(c->a, t); SetFlag(FC, fc); SetNZ16(r);
-        if (c->a == t) goto hit;
-        c->a = pos; SetNZ16(pos);
-        SetFlag(FC, 1);
-        c->a = c0b_sbc(pos, 0x80); SetNZ16(c->a);
-        r = cmp16(c->a, t); SetFlag(FC, fc); SetNZ16(r);
-        if (c->a == t) goto hit;
-        ram16_set(0x40, x + 2);
-    }
-hit:
-    SetFlag(FC, 1);
-    Ret_RTL();
-}
-
-/* C0:D88F  Steps the block-respawn animation record at $7F0B00: after its
- * delay, the next graphics word of C5:E386 goes to the cell's gfx; $8000 ends
- * it, else the cell becomes tile $C2. */
-static void RespawnAnimStep(void)
-{
-    Cpu *c = g_cpu;
-    uint8_t t = ram8(0x7F0B07);
-    c->a = (c->a & 0xFF00) | t; c0b_nz8(t);
-    if (t) {
-        t--;
-        c->a = (c->a & 0xFF00) | t; c0b_nz8(t);
-        if (t) { ram8_set(0x7F0B07, t); Ret_RTL(); return; }
-    }
-    ram8_set(0x7F0B07, ram8(0x7F0B06));
-    uint16_t x = ram16(0x7F0B04);
-    uint16_t v = PeekLong16(0xC5E386 + x);
-    ram16_set(0x40, v);
-    ram16_set(0x7F0B04, (uint16_t)(x + 2));
-    c->x = (uint16_t)(x + 2);
-    c->a = v; SetNZ16(v);
-    if (v & 0x8000) {
-        ram16_set(0x7F0B00, 0);
-        c->a = 0; SetNZ16(0);
-    } else {
-        uint16_t g = ram16(0x7F0B00);
-        ram16_set(TileGfxMap + g, v);
-        uint16_t cl = ram16(0x7F0B02);
-        ram16_set(TileMap + cl, 0xC2);
-        ram16_set(BlastMap + cl, 0);
-        c->x = cl; c->a = 0; SetNZ16(0);
-    }
-    Ret_RTL();
-}
-
-/* C0:D98D  Stage 2x: picks the first free listed cell ($7F0300) that is empty
- * and not near an object, and starts a respawn animation there. */
-static void RespawnPick(void)
-{
-    Cpu *c = g_cpu;
-    ram16_set(0x7E5D0A, 0x140);
-    ram16_set(0x42, 0);
-    c->a = 0; SetNZ16(0x140);
-    for (;;) {
-        uint16_t i = ram16(0x42);
-        ram16_set(0x7E5D0C, i);
-        uint16_t cell = ram16(0x7F0300 + i);
-        c->x = i; c->a = cell; SetNZ16(cell);
-        if (!cell) {
-            ram16_set(0x7E5D7E, 0);
-            c->a = 0; SetNZ16(0);
-            Ret_RTL();
-            return;
-        }
-        uint16_t tile = ram16(TileMap + cell);
-        c->x = cell; c->a = tile; SetNZ16(tile);
-        ram16_set(0x52, cell);
-        if (!tile) {
-            CallLong(0xC0D9F0);
-            if (!GetFlag(FC)) {
-                c->a = 0x8000; SetNZ16(0x8000);
-                ram16_set(0x7E5D7E, 0x8000);
-                uint16_t k = ram16(0x7E5D0C);
-                ram16_set(0x7F0B00, ram16(0x7F0700 + k));
-                ram16_set(0x7F0B02, ram16(0x7F0300 + k));
-                ram16_set(0x7F0B04, 0);
-                ram16_set(0x7F0B06, 4);
-                c->x = k; c->a = 4; SetNZ16(4);
-                Ret_RTL();
-                return;
-            }
-        }
-        ram16_set(0x42, (uint16_t)(i + 2));
-    }
 }
 
 /* ===== round 3 ===== */
@@ -1870,103 +1660,6 @@ static void e432_core(void)
 static void ObjCountByte(void) { e432_core(); Ret_RTL(); }
 /* C0:E42E  E651 then E432. */
 static void ObjPtr70Count(void) { ram8_set(0x70, 0); ram8_set(0x72, 0x7E); ram8_set(0x71, ind8(0x6A, 6) | 0x80); e432_core(); Ret_RTL(); }
-
-/* C0:D843  Battle: when the timer shows 0:3x with 5E06/5E08 == 3, sets flag $7E5D0E bit 0;
- * with it set runs the arena shrink (D5BB) until bit 1. */
-static void ArenaShrinkGate(void)
-{
-    uint16_t m = ram16(0xB9);
-    if (!(m & 0x8000) || (m & 0x4000)) { Ret_RTL(); return; }
-    uint16_t v = ram16(0x7E5D0E);
-    if (v & 1) {
-        if (v & 2) { Ret_RTL(); return; }
-        CallLong(0xC0D5BB);
-        Ret_RTL();
-        return;
-    }
-    uint16_t c = ram16(0x7E5C54);
-    SetFlag(FC, c >= 4);
-    if (c == 4) { Ret_RTL(); return; }
-    if (ram16(0x7E5E04)) { Ret_RTL(); return; }
-    uint16_t t = ram16(0x7E5E06);
-    SetFlag(FC, t >= 3);
-    if (t != 3) { Ret_RTL(); return; }
-    t = ram16(0x7E5E08);
-    SetFlag(FC, t >= 3);
-    if (t != 3) { Ret_RTL(); return; }
-    ram16_set(0x7E5D0E, ram16(0x7E5D0E) | 1);
-    Ret_RTL();
-}
-
-/* C0:D5BB  Arena shrink step (every 3rd call): takes the next cell of the script
- * C5:E1C9 / the cell list C5:E25A, turns it into a solid block ($C1) and plays a sound. */
-static void ArenaShrinkStep(void)
-{
-    CallLong(0xC0D52B);
-    uint16_t t = ram16(0x7E5D10);
-    if (t && --t) { ram16_set(0x7E5D10, t); Ret_RTL(); return; }
-    ram16_set(0x7E5D10, 3);
-    uint16_t v = ram16(0x7E5D0E);
-    if (!(v & 4)) {
-        ram16_set(0x7E5D0E, v | 4);
-        for (;;) {
-            uint16_t x = ram16(0x7E5D12);
-            ram16_set(0x7E5D12, x + 1);
-            uint16_t b = PeekLong8(0xC5E1C9 + x);
-            ram16_set(0x40, b);
-            SetFlag(FC, b >= 0xFF);
-            if (b == 0xFF) goto done_script;
-            SetFlag(FC, b >= 0xFE);
-            if (b == 0xFE) {
-                if (ram16(0x1C68) == 0) goto done_script;
-                continue;
-            }
-            SetFlag(FC, (b >> 7) & 1);
-            ram16_set(0x7E5D16, ram16(0x7F0B10 + b * 2));
-            ram16_set(0x7E5D18, ram16(0x7F0D10 + b * 2));
-            break;
-        }
-    }
-    {
-        uint16_t n = ram16(0x7E5D14);
-        SetFlag(FC, n >> 15);
-        uint16_t a = PeekLong16(0xC5E25A + n * 2);
-        if (a & 0x8000) {
-            ram16_set(0x7E5D14, 0);
-            ram16_set(0x7E5D0E, ram16(0x7E5D0E) & 0xFFFB);
-            Ret_RTL();
-            return;
-        }
-        ram16_set(0x42, a);
-        CallLong(0xC0D7F3);
-        CallLong(0xC0D7CC);
-        uint16_t cell = ram16(0x7E5D16);
-        uint16_t tile = ram16(TileMap + cell);
-        SetFlag(FC, tile >= 0x4C);
-        if (tile != 0x4C) {
-            ram16_set(TileMap + cell, 0xC1);
-            ram16_set(CellItems + cell, 0xC1);
-            ram16_set(BlastMap + cell, 0);
-            uint16_t g = ram16(0x7E5D18);
-            ram16_set(TileGfxMap + g, ram16(0x42));
-            ram16_set(TileGfxMap2 + g, ram16(0x42));
-            CallLong(0xC0D6A8);
-            if (ram16(0x7E5D14) == 0) {
-                ram16_set(0x40, 0x72);
-                ram16_set(0x42, 0);
-                CallLong(0xC3A4B5);
-            }
-            CallLong(0xC10761);
-        }
-        ram16_set(0x7E5D14, ram16(0x7E5D14) + 1);
-        Ret_RTL();
-        return;
-    }
-done_script:
-    ram16_set(0x7E5D0E, ram16(0x7E5D0E) | 2);
-    Ret_RTL();
-}
-
 
 /* C0:AF76  Stops the object: ObjStopX then ObjStopY. */
 static void ObjStopAll(void)
@@ -7935,14 +7628,10 @@ LFBC6:;
     { 0xC0E3E7, "BlastClear10",    BlastClear10,    FM | FX, 0, 0 }, \
     { 0xC0C9A8, "ObjBlastReact2",  ObjBlastReact2,  FM | FX, 0, 0 }, \
     { 0xC0A7FA, "ObjFreeze",       ObjFreeze,       FM | FX, 0, 0 }, \
-    { 0xC0D9F0, "CellNearObject",  CellNearObject,  FM | FX, 0, 0 }, \
-    { 0xC0D88F, "RespawnAnimStep", RespawnAnimStep, FM | FX, 0, 0 }, \
-    { 0xC0D98D, "RespawnPick",     RespawnPick,     FM | FX, 0, 0 }, \
     { 0xC0FE20, "NmiStageUploads", NmiStageUploads, FM | FX, 0, 0 }, \
     { 0xC0A329, "ObjAccelX",       ObjAccelX,       FM | FX, 0, 0 }, \
     { 0xC0A2B8, "ObjAccel",        ObjAccel,        FM | FX, 0, 0 }, \
     { 0xC0A228, "ObjReachTarget",  ObjReachTarget,  FM | FX, 0, 0 }, \
-    { 0xC0D8E8, "StageRespawnTick", StageRespawnTick, FM | FX, 0, 0 }, \
     { 0xC0DA42, "AnimBlocksTick",  AnimBlocksTick,  FM | FX, 0, 0 }, \
     { 0xC0DCDA, "BlockDestroyTick", BlockDestroyTick, FM | FX, 0, 0 }, \
     { 0xC0DCB4, "BlocksDestroyTick", BlocksDestroyTick, FX, 0, 0 }, \
@@ -8013,8 +7702,6 @@ LFBC6:;
     { 0xC0E651, "ObjPtr70", ObjPtr70, FM | FX, 0, 0 }, \
     { 0xC0E432, "ObjCountByte", ObjCountByte, FM | FX, 0, 0 }, \
     { 0xC0E42E, "ObjPtr70Count", ObjPtr70Count, FM | FX, 0, 0 }, \
-    { 0xC0D843, "ArenaShrinkGate", ArenaShrinkGate, FM | FX, 0, 0 }, \
-    { 0xC0D5BB, "ArenaShrinkStep", ArenaShrinkStep, FM | FX, 0, 0 }, \
     { 0xC0F05B, "CellMapsAll", CellMapsAll, FM | FX, 0, 0 }, \
     { 0xC0CE32, "ObjWalkerUpkeep", ObjWalkerUpkeep, FM | FX, 0, 0 }, \
     { 0xC0E076, "BlastTableStep", BlastTableStep, FM | FX, 0, 0 }, \

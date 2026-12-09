@@ -1,0 +1,15 @@
+# Hook gate for the 4-8 boss (the robot, bosses.cpp): as agent_4-8, on the hooked port with every hooked call of
+# the live run and every 20th oracle sim checked against the interpreter (SBM2_HOOKCHECK=2, no oracle cache, or cached
+# sims would skip every check). A mismatch logs "hook check failed" and fails it.
+start 47
+agent 1
+budget 30000
+pass STAGE 50
+fail DEATH|agent error|hook check failed
+env SBM2_STOPAT=50
+env SBM2_HOOKS=1
+env SBM2_HOOKCHECK=2
+env SBM2_SIMCHECK=0
+env SBM2_SIMEVERY=20
+env SBM2_SIMSECS=5
+env SBM2_AGCACHE=

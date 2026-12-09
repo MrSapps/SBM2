@@ -41,6 +41,7 @@ enum class Effect : uint8_t {
     BlastCrackle = 0x5A, // a spark of a boss's death blast (CC:815D with $1A), every 16 frames
     BossBombLaunch = 0x59,   // the 2-8 boss throws a bomb (CC:815D with $19)
     SunSwing = 0x64,     // the sun's hands start to strike (CC:815D with $24)
+    RobotStep = 0x66,    // a foot of the 4-8 robot lands (CC:815D with $26)
 };
 
 // What a queue entry says. A command is either an effect on port 0, or (port 0 = 0) a command on

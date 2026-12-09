@@ -388,6 +388,370 @@ CellBitmaps::Built CellBitmaps::build(Set which, uint16_t x_in, uint16_t y_in) {
     return r;
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// The arena shrink.
+namespace {
+constexpr uint32_t kShrinkState = 0x7E5D0E;       // bit 0 running, 1 script done, 2 a script cell is current
+constexpr uint32_t kShrinkWait = 0x7E5D10;        // calls to the next step
+constexpr uint32_t kScriptPos = 0x7E5D12;
+constexpr uint32_t kListPos = 0x7E5D14;           // index into the cell list
+constexpr uint32_t kShrinkCell = 0x7E5D16;        // the script entry's cell and graphics index
+constexpr uint32_t kShrinkGfx = 0x7E5D18;
+constexpr uint32_t kBattleCellLists = 0x7F0B10, kBattleGfxLists = 0x7F0D10;
+constexpr uint32_t kShrinkScript = 0xC5E1C9, kShrinkCells = 0xC5E25A;
+constexpr uint16_t kRunning = 1, kScriptDone = 2, kCellCurrent = 4;
+constexpr uint16_t kStepCalls = 3;
+constexpr uint16_t kScriptEnd = 0xFF, kScriptNeedsPlayers = 0xFE;
+constexpr uint16_t kCellListEnd = 0x8000;
+constexpr uint32_t kPlayerCount = 0x1C68;
+constexpr uint16_t kShrinkAt = 3;                 // timer digit: minutes 0, tens of seconds 3
+constexpr uint32_t kTimerMinutes = 0x7E5E04, kTimerTens = 0x7E5E06, kTimerOnes = 0x7E5E08;
+constexpr uint32_t kBattleMode = 0xB9;
+constexpr uint16_t kBattleOn = 0x8000, kBattleOff = 0x4000;
+constexpr uint32_t kStageClock = 0x7E5C54;
+constexpr uint16_t kNoShrinkClock = 4;
+constexpr uint16_t kSolid = 0xC1, kHardTile = 0x4C;
+constexpr uint32_t kScratchCell = 0x40, kScratchGfx = 0x42;
+constexpr uint32_t kFirstCall = 0xC0D52B, kPrepareGfx = 0xC0D7F3, kFoldGfx = 0xC0D7CC,
+                   kBlockEffect = 0xC0D6A8, kAnnounce = 0xC3A4B5, kRedrawBlocks = 0xC10761;
+constexpr uint16_t kShrinkSound = 0x72;
+// The registers as the asm leaves them: each helper is the instruction of that name.
+inline void lda(uint16_t v) { g_cpu->a = v; SetNZ16(v); }
+inline void tax() { g_cpu->x = g_cpu->a; SetNZ16(g_cpu->a); }
+inline void cmp(uint16_t v, uint16_t than) { SetFlag(FC, v >= than); SetNZ16(uint16_t(v - than)); }
+inline void bit(uint16_t v, uint16_t mask) { SetFlag(FZ, !(v & mask)); }
+inline void asl() { SetFlag(FC, g_cpu->a >> 15); lda(uint16_t(g_cpu->a << 1)); }
+}  // namespace
+
+void ArenaShrink::gate() {
+    uint16_t mode = wram::u16(kBattleMode);
+    lda(mode);
+    if (!(mode & kBattleOn)) return;
+    bit(mode, kBattleOff);
+    if (mode & kBattleOff) return;
+    uint16_t state = wram::u16(kShrinkState);
+    lda(state);
+    bit(state, kRunning);
+    if (state & kRunning) {
+        bit(state, kScriptDone);
+        if (!(state & kScriptDone)) step();
+        return;
+    }
+    uint16_t clock = wram::u16(kStageClock);
+    lda(clock);
+    cmp(clock, kNoShrinkClock);
+    if (clock == kNoShrinkClock) return;
+    lda(wram::u16(kTimerMinutes));
+    if (g_cpu->a) return;
+    uint16_t tens = wram::u16(kTimerTens);
+    lda(tens);
+    cmp(tens, kShrinkAt);
+    if (tens != kShrinkAt) return;
+    uint16_t ones = wram::u16(kTimerOnes);
+    lda(ones);
+    cmp(ones, kShrinkAt);
+    if (ones != kShrinkAt) return;
+    lda(wram::u16(kShrinkState) | kRunning);
+    wram::u16(kShrinkState) = g_cpu->a;
+}
+
+void ArenaShrink::step() {
+    CallLong(kFirstCall);
+    lda(wram::u16(kShrinkWait));
+    if (g_cpu->a) {
+        lda(uint16_t(g_cpu->a - 1));
+        if (g_cpu->a) { wram::u16(kShrinkWait) = g_cpu->a; return; }
+    }
+    lda(kStepCalls);
+    wram::u16(kShrinkWait) = kStepCalls;
+    lda(wram::u16(kShrinkState));
+    bit(g_cpu->a, kCellCurrent);
+    if (!(g_cpu->a & kCellCurrent)) {
+        lda(g_cpu->a | kCellCurrent);
+        wram::u16(kShrinkState) = g_cpu->a;
+        for (;;) {
+            lda(wram::u16(kScriptPos));
+            tax();
+            lda(uint16_t(g_cpu->a + 1));
+            wram::u16(kScriptPos) = g_cpu->a;
+            lda(wram::rom8(kShrinkScript + g_cpu->x));
+            wram::u16(kScratchCell) = g_cpu->a;
+            cmp(g_cpu->a, kScriptEnd);
+            if (g_cpu->a == kScriptEnd) { script_done(); return; }
+            cmp(g_cpu->a, kScriptNeedsPlayers);
+            if (g_cpu->a == kScriptNeedsPlayers) {
+                lda(wram::u16(kPlayerCount));
+                if (!g_cpu->a) { script_done(); return; }
+                continue;
+            }
+            lda(wram::u16(kScratchCell));
+            asl();
+            tax();
+            lda(wram::u16(kBattleCellLists + g_cpu->x));
+            wram::u16(kShrinkCell) = g_cpu->a;
+            lda(wram::u16(kBattleGfxLists + g_cpu->x));
+            wram::u16(kShrinkGfx) = g_cpu->a;
+            break;
+        }
+    }
+    lda(wram::u16(kListPos));
+    asl();
+    tax();
+    lda(wram::rom16(kShrinkCells + g_cpu->x));
+    if (g_cpu->a & kCellListEnd) {
+        lda(0);
+        wram::u16(kListPos) = 0;
+        lda(wram::u16(kShrinkState) & uint16_t(~kCellCurrent));
+        wram::u16(kShrinkState) = g_cpu->a;
+        return;
+    }
+    wram::u16(kScratchGfx) = g_cpu->a;
+    CallLong(kPrepareGfx);
+    CallLong(kFoldGfx);
+    lda(wram::u16(kShrinkCell));
+    tax();
+    lda(wram::tile(g_cpu->x));
+    cmp(g_cpu->a, kHardTile);
+    if (g_cpu->a != kHardTile) {
+        uint16_t cell = g_cpu->x;
+        lda(kSolid);
+        wram::tile(cell) = kSolid;
+        wram::cell_item(cell) = kSolid;
+        lda(0);
+        wram::blast_map(cell) = 0;
+        lda(wram::u16(kShrinkGfx));
+        tax();
+        lda(wram::u16(kScratchGfx));
+        wram::u16(addr::TileGfxMap + g_cpu->x) = g_cpu->a;
+        wram::u16(addr::TileGfxMap2 + g_cpu->x) = g_cpu->a;
+        CallLong(kBlockEffect);
+        lda(wram::u16(kListPos));
+        if (!g_cpu->a) {
+            lda(kShrinkSound);
+            wram::u16(kScratchCell) = kShrinkSound;
+            wram::u16(kScratchGfx) = 0;
+            CallLong(kAnnounce);
+        }
+        CallLong(kRedrawBlocks);
+    }
+    lda(uint16_t(wram::u16(kListPos) + 1));
+    wram::u16(kListPos) = g_cpu->a;
+}
+
+// The script is spent: the shrink is over (loc_C0D600).
+void ArenaShrink::script_done() {
+    lda(wram::u16(kShrinkState) | kScriptDone);
+    wram::u16(kShrinkState) = g_cpu->a;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Block respawn: some stages grow their destroyed blocks back at random, one at a time.
+namespace {
+constexpr uint32_t kRespawnRecord = 0x7F0B00;     // the animation of one block: its graphics index, cell,
+constexpr uint32_t kRespawnFrame = 0x7F0B04;      // frame table offset, delay between frames and delay left
+constexpr uint32_t kRespawnCell = 0x7F0B02, kRespawnReset = 0x7F0B06, kRespawnWait = 0x7F0B07;
+constexpr uint32_t kRespawnCells = 0x7F0300, kRespawnGfxList = 0x7F0700;   // the cells that may respawn, and their graphics indices
+constexpr uint32_t kRespawnFrames = 0xC5E386, kRespawnDelays = 0xC5E366, kRespawnStages = 0xC5E2A6;
+constexpr uint32_t kRespawnTimer = 0x7E5D0A, kRespawnCursor = 0x7E5D0C, kRespawnState = 0x7E5D7E;
+constexpr uint32_t kRandomA = 0x400, kRandomB = 0x402;
+constexpr uint32_t kCurrentStage = 0x1A, kScratchLast = 0x54, kScratchTarget = 0x52;
+constexpr uint32_t kObjectList = 0x7E2620;
+constexpr uint16_t kObjectCell = 0xA8, kObjectListEnd = 0xFFFF;
+constexpr uint16_t kEmpty = 0xC2, kFirstTimer = 0x140, kAnimating = 0x8000, kFrameDelay = 4;
+constexpr uint16_t kNeighbours[] = {0x0002, 0x0080};
+constexpr uint16_t kStageGroupMask = 0xF0, kRandomStages = 0x20, kRandomMask = 0x1E;
+constexpr uint32_t kPointer = 0x97, kPointerBank = 0x99, kSearchIndex = 0x40, kPickIndex = 0x42;
+
+inline void ldx(uint16_t v) { g_cpu->x = v; SetNZ16(v); }
+inline void ldy(uint16_t v) { g_cpu->y = v; SetNZ16(v); }
+// adc / sbc on A with the carry in, setting all of C, V, N and Z.
+inline void adc(uint16_t b) {
+    uint16_t a = g_cpu->a;
+    uint32_t sum = uint32_t(a) + b + (GetFlag(FC) ? 1 : 0);
+    uint16_t r = uint16_t(sum);
+    SetFlag(FC, sum > 0xFFFF);
+    SetFlag(FV, (~(a ^ b) & (a ^ r) & 0x8000) != 0);
+    lda(r);
+}
+inline void sbc(uint16_t b) {
+    uint16_t a = g_cpu->a;
+    int32_t diff = int32_t(a) - b - (GetFlag(FC) ? 0 : 1);
+    uint16_t r = uint16_t(diff);
+    SetFlag(FC, diff >= 0);
+    SetFlag(FV, ((a ^ b) & (a ^ r) & 0x8000) != 0);
+    lda(r);
+}
+// What happens once a free cell is chosen: the record starts its animation.
+void start_record() {
+    lda(wram::u16(kRespawnCursor));
+    tax();
+    lda(wram::u16(kRespawnGfxList + g_cpu->x));
+    wram::u16(kRespawnRecord) = g_cpu->a;
+    lda(wram::u16(kRespawnCursor));
+    tax();
+    lda(wram::u16(kRespawnCells + g_cpu->x));
+    wram::u16(kRespawnCell) = g_cpu->a;
+    lda(0);
+    wram::u16(kRespawnFrame) = 0;
+    lda(kFrameDelay);
+    wram::u16(kRespawnReset) = kFrameDelay;
+}
+}  // namespace
+
+// The carry the routine returns: the cell in $52 is the cell of an object (list $7E2620) or beside it
+// (the object's cell is left in $54).
+bool BlockRespawn::near_object() {
+    g_cpu->a = uint16_t((g_cpu->a & 0xFF00) | 0x7E);
+    SetNZ8(0x7E);
+    wram::u8(kPointerBank) = 0x7E;
+    wram::u16(kSearchIndex) = 0;
+    for (;;) {
+        ldx(wram::u16(kSearchIndex));
+        lda(wram::u16(kObjectList + g_cpu->x));
+        cmp(g_cpu->a, kObjectListEnd);
+        if (g_cpu->a == kObjectListEnd) { SetFlag(FC, 0); return false; }
+        wram::u16(kPointer) = g_cpu->a;
+        ldy(kObjectCell);
+        lda(wram::u16(0x7E0000u + wram::u16(kPointer) + kObjectCell));
+        wram::u16(kScratchLast) = g_cpu->a;
+        uint16_t target = wram::u16(kScratchTarget);
+        cmp(g_cpu->a, target);
+        if (g_cpu->a == target) { SetFlag(FC, 1); return true; }
+        for (uint16_t step : kNeighbours) {
+            SetFlag(FC, 0);
+            adc(step);
+            cmp(g_cpu->a, target);
+            if (g_cpu->a == target) { SetFlag(FC, 1); return true; }
+            lda(wram::u16(kScratchLast));
+            SetFlag(FC, 1);
+            sbc(step);
+            cmp(g_cpu->a, target);
+            if (g_cpu->a == target) { SetFlag(FC, 1); return true; }
+            lda(wram::u16(kScratchLast));
+        }
+        wram::u16(kSearchIndex) = uint16_t(wram::u16(kSearchIndex) + 2);
+    }
+}
+
+// C0:D88F  One frame of the animation: after its delay the next graphics word goes to the cell, the
+// word with bit 15 ends it, and the cell then is empty ground.
+void BlockRespawn::animate() {
+    uint8_t wait = wram::u8(kRespawnWait);
+    g_cpu->a = uint16_t((g_cpu->a & 0xFF00) | wait);
+    SetNZ8(wait);
+    if (wait) {
+        wait--;
+        g_cpu->a = uint16_t((g_cpu->a & 0xFF00) | wait);
+        SetNZ8(wait);
+        if (wait) { wram::u8(kRespawnWait) = wait; return; }
+    }
+    uint8_t reset = wram::u8(kRespawnReset);
+    g_cpu->a = uint16_t((g_cpu->a & 0xFF00) | reset);
+    SetNZ8(reset);
+    wram::u8(kRespawnWait) = reset;
+    lda(wram::u16(kRespawnFrame));
+    tax();
+    lda(wram::rom16(kRespawnFrames + g_cpu->x));
+    wram::u16(kSearchIndex) = g_cpu->a;
+    ldx(uint16_t(g_cpu->x + 2));
+    lda(g_cpu->x);
+    wram::u16(kRespawnFrame) = g_cpu->a;
+    lda(wram::u16(kSearchIndex));
+    if (g_cpu->a & kAnimating) {            // the end
+        lda(0);
+        wram::u16(kRespawnRecord) = 0;
+        return;
+    }
+    lda(wram::u16(kRespawnRecord));
+    tax();
+    lda(wram::u16(kSearchIndex));
+    wram::u16(addr::TileGfxMap + g_cpu->x) = g_cpu->a;
+    lda(wram::u16(kRespawnCell));
+    tax();
+    lda(kEmpty);
+    wram::tile(g_cpu->x) = kEmpty;
+    lda(0);
+    wram::blast_map(g_cpu->x) = 0;
+}
+
+// C0:D98D  The first listed cell that is empty and clear of objects starts to respawn (stages 2x:
+// a pass over the whole list at once).
+void BlockRespawn::pick() {
+    lda(kFirstTimer);
+    wram::u16(kRespawnTimer) = kFirstTimer;
+    wram::u16(kPickIndex) = 0;
+    for (;;) {
+        lda(wram::u16(kPickIndex));
+        tax();
+        wram::u16(kRespawnCursor) = g_cpu->a;
+        lda(wram::u16(kRespawnCells + g_cpu->x));
+        if (!g_cpu->a) {
+            lda(0);
+            wram::u16(kRespawnState) = 0;
+            return;
+        }
+        tax();
+        lda(wram::tile(g_cpu->x));
+        wram::u16(kScratchTarget) = g_cpu->x;
+        if (!g_cpu->a && !near_object()) {
+            lda(kAnimating);
+            wram::u16(kRespawnState) = kAnimating;
+            start_record();
+            return;
+        }
+        wram::u16(kPickIndex) = uint16_t(wram::u16(kPickIndex) + 2);
+    }
+}
+
+// C0:D8E8  Every frame, on stages with a respawn table: runs the animation, or counts down to the
+// next cell picked at random (stages 2x pick at once).
+void BlockRespawn::tick() {
+    lda(wram::u16(kCurrentStage));
+    asl();
+    tax();
+    lda(wram::rom16(kRespawnStages + g_cpu->x));
+    if (!g_cpu->a) return;
+    lda(wram::u16(kRespawnRecord));
+    if (g_cpu->a) { animate(); return; }
+    lda(wram::u16(kRespawnState));
+    if (!(g_cpu->a & kAnimating)) {
+        lda(wram::u16(kRespawnTimer));
+        if (g_cpu->a) {
+            lda(uint16_t(g_cpu->a - 1));
+            if (g_cpu->a) { wram::u16(kRespawnTimer) = g_cpu->a; return; }
+        }
+    }
+    lda(wram::u16(kCurrentStage));
+    lda(g_cpu->a & kStageGroupMask);
+    cmp(g_cpu->a, kRandomStages);
+    if (g_cpu->a == kRandomStages) { pick(); return; }
+    lda(wram::u16(kRandomB));
+    lda(g_cpu->a & kRandomMask);
+    SetFlag(FC, 0);
+    adc(wram::u16(kRespawnCursor));
+    wram::u16(kRespawnCursor) = g_cpu->a;
+    tax();
+    lda(wram::u16(kRespawnCells + g_cpu->x));
+    if (!g_cpu->a) {
+        lda(0);
+        wram::u16(kRespawnTimer) = 0;
+        wram::u16(kRespawnCursor) = 0;
+        return;
+    }
+    tax();
+    wram::u16(kScratchTarget) = g_cpu->a;
+    lda(wram::tile(g_cpu->x));
+    if (g_cpu->a) return;
+    if (near_object()) return;
+    lda(wram::u16(kRandomA));
+    lda(g_cpu->a & kRandomMask);
+    tax();
+    lda(wram::rom16(kRespawnDelays + g_cpu->x));
+    wram::u16(kRespawnTimer) = g_cpu->a;
+    start_record();
+}
+
 }  // namespace stage
 
 // ---------------------------------------------------------------------------------------------
@@ -547,3 +911,10 @@ static void cell_bitmaps(stage::CellBitmaps::Set which) {
 }
 extern "C" void Stage_CellBitmapsA(void) { cell_bitmaps(stage::CellBitmaps::Set::A); }
 extern "C" void Stage_CellBitmapsB(void) { cell_bitmaps(stage::CellBitmaps::Set::B); }
+
+extern "C" void Stage_ArenaShrinkGate(void) { stage::ArenaShrink::gate(); Ret_RTL(); }
+extern "C" void Stage_ArenaShrinkStep(void) { stage::ArenaShrink::step(); Ret_RTL(); }
+extern "C" void Stage_RespawnAnimStep(void) { stage::BlockRespawn::animate(); Ret_RTL(); }
+extern "C" void Stage_RespawnPick(void) { stage::BlockRespawn::pick(); Ret_RTL(); }
+extern "C" void Stage_RespawnTick(void) { stage::BlockRespawn::tick(); Ret_RTL(); }
+extern "C" void Stage_CellNearObject(void) { stage::BlockRespawn::near_object(); Ret_RTL(); }

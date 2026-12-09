@@ -50,23 +50,26 @@ inline uint32_t rom24(uint32_t a) { return PeekLong24(a); }
 
 // A 16-bit value reached through the bus (ReadLong16/WriteLong16): the cell maps are indexed by
 // cell offsets that can run off the map (a flame past the border), and the original's access
-// then lands wherever the bus puts it (ROM mirror, ignored write), not inside WRAM.
+// then lands wherever the bus puts it (ROM mirror, ignored write), not inside WRAM. A read of an
+// address nothing answers returns what was last on the data bus: with `lda.l base,x` that is the
+// last byte of the instruction, the bank of the base.
 class BusRef16 {
 public:
-    explicit BusRef16(uint32_t a) : a_(a) {}
-    operator uint16_t() const { return ReadLong16(a_); }
+    BusRef16(uint32_t base, uint16_t offset) : a_(base + offset), bank_(uint8_t(base >> 16)) {}
+    operator uint16_t() const { SetOpenBus(bank_); return ReadLong16(a_); }
     BusRef16 &operator=(uint16_t v) { WriteLong16(a_, v); return *this; }
     BusRef16 &operator=(const BusRef16 &o) { return *this = static_cast<uint16_t>(o); }
 
 private:
     uint32_t a_;
+    uint8_t bank_;
 };
 
 // The 32 x 32 cell maps (2 bytes per cell, rows $80 apart; the cell offset is a byte offset).
-inline BusRef16 tile(uint16_t cell) { return BusRef16(addr::TileMap + cell); }
-inline BusRef16 tile_gfx(uint16_t cell) { return BusRef16(0x7FA000u + cell); }
-inline BusRef16 tile_gfx_saved(uint16_t cell) { return BusRef16(0x7FB000u + cell); }
-inline BusRef16 cell_item(uint16_t cell) { return BusRef16(addr::CellItems + cell); }
-inline BusRef16 blast_map(uint16_t cell) { return BusRef16(addr::BlastMap + cell); }
+inline BusRef16 tile(uint16_t cell) { return BusRef16(addr::TileMap, cell); }
+inline BusRef16 tile_gfx(uint16_t cell) { return BusRef16(0x7FA000u, cell); }
+inline BusRef16 tile_gfx_saved(uint16_t cell) { return BusRef16(0x7FB000u, cell); }
+inline BusRef16 cell_item(uint16_t cell) { return BusRef16(addr::CellItems, cell); }
+inline BusRef16 blast_map(uint16_t cell) { return BusRef16(addr::BlastMap, cell); }
 
 }  // namespace wram

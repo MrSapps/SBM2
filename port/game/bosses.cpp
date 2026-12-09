@@ -168,6 +168,8 @@ uint16_t random_below(uint16_t range) { g_cpu->y = range; run(0xCC5A61, 0); retu
 // when the animation has run out.
 bool draw_below_player(uint16_t rec) { run(0xCCDCA5, rec); return GetFlag(FC); }
 void add_score(uint16_t hundreds) { g_cpu->a = hundreds; SetM8(0); CallLong(0xCC96AF); }
+// C:DF53  The angle from the record to player 1, in sixteenths of the circle.
+uint16_t angle_to_player(uint16_t rec) { run(0xCCDF53, rec); return g_cpu->a & 0xF; }
 void clear_scene_buffer(uint16_t rec) { run(0xCCA247, rec); }       // the 960 bytes at $7F1080
 void sound_volume(uint16_t rec) { run(0xCC816F, rec); }
 }  // namespace asm_
@@ -915,12 +917,11 @@ constexpr uint16_t kBombMemoryTop = 0x4800;     // where a search of all 40 bomb
 constexpr uint16_t kPuffStates[] = {0xB286, 0xB2B1};
 constexpr uint16_t kMarkerStates[] = {0xB2BC, 0xB2F1};
 constexpr uint16_t kFaceStates[] = {0xB30B, 0xB336};
-constexpr uint16_t kFlashStates[] = {0xAFA3, 0xAFD6, 0xB003};
 constexpr uint8_t kPuffLayer = 0x04, kPuffSheet = 0x12, kFaceLayer = 0x06, kFaceSheet = 0x14;
-constexpr uint8_t kFlashLayer = 0x0A, kFlashSheet = 0x1E;
 constexpr uint16_t kPuffScript = 0xC89E, kMarkerScript = 0xC8CB, kFaceScript = 0xC8E1;
-constexpr uint16_t kFlashScripts[] = {0x7300, 0x7319};   // bank $C7
 constexpr uint8_t kFlashScriptBank = 0xC7;
+constexpr DeathFlash::Look kDropperFlashLook = {0x0A, 0x1E, 0x7300, 0x7319, true, {0xAFA3, 0xAFD6, 0xB003}};
+constexpr DeathFlash::Look kRobotFlashLook = {0x0A, 0x08, 0xFACD, 0xFB62, false, {0xC40F, 0xC43A, 0xC467}};
 constexpr uint16_t kFlashBlinkFrames = 0x40;
 constexpr uint32_t kBossMusicPack = 0xC3A273;
 constexpr uint8_t kBossMusicEnd = 0x02;         // raw sound command that ends the fight's sounds
@@ -934,6 +935,46 @@ constexpr TileBlock kDropperTileUploads[BombDropper::kTileBlocks] = {
     {0xCA911C, 0x7000}, {0xCA94AE, 0x7200}, {0xCA9840, 0x7400},
     {0xC4F4C3, 0x7E00}, {0xCAD2F3, 0x6C00}, {0xCAD6F5, 0x6E00}};
 constexpr uint32_t kDropperUploadReturn[BombDropper::kTileBlocks] = {0xCCAAF1, 0xCCAB09, 0xCCAB21, 0xCCAB39, 0xCCAB51, 0xCCAB69};
+
+// ---------------------------------------------------------------------------------------------
+// The 4-8 robot
+
+constexpr uint16_t kRobotState[] = {0xBFD0, 0xC019, 0xC050, 0xC38B, 0xC3F5};
+constexpr uint16_t kRobotBombStates[] = {0xC554, 0xC596};
+constexpr uint16_t kRobotHurtFlashTable = 0xA831, kRobotHurtFlashRepeat = 0xA83D;
+constexpr uint16_t kRobotBox = 0xC339;           // contact with the player
+constexpr uint16_t kRobotSightBox = 0xC498;      // the player this near: a bomb is put down
+constexpr uint16_t kRobotThrownBombBox = 0x97D8; // thrown bombs that hit it
+constexpr uint16_t kRobotExplosionArea = 0xA8E3;
+constexpr uint16_t kRobotHitPoints = 8, kRobotFirstPosition[2] = {0x180, 0x68};
+constexpr uint8_t kRobotLayer = 0x04, kRobotSheet = 0x10;
+constexpr uint16_t kRobotScript = 0xCCC9;        // (bank $CA)
+constexpr uint16_t kRobotArrival = 0x100, kRobotFlickerFrom = 0xC0, kRobotFlickerX = 0x100;
+constexpr uint16_t kRobotFirstDirection = 2, kRobotStepFrames = 0x2A;
+constexpr uint16_t kRobotBombWait = 0x80, kRobotBombFuse = 0x80, kRobotBombMemory = 0x180;
+constexpr uint16_t kRobotBlastFrames = 0x140, kRobotBlinkBelow = 0x40, kRobotFadeFrames = 0x300;
+constexpr uint16_t kRobotDeathScore = 500;       // in hundreds, as C:96AF counts
+// What the robot does on the grid: cells are 32 pixels, its centre 8 below the top of its cell;
+// the direction is picked from the angle to the player (16 steps of the circle), each direction has
+// a walking animation (24-bit script pointers) and a speed (x, y words, 8.8 fixed point).
+constexpr uint16_t kGridMask = 0xFFE0, kGridHalf = 0x10, kGridCentre = 0x08;
+constexpr uint16_t kRobotDirections = 0xC4FA, kRobotScripts = 0xC4D2, kRobotSpeeds = 0xC4EA;
+constexpr uint16_t kRobotStepFrameFirst = 1, kRobotStepFrameSecond = 5;   // the animation frames its feet land on
+constexpr uint16_t kRobotBombScript = 0xCDBD;    // (bank $CA)
+constexpr uint8_t kRobotBombLayer = 0x08, kRobotBombSheet = 0x1A;
+constexpr uint16_t kScorchTile = 0xD6;           // put on the empty cells beside a landed bomb
+constexpr uint16_t kRobotBombRange = 1;
+constexpr uint32_t kRobotSenseEntry = 0xCCC4B9;   // (the bot watches it like the flame sense at C:A266)
+
+// The arena's setup: five palettes and eleven tile blocks (each upload returns to the next step).
+constexpr Colours kRobotSceneColours[] = {{0xC9FC42, 0x2560}, {0xCAE334, 0x2580}, {0xCAE3B4, 0x25A0},
+                                          {0xCAE454, 0x25E0}, {0xC1F67C, 0x25C0}};
+constexpr TileBlock kRobotTileUploads[RobotArena::kTileBlocks] = {
+    {0xCAA298, 0x7000}, {0xCAA69A, 0x7200}, {0xCAAA9C, 0x7400}, {0xCAAE9E, 0x7600}, {0xCAB1F8, 0x7800},
+    {0xCAB51A, 0x7A00}, {0xCAB7CC, 0x7C00}, {0xCAD2F3, 0x6C00}, {0xCAD6F5, 0x6E00}, {0xC4F8C5, 0x6800},
+    {0xC4FC57, 0x6A00}};
+constexpr uint32_t kRobotUploadReturn[RobotArena::kTileBlocks] = {
+    0xCCBEC0, 0xCCBED8, 0xCCBEF0, 0xCCBF08, 0xCCBF20, 0xCCBF38, 0xCCBF50, 0xCCBF68, 0xCCBF80, 0xCCBF98, 0xCCBFB0};
 }  // namespace
 
 void BombDropper::enter(Phase p) const { set_state_address(kDropperState[uint8_t(p)]); }
@@ -1148,12 +1189,10 @@ void DroppedBomb::fall() const {
     land();
 }
 
-// It lands: a bomb of the player the record belongs to is put on the cell, about to go off, and
-// its blast is worked out like a placed bomb's.
-void DroppedBomb::land() const {
-    player::Player owner(u16(0x2A));
-    uint16_t cell = stage::Map::cell_at(uint16_t(x()), uint16_t(y()));
-    uint16_t gfx = stage::Map::gfx_index_at(uint16_t(x()), uint16_t(y()));
+namespace {
+// C:B1FB  A bomb of the player is put on the cell, about to go off. When all the slots are taken
+// the bomb is the (nonexistent) one past the last, and what the callers do to it goes there.
+bombs::Bomb put_down_bomb(player::Player owner, uint16_t cell, uint16_t gfx) {
     std::optional<bombs::Bomb> slot = bombs::Bomb::allocate();
     bombs::Bomb bomb = slot ? *slot : bombs::Bomb(kBombMemoryTop);
     if (slot) {
@@ -1172,9 +1211,24 @@ void DroppedBomb::land() const {
         wram::tile(cell) = tile::BombTicking;
         bomb.range() = kLandedBombRange;
     }
+    return bomb;
+}
+
+// What the boss bombs do once it is down: it counts as placed and its blast is worked out like a
+// placed bomb's.
+void set_off_put_down_bomb(player::Player owner, bombs::Bomb bomb) {
     ++owner.u8(player::off::Placed);
     bombs::light_cell(bomb);
     for (bombs::Side s : {bombs::Side::Up, bombs::Side::Down, bombs::Side::Left, bombs::Side::Right}) bomb.extend(s);
+}
+}  // namespace
+
+// It lands: a bomb of the player the record belongs to is put on the cell, about to go off.
+void DroppedBomb::land() const {
+    player::Player owner(u16(0x2A));
+    uint16_t cell = stage::Map::cell_at(uint16_t(x()), uint16_t(y()));
+    uint16_t gfx = stage::Map::gfx_index_at(uint16_t(x()), uint16_t(y()));
+    set_off_put_down_bomb(owner, put_down_bomb(owner, cell, gfx));
     remove();
 }
 
@@ -1221,25 +1275,25 @@ void DropperFace::follow() const {
     draw();
 }
 
-void DropperFlash::enter(Phase p) const { set_state_address(kFlashStates[uint8_t(p)]); }
+void DeathFlash::enter(Phase p) const { set_state_address(look_.states[uint8_t(p)]); }
 
-void DropperFlash::appear() const {
-    set_sprites(kFlashLayer, kFlashSheet);
-    start_animation(kFlashScripts[0], kFlashScriptBank);
-    x() = wram::u16(kBossController + 0x1A);
+void DeathFlash::appear() const {
+    set_sprites(look_.layer, look_.sheet);
+    start_animation(look_.first_script, kFlashScriptBank);
+    if (look_.at_rest_position) x() = wram::u16(kBossController + 0x1A);
     enter(Phase::First);
 }
 
-void DropperFlash::first() const {
+void DeathFlash::first() const {
     if (!asm_::draw_below_player(record())) return;
-    start_animation(kFlashScripts[1], kFlashScriptBank);
+    start_animation(look_.second_script, kFlashScriptBank);
     blink_timer() = kFlashBlinkFrames;
     enter(Phase::Second);
 }
 
 // Blinks (drawn on every other frame) for a while, then the fight's music is replaced and the
 // record is gone.
-void DropperFlash::second() const {
+void DeathFlash::second() const {
     if (blink_timer()) {
         --blink_timer();
         if (blink_timer() & 1) asm_::draw_below_player(record());
@@ -1247,6 +1301,168 @@ void DropperFlash::second() const {
     }
     sound::upload_music_pack(kBossMusicPack);
     sound::send_raw(kBossMusicEnd);
+    remove();
+}
+
+// ---------------------------------------------------------------------------------------------
+// The 4-8 robot
+
+void RobotArena::prepare() const {
+    wram::u16(wram::addr::PlayerCutsceneLock) = 0xFFFF;
+    asm_::clear_scene_buffer(record());
+    for (const Colours &c : kRobotSceneColours) copy_colours(0x7E0000 | c.to, c.from);
+}
+
+uint32_t RobotArena::upload_return(unsigned i) { return kRobotUploadReturn[i]; }
+
+void RobotArena::queue_tile_block(unsigned i) const {
+    wram::u16(0x6D) = uint16_t(kRobotTileUploads[i].from);
+    wram::u8(0x6F) = uint8_t(kRobotTileUploads[i].from >> 16);
+    wram::u16(0x73) = kRobotTileUploads[i].video;
+}
+
+// The robot is a child of this record; the record itself does nothing from now on.
+Boss::Child RobotArena::begin() const {
+    Child robot = spawn_child(rom(kRobotState[uint8_t(Robot::Phase::Arrive)]));
+    set_state_address(kFirstState);
+    return robot;
+}
+
+void Robot::enter(Phase p) const { set_state_address(kRobotState[uint8_t(p)]); }
+
+void Robot::arrive() const {
+    set_sprites(kRobotLayer, kRobotSheet);
+    start_animation(kRobotScript);
+    x() = kRobotFirstPosition[0];
+    y() = kRobotFirstPosition[1];
+    direction() = kRobotFirstDirection;
+    step_timer() = kRobotStepFrames;
+    bomb_wait() = kRobotArrival;
+    hit_points() = kRobotHitPoints;
+    enter(Phase::Enter);
+}
+
+// It flickers in (its x alternates between two places) while the player is frozen.
+void Robot::enter_arena() const {
+    asm_::draw_below_player(record());
+    if (bomb_wait() >= kRobotFlickerFrom) x() ^= kRobotFlickerX;
+    if (--bomb_wait() != 0) return;
+    bomb_wait() = kRobotBombWait;
+    wram::u16(wram::addr::PlayerCutsceneLock) = 0;
+    enter(Phase::Walk);
+}
+
+// Every `kRobotStepFrames` frames it puts itself on the grid and turns towards the player.
+void Robot::step_on_grid() const {
+    step_timer() = kRobotStepFrames;
+    x() = uint16_t((x() + kGridHalf) & kGridMask);
+    y() = uint16_t(((y() + kGridHalf) & kGridMask) + kGridCentre);
+    direction() = wram::rom16(rom(kRobotDirections) + 2 * asm_::angle_to_player(record()));
+    uint32_t script = wram::rom24(rom(kRobotScripts) + 3 * (direction() & 3));
+    if (uint16_t(u16(0x08) - 1) != uint16_t(script)) start_animation(uint16_t(script), uint8_t(script >> 16));
+}
+
+// It walks one step along its direction, draws, and its feet make a sound on two frames of the
+// animation.
+void Robot::move_and_draw() const {
+    uint32_t speed = rom(kRobotSpeeds) + uint16_t(4 * direction());   // (the index register is 16 bits)
+    move_horizontally(wram::rom16(speed));
+    move_vertically(wram::rom16(speed + 2));
+    uint8_t before = u8(0x0B);
+    asm_::draw_below_player(record());
+    uint8_t frame = u8(0x0B);
+    if (frame != before && (frame == kRobotStepFrameFirst || frame == kRobotStepFrameSecond))
+        sound::play(sound::Effect::RobotStep);
+}
+
+// C:C4B9  A flame on the cell under its centre hurts it; a bomb there it swallows.
+void Robot::sense_flame_under_centre() const {
+    hook_observe(kRobotSenseEntry, record());
+    sense_flame_at(0, 0);
+}
+
+void Robot::walk() const {
+    hurt_tick({rom(kRobotHurtFlashTable), rom(kRobotHurtFlashRepeat)});
+    if (!step_timer()) step_on_grid();
+    move_and_draw();
+    --step_timer();
+    sense_thrown_bombs(rom(kRobotThrownBombBox));
+    sense_flame_under_centre();
+    touch_player(rom(kRobotBox));
+    keep_alive_while_player_dies();
+    if (!hit_points()) {
+        begin_death();
+        return;
+    }
+    if (bomb_wait()) {
+        --bomb_wait();
+        return;
+    }
+    if (box_has_player(kRobotSightBox)) drop_bomb();
+}
+
+// The player is near: a bomb is made on the spot (it is on the map only when its fuse is out), and
+// it waits before the next. It remembers where it put the bomb down.
+void Robot::drop_bomb() const {
+    bomb_wait() = kRobotBombWait;
+    spawn_child(rom(kRobotBombStates[uint8_t(RobotBomb::Phase::Arm)]));
+    u16(0x3C) = x();
+    u16(0x3E) = y();
+    u16(0x34) = kRobotBombMemory;
+}
+
+void Robot::begin_death() const {
+    begin_dying(kRobotExplosionArea, kRobotBlastFrames);
+    enter(Phase::Dying);
+}
+
+void Robot::dying() const {
+    dying_blink(kRobotBlinkBelow);
+    draw();
+    if (--countdown() != 0) return;
+    asm_::add_score(kRobotDeathScore);
+    Child flash = spawn_child(rom(kRobotFlashLook.states[uint8_t(DeathFlash::Phase::Appear)]));
+    asm_::sound_volume(record());
+    wram::u16(flash.record + 0x11) = rest_x();     // (the white-out starts where the body died)
+    countdown() = kRobotFadeFrames;
+    enter(Phase::Fading);
+}
+
+void Robot::fading() const {
+    if (--countdown() != 0) return;
+    end_stage();
+}
+
+// ---------------------------------------------------------------------------------------------
+// The bomb the robot puts down
+
+void RobotBomb::enter(Phase p) const { set_state_address(kRobotBombStates[uint8_t(p)]); }
+
+void RobotBomb::arm() const {
+    start_animation(kRobotBombScript);
+    set_sprites(kRobotBombLayer, kRobotBombSheet);
+    x() &= kGridMask;
+    y() = uint16_t((y() & kGridMask) + kGridCentre);
+    fuse_timer() = kRobotBombFuse;
+    enter(Phase::Fuse);
+}
+
+// The bomb goes off when its fuse is out or a flame is on its cell. It puts a bomb of the player the
+// record belongs to there, about to go off, with the blast of a bomb of range 1; the empty cells
+// beside it get the scorched floor.
+void RobotBomb::fuse() const {
+    draw();
+    uint16_t cell = stage::Map::cell_at(uint16_t(x()), uint16_t(y()));
+    if (wram::tile(cell) != tile::Flame && --fuse_timer() != 0) return;
+    player::Player owner(u16(0x2A));
+    for (int16_t side : {2, -2}) {
+        auto beside = wram::tile(uint16_t(cell + side));
+        if (uint16_t(beside) == 0) beside = kScorchTile;
+    }
+    uint16_t gfx = stage::Map::gfx_index_at(uint16_t(x()), uint16_t(y()));
+    bombs::Bomb bomb = put_down_bomb(owner, cell, gfx);
+    bomb.range() = kRobotBombRange;
+    set_off_put_down_bomb(owner, bomb);
     remove();
 }
 
@@ -1267,7 +1483,19 @@ template <class T, void (T::*state)() const>
 void run_state() {
     run_state_with<T>([](const T &boss) { (boss.*state)(); });
 }
-
+// A state that also leaves what the shared routines it calls leave in the scratch.
+template <class T, void (T::*state)() const, DeadOwner... owners>
+void run_state_poisoning() {
+    run_state_with<T>([](const T &boss) { (boss.*state)(); (dead_scratch_poison(owners), ...); });
+}
+template <void (DeathFlash::*state)() const>
+void run_flash(const DeathFlash::Look &look) {
+    uint16_t record = g_cpu->x;
+    (DeathFlash(record, look).*state)();
+    dead_scratch_poison(DEAD_BOSSES);
+    g_cpu->x = record;
+    Ret_RTL();
+}
 }  // namespace
 
 namespace { void leave_insert(Boss::Child child); template <class B> void run_setup(uint32_t entry); }
@@ -1296,9 +1524,21 @@ void LaunchPuff_Appear(void) { run_state<LaunchPuff, &LaunchPuff::appear>(); }
 void LaunchPuff_Burn(void) { run_state<LaunchPuff, &LaunchPuff::burn>(); }
 void DropperFace_Appear(void) { run_state<DropperFace, &DropperFace::appear>(); }
 void DropperFace_Follow(void) { run_state<DropperFace, &DropperFace::follow>(); }
-void DropperFlash_Appear(void) { run_state<DropperFlash, &DropperFlash::appear>(); }
-void DropperFlash_First(void) { run_state<DropperFlash, &DropperFlash::first>(); }
-void DropperFlash_Second(void) { run_state<DropperFlash, &DropperFlash::second>(); }
+void DropperFlash_Appear(void) { run_flash<&DeathFlash::appear>(kDropperFlashLook); }
+void DropperFlash_First(void) { run_flash<&DeathFlash::first>(kDropperFlashLook); }
+void DropperFlash_Second(void) { run_flash<&DeathFlash::second>(kDropperFlashLook); }
+void Robot_Setup(void) { run_setup<RobotArena>(0xCCBE05); }
+void Robot_Idle(void) { run_state<RobotArena, &RobotArena::idle>(); }
+void Robot_Arrive(void) { run_state<Robot, &Robot::arrive>(); }
+void Robot_Enter(void) { run_state<Robot, &Robot::enter_arena>(); }
+void Robot_Walk(void) { run_state_poisoning<Robot, &Robot::walk, DEAD_BOSS_HURT, DEAD_BOSS_FLAME, DEAD_BOSS_CHILD>(); }
+void Robot_Dying(void) { run_state_poisoning<Robot, &Robot::dying, DEAD_BOSS_CHILD>(); }
+void Robot_Fading(void) { run_state<Robot, &Robot::fading>(); }
+void RobotFlash_Appear(void) { run_flash<&DeathFlash::appear>(kRobotFlashLook); }
+void RobotFlash_First(void) { run_flash<&DeathFlash::first>(kRobotFlashLook); }
+void RobotFlash_Second(void) { run_flash<&DeathFlash::second>(kRobotFlashLook); }
+void RobotBomb_Arm(void) { run_state<RobotBomb, &RobotBomb::arm>(); }
+void RobotBomb_Fuse(void) { run_state_poisoning<RobotBomb, &RobotBomb::fuse, DEAD_BOSS_FLAME>(); }
 void Sun_Intro(void) { run_state<SunBoss, &SunBoss::intro>(); }
 void Sun_Walk(void) { run_state<SunBoss, &SunBoss::walk>(); }
 void Sun_TurnPause(void) { run_state<SunBoss, &SunBoss::turn_pause>(); }

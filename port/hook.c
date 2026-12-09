@@ -18,6 +18,7 @@ static uint8_t s_at[0x10000];   /* 1 if some hook has this low 16-bit address */
 static int s_depth;
 
 uint8_t ReadLong8(uint32_t a) { return snes_read(g_snes, a & 0xFFFFFF); }
+void SetOpenBus(uint8_t v) { g_snes->mdr = v; }
 uint16_t ReadLong16(uint32_t a) { uint16_t lo = ReadLong8(a); return lo | ReadLong8(a + 1) << 8; }
 void WriteLong8(uint32_t a, uint8_t v) { snes_write(g_snes, a & 0xFFFFFF, v); }
 void WriteLong16(uint32_t a, uint16_t v) { WriteLong8(a, v); WriteLong8(a + 1, v >> 8); }
@@ -412,7 +413,7 @@ static void fuzz_profile_boss_callee(Snes *s, const Hook *h)
 static int is_drop_hook(const char *n)
 {
     return !strncmp(n, "Dropper", 7) || !strncmp(n, "DroppedBomb", 11) || !strncmp(n, "DropMarker", 10) ||
-           !strncmp(n, "LaunchPuff", 10) || !strncmp(n, "Explosion", 9);
+           !strncmp(n, "LaunchPuff", 10) || !strncmp(n, "Explosion", 9) || !strncmp(n, "Robot", 5);
 }
 static void fuzz_profile_drop(Snes *s, const Hook *h)
 {
@@ -421,7 +422,7 @@ static void fuzz_profile_drop(Snes *s, const Hook *h)
     static const uint16_t small[] = { 0, 1, 2, 3, 6, 0x10, 0x20, 0x40, 0x7F, 0x80, 0x81, 0x100, 0x140, 0x8000 };
     static const uint16_t steps[] = { 0, 1, 2, 5, 6, 9, 13, 15 };
     static const uint16_t picks[] = { 0, 0, 0x10, 4, 8, 0xC, 0x20 };
-    int body = (!strncmp(h->name, "Dropper", 7) && strncmp(h->name, "DropperF", 8));
+    int body = (!strncmp(h->name, "Dropper", 7) && strncmp(h->name, "DropperF", 8)) || !strncmp(h->name, "Robot_", 6);
     uint16_t rec = body ? 0x1000 : 0x1100;
     uint8_t *r = w + rec;
     uint16_t px = 0x40 + rnd() % 0xC0, py = 0x30 + rnd() % 0x80;
@@ -494,6 +495,9 @@ static void fuzz_profile(Snes *s, const Hook *h)
         uint8_t *b = w + 0x10000 + p;
         memset(b, 0, 0x100);
         uint16_t cell = (0x300 + rnd() % 0x200) & 0x7FE;
+        /* now and then a cell off the map (a poisoned $5E reads $A5A5): the tile reads then run past
+         * the map, carrying into the bank */
+        if (rnd() % 4 == 0) cell = (rnd() & 1) ? 0xA5A5 : (uint16_t)rnd();
         uint16_t v[] = { states[rnd() % 6], (uint16_t)((cell & 0x7E) << 1 | (cell >> 7) << 6), (uint16_t)(1 + rnd() % 0x48),
                          (uint16_t)((rnd() & 3) | 0x80 | (1 + rnd() % 9) << 8) };
         b[0] = v[0]; b[1] = v[0] >> 8; b[2] = v[1]; b[3] = v[1] >> 8; b[4] = v[2]; b[6] = v[3]; b[7] = v[3] >> 8;

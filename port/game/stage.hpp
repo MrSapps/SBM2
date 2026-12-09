@@ -103,10 +103,51 @@ public:
     static Built build(Set which, uint16_t x_in, uint16_t y_in);
 };
 
+
+// The battle arena shrinking: from 0:3x on the timer the cells of the border script turn into
+// solid blocks one after another, one cell every third frame.
+class ArenaShrink {
+public:
+    // C0:D843  Starts the shrink when the timer reads 0:3x with the stage not yet over; once it is
+    // running steps it, until the script has run out. (The carry it leaves is that of the last
+    // compare, or the step's own.)
+    static void gate();
+    // C0:D5BB  One step: every third call takes the next cell of the script C5:E1C9 (the entry
+    // names the lists $7F0B10 / $7F0D10 hold the cell and graphics index of) and turns the next cell
+    // of the list C5:E25A into a solid block ($C1) with a sound. The end of that list ends the entry;
+    // $FF (or $FE with no players) ends the script.
+    static void step();
+
+private:
+    static void script_done();
+};
+
+// Block respawn: on some stages the destroyed blocks grow back, one at a time, from a list of
+// cells ($7F0300) built when the stage starts (BuildRespawnList).
+class BlockRespawn {
+public:
+    // C0:D8E8  Every frame: runs the animation of the block being respawned, or counts down to the
+    // next one (stages 2x pick at once).
+    static void tick();
+    // C0:D88F  One frame of the animation of the block coming back.
+    static void animate();
+    // C0:D98D  Picks the first listed cell that is empty and has no object on or beside it.
+    static void pick();
+    // C0:D9F0  Whether the cell in $52 is the cell of an object of the list $7E2620 or beside it
+    // (one cell left, right, up or down); $54 is the last object's cell looked at.
+    static bool near_object();
+};
+
 }  // namespace stage
 
 // Hook-table adapters (game.c); these routines have many asm callers, so the registers are the
 // original's.
+extern "C" void Stage_ArenaShrinkGate(void);
+extern "C" void Stage_ArenaShrinkStep(void);
+extern "C" void Stage_RespawnAnimStep(void);
+extern "C" void Stage_RespawnPick(void);
+extern "C" void Stage_RespawnTick(void);
+extern "C" void Stage_CellNearObject(void);
 extern "C" void Stage_TileAt(void);
 extern "C" void Stage_GfxIndexAt(void);
 extern "C" void Stage_CellCentre(void);

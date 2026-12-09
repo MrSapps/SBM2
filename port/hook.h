@@ -62,6 +62,8 @@ static inline void ram16_set(uint32_t a, uint16_t v)
 /* Any 24-bit address through the bus (registers, DMA, ROM, open bus...). */
 uint8_t ReadLong8(uint32_t addr);
 uint16_t ReadLong16(uint32_t addr);
+/* The data bus as an instruction leaves it: what a read of an unmapped address returns. */
+void SetOpenBus(uint8_t v);
 void WriteLong8(uint32_t addr, uint8_t v);
 void WriteLong16(uint32_t addr, uint16_t v);
 /* ROM / WRAM without side effects. */

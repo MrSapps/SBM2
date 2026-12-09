@@ -23,6 +23,8 @@ void Dropper_Setup(void), Dropper_Intro(void), Dropper_Travel(void), Dropper_Dro
 void DroppedBomb_Launch(void), DroppedBomb_Rise(void), DroppedBomb_Climb(void), DroppedBomb_Wait(void), DroppedBomb_Fall(void);
 void DropMarker_Appear(void), DropMarker_Blink(void), LaunchPuff_Appear(void), LaunchPuff_Burn(void);
 void DropperFace_Appear(void), DropperFace_Follow(void), DropperFlash_Appear(void), DropperFlash_First(void), DropperFlash_Second(void);
+void Robot_Setup(void), Robot_Idle(void), Robot_Arrive(void), Robot_Enter(void), Robot_Walk(void), Robot_Dying(void), Robot_Fading(void);
+void RobotFlash_Appear(void), RobotFlash_First(void), RobotFlash_Second(void), RobotBomb_Arm(void), RobotBomb_Fuse(void);
 void Sun_Setup(void), Sun_Intro(void), Sun_Walk(void), Sun_TurnPause(void), Sun_Strike(void), Sun_Hurt(void), Sun_Dying(void), Sun_Fading(void);
 void SunSpark_Appear(void), SunSpark_Burn(void);
 void SunGlow_Appear(void), SunGlow_Follow(void), SunGlow_Fade(void), SunFlare_Appear(void), SunFlare_Charge(void),
@@ -64,7 +66,7 @@ void Enemy_DropCarried(void), Enemy_CarriedTiles(void), Enemy_NoteCells(void), E
 void Stage_TileAt(void), Stage_GfxIndexAt(void), Stage_CellCentre(void), Stage_FindTile(void), Stage_FindItem(void);
 void Stage_FindGoldPanels(void), Stage_CheckGoldPanels(void), Stage_FindExitGate(void);
 void Stage_TileLayersInit(void), Stage_ListC2Tiles(void), Stage_BuildCellMaps(void), Stage_DecodeCellRuns(void), Stage_DecodeRunsAt7C(void), Stage_UnpackRuns(void);
-void Stage_CellBitmapsA(void), Stage_CellBitmapsB(void);
+void Stage_CellBitmapsA(void), Stage_CellBitmapsB(void), Stage_ArenaShrinkGate(void), Stage_ArenaShrinkStep(void), Stage_RespawnAnimStep(void), Stage_RespawnPick(void), Stage_RespawnTick(void), Stage_CellNearObject(void);
 /* The stage lookup as a value (port/game/stage.cpp): no scratch word left behind. */
 typedef struct { uint16_t tile, cell; int carry; } StageTile;
 StageTile Stage_TileUnder(uint16_t x, uint16_t y);
@@ -2472,6 +2474,29 @@ const Hook g_hooks[] = {
     { 0xCCAFA3, "DropperFlash_Appear", DropperFlash_Appear, FM | FX, 0, BOSS_STATE },
     { 0xCCAFD6, "DropperFlash_First", DropperFlash_First, FM | FX, 0, BOSS_STATE },
     { 0xCCB003, "DropperFlash_Second", DropperFlash_Second, FM | FX, 0, BOSS_STATE },
+    { 0xCCBE05, "RobotSetup", Robot_Setup, 0, 0, NO_SHADOW },
+    { 0xCCBEC0, "RobotSetup@CCBEC0", Robot_Setup, FX, FM, NO_SHADOW },
+    { 0xCCBED8, "RobotSetup@CCBED8", Robot_Setup, FX, FM, NO_SHADOW },
+    { 0xCCBEF0, "RobotSetup@CCBEF0", Robot_Setup, FX, FM, NO_SHADOW },
+    { 0xCCBF08, "RobotSetup@CCBF08", Robot_Setup, FX, FM, NO_SHADOW },
+    { 0xCCBF20, "RobotSetup@CCBF20", Robot_Setup, FX, FM, NO_SHADOW },
+    { 0xCCBF38, "RobotSetup@CCBF38", Robot_Setup, FX, FM, NO_SHADOW },
+    { 0xCCBF50, "RobotSetup@CCBF50", Robot_Setup, FX, FM, NO_SHADOW },
+    { 0xCCBF68, "RobotSetup@CCBF68", Robot_Setup, FX, FM, NO_SHADOW },
+    { 0xCCBF80, "RobotSetup@CCBF80", Robot_Setup, FX, FM, NO_SHADOW },
+    { 0xCCBF98, "RobotSetup@CCBF98", Robot_Setup, FX, FM, NO_SHADOW },
+    { 0xCCBFB0, "RobotSetup@CCBFB0", Robot_Setup, FX, FM, NO_SHADOW },
+    { 0xCCBFCF, "Robot_Idle", Robot_Idle, FM | FX, 0, BOSS_STATE },
+    { 0xCCBFD0, "Robot_Arrive", Robot_Arrive, FM | FX, 0, BOSS_STATE },
+    { 0xCCC019, "Robot_Enter", Robot_Enter, FM | FX, 0, BOSS_STATE },
+    { 0xCCC050, "Robot_Walk", Robot_Walk, FM | FX, 0, BOSS_STATE },
+    { 0xCCC38B, "Robot_Dying", Robot_Dying, FM | FX, 0, BOSS_STATE },
+    { 0xCCC3F5, "Robot_Fading", Robot_Fading, FM | FX, 0, BOSS_STATE },
+    { 0xCCC40F, "RobotFlash_Appear", RobotFlash_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCCC43A, "RobotFlash_First", RobotFlash_First, FM | FX, 0, BOSS_STATE },
+    { 0xCCC467, "RobotFlash_Second", RobotFlash_Second, FM | FX, 0, BOSS_STATE },
+    { 0xCCC554, "RobotBomb_Arm", RobotBomb_Arm, FM | FX, 0, BOSS_STATE },
+    { 0xCCC596, "RobotBomb_Fuse", RobotBomb_Fuse, FM | FX, 0, BOSS_STATE },
     { 0xCC97F0, "SunSetup",     Sun_Setup,     0, 0, NO_SHADOW },
     { 0xCC98F3, "SunSetup@CC98F3", Sun_Setup, FX, FM, NO_SHADOW },
     { 0xCC990B, "SunSetup@CC990B", Sun_Setup, FX, FM, NO_SHADOW },
@@ -2522,6 +2547,12 @@ const Hook g_hooks[] = {
     { 0xCCE3A1, "CCE3A1",         Boss_AnchorSprites, 0, 0, 0 },
     { 0xCCE36E, "CCE36E",         Boss_AnchorSpritesDefault, 0, 0, 0 },
     { 0xCCA538, "BossContactP1",  Boss_TouchPlayer,  FX, 0, 0 },
+    { 0xC0D843, "ArenaShrinkGate",   Stage_ArenaShrinkGate, FM | FX, 0, 0 },
+    { 0xC0D5BB, "ArenaShrinkStep",   Stage_ArenaShrinkStep, FM | FX, 0, 0 },
+    { 0xC0D9F0, "CellNearObject",    Stage_CellNearObject,  FM | FX, 0, 0 },
+    { 0xC0D88F, "RespawnAnimStep",   Stage_RespawnAnimStep, FM | FX, 0, 0 },
+    { 0xC0D98D, "RespawnPick",       Stage_RespawnPick,     FM | FX, 0, 0 },
+    { 0xC0D8E8, "StageRespawnTick",  Stage_RespawnTick,     FM | FX, 0, 0 },
     { 0xC0EE1C, "CellCentreXY",      Stage_CellCentre,      FM | FX, 0, 0 },
     { 0xC01ED5, "ClearObjectArea",   ClearObjectArea,   FM | FX, 0, 0 },
     { 0xC0F5AF, "TileLayersInit",    Stage_TileLayersInit,    FM | FX, 0, 0 },

@@ -17,18 +17,6 @@ static void ea_ldbit(uint16_t a, uint16_t y, uint16_t mask) { ea_ld(a, y); SetFl
 /* ldy #y (16-bit) as the last register write */
 static void ea_ldy(uint16_t y) { g_cpu->y = y; SetNZ16(y); }
 
-/* The part of the walker types after the hurt check: a move in progress goes
- * on, else read the neighbours and pick a random direction. */
-static void EnemyWalkOrPick(void)
-{
-    uint16_t f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x8000);
-    if (f & 0x8000) { CallLong(0xC16366); return; }
-    CallLong(0xC16571);
-    CallLong(0xC16466);
-    if (!GetFlag(FC)) CallLong(0xC163F6);
-}
-
 /* C1:6698  Enemy86 wait: +$BC counts to $40 (carry clear while counting, +$4E = 0). */
 static void Enemy86Wait(void)
 {
@@ -243,88 +231,6 @@ static void Enemy87(void)
     Ret_RTL();
 }
 
-/* C1:B937 / C1:B9D1  Enemy97SwitchMode / Enemy8ASwitchMode  Resets the AI and sets the
- * speed ($46/$48) and a 3-byte copy (+$93..95 or +$96..98 to +$90..92) by +$BE bit 0. */
-static void EnemyModeSwitch(int is97)
-{
-    CallLong(0xC1C6CE);
-    obj_w(0xD0, 0); obj_w(0xC0, 0); obj_w(0x68, 0); obj_w(0xDA, 0);
-    obj_w(0x4C, obj_r(0xA8));
-    uint16_t v = obj_r(0xBE);
-    ea_ld(v, 0xBE);
-    ea_cmp(v, 0xFFFF);
-    int odd = v != 0xFFFF && (v & 1);
-    int fast = is97 ? odd : !odd;
-    obj_w(0x46, fast ? 1 : 0);
-    obj_w(0x48, fast ? 0x4000 : 0x8000);
-    uint16_t src = odd ? 0x93 : 0x96;
-    for (int i = 0; i < 3; i++) ind8_set(0x6A, 0x90 + i, ind8(0x6A, src + i));
-    g_cpu->a = (uint16_t)((fast ? 0x4000 : 0x8000) | ind8(0x6A, src + 2));
-    ea_ldy(0x92);
-    SetM8(0);
-    Ret_RTL();
-}
-static void Enemy97SwitchMode(void) { EnemyModeSwitch(1); }
-static void Enemy8ASwitchMode(void) { EnemyModeSwitch(0); }
-
-/* C1:B85A / C1:B81B  Enemy8A / Enemy97  Even/odd $7E5AAC picks the mode (+$BE bit 0):
- * a 1.25 px/f x-ray chaser or a 0.5 px/f wanderer (mirrored for 97). */
-static void Enemy8A97(int is97)
-{
-    uint16_t f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x1000);
-    if (!(f & 0x1000)) {
-        uint16_t v46 = obj_r(0x46), xi = (uint16_t)(v46 << 1), tv = PeekLong16(0xC5D900 + xi);
-        ram16_set(0x52, tv);
-        g_cpu->a = tv; g_cpu->x = xi; g_cpu->y = 0x46; SetNZ16(tv); SetFlag(FC, (v46 >> 15) & 1);
-        CallLong(0xC19BFB);
-        if (GetFlag(FC)) {
-            uint16_t a = ram16(0x7E5AAC), b = obj_r(0xBE);
-            ea_ld(a, 0xBE);
-            ea_cmp(a, b);
-            if (a != b) {
-                obj_w(0xBE, a);
-                CallLong(is97 ? 0xC1B937 : 0xC1B9D1);
-            }
-        }
-    }
-    uint16_t v = obj_r(0xBE);
-    ea_ld(v, 0xBE);
-    ea_cmp(v, 0xFFFF);
-    if (v != 0xFFFF) SetFlag(FZ, !(v & 1));
-    int chase = v != 0xFFFF && ((v & 1) == (is97 ? 1 : 0));
-    CallLong(0xC150A4);
-    CallLong(0xC165D2);
-    f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x1000);
-    if (f & 0x1000) {
-        SetFlag(FZ, !(f & 0x0800));
-        if (!(f & 0x0800)) { Ret_RTL(); return; }
-        f &= 0xC000;
-        obj_w(0xC0, f);
-        ea_ld(f, 0xC0);
-        CallLong(0xC163F6);
-    }
-    if (chase) {
-        f = obj_r(0xD0);
-        ea_ldbit(f, 0xD0, 0x0080);
-        if (f & 0x0080) {
-            CallLong(0xC1BD92);
-            JumpLong(0xC18843);
-            return;
-        }
-        CallLong(0xC18AEB);
-        if (GetFlag(FC)) {
-            f |= 0x0080;
-            obj_w(0xD0, f);
-            ea_ld(f, 0xD0);
-        }
-    }
-    EnemyWalkOrPick();
-    Ret_RTL();
-}
-static void Enemy8A(void) { Enemy8A97(0); }
-static void Enemy97(void) { Enemy8A97(1); }
 
 /* C1:6B4D  Clears the movement fields (+$4A..$4E, +$6C/$6E, +$AC/$AE, +$BA..$BE, +$C0..$DF). */
 static void EnemyType24Clear(void)
@@ -1134,10 +1040,10 @@ static void JumpPad(void)
     { 0xC1664B, "Enemy86",           Enemy86,           FM | FX, 0, 0 }, \
     { 0xC1CDB2, "Enemy87DropBlock",  Enemy87DropBlock,  FM | FX, 0, 0 }, \
     { 0xC1CD70, "Enemy87",           Enemy87,           FM | FX, 0, 0 }, \
-    { 0xC1B937, "Enemy97SwitchMode", Enemy97SwitchMode, FM | FX, 0, 0 }, \
-    { 0xC1B9D1, "Enemy8ASwitchMode", Enemy8ASwitchMode, FM | FX, 0, 0 }, \
-    { 0xC1B85A, "Enemy8A",           Enemy8A,           FM | FX, 0, 0 }, \
-    { 0xC1B81B, "Enemy97",           Enemy97,           FM | FX, 0, 0 }, \
+    { 0xC1B937, "Enemy97SwitchMode", Enemy_SwitchWaysOdd, FM | FX, 0, 0 }, \
+    { 0xC1B9D1, "Enemy8ASwitchMode", Enemy_SwitchWaysEven, FM | FX, 0, 0 }, \
+    { 0xC1B85A, "Enemy8A",           Enemy_UpdateEvenSwitchChaser,           FM | FX, 0, 0 }, \
+    { 0xC1B81B, "Enemy97",           Enemy_UpdateOddSwitchChaser,           FM | FX, 0, 0 }, \
     { 0xC16B4D, "EnemyType24Clear",  EnemyType24Clear,  FM | FX, 0, 0 }, \
     { 0xC167FD, "EnemyType24Gate",   EnemyType24Gate,   FM | FX, 0, 0 }, \
     { 0xC16CBE, "EnemyType24ProbeR", EnemyType24ProbeR, FM | FX, 0, 0 }, \

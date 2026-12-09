@@ -18,6 +18,11 @@ void Sound_QueuePush(void), Sound_QueuePump(void), Sound_UploadBoot(void), Sound
 void Boss_InsertChild(void), Boss_SpawnChild(void), Boss_Defeated(void), Boss_KeepAlive(void), Boss_HurtTick2(void),
     Boss_HurtTick(void), Boss_SenseFlames(void), Boss_SenseThrownBombs(void), Boss_MoveXFacing(void),
     Boss_AnchorSprites(void), Boss_AnchorSpritesDefault(void), Boss_TouchPlayer(void);
+void Explosion_Start(void), Explosion_Burst(void), ExplosionSpark_Appear(void), ExplosionSpark_Burn(void);
+void Dropper_Setup(void), Dropper_Intro(void), Dropper_Travel(void), Dropper_Drop(void), Dropper_Hurt(void), Dropper_Dying(void), Dropper_Fading(void);
+void DroppedBomb_Launch(void), DroppedBomb_Rise(void), DroppedBomb_Climb(void), DroppedBomb_Wait(void), DroppedBomb_Fall(void);
+void DropMarker_Appear(void), DropMarker_Blink(void), LaunchPuff_Appear(void), LaunchPuff_Burn(void);
+void DropperFace_Appear(void), DropperFace_Follow(void), DropperFlash_Appear(void), DropperFlash_First(void), DropperFlash_Second(void);
 void Sun_Setup(void), Sun_Intro(void), Sun_Walk(void), Sun_TurnPause(void), Sun_Strike(void), Sun_Hurt(void), Sun_Dying(void), Sun_Fading(void);
 void SunSpark_Appear(void), SunSpark_Burn(void);
 void SunGlow_Appear(void), SunGlow_Follow(void), SunGlow_Fade(void), SunFlare_Appear(void), SunFlare_Charge(void),
@@ -48,6 +53,7 @@ void Enemy_WaitAfterBlast(void), Enemy_AttackPiercing(void), Enemy_AttackPlain(v
 void Enemy_FaceChaseKeepAction(void), Enemy_SpeedUpAfterHit(void), Enemy_UpdateQuickeningChaser(void);
 void Enemy_LetGoOfPlayer(void), Enemy_StopPulling(void), Enemy_PullPlayer(void), Enemy_StartPulling(void);
 void Enemy_ClaimPlayer(void), Enemy_LookToPull(void), Enemy_KeepPulling(void), Enemy_PullTick(void), Enemy_UpdatePuller(void);
+void Enemy_SwitchWaysEven(void), Enemy_SwitchWaysOdd(void), Enemy_UpdateEvenSwitchChaser(void), Enemy_UpdateOddSwitchChaser(void);
 void Enemy_SightRow(void), Enemy_SightColumn(void), Enemy_SightRowTarget(void), Enemy_SightColumnTarget(void), Enemy_SeesPlayer(void), Enemy_SeesPlayerXRay(void);
 void Enemy_DropCarried(void), Enemy_CarriedTiles(void), Enemy_NoteCells(void), Enemy_HarmlessType(void), Enemy_OnPlayerCell(void), Enemy_PlayerContact(void), Enemy_Dispatch(void), Enemy_ObjectsUpdate(void);
 /* port/game/player.cpp */
@@ -2431,6 +2437,37 @@ const Hook g_hooks[] = {
      * JumpThroughPtr), which enters with M16 (rep #$20) and reads only X afterwards, then resets the
      * widths itself: entry FM, exit IGN_M. (Entering with a random M made the fuzz run the draw code 8-bit.) */
 #define BOSS_STATE (IGN_A | IGN_Y | IGN_NZ | IGN_C | IGN_V | IGN_M)
+    { 0xCCA9EE, "DropperSetup", Dropper_Setup, 0, 0, NO_SHADOW },
+    { 0xCCAAF1, "DropperSetup@CCAAF1", Dropper_Setup, FX, FM, NO_SHADOW },
+    { 0xCCAB09, "DropperSetup@CCAB09", Dropper_Setup, FX, FM, NO_SHADOW },
+    { 0xCCAB21, "DropperSetup@CCAB21", Dropper_Setup, FX, FM, NO_SHADOW },
+    { 0xCCAB39, "DropperSetup@CCAB39", Dropper_Setup, FX, FM, NO_SHADOW },
+    { 0xCCAB51, "DropperSetup@CCAB51", Dropper_Setup, FX, FM, NO_SHADOW },
+    { 0xCCAB69, "DropperSetup@CCAB69", Dropper_Setup, FX, FM, NO_SHADOW },
+    { 0xCCA90B, "Explosion_Start", Explosion_Start, FM | FX, 0, BOSS_STATE },
+    { 0xCCA92E, "Explosion_Burst", Explosion_Burst, FM | FX, 0, BOSS_STATE },
+    { 0xCCA9BE, "ExplosionSpark_Appear", ExplosionSpark_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCCA9E3, "ExplosionSpark_Burn", ExplosionSpark_Burn, FM | FX, 0, BOSS_STATE },
+    { 0xCCAB9C, "Dropper_Intro", Dropper_Intro, FM | FX, 0, BOSS_STATE },
+    { 0xCCABC4, "Dropper_Travel", Dropper_Travel, FM | FX, 0, BOSS_STATE },
+    { 0xCCAC45, "Dropper_Drop", Dropper_Drop, FM | FX, 0, BOSS_STATE },
+    { 0xCCAE84, "Dropper_Hurt", Dropper_Hurt, FM | FX, 0, BOSS_STATE },
+    { 0xCCAF1D, "Dropper_Dying", Dropper_Dying, FM | FX, 0, BOSS_STATE },
+    { 0xCCAF89, "Dropper_Fading", Dropper_Fading, FM | FX, 0, BOSS_STATE },
+    { 0xCCB034, "DroppedBomb_Launch", DroppedBomb_Launch, FM | FX, 0, BOSS_STATE },
+    { 0xCCB078, "DroppedBomb_Rise", DroppedBomb_Rise, FM | FX, 0, BOSS_STATE },
+    { 0xCCB0A9, "DroppedBomb_Climb", DroppedBomb_Climb, FM | FX, 0, BOSS_STATE },
+    { 0xCCB0D5, "DroppedBomb_Wait", DroppedBomb_Wait, FM | FX, 0, BOSS_STATE },
+    { 0xCCB189, "DroppedBomb_Fall", DroppedBomb_Fall, FM | FX, 0, BOSS_STATE },
+    { 0xCCB2BC, "DropMarker_Appear", DropMarker_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCCB2F1, "DropMarker_Blink", DropMarker_Blink, FM | FX, 0, BOSS_STATE },
+    { 0xCCB286, "LaunchPuff_Appear", LaunchPuff_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCCB2B1, "LaunchPuff_Burn", LaunchPuff_Burn, FM | FX, 0, BOSS_STATE },
+    { 0xCCB30B, "DropperFace_Appear", DropperFace_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCCB336, "DropperFace_Follow", DropperFace_Follow, FM | FX, 0, BOSS_STATE },
+    { 0xCCAFA3, "DropperFlash_Appear", DropperFlash_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCCAFD6, "DropperFlash_First", DropperFlash_First, FM | FX, 0, BOSS_STATE },
+    { 0xCCB003, "DropperFlash_Second", DropperFlash_Second, FM | FX, 0, BOSS_STATE },
     { 0xCC97F0, "SunSetup",     Sun_Setup,     0, 0, NO_SHADOW },
     { 0xCC98F3, "SunSetup@CC98F3", Sun_Setup, FX, FM, NO_SHADOW },
     { 0xCC990B, "SunSetup@CC990B", Sun_Setup, FX, FM, NO_SHADOW },

@@ -30,6 +30,8 @@ public:
 
     // C:E73D  Move along the facing by `speed` (8.8 fixed point, 24-bit position at +$10).
     void move_along_facing(uint16_t speed) const;
+    // C:E74E  Move right by the signed `speed` (the same fixed point).
+    void move_horizontally(uint16_t speed) const;
     // C:E787  Move down by the signed `speed` (the same fixed point, at +$13).
     void move_vertically(uint16_t speed) const;
     // C:E3A1  The draw offsets of the sprites round the body: the scroll registers in $7E5EF9 /
@@ -96,6 +98,27 @@ public:
 
 protected:
     bool player_in_box(uint32_t box) const;
+    // The sprite layer and sheet the record's animation draws on.
+    void set_sprites(uint8_t layer, uint8_t sheet) const;
+    // C:E49E  Start an animation script (bank $CA unless said).
+    void start_animation(uint16_t script, uint8_t bank = 0xCA) const;
+    // C:E4BE  Draw the current animation frame; true when the animation has run out.
+    bool draw() const;
+    // C:E70A  The record is done: out of the list.
+    void remove() const;
+    // C:9F44  Take the position of the boss controller (the first record, the body).
+    void follow_controller() const;
+    // The death every boss shares. `explosion_area` is the table the blasts of the dying body
+    // are scattered by (see Explosion); the body stays where it died ($1A), the player is frozen.
+    void begin_dying(uint16_t explosion_area, uint16_t frames) const;
+    // While it dies the body stays at its rest position; `blink_below` frames before the end it
+    // starts to blink off screen, a sound goes at that moment.
+    void dying_blink(uint16_t blink_below) const;
+    // The countdown is over: the score, the white-out child, the screen is cleared, the body gone.
+    void vanish(uint16_t flash_child, uint16_t fade_frames) const;
+    // The fade-out is over: the stage ends.
+    void end_stage() const;
+    wram::Ref<uint16_t> countdown() const { return u16(0x3A); }
     wram::Ref<uint16_t> u16(uint16_t o) const { return wram::u16(uint32_t(rec_) + o); }
     wram::Ref<uint8_t> u8(uint16_t o) const { return wram::u8(uint32_t(rec_) + o); }
     // The state routine the record runs next frame: a 24-bit ROM pointer in +0..+2, and the one
@@ -146,6 +169,8 @@ public:
     // the setup spans frames: `prepare`, then `queue_tile_block(i)` + the upload for each
     // block, then `begin`).
     static constexpr unsigned kTileBlocks = 9;
+    static constexpr uint16_t kFirstState = 0x9A85;
+    static uint32_t upload_return(unsigned i);
     void prepare() const;
     void queue_tile_block(unsigned i) const;
     // Makes the glow, the flare, the hands and the arms and starts the intro; returns the last
@@ -194,13 +219,7 @@ public:
 
 protected:
     // C:9F44  Take the sun's position.
-    void follow_sun() const;
-    // C:E4BE  Draw the current animation frame; true when the animation has run out.
-    bool draw() const;
-    // C:E49E  Start an animation script (bank $CA).
-    void start_animation(uint16_t script) const;
-    // The sprite layer and sheet the animation draws on.
-    void set_sprites(uint8_t layer, uint8_t sheet) const;
+    void follow_sun() const { follow_controller(); }
 };
 
 // The glow of the sun's intro: it follows the sun until the sun has left its intro, then puts the
@@ -270,8 +289,181 @@ private:
     wram::Ref<uint16_t> offset_y() const { return u16(0x24); }
 };
 
+// The death blast every boss starts when it is beaten: for a while it makes sparks at random
+// spots round the body, within the area its +$30 pointer names (four words: the range and the
+// offset of x, then of y).
+class Explosion : public Boss {
+public:
+    enum class Phase : uint8_t { Start, Burst };
+    using Boss::Boss;
+    void start() const;
+    void burst() const;
+
+private:
+    void enter(Phase p) const;
+};
+
+// One spark of the blast: a short animation, then gone.
+class ExplosionSpark : public Boss {
+public:
+    enum class Phase : uint8_t { Appear, Burn };
+    using Boss::Boss;
+    void appear() const;
+    void burn() const;
+
+private:
+    void enter(Phase p) const;
+};
+
+// The 2-8 boss: a head that floats between spots on the screen and, every time it settles, lets
+// its mouth play a picture animation in which it throws bombs to the four sides. The bombs rise
+// out of sight and come down again beside the player, ready to go off.
+class BombDropper : public Boss {
+public:
+    enum class Phase : uint8_t {
+        Intro,    // flickers in while the player is frozen
+        Travel,   // floats towards the next spot
+        Drop,     // the mouth animation; throws a bomb at four of its frames
+        Hurt,     // the hurt flash
+        Dying,    // blinks and throws blasts
+        Fading,   // gone: waits for the stage to end
+    };
+    using Boss::Boss;
+
+    // C:A9EE  The fight starts: like the sun's, the setup spans frames while the tile blocks
+    // go to the video memory.
+    static constexpr unsigned kTileBlocks = 6;
+    static constexpr uint16_t kFirstState = 0xAB9C;
+    static uint32_t upload_return(unsigned i);
+    void prepare() const;
+    void queue_tile_block(unsigned i) const;
+    Child begin() const;
+
+    void intro() const;
+    void travel() const;
+    void drop() const;
+    void hurt() const;
+    void dying() const;
+    void fading() const;
+
+private:
+    // Velocity (8.8 pixels per frame), frames left of the move, the mouth animation (step and
+    // frames left of it).
+    wram::Ref<uint16_t> speed_x() const { return u16(0x28); }
+    wram::Ref<uint16_t> speed_y() const { return u16(0x2A); }
+    wram::Ref<uint16_t> travel_timer() const { return u16(0x34); }
+    wram::Ref<uint16_t> mouth_step() const { return u16(0x16); }
+    wram::Ref<uint16_t> mouth_delay() const { return u16(0x18); }
+
+    void enter(Phase p) const;
+    void pick_spot() const;
+    bool checks() const;
+    void animate_mouth() const;
+    void throw_bomb() const;
+};
+
+// A bomb the head throws: rises off the screen, waits there, comes down on a cell round the
+// player (a marker shows where) and goes off at once.
+class DroppedBomb : public Boss {
+public:
+    enum class Phase : uint8_t { Launch, Rise, Climb, Wait, Fall };
+    using Boss::Boss;
+    void launch() const;
+    void rise() const;
+    void climb() const;
+    void wait() const;
+    void fall() const;
+
+private:
+    // The wait before it comes down and the cell it picks (index into the offsets round the
+    // player), both given by the head.
+    wram::Ref<uint16_t> wait_extra() const { return u16(0x36); }
+    wram::Ref<uint16_t> offset_pick() const { return u16(0x38); }
+    wram::Ref<uint16_t> fall_timer() const { return u16(0x34); }
+    wram::Ref<uint16_t> tries() const { return u16(0x3A); }
+    void enter(Phase p) const;
+    void pick_cell() const;
+    void land() const;
+};
+
+// The marker where a dropped bomb will land, blinking until it has.
+class DropMarker : public Boss {
+public:
+    enum class Phase : uint8_t { Appear, Blink };
+    using Boss::Boss;
+    void appear() const;
+    void blink() const;
+
+private:
+    void enter(Phase p) const;
+};
+
+// The puff where a bomb is thrown from.
+class LaunchPuff : public Boss {
+public:
+    enum class Phase : uint8_t { Appear, Burn };
+    using Boss::Boss;
+    void appear() const;
+    void burn() const;
+
+private:
+    void enter(Phase p) const;
+};
+
+// The part of the head's picture that follows the controller.
+class DropperFace : public Boss {
+public:
+    enum class Phase : uint8_t { Appear, Follow };
+    using Boss::Boss;
+    void appear() const;
+    void follow() const;
+
+private:
+    void enter(Phase p) const;
+};
+
+// The white-out after the head is gone: appears where it died, plays two animations, and ends the
+// boss music.
+class DropperFlash : public Boss {
+public:
+    enum class Phase : uint8_t { Appear, First, Second };
+    using Boss::Boss;
+    void appear() const;
+    void first() const;
+    void second() const;
+
+private:
+    wram::Ref<uint16_t> blink_timer() const { return u16(0x22); }
+    void enter(Phase p) const;
+};
+
 extern "C" {
 void Sun_Setup(void);                 // C:97F0 (and where its tile uploads return to)
+void Explosion_Start(void);           // C:A90B
+void Explosion_Burst(void);           // C:A92E
+void ExplosionSpark_Appear(void);     // C:A9BE
+void ExplosionSpark_Burn(void);       // C:A9E3
+void Dropper_Setup(void);             // C:A9EE (and where its tile uploads return to)
+void Dropper_Intro(void);             // C:AB9C
+void Dropper_Travel(void);            // C:ABC4
+void Dropper_Drop(void);              // C:AC45
+void Dropper_Hurt(void);              // C:AE84
+void Dropper_Dying(void);             // C:AF1D
+void Dropper_Fading(void);            // C:AF89
+void DroppedBomb_Launch(void);        // C:B034
+void DroppedBomb_Rise(void);          // C:B078
+void DroppedBomb_Climb(void);         // C:B0A9
+void DroppedBomb_Wait(void);          // C:B0D5
+void DroppedBomb_Fall(void);          // C:B189
+void DropMarker_Appear(void);         // C:B2BC
+void DropMarker_Blink(void);          // C:B2F1
+void LaunchPuff_Appear(void);         // C:B286
+void LaunchPuff_Burn(void);           // C:B2B1
+void DropperFace_Appear(void);        // C:B30B
+void DropperFace_Follow(void);        // C:B336
+void DropperFlash_Appear(void);       // C:AFA3
+void DropperFlash_First(void);        // C:AFD6
+void DropperFlash_Second(void);       // C:B003
 void Sun_Intro(void);
 void Sun_Walk(void);
 void Sun_TurnPause(void);

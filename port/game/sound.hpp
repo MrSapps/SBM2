@@ -37,6 +37,8 @@ enum class Effect : uint8_t {
     BossBlast = 0x4F,    // a boss's death blast (CC:815D with 15)
     BossHurt = 0x50,     // a boss is hit (CC:815D with 16)
     SunFlare = 0x71,     // the sun's flare bursts (CC:815D with $31)
+    BlastCrackle = 0x5A, // a spark of a boss's death blast (CC:815D with $1A), every 16 frames
+    BossBombLaunch = 0x59,   // the 2-8 boss throws a bomb (CC:815D with $19)
     SunSwing = 0x64,     // the sun's hands start to strike (CC:815D with $24)
 };
 

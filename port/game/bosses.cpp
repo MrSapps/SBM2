@@ -2,7 +2,9 @@
 
 #include <utility>
 
+#include "bombs.hpp"
 #include "objects.hpp"
+#include "player.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
@@ -152,14 +154,19 @@ void restore_bomb_cell(uint16_t bomb) {
     g_cpu->y = 2;
     CallLong(0xC0DDF7);
 }
-void start_script(uint16_t rec, uint16_t script) {
+void start_script(uint16_t rec, uint16_t script, uint8_t bank = kScriptBank) {
     wram::u16(0x6A) = script;
-    wram::u8(0x6C) = kScriptBank;
+    wram::u8(0x6C) = bank;
     run(0xCCE49E, rec);
 }
 bool draw_animation_done(uint16_t rec) { run(0xCCE4BE, rec); return GetFlag(FC); }   // ObjSpriteDraw
 void remove(uint16_t rec) { run(0xCCE70A, rec); }
 uint16_t random() { run(0xCC5A92, 0); return g_cpu->a; }
+// C:5A61  A random number below `range` (the high word of the product with a random word).
+uint16_t random_below(uint16_t range) { g_cpu->y = range; run(0xCC5A61, 0); return g_cpu->a; }
+// C:DCA5  Draw like C:E4BE, but into the buffer behind the player when the record is below it; true
+// when the animation has run out.
+bool draw_below_player(uint16_t rec) { run(0xCCDCA5, rec); return GetFlag(FC); }
 void add_score(uint16_t hundreds) { g_cpu->a = hundreds; SetM8(0); CallLong(0xCC96AF); }
 void clear_scene_buffer(uint16_t rec) { run(0xCCA247, rec); }       // the 960 bytes at $7F1080
 void sound_volume(uint16_t rec) { run(0xCC816F, rec); }
@@ -192,6 +199,7 @@ void Boss::move_along_facing(uint16_t speed) const {
     move_axis(0x10, faces_left() ? -int16_t(speed) : int16_t(speed));
 }
 
+void Boss::move_horizontally(uint16_t speed) const { move_axis(0x10, int16_t(speed)); }
 void Boss::move_vertically(uint16_t speed) const { move_axis(0x13, int16_t(speed)); }
 
 // A 16-bit fraction at `fraction_at` and the byte above it that follows its carry or borrow.
@@ -504,27 +512,18 @@ void SunBoss::hurt() const {
 }
 
 void SunBoss::dying() const {
-    x() = rest_x();
-    uint16_t left = phase_timer();
-    if (left == kDeathBlinkBelow) sound::play(sound::Effect::BossBlast);
-    if (left < kDeathBlinkBelow && (left & 1)) x() = kOffScreenX;
+    dying_blink(kDeathBlinkBelow);
     anchor_sprites();
     spawn_sparks();
     if (--phase_timer() != 0) return;
-    asm_::add_score(kDeathScore);
-    spawn_child(rom(kFlashChild));
-    asm_::clear_scene_buffer(record());
-    asm_::sound_volume(record());
-    x() = kOffScreenX;
-    phase_timer() = kFadeFrames;
+    vanish(kFlashChild, kFadeFrames);
     enter(Phase::Fading);
 }
 
 // Gone from the screen; the stage ends when the timer runs out.
 void SunBoss::fading() const {
     if (--phase_timer() != 0) return;
-    wram::u16(wram::addr::GameModeFlags) |= kGameModeStageEnd;
-    wram::u16(wram::addr::BossStageClear) = 0xFFFF;
+    end_stage();
 }
 
 // The checks of the phases that walk, pause and strike, in the original's order: draw offsets,
@@ -546,13 +545,7 @@ void SunBoss::take_hit() const {
 
 // Hit points gone: the player is frozen, the body stays where it is and the blast child starts.
 void SunBoss::start_dying() const {
-    defeated();
-    phase_timer() = kDeathFrames;
-    rest_x() = x();
-    Child blast = spawn_child(rom(kExplosionChild));
-    wram::u16(blast.record + kExplosionCallbackField) = kExplosionCallback;
-    wram::u8(blast.record + kExplosionCallbackField + 2) = kBank;
-    wram::u16(wram::addr::PlayerCutsceneLock) = 0xFFFF;
+    begin_dying(kExplosionCallback, kDeathFrames);
     enter(Phase::Dying);
 }
 
@@ -611,18 +604,53 @@ void SunSpark::burn() const {
 // ---------------------------------------------------------------------------------------------
 // The parts of the sun
 
-void SunPart::follow_sun() const {
+void Boss::follow_controller() const {
     x() = wram::u16(kBossController + 0x11);
     y() = wram::u16(kBossController + 0x14);
 }
 
-bool SunPart::draw() const { return asm_::draw_animation_done(record()); }
+bool Boss::draw() const { return asm_::draw_animation_done(record()); }
 
-void SunPart::start_animation(uint16_t script) const { asm_::start_script(record(), script); }
+void Boss::start_animation(uint16_t script, uint8_t bank) const { asm_::start_script(record(), script, bank); }
 
-void SunPart::set_sprites(uint8_t layer, uint8_t sheet) const {
+void Boss::set_sprites(uint8_t layer, uint8_t sheet) const {
     u8(0x1E) = layer;
     u8(0x1D) = sheet;
+}
+
+void Boss::remove() const { asm_::remove(record()); }
+
+// The shared death: the player is frozen, the body keeps where it is, and the blast child (its
+// +$30 pointer names the table of areas the blasts land in) starts.
+void Boss::begin_dying(uint16_t explosion_area, uint16_t frames) const {
+    defeated();
+    countdown() = frames;
+    rest_x() = x();
+    Child blast = spawn_child(rom(kExplosionChild));
+    wram::u16(blast.record + kExplosionCallbackField) = explosion_area;
+    wram::u8(blast.record + kExplosionCallbackField + 2) = kBank;
+    wram::u16(wram::addr::PlayerCutsceneLock) = 0xFFFF;
+}
+
+void Boss::dying_blink(uint16_t blink_below) const {
+    x() = rest_x();
+    uint16_t left = countdown();
+    if (left == blink_below) sound::play(sound::Effect::BossBlast);
+    if (left < blink_below && (left & 1)) x() = kOffScreenX;
+}
+
+void Boss::vanish(uint16_t flash_child, uint16_t fade_frames) const {
+    asm_::add_score(kDeathScore);
+    spawn_child(rom(flash_child));
+    asm_::clear_scene_buffer(record());
+    asm_::sound_volume(record());
+    x() = kOffScreenX;
+    countdown() = fade_frames;
+}
+
+void Boss::end_stage() const {
+    wram::u16(wram::addr::GameModeFlags) |= kGameModeStageEnd;
+    wram::u16(wram::addr::BossStageClear) = 0xFFFF;
 }
 
 bool SunBoss::in_phase(Phase p) const { return state_address() == kSunState[uint8_t(p)]; }
@@ -654,6 +682,8 @@ void SunBoss::prepare() const {
     anchor_sprites();
     for (const Colours &c : kSceneColours) copy_colours(0x7E0000 | c.to, c.from);
 }
+
+uint32_t SunBoss::upload_return(unsigned i) { return kUploadReturn[i]; }
 
 // What C:E3E1 takes: the compressed tiles at [$6D] and the video address in $73.
 void SunBoss::queue_tile_block(unsigned i) const {
@@ -785,6 +815,442 @@ void SunHand::strike() const {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The death blast (shared by the bosses)
+
+namespace {
+constexpr uint16_t kBlastFrames = 0x140;
+constexpr uint16_t kBlastStates[] = {0xA90B, 0xA92E};
+constexpr uint16_t kBlastSparkStates[] = {0xA9BE, 0xA9E3};
+constexpr uint8_t kBlastSparkPriority = 0x40;
+constexpr uint8_t kBlastSparkLayer = 0x0C, kBlastSparkSheet = 0x0C;
+constexpr uint16_t kBlastSparkScript = 0xDADA;
+constexpr uint16_t kBlastSkipBits = 0x06;       // frames with both of these bits set make no spark
+constexpr uint16_t kBlastSoundMask = 0x0F;      // a sound every 16 frames
+constexpr uint16_t kBlastAreaField = 0x30;      // +$30: the table of areas (24-bit pointer)
+constexpr uint16_t kBlastAreaOffsets[] = {0, 2, 4, 6};   // range x, offset x, range y, offset y
+}  // namespace
+
+void Explosion::enter(Phase p) const { set_state_address(kBlastStates[uint8_t(p)]); }
+
+void Explosion::start() const {
+    countdown() = kBlastFrames;
+    enter(Phase::Burst);
+}
+
+// Every other frame, but not on those with both of the bits 1 and 2 set, a spark appears at a
+// random spot of the area; a sound on every 16th frame.
+void Explosion::burst() const {
+    if (--countdown() == 0) return remove();
+    uint16_t left = countdown();
+    if (left & 1) return;
+    if ((left & kBlastSkipBits) == kBlastSkipBits) return;
+    if (!(left & kBlastSoundMask)) sound::play(sound::Effect::BlastCrackle);
+    Child spark = insert_child(rom(kBlastSparkStates[uint8_t(ExplosionSpark::Phase::Appear)]), kBlastSparkPriority);
+    uint32_t area = wram::ptr24(uint32_t(record()) + kBlastAreaField);
+    uint16_t at_x = asm_::random_below(wram::rom16(area + kBlastAreaOffsets[0]));
+    wram::u16(spark.record + 0x11) = uint16_t(at_x - wram::rom16(area + kBlastAreaOffsets[1]) + x());
+    uint16_t at_y = asm_::random_below(wram::rom16(area + kBlastAreaOffsets[2]));
+    wram::u16(spark.record + 0x14) = uint16_t(at_y - wram::rom16(area + kBlastAreaOffsets[3]) + y());
+    wram::u8(spark.record + 0x1E) = kBlastSparkLayer;
+}
+
+void ExplosionSpark::enter(Phase p) const { set_state_address(kBlastSparkStates[uint8_t(p)]); }
+
+void ExplosionSpark::appear() const {
+    u8(0x1D) = kBlastSparkSheet;
+    start_animation(kBlastSparkScript);
+    enter(Phase::Burn);
+}
+
+void ExplosionSpark::burn() const {
+    if (draw()) remove();
+}
+
+// ---------------------------------------------------------------------------------------------
+// The 2-8 boss
+
+namespace {
+constexpr uint16_t kDropperState[] = {0xAB9C, 0xABC4, 0xAC45, 0xAE84, 0xAF1D, 0xAF89};
+constexpr uint16_t kDropperBox = 0xAC3D;        // contact with the player
+constexpr uint16_t kDropperBombBox = 0x97C8;    // thrown bombs that hit the head
+constexpr uint16_t kDropperExplosionArea = 0xA8D3;
+constexpr uint16_t kDropperHurtFlashTable = 0xA7D1, kDropperHurtFlashRepeat = 0xA7DD;
+constexpr uint16_t kDropperFlashChild = 0xAFA3;
+constexpr uint16_t kDropperHitPoints = 0x0A, kDropperIntroFrames = 0x0100;
+constexpr uint16_t kDropperDeathBlinkBelow = 0x80, kDropperFadeFrames = 0x220;
+constexpr uint16_t kDropperTravelFrames = 0x80;
+constexpr uint16_t kDropperFaceChild = 0xB30B;
+// Where the head may settle: 16 pairs of x, y (the original picks one with a random number & $3C).
+constexpr uint16_t kDropperSpots = 0xAD87, kDropperSpotMask = 0x3C;
+// The picture animation of its mouth: records of 6 bytes (a map in a 24-bit pointer, the frames
+// it stays, a pad byte); the table the map's bytes are looked up in.
+constexpr uint16_t kMouthScript = 0xADCB, kMouthRecord = 6;
+constexpr uint32_t kMouthMapWords = 0xCAEFF6;
+constexpr uint16_t kMouthThrowDelay = 6;        // records with this delay throw a bomb (steps 1, 5, 9 and 13)
+constexpr uint16_t kMouthDone = 0x8000;         // a delay from this on: the animation is over
+// The four bombs: at the mouth's step, the offset of the bomb from the head, a flag the bomb
+// takes along (which of the cells round the player it picks).
+struct BombThrow { uint16_t step; int16_t dx, dy; uint16_t pick; };
+constexpr BombThrow kBombThrows[] = {{1, -0x20, -0x20, 0}, {5, 0x20, 0, 0x10}, {9, 0x20, -0x20, 0}, {13, -0x20, 0, 0}};
+constexpr uint8_t kDroppedBombPriority = 0x60;
+constexpr uint16_t kDroppedBombWaitBase = 0x80;
+constexpr uint16_t kMouthPictureWords = 0x0100;
+
+// The bomb that was thrown.
+constexpr uint16_t kBombStates[] = {0xB034, 0xB078, 0xB0A9, 0xB0D5, 0xB189};
+constexpr uint16_t kBombLaunchPuff = 0xB286, kBombMarker = 0xB2BC;
+constexpr uint16_t kBombScripts[] = {0xC7F7, 0xC7FC, 0xC809};   // rising, climbing out of sight, falling
+constexpr uint8_t kBombLayer = 0x08, kBombSheet = 0x10;
+constexpr uint16_t kRiseSpeed = 0xFF00, kClimbSpeed = 0xFC00, kFallSpeed = 0x0200;   // 8.8 fixed
+// The cells it may come down on: offsets from the player (x, y), 4 pairs of words; the choice is
+// random or the one the head says.
+constexpr uint16_t kLandingOffsets = 0xB175, kLandingRandomMask = 0x000C;
+constexpr uint16_t kLandingCellMask = 0xFFF0;
+constexpr uint16_t kMarkerDrop = 8;             // the marker sits a little below the cell's top
+constexpr uint8_t kLandedBombRange = 9;
+constexpr uint16_t kLandedBombKind = 0x02;      // what the player's last bomb kind becomes (+$42)
+constexpr uint16_t kBombMemoryTop = 0x4800;     // where a search of all 40 bomb slots ends
+
+// The things round it.
+constexpr uint16_t kPuffStates[] = {0xB286, 0xB2B1};
+constexpr uint16_t kMarkerStates[] = {0xB2BC, 0xB2F1};
+constexpr uint16_t kFaceStates[] = {0xB30B, 0xB336};
+constexpr uint16_t kFlashStates[] = {0xAFA3, 0xAFD6, 0xB003};
+constexpr uint8_t kPuffLayer = 0x04, kPuffSheet = 0x12, kFaceLayer = 0x06, kFaceSheet = 0x14;
+constexpr uint8_t kFlashLayer = 0x0A, kFlashSheet = 0x1E;
+constexpr uint16_t kPuffScript = 0xC89E, kMarkerScript = 0xC8CB, kFaceScript = 0xC8E1;
+constexpr uint16_t kFlashScripts[] = {0x7300, 0x7319};   // bank $C7
+constexpr uint8_t kFlashScriptBank = 0xC7;
+constexpr uint16_t kFlashBlinkFrames = 0x40;
+constexpr uint32_t kBossMusicPack = 0xC3A273;
+constexpr uint8_t kBossMusicEnd = 0x02;         // raw sound command that ends the fight's sounds
+
+// The tile blocks of the head's setup, where each upload returns to, the colours and the map.
+constexpr Colours kDropperSetupColours[] = {{0xC797E6, 0x2460}};
+constexpr Colours kDropperSceneColours[] = {{0xC9FBC2, 0x2560}, {0xC1F63C, 0x2580}, {0xCAE494, 0x25A0},
+                                            {0xCAE454, 0x25E0}, {0xC1F63C, 0x25C0}};
+constexpr uint32_t kDropperSceneMap = 0xCAE976;
+constexpr TileBlock kDropperTileUploads[BombDropper::kTileBlocks] = {
+    {0xCA911C, 0x7000}, {0xCA94AE, 0x7200}, {0xCA9840, 0x7400},
+    {0xC4F4C3, 0x7E00}, {0xCAD2F3, 0x6C00}, {0xCAD6F5, 0x6E00}};
+constexpr uint32_t kDropperUploadReturn[BombDropper::kTileBlocks] = {0xCCAAF1, 0xCCAB09, 0xCCAB21, 0xCCAB39, 0xCCAB51, 0xCCAB69};
+}  // namespace
+
+void BombDropper::enter(Phase p) const { set_state_address(kDropperState[uint8_t(p)]); }
+
+uint32_t BombDropper::upload_return(unsigned i) { return kDropperUploadReturn[i]; }
+
+void BombDropper::prepare() const {
+    wram::u16(wram::addr::PlayerCutsceneLock) = 0xFFFF;
+    x() = kSunFirstPosition[0];
+    y() = kSunFirstPosition[1];
+    for (const Colours &c : kDropperSetupColours) copy_colours(0x7E0000 | c.to, c.from);
+    expand_scene_map(kDropperSceneMap, kMouthMapWords, kSceneBuffer);
+    anchor_sprites();
+    for (const Colours &c : kDropperSceneColours) copy_colours(0x7E0000 | c.to, c.from);
+}
+
+void BombDropper::queue_tile_block(unsigned i) const {
+    wram::u16(0x6D) = uint16_t(kDropperTileUploads[i].from);
+    wram::u8(0x6F) = uint8_t(kDropperTileUploads[i].from >> 16);
+    wram::u16(0x73) = kDropperTileUploads[i].video;
+}
+
+Boss::Child BombDropper::begin() const {
+    Child face = spawn_child(rom(kDropperFaceChild));
+    hit_points() = kDropperHitPoints;
+    travel_timer() = kDropperIntroFrames;
+    speed_x() = 0;
+    speed_y() = 0;
+    u16(0x36) = 0;
+    u16(0x32) = 0;
+    enter(Phase::Intro);
+    return face;
+}
+
+void BombDropper::intro() const {
+    anchor_sprites();
+    if (travel_timer() >= kIntroFlickerAbove) x() ^= kFlickerX;
+    if (--travel_timer() != 0) return;
+    wram::u16(wram::addr::PlayerCutsceneLock) = 0;
+    pick_spot();
+}
+
+// Picks one of the spots at random (not the one it is at) and sets off for it: the speed is
+// worked out so that it arrives after `kDropperTravelFrames`.
+void BombDropper::pick_spot() const {
+    for (;;) {
+        uint32_t spot = rom(kDropperSpots) + (asm_::random() & kDropperSpotMask);
+        speed_x() = uint16_t((wram::rom16(spot) - x()) * 2);
+        speed_y() = uint16_t((wram::rom16(spot + 2) - y()) * 2);
+        if (speed_x() | speed_y()) break;
+    }
+    travel_timer() = kDropperTravelFrames;
+    enter(Phase::Travel);
+}
+
+// What the head does every frame it is not hurt: draw offsets, thrown bombs, flames, the player
+// touching it. True when it was hit.
+bool BombDropper::checks() const {
+    sense_thrown_bombs(rom(kDropperBombBox));
+    sense_flames(rom(kFlameSenseList));
+    touch_player(rom(kDropperBox));
+    return hit() != 0;
+}
+
+void BombDropper::travel() const {
+    if (travel_timer()) {
+        --travel_timer();
+        move_horizontally(speed_x());
+        move_vertically(speed_y());
+    }
+    anchor_sprites();
+    if (checks()) {
+        save_state();
+        enter(Phase::Hurt);
+        return;
+    }
+    if (travel_timer()) return;
+    u16(0x36) = kDroppedBombWaitBase;
+    mouth_step() = 0;
+    mouth_delay() = 0;
+    enter(Phase::Drop);
+}
+
+// C:E2F3 / C:E32E  The mouth's picture: each record shows its map for its frames. A frame after
+// the countdown ran out the next record is read (back to the first at the end of the list) and
+// its map drawn.
+void BombDropper::animate_mouth() const {
+    if (mouth_delay()) {
+        if (--mouth_delay()) return;
+        ++mouth_step();
+        uint32_t record = rom(kMouthScript) + mouth_step() * kMouthRecord;
+        if (!wram::rom24(record)) mouth_step() = 0;
+        return;
+    }
+    uint32_t record = rom(kMouthScript) + mouth_step() * kMouthRecord;
+    mouth_delay() = wram::rom16(record + 3);
+    expand_scene_map(wram::rom24(record), kMouthMapWords, kSceneBuffer);
+}
+
+void BombDropper::drop() const {
+    animate_mouth();
+    anchor_sprites();
+    if (checks()) {
+        save_state();
+        enter(Phase::Hurt);
+        return;
+    }
+    if (mouth_delay() == kMouthThrowDelay) throw_bomb();
+    if (mouth_delay() >= kMouthDone) pick_spot();
+}
+
+// A bomb leaves the head at four of the frames of the mouth animation, to the corner or side
+// the step stands for; it takes along how long it waits (by the step) and which cell it picks.
+void BombDropper::throw_bomb() const {
+    for (const BombThrow &t : kBombThrows) {
+        if (mouth_step() != t.step) continue;
+        Child bomb = insert_child(rom(kBombStates[uint8_t(DroppedBomb::Phase::Launch)]), kDroppedBombPriority);
+        wram::u16(bomb.record + 0x11) = uint16_t(t.dx + wram::u16(kBossController + 0x11));
+        wram::u16(bomb.record + 0x14) = uint16_t(t.dy + wram::u16(kBossController + 0x14));
+        wram::u16(bomb.record + 0x38) = t.pick;
+        wram::u16(bomb.record + 0x36) = uint16_t(mouth_step() << 4);
+        return;
+    }
+}
+
+void BombDropper::hurt() const {
+    anchor_sprites();
+    hurt_tick({rom(kDropperHurtFlashTable), rom(kDropperHurtFlashRepeat)});
+    touch_player(rom(kDropperBox));
+    keep_alive_while_player_dies();
+    if (hit_points()) {
+        if (!hurt_timer()) restore_state();
+        return;
+    }
+    begin_dying(kDropperExplosionArea, kBlastFrames);
+    enter(Phase::Dying);
+}
+
+void BombDropper::dying() const {
+    dying_blink(kDropperDeathBlinkBelow);
+    anchor_sprites();
+    if (--countdown() != 0) return;
+    vanish(kDropperFlashChild, kDropperFadeFrames);
+    enter(Phase::Fading);
+}
+
+void BombDropper::fading() const {
+    if (--countdown() != 0) return;
+    end_stage();
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the head throws
+
+void DroppedBomb::enter(Phase p) const { set_state_address(kBombStates[uint8_t(p)]); }
+
+void DroppedBomb::launch() const {
+    sound::play(sound::Effect::BossBombLaunch);
+    spawn_child(rom(kBombLaunchPuff));
+    set_sprites(kBombLayer, kBombSheet);
+    start_animation(kBombScripts[0]);
+    enter(Phase::Rise);
+}
+
+void DroppedBomb::rise() const {
+    move_vertically(kRiseSpeed);
+    if (!draw()) return;
+    start_animation(kBombScripts[1]);
+    enter(Phase::Climb);
+}
+
+// Out of sight above the screen it waits (the head says how long beyond a minimum).
+void DroppedBomb::climb() const {
+    move_vertically(kClimbSpeed);
+    draw();
+    if (int16_t(y()) >= 0) return;
+    fall_timer() = uint16_t(kDroppedBombWaitBase + wait_extra());
+    enter(Phase::Wait);
+}
+
+void DroppedBomb::wait() const {
+    if (--fall_timer() != 0) return;
+    pick_cell();
+}
+
+// Picks a cell round the player (the one the head said, or a random one of the four) and goes
+// down there from the top of the screen; if the cell is not free the next offset is tried.
+void DroppedBomb::pick_cell() const {
+    tries() = 0;
+    uint16_t pick = offset_pick() ? offset_pick() : uint16_t(asm_::random() & kLandingRandomMask);
+    for (;;) {
+        uint32_t offsets = rom(kLandingOffsets) + pick;
+        x() = uint16_t(wram::rom16(offsets) + wram::u16(wram::addr::Player1 + kObjectX)) & kLandingCellMask;
+        y() = uint16_t(wram::rom16(offsets + 2) + wram::u16(wram::addr::Player1 + kObjectY)) & kLandingCellMask;
+        uint16_t tile = wram::tile(stage::Map::cell_at(uint16_t(x()), uint16_t(y())));
+        if (tile == tile::Flame || tile == 0) break;
+        pick = tries();
+        ++tries();
+    }
+    Child marker = spawn_child(rom(kBombMarker));
+    fall_timer() = uint16_t(y() >> 1);
+    y() = 0;
+    start_animation(kBombScripts[2]);
+    wram::u16(marker.record + 0x34) = fall_timer();
+    enter(Phase::Fall);
+}
+
+void DroppedBomb::fall() const {
+    move_vertically(kFallSpeed);
+    draw();
+    if (int16_t(--fall_timer()) >= 0) return;
+    land();
+}
+
+// It lands: a bomb of the player the record belongs to is put on the cell, about to go off, and
+// its blast is worked out like a placed bomb's.
+void DroppedBomb::land() const {
+    player::Player owner(u16(0x2A));
+    uint16_t cell = stage::Map::cell_at(uint16_t(x()), uint16_t(y()));
+    uint16_t gfx = stage::Map::gfx_index_at(uint16_t(x()), uint16_t(y()));
+    std::optional<bombs::Bomb> slot = bombs::Bomb::allocate();
+    bombs::Bomb bomb = slot ? *slot : bombs::Bomb(kBombMemoryTop);
+    if (slot) {
+        owner.u8(player::off::LastBombKind) = kLandedBombKind;
+        bomb.state() = uint16_t((bomb.state() & 0xFF00) | bombs::state::Live | kLandedBombKind);
+        bomb.gfx() = gfx;
+        bomb.fuse() = 1;
+        bomb.owner() = uint8_t(owner.number());
+        bomb.attr() = 4;
+        uint16_t serial = uint16_t(owner.u16(player::off::Serial) + 1);
+        owner.u16(player::off::Serial) = serial;
+        wram::u8(bomb.base() + 5) = uint8_t(serial);
+        bomb.timer() = 1;
+        bomb.frame() = 0;
+        bomb.cell() = cell;
+        wram::tile(cell) = tile::BombTicking;
+        bomb.range() = kLandedBombRange;
+    }
+    ++owner.u8(player::off::Placed);
+    bombs::light_cell(bomb);
+    for (bombs::Side s : {bombs::Side::Up, bombs::Side::Down, bombs::Side::Left, bombs::Side::Right}) bomb.extend(s);
+    remove();
+}
+
+// ---------------------------------------------------------------------------------------------
+// The small things round the head
+
+void DropMarker::enter(Phase p) const { set_state_address(kMarkerStates[uint8_t(p)]); }
+
+void DropMarker::appear() const {
+    y() += kMarkerDrop;
+    set_sprites(kPuffLayer, kPuffSheet);
+    start_animation(kMarkerScript);
+    enter(Phase::Blink);
+}
+
+// Drawn on every other frame; it is gone when the bomb has landed (the countdown the bomb gave).
+void DropMarker::blink() const {
+    if (!(wram::u16(kBossFrameCount) & 1)) draw();
+    if (int16_t(--u16(0x34)) < 0) remove();
+}
+
+void LaunchPuff::enter(Phase p) const { set_state_address(kPuffStates[uint8_t(p)]); }
+
+void LaunchPuff::appear() const {
+    set_sprites(kPuffLayer, kPuffSheet);
+    start_animation(kPuffScript);
+    enter(Phase::Burn);
+}
+
+void LaunchPuff::burn() const {
+    if (draw()) remove();
+}
+
+void DropperFace::enter(Phase p) const { set_state_address(kFaceStates[uint8_t(p)]); }
+
+void DropperFace::appear() const {
+    set_sprites(kFaceLayer, kFaceSheet);
+    start_animation(kFaceScript);
+    enter(Phase::Follow);
+}
+
+void DropperFace::follow() const {
+    follow_controller();
+    draw();
+}
+
+void DropperFlash::enter(Phase p) const { set_state_address(kFlashStates[uint8_t(p)]); }
+
+void DropperFlash::appear() const {
+    set_sprites(kFlashLayer, kFlashSheet);
+    start_animation(kFlashScripts[0], kFlashScriptBank);
+    x() = wram::u16(kBossController + 0x1A);
+    enter(Phase::First);
+}
+
+void DropperFlash::first() const {
+    if (!asm_::draw_below_player(record())) return;
+    start_animation(kFlashScripts[1], kFlashScriptBank);
+    blink_timer() = kFlashBlinkFrames;
+    enter(Phase::Second);
+}
+
+// Blinks (drawn on every other frame) for a while, then the fight's music is replaced and the
+// record is gone.
+void DropperFlash::second() const {
+    if (blink_timer()) {
+        --blink_timer();
+        if (blink_timer() & 1) asm_::draw_below_player(record());
+        return;
+    }
+    sound::upload_music_pack(kBossMusicPack);
+    sound::send_raw(kBossMusicEnd);
+    remove();
+}
+
+// ---------------------------------------------------------------------------------------------
 // Hook adapters (game.c). The caller is the boss loop, which resets the register widths and reads
 // nothing but X; the DP temporaries are dead scratch of this module.
 
@@ -801,33 +1267,38 @@ template <class T, void (T::*state)() const>
 void run_state() {
     run_state_with<T>([](const T &boss) { (boss.*state)(); });
 }
+
 }  // namespace
 
-namespace { void leave_insert(Boss::Child child); }
+namespace { void leave_insert(Boss::Child child); template <class B> void run_setup(uint32_t entry); }
 
 extern "C" {
-// C:97F0 and the returns of its tile uploads: entered at the start, and again at the address
-// each upload returns to when the upload waited for a frame.
-void Sun_Setup(void) {
-    SunBoss sun(g_cpu->x);
-    unsigned next = 0;
-    if (g_entry_pc == 0xCC97F0) {
-        sun.prepare();
-    } else {
-        while (kUploadReturn[next] != g_entry_pc) ++next;
-        ++next;
-    }
-    for (; next < SunBoss::kTileBlocks; ++next) {
-        sun.queue_tile_block(next);
-        if (!CallLongC(kTileUpload, kUploadReturn[next])) return;
-    }
-    leave_insert(sun.begin());
-    g_cpu->a = uint16_t(kSunState[uint8_t(SunBoss::Phase::Intro)] & 0xFF00) | 0xCC;   // the bank byte it stored last
-    SetM8(1);
-    SetNZ8(0xCC);
-    dead_scratch_poison(DEAD_BOSS_SETUP);
-    Ret_RTL();
-}
+void Sun_Setup(void) { run_setup<SunBoss>(0xCC97F0); }
+void Dropper_Setup(void) { run_setup<BombDropper>(0xCCA9EE); }
+void Explosion_Start(void) { run_state<Explosion, &Explosion::start>(); }
+void Explosion_Burst(void) { run_state<Explosion, &Explosion::burst>(); }
+void ExplosionSpark_Appear(void) { run_state<ExplosionSpark, &ExplosionSpark::appear>(); }
+void ExplosionSpark_Burn(void) { run_state<ExplosionSpark, &ExplosionSpark::burn>(); }
+void Dropper_Intro(void) { run_state<BombDropper, &BombDropper::intro>(); }
+void Dropper_Travel(void) { run_state<BombDropper, &BombDropper::travel>(); }
+void Dropper_Drop(void) { run_state<BombDropper, &BombDropper::drop>(); }
+void Dropper_Hurt(void) { run_state<BombDropper, &BombDropper::hurt>(); }
+void Dropper_Dying(void) { run_state<BombDropper, &BombDropper::dying>(); }
+void Dropper_Fading(void) { run_state<BombDropper, &BombDropper::fading>(); }
+void DroppedBomb_Launch(void) { run_state<DroppedBomb, &DroppedBomb::launch>(); }
+void DroppedBomb_Rise(void) { run_state<DroppedBomb, &DroppedBomb::rise>(); }
+void DroppedBomb_Climb(void) { run_state<DroppedBomb, &DroppedBomb::climb>(); }
+void DroppedBomb_Wait(void) { run_state<DroppedBomb, &DroppedBomb::wait>(); }
+void DroppedBomb_Fall(void) { run_state<DroppedBomb, &DroppedBomb::fall>(); }
+void DropMarker_Appear(void) { run_state<DropMarker, &DropMarker::appear>(); }
+void DropMarker_Blink(void) { run_state<DropMarker, &DropMarker::blink>(); }
+void LaunchPuff_Appear(void) { run_state<LaunchPuff, &LaunchPuff::appear>(); }
+void LaunchPuff_Burn(void) { run_state<LaunchPuff, &LaunchPuff::burn>(); }
+void DropperFace_Appear(void) { run_state<DropperFace, &DropperFace::appear>(); }
+void DropperFace_Follow(void) { run_state<DropperFace, &DropperFace::follow>(); }
+void DropperFlash_Appear(void) { run_state<DropperFlash, &DropperFlash::appear>(); }
+void DropperFlash_First(void) { run_state<DropperFlash, &DropperFlash::first>(); }
+void DropperFlash_Second(void) { run_state<DropperFlash, &DropperFlash::second>(); }
 void Sun_Intro(void) { run_state<SunBoss, &SunBoss::intro>(); }
 void Sun_Walk(void) { run_state<SunBoss, &SunBoss::walk>(); }
 void Sun_TurnPause(void) { run_state<SunBoss, &SunBoss::turn_pause>(); }
@@ -1027,6 +1498,32 @@ void leave_insert(Boss::Child child) {
 }
 void finish_insert(Boss::Child child) {
     leave_insert(child);
+    Ret_RTL();
+}
+
+// A boss setup that spans frames (C:97F0, C:A9EE): the setup, then each tile block goes to the
+// video memory by C:E3E1, which waits for a vertical blank. The setup is entered at the start and
+// again at the address each upload returns to when it had to wait: that tells where it was.
+template <class B>
+void run_setup(uint32_t entry) {
+    B boss(g_cpu->x);
+    unsigned next = 0;
+    if (g_entry_pc == entry) {
+        boss.prepare();
+    } else {
+        while (B::upload_return(next) != g_entry_pc) ++next;
+        ++next;
+    }
+    for (; next < B::kTileBlocks; ++next) {
+        boss.queue_tile_block(next);
+        if (!CallLongC(kTileUpload, B::upload_return(next))) return;
+    }
+    leave_insert(boss.begin());
+    // The last things it did: stored the first state's address and its bank byte.
+    g_cpu->a = uint16_t(B::kFirstState & 0xFF00) | kBank;
+    SetM8(1);
+    SetNZ8(kBank);
+    dead_scratch_poison(DEAD_BOSS_SETUP);
     Ret_RTL();
 }
 

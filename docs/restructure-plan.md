@@ -15,7 +15,7 @@ game (or the bot) calls are plain functions in the header; everything else is fi
 | `items` | magnets, gold/switch panels, push blocks, barrels, item cells, exit gate | first (callee of bombs) |
 | `bombs` | bomb objects (`$7F2000`), BombList, fuse/animation, explosion, flame lists, blast map, owner bookkeeping | second (reworked) |
 | `player` | pad -> player object, movement, hit check, lives/hearts, bomb button (`BombButton`/`BombPlace`/`BombSetRange`) | |
-| `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | steps 1-8 done: walker core, damage and tick, dispatch/notes/contact/update loop, carriers, sight, chase legs, chase core, exact walker adapters + the chaser types $85, $82, $88, $89, $93, $8C |
+| `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | steps 1-8 done: walker core, damage and tick, dispatch/notes/contact/update loop, carriers, sight, chase legs, chase core, exact walker adapters + the chaser types $85, $82, $88, $89, $93, $8C, $8A, $97 |
 | `bosses` | boss objects and engines | |
 | `stage` | stage header, map decode, cell maps, block respawn/destroy, arena shrink | in progress: `stage.{hpp,cpp}` has `Map` (cell lookups), `Exit` (gold panels, gate), `Setup` (layer init, run-length decoders, cell lists) and `CellBitmaps` (object cell masks, with the C0:F117 merge). Left: block respawn/destroy and arena shrink. The C callers (the enemy routines, the tile scans) take the lookups as values: `Stage_TileUnder` / `Stage_CentreOf` |
 | `items` | item cells, power-ups, gold panels, switches, exit gate, magnets | |
@@ -196,6 +196,18 @@ gen_c1a_lists.txt) with `pull_tick` (84B0), `keep_pulling` (84F7), `look_to_pull
 `stop_pulling` (86A6) and `face_heading(kChaseAnims)` for 8573; `Pull`, `PullTick`, `PullerTick`,
 Move::Pulling/LetGo. One puller at a time holds the player ($7E5D9A/5D9C); the pull sets the
 player's pad direction (+$28) and holds the slide step of its axis (+$22 / +$32).
+Step 11 (the switch chasers $8A / $97): `update_switch_chaser(SwitchParity)` (C1:B85A / B81B):
+from the centre of its cell it notes the switch panel ($7E5AAC); a change runs `switch_ways`
+(C1:B9D1 / B937: stop on the centre, start over at the chaser's or the walker's speed and
+palette). On its parity it is an x-ray chaser (with C1:BD92 = `face_heading(kChaseAnims)`),
+else the generic walker. DEAD_CHASE no longer covers $46 (LastCellTested is real state).
+Still through `bridge::run_enemy_ai`: $80 (C1:947F), $81 (90D2), $86 (664B), $87 (CD70),
+$8B (836E, interpreted), $8E (CBE7), $90 (C091), $91 (BA6B), $92 (BDD9), $95 (B347),
+$96 (CA78, interpreted), $98 (C473), $99 (96FA, interpreted), $9A/$9B (989E), $9C (9C66,
+interpreted), $9D (A1ED, interpreted), $9E (A43F, interpreted), $9F (A8CE), $A0/$A1 (A4FE),
+$A2 (A6F3), $A3 (AAC0), $A4/$A6 (6B90), $A5/$A7/$A8 (6D3C), $A9 (AB52), $AA/$AB (CC:EA01/EA28,
+generated), $AC-$AE (CC:EA4F/EA76/EA9D, interpreted), $AF (B0E0), $B0 (B07D, interpreted),
+$B1 (B1AE), $B2 (BFD5); $B3-$BF read past the table (no routine).
 Step 4 (carriers): `Enemy::drop_carried` (C1:51BE), `copy_carried_tiles` (C1:525E), `drops_carried`;
 the `carried_drop` bridge is gone. Dead scratch DEAD_ALLOC ($20, $7F-$81, $85-$87) and DEAD_DROP
 ($40-$42, $58).

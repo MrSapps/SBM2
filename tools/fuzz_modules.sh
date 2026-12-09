@@ -37,6 +37,7 @@ HOOKS=(
   Enemy85,Enemy82,EnemyFaceDirB                                    # enemies (the chaser types)
   Enemy89,Enemy88,Enemy89Attack,Enemy88Attack,EnemySpawnBlast,EnemyBlastWait,EnemyAttackStart,EnemyResetAI,ChaseFaceDir,ObjGfxCellUpdate   # enemies (the blasters)
   Enemy93,Enemy93ChaseAnim,Enemy93SpeedUp                          # enemies ($93)
+  Enemy8A,Enemy97,Enemy8ASwitchMode,Enemy97SwitchMode,ChaseAnimFromDir   # enemies ($8A, $97)
   Enemy8C,ChaseTick,ChaseKeep,ChaseLook,ChaseClaim,ChaseStart,ChaseTrackWords,ChaseRelease,ChaseGiveUp,EnemyFaceDir   # enemies ($8C)
   SunIntro,SunWalk,SunTurnPause,SunStrike,SunHurt,SunDying,SunFading   # bosses (the sun)
   SunSparkAppear,SunSparkBurn                                      # bosses (its sparks)

@@ -38,6 +38,8 @@ enum class EnemyType : uint8_t {
     Blaster = 0x89,         // ... every 448 frames, a blast that goes through items
     QuickeningChaser = 0x93,    // as $85, and each of its first three hits makes it faster
     Puller = 0x8C,          // chases; a player it sees within 4 cells is pulled towards it
+    EvenSwitchChaser = 0x8A,    // the switch panel even: a fast x-ray chaser; odd: a slow walker
+    OddSwitchChaser = 0x97,     // ... the other way round
 };
 
 // The per-type routines that run natively (the table C1:623E gives the routine of a type; the
@@ -50,6 +52,8 @@ enum class Routine : uint32_t {
     Blaster = 0xC186EB,
     QuickeningChaser = 0xC1CAEF,
     Puller = 0xC1844F,
+    EvenSwitchChaser = 0xC1B85A,
+    OddSwitchChaser = 0xC1B81B,
 };
 
 // The direction an enemy moves in (+$6C, bits): Left and Right are the horizontal ones.
@@ -348,10 +352,25 @@ struct PullerTick {
     Walk walk;
 };
 
+// $8A / $97: the switch panel's state ($7E5AAC) they chase at.
+enum class SwitchParity { Even, Odd };
+// C1:B85A / B81B: the frame of a switch chaser.
+struct SwitchChaserTick {
+    bool checked;           // it was not hurt: it looked at the panel from its cell's centre ...
+    uint16_t tolerance;     // ... this near
+    bool centred;           // ... and was
+    uint16_t state, noted;  // ... the panel's state, and the one it had noted (+$BE)
+    bool switched;          // ... which differed: it changed its ways (C1:B937 / B9D1)
+    bool chases;            // the chaser's frame (otherwise the walker's, C1:62D7)
+    GenericTick walker;
+    ChaserTick chaser;
+    uint16_t heading, facing_before;    // chasing: what C1:BD92 compared
+};
+
 // What the native routine of a type did (Enemy::dispatch).
 struct TypeRun {
     Routine routine;
-    std::variant<GenericTick, ChaserTick, BlasterTick, PullerTick> tick;
+    std::variant<GenericTick, ChaserTick, BlasterTick, PullerTick, SwitchChaserTick> tick;
 };
 
 // The animation a chaser shows for each heading.
@@ -581,6 +600,16 @@ public:
     // C1:844F  Type $8C: the pull, the hurt check, then the chase (from its second frame on).
     PullerTick update_puller() const;
 
+    // The switch chasers ($8A, $97).
+    // C1:B9D1 / B937  The panel changed: stop on the cell's centre and start over, at the
+    // chaser's speed (1.25 px a frame) when the panel is on its parity, else the walker's (0.5),
+    // with the matching palette bytes (+$93-95 / +$96-98 to +$90-92).
+    void switch_ways(SwitchParity parity) const;
+    // Whether it chases now: the state it noted is on its parity.
+    bool chases_at(SwitchParity parity) const;
+    // C1:B85A / B81B  Type $8A / $97.
+    SwitchChaserTick update_switch_chaser(SwitchParity parity) const;
+
     // C1:77AD  Put the coordinate across the direction of movement on the middle of the cell.
     void keep_to_lane() const;
 
@@ -588,6 +617,8 @@ private:
     Move move_flags() const { return Move(uint16_t(u16(off_move))); }
     void set_move_flags(Move f) const { u16(off_move) = uint16_t(f); }
 
+    // C1:C6CE  Stop, and stand on the centre of its cell (the fractions stay).
+    void stop_on_cell_centre() const;
     // The side step of a detour on an axis: +-2 along the row, +-$80 along the column.
     uint16_t side_step(Axis axis) const;
     // Stand on the centre of the cell and wait; `keep` is what stays of the move flags.
@@ -686,3 +717,7 @@ extern "C" void Enemy_LookToPull(void);
 extern "C" void Enemy_KeepPulling(void);
 extern "C" void Enemy_PullTick(void);
 extern "C" void Enemy_UpdatePuller(void);
+extern "C" void Enemy_SwitchWaysEven(void);
+extern "C" void Enemy_SwitchWaysOdd(void);
+extern "C" void Enemy_UpdateEvenSwitchChaser(void);
+extern "C" void Enemy_UpdateOddSwitchChaser(void);

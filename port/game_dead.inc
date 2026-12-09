@@ -100,7 +100,7 @@ const DeadRange g_dead_scratch[] = {
     { 0x40, 0x42, DEAD_DROP, "the tile table pointer of a dropped carried object (C1:525E)" },
     { 0x58, 0x59, DEAD_DROP, "the heading of a dropped carried object (C1:525E)" },
     { 0x7F, 0x81, DEAD_DISPATCH, "the jump vector of the type routine (C1:61E8)" },
-    { 0x40, 0x47, DEAD_CHASE, "the cell, its centre and the probed cell of a chaser's step, detour and turns (C1:8843-8EA9)" },
+    { 0x40, 0x45, DEAD_CHASE, "the cell and its centre of a chaser's step, detour and turns (C1:8843-8EA9); not the probed cell ($46, LastCellTested: real state, C1:64D6 reads it)" },
     { 0x40, 0x45, DEAD_WALK, "the cell and its pixel centre of a walker's step (C1:77AD, 8074, 9BFB via C0:EE1C), the neighbour scan's cell (C1:6571), a look's step, cell and range (C1:8AF9): left by the native type routines unwritten" },
     { 0x50, 0x51, DEAD_SIGHT, "the direction a look for the player noted (C1:8AF9, 9325-942A): only the routine that looked reads it" },
 };

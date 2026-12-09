@@ -5,26 +5,6 @@
 #define EB_CELLITEMS 0x7FD000
 
 
-/* C1:BD92 ChaseAnimFromDir  Direction (+$6C) changed since +$DA: remember it, clear
- * +$68 bit 15 and +$50, and pick the walking animation $0A/$0E/$0C/$08 (right/left/down/up).
- * Carry = (+$6C >= +$DA) from the compare. */
-static void ChaseAnimFromDir(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t d = obj_r(0x6C), old = obj_r(0xDA);
-    c->a = d; c->y = 0xDA;
-    SetNZ16(cmp16(d, old));
-    SetFlag(FC, fc);
-    if (d != old) {
-        obj_w(0xDA, d);
-        obj_w(0x68, obj_r(0x68) & 0x7FFF);
-        obj_w(0x50, 0);
-        uint16_t x = (d & 1) ? 0x0A : (d & 2) ? 0x0E : (d & 4) ? 0x0C : 0x08;
-        obj_w(0x6A, x);
-        c->a = x; c->x = x; c->y = 0x6A; SetNZ16(0x6A);
-    }
-    Ret_RTL();
-}
 
 /* C1:BF59 Enemy92StartAttack  Starts the lunge: direction (+$6C) -> animation (+$6A),
  * step in cells (+$BE), stop, hp byte +$43 = $FF (old one kept in +$BB), +$BC = +$DA = 0. */
@@ -1091,7 +1071,7 @@ walker:
     { 0xCCA573, "BoxHasP1",          BoxHasP1,          FX, 0, 0 }, \
     { 0xCC9775, "BossBoxHitsObj",    BossBoxHitsObj,    FX, 0, 0 }, \
     { 0xCC9F42, "BossFollowCtl",     BossFollowCtl,     FX, 0, 0 }, \
-    { 0xC1BD92, "ChaseAnimFromDir",  ChaseAnimFromDir,  FM | FX, 0, 0 }, \
+    { 0xC1BD92, "ChaseAnimFromDir",  Enemy_FaceChase,  FM | FX, 0, 0 }, \
     { 0xC1CB53, "Enemy93ChaseAnim",  Enemy_FaceChaseKeepAction,  FM | FX, 0, 0 }, \
     { 0xC1CB92, "Enemy93SpeedUp",    Enemy_SpeedUpAfterHit,    FM | FX, 0, 0 }, \
     { 0xC1CAEF, "Enemy93",           Enemy_UpdateQuickeningChaser,           FM | FX, 0, 0 }, \

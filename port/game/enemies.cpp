@@ -891,6 +891,14 @@ constexpr uint16_t kPullLimit = 0x140;            // ... and at most
 constexpr uint16_t kPullRange = 4;
 constexpr uint16_t kPullAnim = 0x12;
 constexpr Move kHoldBits = Move(0x000F);          // what letting go clears of the move flags
+// $8A / $97.
+constexpr uint32_t kSwitchState = 0x7E5AAC;       // the switch panel: bit 0 which way, $FFFF none
+constexpr uint16_t kNotedSwitch = 0xBE;           // the state it last noted
+constexpr uint16_t kNoSwitch = 0xFFFF;
+constexpr uint16_t kChaserSpeed = 1, kChaserSpeedFrac = 0x4000;   // 1.25 px a frame
+constexpr uint16_t kWalkerSpeed = 0, kWalkerSpeedFrac = 0x8000;   // 0.5
+constexpr uint16_t kSwitchPalette = 0x90, kChaserPalette = 0x93, kWalkerPalette = 0x96;   // 3 bytes each
+constexpr uint16_t kOffAimTarget = 0x4C;
 // The player's slide along x (+$20 / +$22) and y (+$30 / +$32): a pull holds the step word of
 // its axis at kSlideHold; the pad direction it is pushed in goes to player::off::Wanted.
 constexpr uint16_t kSlideX = 0x20, kSlideXStep = 0x22, kSlideY = 0x30, kSlideYStep = 0x32;
@@ -1011,6 +1019,10 @@ std::optional<TypeRun> Enemy::dispatch() const {
     case Routine::Blaster: return TypeRun{Routine::Blaster, update_blaster(BlastKind::Piercing)};
     case Routine::QuickeningChaser: return TypeRun{Routine::QuickeningChaser, update_quickening_chaser()};
     case Routine::Puller: return TypeRun{Routine::Puller, update_puller()};
+    case Routine::EvenSwitchChaser:
+        return TypeRun{Routine::EvenSwitchChaser, update_switch_chaser(SwitchParity::Even)};
+    case Routine::OddSwitchChaser:
+        return TypeRun{Routine::OddSwitchChaser, update_switch_chaser(SwitchParity::Odd)};
     }
     bridge::run_enemy_ai(ptr(), routine, offset, uint8_t(routine >> 16));
     return std::nullopt;
@@ -1416,12 +1428,16 @@ bool Enemy::pull_player(uint16_t towards) {
     return vertical;
 }
 
-void Enemy::start_pulling(uint16_t towards) const {
+void Enemy::stop_on_cell_centre() const {
     stop_y();
     stop_x();
     stage::CellCentre at = stage::Map::centre(u16(Cell));
     u16(X) = at.x;
     u16(Y) = at.y;
+}
+
+void Enemy::start_pulling(uint16_t towards) const {
+    stop_on_cell_centre();
     wram::u16(kPullClaim) = kHeld;
     wram::u16(kPullOwner) = ptr();
     set_move_flags(move_flags() | Move::Pulling);
@@ -1513,6 +1529,72 @@ PullerTick Enemy::update_puller() const {
     }
     u16(kChase) = u16(kChase) | kStepDoneAndChasing;
     tick.walk = walk();
+    return tick;
+}
+
+namespace {
+bool noted_odd(uint16_t noted) { return noted != kNoSwitch && (noted & 1); }
+}  // namespace
+
+void Enemy::switch_ways(SwitchParity parity) const {
+    stop_on_cell_centre();
+    u16(kChase) = 0;
+    u16(off_move) = 0;
+    u16(AnimFlags) = 0;
+    u16(kFacing) = 0;
+    u16(kOffAimTarget) = u16(Cell);
+    bool odd = noted_odd(u16(kNotedSwitch));
+    bool fast = odd == (parity == SwitchParity::Odd);
+    u16(off_speed) = fast ? kChaserSpeed : kWalkerSpeed;
+    u16(off_speed_frac) = fast ? kChaserSpeedFrac : kWalkerSpeedFrac;
+    uint16_t from = odd ? kChaserPalette : kWalkerPalette;
+    for (uint16_t i = 0; i < 3; i++) u8(uint16_t(kSwitchPalette + i)) = u8(uint16_t(from + i));
+}
+
+bool Enemy::chases_at(SwitchParity parity) const {
+    uint16_t noted = u16(kNotedSwitch);
+    return noted != kNoSwitch && bool(noted & 1) == (parity == SwitchParity::Odd);
+}
+
+SwitchChaserTick Enemy::update_switch_chaser(SwitchParity parity) const {
+    SwitchChaserTick tick{};
+    if (!has(Move::Hurt)) {
+        tick.checked = true;
+        tick.tolerance = rom::enemy_centre_tolerance(u16(off_speed));
+        tick.centred = near_cell_centre(tick.tolerance);
+        if (tick.centred) {
+            tick.state = wram::u16(kSwitchState);
+            tick.noted = u16(kNotedSwitch);
+            if (tick.state != tick.noted) {
+                u16(kNotedSwitch) = tick.state;
+                switch_ways(parity);
+                tick.switched = true;
+            }
+        }
+    }
+    tick.chases = chases_at(parity);
+    if (!tick.chases) {
+        tick.walker = update_generic();
+        return tick;
+    }
+    ChaserTick &c = tick.chaser;
+    c.head = flame_and_tick();
+    c.resume = resume_after_hurt();
+    if (c.resume == Resume::Frozen) return tick;
+    if (chasing()) {
+        c.chasing = true;
+        tick.heading = u16(off_heading);
+        tick.facing_before = u16(kFacing);
+        face_heading(kChaseAnims);
+        c.chase = chase_update();
+        return tick;
+    }
+    c.sighting = look_through_walls();
+    if (c.sighting->in_sight()) {
+        u16(kChase) = u16(kChase) | kChasing;
+        c.spotted = true;
+    }
+    c.walk = walk();
     return tick;
 }
 
@@ -2861,13 +2943,74 @@ void puller_regs(const Enemy &e, const PullerTick &tick) {
     walk_regs(e, tick.walk);
 }
 
+using enemy::SwitchChaserTick;
+using enemy::SwitchParity;
+
+// C1:B937 / B9D1: the copy of the palette bytes ends on `ldy #$92` in 8-bit A (B keeps the
+// speed fraction's high byte); the carry of `cmp #$FFFF` on the noted state, the overflow of
+// the cell centre (C1:C6CE); X stays.
+void switch_ways_regs(const Enemy &e) {
+    uint16_t noted = e.u16(0xBE);
+    bool odd = noted != 0xFFFF && (noted & 1);
+    centre_regs(e);
+    g_cpu->a = uint16_t((e.u16(0x48) & 0xFF00) | e.u8(uint16_t(odd ? 0x95 : 0x98)));
+    load_y(0x92);
+    SetFlag(FC, noted == 0xFFFF);
+}
+// C1:B85A / B81B before the frame: the look at the panel, then the test of the noted state.
+void switch_check_regs(const Enemy &e, const SwitchChaserTick &tick, uint16_t moves) {
+    Cpu *c = g_cpu;
+    if (!tick.checked) {                        // `bit #$1000` (set)
+        c->a = moves;
+        c->y = kMoveField;
+        SetFlag(FN, moves & 0x8000);
+        SetFlag(FZ, 0);
+    } else {
+        c->x = uint16_t(e.u16(kSpeedField) << 1);
+        c->y = kSpeedField;
+        load_a(tick.tolerance);
+        leave_near_centre_registers(e, tick.tolerance);
+        if (tick.centred) {
+            c->a = tick.state;
+            c->y = 0xBE;
+            compare(tick.state, tick.noted);
+            if (tick.switched) switch_ways_regs(e);
+        }
+    }
+    uint16_t noted = e.u16(0xBE);             // `lda`, `cmp #$FFFF`, `bit #1`
+    c->a = noted;
+    c->y = 0xBE;
+    compare(noted, 0xFFFF);
+    if (noted != 0xFFFF) SetFlag(FZ, !(noted & 1));
+}
+void switch_chaser_regs(const Enemy &e, const SwitchChaserTick &tick) {
+    if (!tick.chases) {
+        generic_regs(e, tick.walker);
+        return;
+    }
+    const ChaserTick &c = tick.chaser;
+    resume_regs(e, c.resume);
+    if (c.resume == Resume::Frozen) return;
+    if (c.chasing) {
+        face_regs(e, tick.heading != tick.facing_before, tick.heading, tick.facing_before);
+        chase_tick_regs(e, c.chase);
+        return;
+    }
+    sees_regs(e, *c.sighting, true);
+    if (c.spotted) {
+        g_cpu->y = kChaseField;
+        load_a(e.u16(kChaseField));
+    }
+    walk_regs(e, c.walk);
+}
+
 // What the type routines wrote of the scratch: the tick's tile ($5E), then the walk's (or the
 // chase's: its tolerance and cells).
 struct Written {
     Scratch words = Scratch::Cell;
     bool walked = false;            // $40-$45: the cell centre, the neighbour scan's cell
     bool looked = false;            // $40-$45 and $50: the look for the player
-    bool chased = false;            // $40-$47 (DEAD_CHASE)
+    bool chased = false;            // $40-$45 (DEAD_CHASE)
     bool crouched = false;          // $40-$45: the attack's stop on the cell centre
     bool blasted = false;           // $50: the blast kind (and the extensions' scratch)
     bool extended = false;
@@ -2911,6 +3054,14 @@ Written written_by(const PullerTick &tick) {
     w.words = w.words | walk_scratch(tick.walk);
     return w;
 }
+Written written_by(const SwitchChaserTick &tick) {
+    Written w = tick.chases ? written_by(tick.chaser) : written_by(tick.walker);
+    if (tick.checked) {                         // the tolerance ($52), the centre ($40-$44)
+        w.words = w.words | Scratch::Tolerance;
+        w.crouched = true;
+    }
+    return w;
+}
 Written written_by(const BlasterTick &tick) {
     if (!tick.attacked) return written_by(tick.rest);
     Written w;                      // ($5E: the cell it stands on)
@@ -2925,7 +3076,8 @@ Written written_by(const BlasterTick &tick) {
 struct TypeEntry {
     HeadWatch watch;
     AttackEntry attack;
-    explicit TypeEntry(const Enemy &e) : watch(e), attack(e) {}
+    uint16_t moves;                 // the move flags it was entered with
+    explicit TypeEntry(const Enemy &e) : watch(e), attack(e), moves(e.u16(kMoveField)) {}
     void finish(const Enemy &e, const TypeRun &run) const {
         if (auto *tick = std::get_if<GenericTick>(&run.tick)) {
             watch.finish(e, tick->head);
@@ -2935,6 +3087,12 @@ struct TypeEntry {
             watch.finish(e, chaser->head);
             chaser_regs(e, *chaser);
             leave_scratch(e, written_by(*chaser), &chaser->walk);
+        } else if (auto *sw = std::get_if<SwitchChaserTick>(&run.tick)) {
+            switch_check_regs(e, *sw, moves);
+            const Head &head = sw->chases ? sw->chaser.head : sw->walker.head;
+            watch.finish(e, head);
+            switch_chaser_regs(e, *sw);
+            leave_scratch(e, written_by(*sw), sw->chases ? &sw->chaser.walk : &sw->walker.walk);
         } else if (auto *puller = std::get_if<PullerTick>(&run.tick)) {
             watch.finish(e, puller->head);
             puller_regs(e, *puller);
@@ -2973,6 +3131,8 @@ void run_type(Routine routine) {
     case Routine::Blaster: run.tick = e.update_blaster(BlastKind::Piercing); break;
     case Routine::QuickeningChaser: run.tick = e.update_quickening_chaser(); break;
     case Routine::Puller: run.tick = e.update_puller(); break;
+    case Routine::EvenSwitchChaser: run.tick = e.update_switch_chaser(enemy::SwitchParity::Even); break;
+    case Routine::OddSwitchChaser: run.tick = e.update_switch_chaser(enemy::SwitchParity::Odd); break;
     }
     entry.finish(e, run);
     Ret_RTL();
@@ -2996,6 +3156,7 @@ static void poison_type_scratch(const enemy::TypeRun &run) {
     else if (auto *chaser = std::get_if<ChaserTick>(&run.tick)) w = written_by(*chaser);
     else if (auto *blaster = std::get_if<BlasterTick>(&run.tick)) w = written_by(*blaster);
     else if (auto *puller = std::get_if<PullerTick>(&run.tick)) w = written_by(*puller);
+    else if (auto *sw = std::get_if<SwitchChaserTick>(&run.tick)) w = written_by(*sw);
     if (w.walked || w.looked || w.crouched) dead_scratch_poison(DEAD_WALK);
     if (w.looked || w.blasted) dead_scratch_poison(DEAD_SIGHT);
     if (w.chased) dead_scratch_poison(DEAD_CHASE);
@@ -3010,6 +3171,22 @@ extern "C" void Enemy_UpdateBlaster(void) { run_type(Routine::Blaster); }
 extern "C" void Enemy_UpdateQuickBlaster(void) { run_type(Routine::QuickBlaster); }
 extern "C" void Enemy_UpdateQuickeningChaser(void) { run_type(Routine::QuickeningChaser); }
 extern "C" void Enemy_UpdatePuller(void) { run_type(Routine::Puller); }
+extern "C" void Enemy_UpdateEvenSwitchChaser(void) { run_type(Routine::EvenSwitchChaser); }
+extern "C" void Enemy_UpdateOddSwitchChaser(void) { run_type(Routine::OddSwitchChaser); }
+extern "C" void Enemy_SwitchWaysEven(void) {
+    Enemy e = current();
+    e.switch_ways(SwitchParity::Even);
+    switch_ways_regs(e);
+    leave_cell_centre(e);
+    Ret_RTL();
+}
+extern "C" void Enemy_SwitchWaysOdd(void) {
+    Enemy e = current();
+    e.switch_ways(SwitchParity::Odd);
+    switch_ways_regs(e);
+    leave_cell_centre(e);
+    Ret_RTL();
+}
 
 // The puller's routines as asm calls them; the heading of the player is in $50 (C1:8AF9 noted it).
 extern "C" void Enemy_LetGoOfPlayer(void) {

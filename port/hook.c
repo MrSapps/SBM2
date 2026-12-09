@@ -406,11 +406,64 @@ static void fuzz_profile_boss_callee(Snes *s, const Hook *h)
     s_fuzz_x = 0x1000;
 }
 
+/* The 2-8 boss and what it throws, and the death blast: the world of the boss callees (map with
+ * flames and bombs, the player, the bomb list), the head at $1000 and the record the state runs on
+ * at $1100 (the head itself for its own states). */
+static int is_drop_hook(const char *n)
+{
+    return !strncmp(n, "Dropper", 7) || !strncmp(n, "DroppedBomb", 11) || !strncmp(n, "DropMarker", 10) ||
+           !strncmp(n, "LaunchPuff", 10) || !strncmp(n, "Explosion", 9);
+}
+static void fuzz_profile_drop(Snes *s, const Hook *h)
+{
+    fuzz_profile_boss_callee(s, h);
+    uint8_t *w = s->wram;
+    static const uint16_t small[] = { 0, 1, 2, 3, 6, 0x10, 0x20, 0x40, 0x7F, 0x80, 0x81, 0x100, 0x140, 0x8000 };
+    static const uint16_t steps[] = { 0, 1, 2, 5, 6, 9, 13, 15 };
+    static const uint16_t picks[] = { 0, 0, 0x10, 4, 8, 0xC, 0x20 };
+    int body = (!strncmp(h->name, "Dropper", 7) && strncmp(h->name, "DropperF", 8));
+    uint16_t rec = body ? 0x1000 : 0x1100;
+    uint8_t *r = w + rec;
+    uint16_t px = 0x40 + rnd() % 0xC0, py = 0x30 + rnd() % 0x80;
+    w[0x8010] = px; w[0x8011] = px >> 8; w[0x8018] = py; w[0x8019] = py >> 8;
+    uint16_t rx = 0x20 + rnd() % 0xE0, ry = (rnd() % 8 == 0) ? 0xFFF0 : 0x10 + rnd() % 0xB0;
+    r[0] = h->addr; r[1] = h->addr >> 8; r[2] = 0xCC;
+    if (!body) { r[3] = 0x80; r[4] = 0x40; r[5] = 0x10; r[6] = 0x00; r[7] = 0x10; }   /* linked in front of the tail */
+    r[0x11] = rx; r[0x12] = rx >> 8; r[0x14] = ry; r[0x15] = ry >> 8;
+    r[0x13] = rnd(); r[0x10] = rnd();
+    uint16_t v;
+    v = (rnd() % 3 == 0) ? 0x8000 : 0; r[0x2A] = v; r[0x2B] = v >> 8; r[0x2C] = 0x7E;
+    for (uint16_t o = 0x34; o <= 0x3A; o += 2) { v = small[rnd() % 14]; r[o] = v; r[o + 1] = v >> 8; }
+    v = steps[rnd() % 8]; r[0x16] = v; r[0x17] = 0;
+    v = (rnd() % 4 == 0) ? 6 : small[rnd() % 14]; r[0x18] = v; r[0x19] = v >> 8;
+    if (body) {
+        v = (rnd() % 3) ? 0 : (rnd() & 0xFFFF); r[0x28] = v; r[0x29] = v >> 8; v = (rnd() % 3) ? 0 : (rnd() & 0xFFFF); r[0x2A] = v; r[0x2B] = v >> 8;
+        r[0x20] = rnd() % 12; r[0x21] = 0;
+        r[0x24] = (rnd() % 5 == 0); r[0x26] = rnd() % 3;
+        r[0x3A] = small[rnd() % 14] & 0xFF; r[0x3B] = 0;
+    } else {
+        r[0x36] = steps[rnd() % 8] << 4; r[0x37] = 0;
+        v = picks[rnd() % 7]; r[0x38] = v; r[0x39] = 0;
+        v = small[rnd() % 14]; r[0x22] = v; r[0x23] = v >> 8;
+        r[0x30] = 0xCB; r[0x31] = 0xA8; r[0x32] = 0xCC;
+    }
+    uint16_t sx = 0x40 + rnd() % 0xE0; r[0x1A] = sx; r[0x1B] = sx >> 8;
+    w[0x1000 + 0x1A] = sx; w[0x1000 + 0x1B] = sx >> 8;
+    /* an animation that has been started */
+    r[8] = 0x9F; r[9] = 0xC7; r[0xA] = 0xCA; r[0xB] = 0; r[0xC] = rnd() % 3; r[0xD] = 1 + rnd() % 3;
+    r[0x1D] = 0x14; r[0x1E] = 0x08;
+    memset(w + 0x2200, 0xFF, 0x200);
+    for (unsigned i = 0; i < 0x200; i += 4) { w[0x2200 + i] = 0xFF; w[0x2201 + i] = 0xE0; }   /* all free */
+    w[0x1C8A] = 0x00; w[0x1C8B] = 0x22; w[0x1C8C] = 0x7E;
+    s_fuzz_x = rec;
+}
+
 static void fuzz_profile(Snes *s, const Hook *h)
 {
     uint8_t *w = s->wram;
     s_fuzz_x = -1;
     if (!strncmp(h->name, "Sun", 3)) { fuzz_profile_boss(s, h); return; }
+    if (is_drop_hook(h->name)) { fuzz_profile_drop(s, h); return; }
     if (is_boss_callee(h->name)) { fuzz_profile_boss_callee(s, h); return; }
     if (!strcmp(h->name, "AnimDrawFrame") || !strncmp(h->name, "StageSelect", 11) || !strncmp(h->name, "Arrow", 5) ||
         !strncmp(h->name, "Intro", 5) || !strncmp(h->name, "Title", 5)) {
@@ -516,7 +569,8 @@ static void fuzz_profile(Snes *s, const Hook *h)
                !strncmp(h->name, "Chase", 5)) {
         /* the walker types that turn into chasers (C1:8A8F, 8B35) get the chase state, and the
          * one that looks for the player the player in its band */
-        int chaser_type = !strcmp(h->name, "Enemy85") || !strcmp(h->name, "Enemy82") || !strcmp(h->name, "Enemy93");
+        int chaser_type = !strcmp(h->name, "Enemy85") || !strcmp(h->name, "Enemy82") || !strcmp(h->name, "Enemy93") ||
+                          !strcmp(h->name, "Enemy8A") || !strcmp(h->name, "Enemy97");
         int blaster = !strcmp(h->name, "Enemy88") || !strcmp(h->name, "Enemy89") || !strcmp(h->name, "Enemy88Attack") ||
                       !strcmp(h->name, "Enemy89Attack") || !strcmp(h->name, "EnemyAttackStart") ||
                       !strcmp(h->name, "EnemyBlastWait") || !strcmp(h->name, "EnemySpawnBlast");
@@ -524,9 +578,11 @@ static void fuzz_profile(Snes *s, const Hook *h)
                      !strcmp(h->name, "ChaseLook") || !strcmp(h->name, "ChaseClaim") || !strcmp(h->name, "ChaseStart") ||
                      !strcmp(h->name, "ChaseTrackWords") || !strcmp(h->name, "ChaseRelease") ||
                      !strcmp(h->name, "ChaseGiveUp");
-        int chase = !strncmp(h->name, "Chase", 5) || chaser_type || blaster || puller;
+        int switcher = !strcmp(h->name, "Enemy8A") || !strcmp(h->name, "Enemy97") ||
+                       !strcmp(h->name, "Enemy8ASwitchMode") || !strcmp(h->name, "Enemy97SwitchMode");
+        int chase = !strncmp(h->name, "Chase", 5) || chaser_type || blaster || puller || switcher;
         int sight = !strncmp(h->name, "SightScan", 9) || !strncmp(h->name, "SeesP1", 6) || !strcmp(h->name, "Enemy85") ||
-                    puller ||
+                    puller || !strcmp(h->name, "Enemy8A") || !strcmp(h->name, "Enemy97") ||
                     !strcmp(h->name, "Enemy93");
         /* an enemy standing inside the map: its cell, the cell it heads for and the step to the
          * next one are real cells (rows $80 apart, columns 2 apart), its speed one of the table's */
@@ -557,7 +613,7 @@ static void fuzz_profile(Snes *s, const Hook *h)
             if (st & 2) d0 |= 0x40;
             if (st & 4) d0 |= 0x4000;
             if (st & 8) d0 |= 0x8000;
-            if ((chaser_type || puller) && (rnd() & 1)) d0 |= 0x0080;   /* chasing already */
+            if ((chaser_type || puller || switcher) && (rnd() & 1)) d0 |= 0x0080;   /* chasing already */
             if (chaser_type) {
                 /* moving or not, hurt (frozen or over it) or not */
                 static const uint16_t moves[] = { 0, 0x8000, 0x1000, 0x1800, 0x9000, 0x9800, 0xC000 };
@@ -612,6 +668,14 @@ static void fuzz_profile(Snes *s, const Hook *h)
             if (rnd() % 4 == 0) w[0x8001] |= 0x08;
             else w[0x8001] &= (uint8_t)~0x08;
             w[0x50] = (uint8_t)(1 << (rnd() % 4)); w[0x51] = 0;
+        }
+        if (switcher) {
+            /* the panel's state and the one it noted: equal or not, even, odd or none */
+            static const uint16_t states[] = { 0, 1, 2, 3, 0xFFFF };
+            uint16_t st = states[rnd() % 5], noted = (rnd() & 1) ? st : states[rnd() % 5];
+            w[0x5AAC] = st; w[0x5AAD] = st >> 8;
+            o[0xBE] = noted; o[0xBF] = noted >> 8;
+            for (int i = 0x90; i <= 0x98; i++) o[i] = rnd();
         }
         if (!strncmp(h->name, "Enemy93", 7)) {
             /* the hits it got over so far (it speeds up after the first three) */

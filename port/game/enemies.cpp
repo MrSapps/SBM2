@@ -1,5 +1,6 @@
 #include "enemies.hpp"
 
+#include "bombs.hpp"
 #include "bridge.hpp"
 #include "dead_scratch.h"
 #include "rom.hpp"
@@ -114,27 +115,29 @@ void Enemy::release_own_entry() const {
     }
 }
 
-bool Enemy::try_pick_direction() const {
+DirectionPick Enemy::try_pick_direction() const {
     uint16_t wait = u16(off_wait);
     if (wait) {
         if (--wait) {
             u16(off_wait) = wait;
-            return false;
+            return {Pick::Waiting, 0, wait, {}};
         }
     }
     release_own_entry();
     uint16_t h = wram::u16(wram::addr::RandomWord) & 3;
     uint16_t tile = u16(rom::heading_tile_field(h));
-    if ((tile & tile::Solid) || tile == tile::BombTicking) return false;
+    if (tile & tile::Solid) return {Pick::Wall, h, tile, {}};
+    if (tile == tile::BombTicking) return {Pick::Bomb, h, tile, {}};
     uint16_t cell = u16(rom::heading_cell_field(h));
     wram::u16(kLastCellTested) = cell;
-    if (cell_taken(cell)) return false;
+    CellScan scan = scan_cells(cell);
+    if (scan.taken) return {Pick::Taken, h, tile, scan};
     u16(off_action) = 0;
     u16(off_target) = cell;
     u16(AnimNumber) = rom::heading_anim(h);
     u16(off_step) = rom::heading_step(h);
     u16(off_heading) = rom::heading_bits(h);
-    return true;
+    return {Pick::Picked, h, tile, scan};
 }
 
 void Enemy::start_move() const {
@@ -192,12 +195,16 @@ void Enemy::stop_for_a_while(Move keep) const {
     set_move_flags(move_flags() & keep);
 }
 
-StepResult Enemy::move_step() const {
-    Reach r = reach();
-    if (r == Reach::NotThere || r == Reach::NotCentred) return StepResult::Walking;
-    if (r == Reach::Centred && try_continue()) return StepResult::Walking;
+MoveStep Enemy::move_step() const {
+    MoveStep step{reach(), std::nullopt, StepResult::Walking};
+    if (step.reach == Reach::NotThere || step.reach == Reach::NotCentred) return step;
+    if (step.reach == Reach::Centred) {
+        step.cont = try_continue();
+        if (*step.cont) return step;
+    }
     stop_for_a_while(kKeepAfterStop);
-    return StepResult::Stopped;
+    step.result = StepResult::Stopped;
+    return step;
 }
 
 StepResult Enemy::finish_step(Reach *how) const {
@@ -208,22 +215,51 @@ StepResult Enemy::finish_step(Reach *how) const {
     return StepResult::Stopped;
 }
 
-void Enemy::update_generic() const {
-    flame_check();
+Head Enemy::flame_and_tick() const {
+    Head head{flame_check(), u16(Cell)};
     common_tick();
-    if (has(Move::Hurt)) {
-        if (!has(Move::Recovered)) return;                 // still frozen
-        set_move_flags(move_flags() & kKeepOnResume);
-        start_move();
-    }
-    if (moving()) {
-        move_step();
-        return;
-    }
-    read_neighbours();
-    if (try_pick_direction()) start_move();
+    return head;
 }
 
+Resume Enemy::hurt_check() const {
+    if (!has(Move::Hurt)) return Resume::NotHurt;
+    return has(Move::Recovered) ? Resume::Resumed : Resume::Frozen;
+}
+
+void Enemy::forget_hurt() const { set_move_flags(move_flags() & kKeepOnResume); }
+
+Resume Enemy::resume_after_hurt() const {
+    Resume r = hurt_check();
+    if (r == Resume::Resumed) {
+        forget_hurt();
+        start_move();
+    }
+    return r;
+}
+
+Walk Enemy::walk() const {
+    Walk w{};
+    if (moving()) {
+        w.stepped = true;
+        w.step = move_step();
+        return w;
+    }
+    w.top_row = uint16_t(u16(Cell) - kTopRowEnd) >= kMapSize;
+    read_neighbours();
+    w.pick = try_pick_direction();
+    if (w.pick) {
+        start_move();
+        w.started = true;
+    }
+    return w;
+}
+
+GenericTick Enemy::update_generic() const {
+    GenericTick tick{flame_and_tick(), Resume::NotHurt, {}};
+    tick.resume = resume_after_hurt();
+    if (tick.resume != Resume::Frozen) tick.walk = walk();
+    return tick;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Damage and death (C1:4ED5 - 5177)
@@ -437,26 +473,6 @@ inline void leave_cell_centre(const enemy::Enemy &e) {
     wram::u16(0x44) = at.y;
 }
 }  // namespace
-
-extern "C" void Enemy_CellTaken(void) { done(enemy::Enemy::cell_taken(wram::u16(wram::addr::LastCellTested))); }
-extern "C" void Enemy_UpdateGeneric(void) { current().update_generic(); done(false, Scratch::Both); }
-extern "C" void Enemy_ReadNeighbours(void) {
-    wram::u16(0x40) = current().u16(Object::Cell);     // (it keeps the cell there)
-    current().read_neighbours();
-    done();
-}
-extern "C" void Enemy_PickRandomMove(void) { done(!current().try_pick_direction(), Scratch::Cell); }
-extern "C" void Enemy_StartMove(void) { current().start_move(); done(); }
-extern "C" void Enemy_SetVelocity(void) { current().set_velocity(); done(); }
-extern "C" void Enemy_ContinueMove(void) { done(!current().try_continue()); }
-extern "C" void Enemy_MoveStep(void) { current().move_step(); leave_cell_centre(current()); done(false, Scratch::Tolerance); }
-extern "C" void Enemy_FinishStep(void) {
-    bool stopped = current().finish_step() == enemy::StepResult::Stopped;
-    leave_cell_centre(current());
-    done(stopped, Scratch::Tolerance);
-}
-extern "C" void Enemy_KeepToLane(void) { current().keep_to_lane(); leave_cell_centre(current()); done(); }
-extern "C" void Enemy_StopAtCentre(void) { current().stop_at_cell_centre(); leave_cell_centre(current()); done(); }
 
 // ---------------------------------------------------------------------------------------------
 // Damage and death. The callers in asm may read the registers these leave (A, X, Y and the flags
@@ -776,6 +792,9 @@ extern "C" void Enemy_CommonTick(void) {
 // ---------------------------------------------------------------------------------------------
 // Step 3: the dispatch, the cell notes, the contact with the players and the update loop.
 
+// SBM2_POISON: the scratch a native type routine did not write (defined with the adapters).
+static void poison_type_scratch(const enemy::TypeRun &run);
+
 namespace enemy {
 namespace {
 constexpr uint16_t kHiddenFlag = 0x0040;          // Flags: hidden: no cell, no contact
@@ -828,6 +847,62 @@ constexpr uint16_t kDetourLegs = 0xCC;            // legs a detour may still go
 constexpr uint16_t kFirstDetourLegs = 3;
 constexpr uint32_t kRandomRow = 0x000402;         // the random words the detour sides come from
 constexpr uint32_t kRandomColumn = 0x000400;
+constexpr uint16_t kChasing = 0x0080;             // +$D0 bit 7: it chases (for good)
+constexpr uint16_t kFacing = 0xDA;                // the heading whose animation it shows
+constexpr uint16_t kHurtChaseSpeed = 1;           // $82 chases at 1 px a frame
+// The stage's sight words: the range of a look and (bit 15) whether it goes through walls; the
+// looks that set them leave them there.
+constexpr uint32_t kSightRangeWord = 0x7E5D96;
+constexpr uint32_t kSightFlagsWord = 0x7E5D98;
+constexpr uint16_t kXRayRange = 8;
+constexpr uint16_t kSightThroughWalls = 0x8000;
+// The blasters.
+constexpr uint16_t kStepDoneAndChasing = 0x00C0;  // +$D0: a blaster chases from its first move on
+constexpr uint16_t kAttackCount = 0xBE;           // frames counted towards the next attack
+constexpr uint16_t kBlastCountdown = 0xBC;        // frames the blast still holds it (nothing sets it)
+constexpr uint16_t kGfxCell = 0xAA;               // the graphics index of its cell
+constexpr uint16_t kTypeStateFirst = 0xC0;        // +$C0-$DF: the type's state, cleared by reset_ai
+constexpr uint16_t kTypeStateEnd = 0xE0;
+constexpr uint16_t kWalkAnim = 0x0C;
+constexpr uint16_t kCrouchAnim = 0x12;
+constexpr uint16_t kRestAnim = 0x16;
+constexpr uint16_t kAnimOver = 0x0FFF;            // +$0C: the animation has run out
+constexpr uint16_t kNoBlastTile = 0x0040;         // standing on such a tile, a blaster does not attack
+constexpr uint16_t kQuickPeriod = 0x0140;         // $88: 320 frames between attacks
+constexpr uint16_t kPeriod = 0x01C0;              // $89: 448 frames
+constexpr uint16_t kBlastFuse = 1;                // the blast goes off at once
+constexpr uint16_t kBlastOwner = 1;
+constexpr uint16_t kShortRange = 3, kFullRange = 9;   // flame reach before world 4 / from world 4 on
+constexpr uint16_t kFullRangeWorld = 0x40;
+constexpr uint16_t kBlastAttr = 4;                // the bomb's sprite attribute word
+// $93.
+constexpr uint16_t kHitsTaken = 0xBE;             // the hits it got over (it speeds up after three)
+constexpr uint16_t kSpeedUps = 3;
+constexpr uint16_t kFirstSpeedUp = 1, kNextSpeedUp = 2;   // what it notes in its action word
+constexpr uint16_t kHalfPixel = 0x8000;
+// $8C.
+constexpr uint32_t kPullClaim = 0x7E5D9A;         // bit 15: a puller holds the player ...
+constexpr uint32_t kPullOwner = 0x7E5D9C;         // ... this one (its record)
+constexpr uint16_t kHeld = 0x8000;
+constexpr uint16_t kPullCount = 0xEC;             // counts up to kPullRest before it looks
+constexpr uint16_t kPullRest = 0x40;
+constexpr uint16_t kPullFrames = 0xBE;            // how long it has held the player ...
+constexpr uint16_t kPullLimit = 0x140;            // ... and at most
+constexpr uint16_t kPullRange = 4;
+constexpr uint16_t kPullAnim = 0x12;
+constexpr Move kHoldBits = Move(0x000F);          // what letting go clears of the move flags
+// The player's slide along x (+$20 / +$22) and y (+$30 / +$32): a pull holds the step word of
+// its axis at kSlideHold; the pad direction it is pushed in goes to player::off::Wanted.
+constexpr uint16_t kSlideX = 0x20, kSlideXStep = 0x22, kSlideY = 0x30, kSlideYStep = 0x32;
+constexpr uint16_t kSlideHold = 0x8FFF;
+constexpr uint16_t kPadRight = 0x0100, kPadLeft = 0x0200, kPadDown = 0x0400, kPadUp = 0x0800;
+// The pad direction that pulls a player seen `towards` (heading bits) back to the puller.
+constexpr uint16_t pull_pad(uint16_t towards) {
+    return towards & uint16_t(Heading::Right) ? kPadLeft
+         : towards & uint16_t(Heading::Left)  ? kPadRight
+         : towards & uint16_t(Heading::Down)  ? kPadUp
+                                              : kPadDown;
+}
 }  // namespace
 
 Enemy::Noting Enemy::note_cells() const {
@@ -923,12 +998,22 @@ uint32_t Enemy::ai_routine(uint16_t *table_offset) const {
     return wram::rom24(rom::kEnemyRoutineTable + offset);
 }
 
-void Enemy::dispatch() const {
-    if (!awake_screen()) return;
+std::optional<TypeRun> Enemy::dispatch() const {
+    if (!awake_screen()) return std::nullopt;
     wram::u16(kDispatchGuard) = wram::u16(kDispatchGuard) & 0x7FFF;
     uint16_t offset;
     uint32_t routine = ai_routine(&offset);
+    switch (Routine(routine)) {
+    case Routine::Generic: return TypeRun{Routine::Generic, update_generic()};
+    case Routine::XRayChaser: return TypeRun{Routine::XRayChaser, update_xray_chaser()};
+    case Routine::HurtChaser: return TypeRun{Routine::HurtChaser, update_hurt_chaser()};
+    case Routine::QuickBlaster: return TypeRun{Routine::QuickBlaster, update_blaster(BlastKind::Plain)};
+    case Routine::Blaster: return TypeRun{Routine::Blaster, update_blaster(BlastKind::Piercing)};
+    case Routine::QuickeningChaser: return TypeRun{Routine::QuickeningChaser, update_quickening_chaser()};
+    case Routine::Puller: return TypeRun{Routine::Puller, update_puller()};
+    }
     bridge::run_enemy_ai(ptr(), routine, offset, uint8_t(routine >> 16));
+    return std::nullopt;
 }
 
 LineOfSight Enemy::look_along(Axis axis, Note note, uint16_t range, bool through_walls) const {
@@ -1193,6 +1278,374 @@ ChaseTick Enemy::chase_update() const {
     return tick;
 }
 
+bool Enemy::chasing() const { return u16(kChase) & kChasing; }
+
+Sighting Enemy::look_through_walls() const {
+    wram::u16(kSightRangeWord) = kXRayRange;
+    wram::u16(kSightFlagsWord) = kSightThroughWalls;
+    return look_for_player(kXRayRange, true);
+}
+
+bool Enemy::face_heading(const HeadingAnims &anims, Action action) const {
+    uint16_t heading = u16(off_heading);
+    if (heading == u16(kFacing)) return false;
+    u16(kFacing) = heading;
+    u16(AnimFlags) = u16(AnimFlags) & ~uint16_t(AnimFlag::Restart);
+    if (action == Action::Restart) u16(off_action) = 0;
+    u16(AnimNumber) = heads(Heading::Right) ? anims.right
+                    : heads(Heading::Left)  ? anims.left
+                    : heads(Heading::Down)  ? anims.down
+                                            : anims.up;
+    return true;
+}
+
+ChaserTick Enemy::update_xray_chaser() const {
+    ChaserTick tick{};
+    tick.head = flame_and_tick();
+    tick.resume = resume_after_hurt();
+    if (tick.resume == Resume::Frozen) return tick;
+    if (chasing()) {
+        tick.chasing = true;
+        tick.chase = chase_update();
+        return tick;
+    }
+    tick.sighting = look_through_walls();
+    if (tick.sighting->in_sight()) {
+        u16(kChase) = u16(kChase) | kChasing;
+        tick.spotted = true;
+    }
+    tick.walk = walk();
+    return tick;
+}
+
+ChaserTick Enemy::update_hurt_chaser() const {
+    ChaserTick tick{};
+    tick.head = flame_and_tick();
+    tick.resume = hurt_check();
+    if (tick.resume == Resume::Frozen) return tick;
+    if (tick.resume == Resume::Resumed) {                  // got over the hit: a chaser from now on
+        forget_hurt();
+        u16(kChase) = u16(kChase) | kChasing;
+        u16(off_speed) = kHurtChaseSpeed;
+        u16(off_speed_frac) = 0;
+        start_move();
+    }
+    if (chasing()) {
+        tick.chasing = true;
+        face_heading(kHurtChaseAnims);
+        tick.chase = chase_update();
+        return tick;
+    }
+    tick.walk = walk();
+    return tick;
+}
+
+bool Enemy::speed_up_after_hit() const {
+    uint16_t hits = u16(kHitsTaken);
+    if (hits >= kSpeedUps) return false;
+    u16(off_action) = hits == 0 ? kFirstSpeedUp : kNextSpeedUp;
+    u16(off_speed) = 1;
+    u16(off_speed_frac) = hits == 0 ? 0 : kHalfPixel;
+    u16(kHitsTaken) = uint16_t(hits + 1);
+    u16(AnimFlags) = u16(AnimFlags) & ~uint16_t(AnimFlag::Restart);
+    return true;
+}
+
+ChaserTick Enemy::update_quickening_chaser() const {
+    ChaserTick tick{};
+    tick.head = flame_and_tick();
+    tick.resume = hurt_check();
+    if (tick.resume == Resume::Frozen) return tick;
+    if (tick.resume == Resume::Resumed) {
+        forget_hurt();
+        speed_up_after_hit();
+        start_move();
+    }
+    if (chasing()) {
+        tick.chasing = true;
+        face_heading(kChaseAnims, Action::Keep);
+        tick.chase = chase_update();
+        return tick;
+    }
+    tick.sighting = look_through_walls();
+    if (tick.sighting->in_sight()) {
+        u16(kChase) = u16(kChase) | kChasing;
+        tick.spotted = true;
+    }
+    tick.walk = walk();
+    return tick;
+}
+
+namespace {
+void free_player() {
+    wram::u16(kPullClaim) = 0;
+    Object player(kPlayer1);
+    player.u16(kSlideX) = 0;
+    player.u16(kSlideXStep) = 0;
+    player.u16(player::off::Wanted) = 0;
+    player.u16(kSlideY) = 0;
+    player.u16(kSlideYStep) = 0;
+}
+}  // namespace
+
+void Enemy::let_go_of_player() const {
+    free_player();
+    u16(kPullCount) = 0;
+    set_move_flags(move_flags() & ~kHoldBits);
+}
+
+void Enemy::stop_pulling() const {
+    free_player();
+    u16(Timer) = 0;
+    u16(AnimFlags) = 0;
+    u16(off_move) = 0;
+    u16(kChase) = 0;
+    u16(kPullCount) = 0;
+    u16(off_action) = 0;
+    u16(AnimNumber) = kWalkAnim;
+}
+
+bool Enemy::pull_player(uint16_t towards) {
+    Object player(kPlayer1);
+    bool vertical = towards >= uint16_t(Heading::Down);
+    player.u16(player::off::Wanted) = pull_pad(towards);
+    player.u16(kSlideX) = 0;
+    player.u16(kSlideXStep) = vertical ? 0 : kSlideHold;
+    player.u16(kSlideY) = 0;
+    player.u16(kSlideYStep) = vertical ? kSlideHold : 0;
+    return vertical;
+}
+
+void Enemy::start_pulling(uint16_t towards) const {
+    stop_y();
+    stop_x();
+    stage::CellCentre at = stage::Map::centre(u16(Cell));
+    u16(X) = at.x;
+    u16(Y) = at.y;
+    wram::u16(kPullClaim) = kHeld;
+    wram::u16(kPullOwner) = ptr();
+    set_move_flags(move_flags() | Move::Pulling);
+    u16(kPullFrames) = 0;
+    pull_player(towards);
+    u16(Timer) = 0;
+    u16(AnimFlags) = u16(AnimFlags) & ~uint16_t(AnimFlag::Restart);
+    u16(off_action) = 0;
+    u16(AnimNumber) = kPullAnim;
+}
+
+bool Enemy::claim_player(uint16_t towards) const {
+    if ((wram::u16(kPullClaim) & kHeld) && wram::u16(kPullOwner) != ptr()) {
+        stop_pulling();
+        return false;
+    }
+    start_pulling(towards);
+    return true;
+}
+
+PullTick Enemy::look_to_pull() const {
+    PullTick tick{Pull::PlayerDying, 0, 0, 0, 0, 0, std::nullopt};
+    tick.player_state = Object(kPlayer1).u16(player::off::State);
+    if (tick.player_state & player::state::Dying) return tick;
+    tick.tolerance = rom::enemy_centre_tolerance(u16(off_speed));
+    tick.how = Pull::OffCentre;
+    if (!near_cell_centre(tick.tolerance)) return tick;
+    wram::u16(kSightRangeWord) = kPullRange;
+    wram::u16(kSightFlagsWord) = 0;
+    tick.sighting = look_for_player(kPullRange, false);
+    tick.how = Pull::Unseen;
+    if (!tick.sighting->line.in_sight()) return tick;
+    tick.towards = uint16_t(*tick.sighting->line.heading);
+    tick.how = claim_player(tick.towards) ? Pull::Started : Pull::Taken;
+    return tick;
+}
+
+PullTick Enemy::keep_pulling() const {
+    PullTick tick{Pull::Escaped, 0, 0, 0, 0, 0, std::nullopt};
+    wram::u16(kSightRangeWord) = kPullRange;
+    wram::u16(kSightFlagsWord) = 0;
+    tick.sighting = look_for_player(kPullRange, false);
+    if (tick.sighting->line.in_sight()) {
+        tick.count = uint16_t(u16(kPullFrames) + 1);
+        u16(kPullFrames) = tick.count;
+        if (tick.count < kPullLimit) {
+            tick.how = Pull::Holding;
+            return tick;
+        }
+        tick.how = Pull::Tired;
+    }
+    stop_pulling();
+    return tick;
+}
+
+PullTick Enemy::pull_tick() const {
+    uint16_t count = uint16_t(u16(kPullCount) + 1);
+    u16(kPullCount) = count;
+    if (count < kPullRest) return PullTick{Pull::Resting, count, 0, 0, 0, 0, std::nullopt};
+    uint16_t moves = u16(off_move);
+    if (has(Move::Hurt)) {
+        PullTick tick{Pull::Hurt, count, moves, 0, 0, 0, std::nullopt};
+        if (has(Move::Pulling) && !has(Move::LetGo)) {
+            let_go_of_player();
+            set_move_flags(move_flags() | Move::LetGo);
+            tick.how = Pull::LetGo;
+        }
+        return tick;
+    }
+    PullTick tick = has(Move::Pulling) ? keep_pulling() : look_to_pull();
+    tick.moves = moves;
+    return tick;
+}
+
+PullerTick Enemy::update_puller() const {
+    PullerTick tick{};
+    tick.head = flame_and_tick();
+    tick.pull = pull_tick();
+    if (tick.pull.busy()) return tick;
+    tick.resume = resume_after_hurt();
+    if (tick.resume == Resume::Frozen) return tick;
+    if (chasing()) {
+        tick.chasing = true;
+        tick.heading = u16(off_heading);
+        tick.facing_before = u16(kFacing);
+        face_heading(kChaseAnims);
+        tick.chase = chase_update();
+        return tick;
+    }
+    u16(kChase) = u16(kChase) | kStepDoneAndChasing;
+    tick.walk = walk();
+    return tick;
+}
+
+void Enemy::reset_ai() const {
+    for (uint16_t field = kTypeStateFirst; field < kTypeStateEnd; field += 2) u16(field) = 0;
+    u16(kAttackCount) = 0;
+    u16(AnimNumber) = kWalkAnim;
+    u16(off_target) = u16(Cell);
+}
+
+bool Enemy::start_attack() const {
+    if (has(Move::Crouching)) return false;
+    set_move_flags(move_flags() | Move::Crouching);
+    u16(AnimFlags) = u16(AnimFlags) & ~uint16_t(AnimFlag::Restart);
+    u16(Timer) = 0;
+    u16(off_action) = 0;
+    u16(AnimNumber) = kCrouchAnim;
+    u16(off_wait) = kFrozenWait;
+    stop_at_cell_centre();
+    return true;
+}
+
+uint16_t Enemy::note_gfx_cell() const {
+    uint16_t gfx = stage::Map::gfx_index_at(u16(X), u16(Y));
+    wram::u16(kLastCellTested) = gfx;
+    u16(kGfxCell) = gfx;
+    return gfx;
+}
+
+BlastSpawn Enemy::spawn_blast(BlastKind kind, uint16_t cell) const {
+    BlastSpawn spawn{BlastSpawn::How::AlreadyBlasted, 0, 0, std::nullopt, false, false};
+    if (has(Move::Blasted)) return spawn;
+    spawn.timer = u16(Timer);
+    if (spawn.timer != kAnimOver) {
+        spawn.how = BlastSpawn::How::Crouching;
+        return spawn;
+    }
+    set_move_flags(move_flags() | Move::Blasted);
+    uint16_t gfx = note_gfx_cell();
+    auto bomb = bombs::Bomb::allocate();
+    if (!bomb) {
+        spawn.how = BlastSpawn::How::NoSlot;
+        return spawn;
+    }
+    // A bomb that goes off at once on its cell, owned by player 1, its tile left alone.
+    bool full = wram::u16(wram::addr::CurrentStage) >= kFullRangeWorld;
+    uint32_t base = bomb->base();
+    bomb->state() = uint16_t(bombs::state::Live | bombs::state::NoTile |
+                             (kind == BlastKind::Piercing ? bombs::state::Pierce : 0));
+    bomb->gfx() = gfx;
+    wram::u16(base + bombs::off::Fuse) = kBlastFuse;            // (the byte after it cleared too)
+    wram::u16(base + bombs::off::Owner) = uint16_t(kBlastOwner | (full ? kFullRange : kShortRange) << 8);
+    bomb->cell() = cell;
+    wram::u16(base + bombs::off::Attr) = kBlastAttr;
+    // The flame sides; the first takes the carry of the range test (no overflow can be left).
+    bombs::AsmFlags flags{full, false};
+    for (bombs::Side side : {bombs::Side::Up, bombs::Side::Down, bombs::Side::Left, bombs::Side::Right})
+        if (auto last = bomb->extend(side, &flags)) spawn.last_cell = last;
+    spawn.how = BlastSpawn::How::Spawned;
+    spawn.slot = bomb->ptr();
+    spawn.flame_c = flags.c;
+    spawn.flame_v = flags.v;
+    return spawn;
+}
+
+BlastWait Enemy::wait_after_blast() const {
+    if (!has(Move::Blasted)) return BlastWait::NotBlasted;
+    uint16_t left = u16(kBlastCountdown);
+    if (left && --left) {
+        u16(kBlastCountdown) = left;
+        return BlastWait::Counting;
+    }
+    if (has(Move::Resting)) {
+        if (u16(Timer) != kAnimOver) return BlastWait::Resting;
+        reset_ai();
+        return BlastWait::Over;
+    }
+    set_move_flags(move_flags() | Move::Resting);
+    u16(Timer) = 0;
+    u16(AnimFlags) = u16(AnimFlags) & ~uint16_t(AnimFlag::Restart);
+    u16(off_action) = 0;
+    u16(AnimNumber) = kRestAnim;
+    return BlastWait::StartedRest;
+}
+
+AttackTick Enemy::attack(BlastKind kind) const {
+    AttackTick tick{false, false, {}, BlastWait::NotBlasted};
+    bridge::object_drift(ptr());
+    update_tile();
+    bridge::object_flash_tick(ptr());
+    u16(kAttackCount) = 0;          // ($88 clears it only when it attacks: reset_ai clears it too)
+    if (wram::tile(u16(Cell)) & kNoBlastTile) {
+        reset_ai();                 // (the original then keeps the high byte of +$C0: it is clear)
+        tick.reset = true;
+        return tick;
+    }
+    tick.started = start_attack();
+    tick.spawn = spawn_blast(kind, u16(Cell));
+    tick.wait = wait_after_blast();
+    return tick;
+}
+
+BlasterTick Enemy::update_blaster(BlastKind kind) const {
+    BlasterTick tick{};
+    if (!has(Move::Hurt)) {
+        if (!has(Move::Attacking)) {
+            tick.counted = true;
+            tick.count = uint16_t(u16(kAttackCount) + 1);
+            u16(kAttackCount) = tick.count;
+            if (tick.count >= (kind == BlastKind::Piercing ? kPeriod : kQuickPeriod))
+                set_move_flags(move_flags() | Move::Attacking);
+        }
+        if (has(Move::Attacking)) {
+            tick.attacked = true;
+            tick.attack = attack(kind);
+            return tick;
+        }
+    }
+    ChaserTick &rest = tick.rest;
+    rest.head = flame_and_tick();
+    rest.resume = resume_after_hurt();
+    if (rest.resume == Resume::Frozen) return tick;
+    if (chasing()) {
+        rest.chasing = true;
+        face_heading(kChaseAnims);
+        rest.chase = chase_update();
+        return tick;
+    }
+    u16(kChase) = u16(kChase) | kStepDoneAndChasing;
+    rest.walk = walk();
+    return tick;
+}
+
 bool update_objects() {
     bridge::update_exit_blocked();
     bool sleeping = false;
@@ -1214,7 +1667,7 @@ bool update_objects() {
                 sleeping = true;
                 continue;
             }
-            e.dispatch();
+            if (auto run = e.dispatch()) poison_type_scratch(*run);
             e.note_cells();
         }
         bridge::animate_object(p);
@@ -1365,24 +1818,6 @@ extern "C" void Enemy_PlayerContact(void) {
     leave(Scratch::Cell);
 }
 
-extern "C" void Enemy_Dispatch(void) {
-    Cpu *c = g_cpu;
-    Enemy e = current();
-    uint16_t brightness = wram::u8(0x30) & 0x0F, stage = wram::u16(wram::addr::CurrentStage) & 0xF0;
-    bool awake = Enemy::awake_screen();
-    e.dispatch();
-    if (!awake) {
-        uint16_t limit = stage == 0x50 ? 7 : 0x0F;
-        c->x = brightness;
-        c->a = stage;
-        SetNZ16(uint16_t(brightness - limit));
-        SetFlag(FC, brightness >= limit);
-        SetM8(0);
-    }
-    dead_scratch_poison(DEAD_DISPATCH);
-    Ret_RTL();
-}
-
 extern "C" void Enemy_ObjectsUpdate(void) {
     Cpu *c = g_cpu;
     bool sleeping = enemy::update_objects();
@@ -1509,12 +1944,9 @@ void scan_adapter(Axis axis, Note note) {
     leave();
 }
 
-void sees_adapter() {
+// What C1:8AF9 leaves: the band compare when neither band matched, else the scan's.
+void sees_regs(const Enemy &e, const enemy::Sighting &seen, bool through) {
     Cpu *c = g_cpu;
-    Enemy e = current();
-    uint16_t a8 = e.u16(Object::Cell);
-    bool through = wram::u16(kSightFlags) & 0x8000;
-    auto seen = e.look_for_player(wram::u16(kSightRange), through);
     if (!seen.aligned_row && !seen.aligned_column) {       // neither band matches
         wram::u16(0x40) = seen.band;
         c->a = seen.own_band;
@@ -1522,11 +1954,17 @@ void sees_adapter() {
         SetFlag(FN, uint16_t(seen.own_band - seen.band) & 0x8000);
         SetFlag(FZ, 0);
         SetFlag(FC, 0);
-    } else {
-        auto line = seen.line;
-        if (!through && line.end == enemy::LineEnd::OutOfRange) line.tile = wram::tile(line.cell);
-        leave_scan(line, a8, false, through);
+        return;
     }
+    auto line = seen.line;
+    if (!through && line.end == enemy::LineEnd::OutOfRange) line.tile = wram::tile(line.cell);
+    leave_scan(line, e.u16(Object::Cell), false, through);
+}
+
+void sees_adapter() {
+    Enemy e = current();
+    bool through = wram::u16(kSightFlags) & 0x8000;
+    sees_regs(e, e.look_for_player(wram::u16(kSightRange), through), through);
     leave();
 }
 }  // namespace
@@ -1537,9 +1975,9 @@ extern "C" void Enemy_SightRowTarget(void) { scan_adapter(Axis::Row, Note::Targe
 extern "C" void Enemy_SightColumnTarget(void) { scan_adapter(Axis::Column, Note::Target); }
 extern "C" void Enemy_SeesPlayer(void) { sees_adapter(); }
 extern "C" void Enemy_SeesPlayerXRay(void) {
-    wram::u16(kSightRange) = 8;
-    wram::u16(kSightFlags) = 0x8000;
-    sees_adapter();
+    Enemy e = current();
+    sees_regs(e, e.look_through_walls(), true);
+    leave();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1653,24 +2091,6 @@ inline void velocity_regs(const Enemy &e) {
     SetFlag(FC, vertical);
 }
 
-// C1:9BFB (near the cell centre): the distance on the axis that decided it, |position - centre|.
-void near_regs(const Enemy &e, uint16_t tolerance) {
-    Cpu *c = g_cpu;
-    stage::CellCentre at = stage::Map::centre(e.u16(Object::Cell));
-    centre_regs(e);
-    for (int axis = 0; axis < 2; axis++) {
-        uint16_t position = e.u16(axis ? Object::Y : Object::X), centre = axis ? at.y : at.x;
-        uint16_t d = uint16_t(position - centre);
-        SetFlag(FV, ((position ^ centre) & (position ^ d) & 0x8000) != 0);
-        if (d & 0x8000) d = uint16_t(-d);
-        c->a = d;
-        c->y = axis ? Object::Y : Object::X;
-        compare(d, tolerance);
-        if (d >= tolerance) { SetFlag(FC, 0); return; }
-    }
-    SetFlag(FC, 1);
-}
-
 // A step that is not over: the target cell is not reached (`clear_carry`: the carry is cleared
 // after the comparison), or it is but the enemy is not near its centre yet.
 void walking_regs(const Enemy &e, Reach reach, bool clear_carry) {
@@ -1686,7 +2106,7 @@ void walking_regs(const Enemy &e, Reach reach, bool clear_carry) {
     }
     uint16_t speed = e.u16(kSpeedField);
     g_cpu->x = uint16_t(speed << 1);
-    near_regs(e, rom::enemy_centre_tolerance(speed));
+    leave_near_centre_registers(e, rom::enemy_centre_tolerance(speed));
 }
 
 // C1:63BB: what it leaves after trying the cell on.
@@ -1802,6 +2222,22 @@ inline void leave_chase() {
     dead_scratch_poison(DEAD_CHASE);
     Ret_RTL();
 }
+
+// What C1:8843 leaves.
+void chase_tick_regs(const Enemy &e, const ChaseTick &tick) {
+    switch (tick.last) {
+    case ChaseTick::Last::Velocity:
+        walking_regs(e, tick.finished, true);
+        velocity_regs(e);
+        break;
+    case ChaseTick::Last::Detour:
+        detour_regs(e, tick.detour);
+        break;
+    case ChaseTick::Last::Leg:
+        leg_regs(e, tick.leg);
+        break;
+    }
+}
 }  // namespace
 
 extern "C" void Enemy_ChaseDetour(void) {
@@ -1820,18 +2256,902 @@ extern "C" void Enemy_ChaseLeg(void) {
 
 extern "C" void Enemy_ChaseUpdate(void) {
     Enemy e = current();
-    ChaseTick tick = e.chase_update();
-    switch (tick.last) {
-    case ChaseTick::Last::Velocity:
-        walking_regs(e, tick.finished, true);
-        velocity_regs(e);
-        break;
-    case ChaseTick::Last::Detour:
-        detour_regs(e, tick.detour);
-        break;
-    case ChaseTick::Last::Leg:
-        leg_regs(e, tick.leg);
-        break;
-    }
+    chase_tick_regs(e, e.chase_update());
     leave_chase();
 }
+
+// ---------------------------------------------------------------------------------------------
+// The walker core (step 1). Every adapter leaves what the original's last instruction left; the
+// composite routines (the step, the generic walker) replay the registers of each routine they
+// went through, in order, so what one leaves alone stays as the one before it left it.
+namespace {
+using enemy::DirectionPick;
+using enemy::GenericTick;
+using enemy::Head;
+using enemy::MoveStep;
+using enemy::Pick;
+using enemy::Resume;
+using enemy::Walk;
+
+constexpr uint16_t kMoveField = 0xC0;
+constexpr uint16_t kWaitField = 0x4E;
+constexpr uint16_t kRightTileField = 0xD8;       // the last neighbour C1:6571 reads: to the right
+constexpr uint16_t kTopRowEnd = 0x80;
+constexpr uint16_t kMapSize = 0x2000;
+constexpr uint16_t kRowUp = 0xFF80;              // the cell offset of one row up
+constexpr uint16_t kColumnRight = 0x0002;
+
+bool add_carries(uint16_t a, uint16_t b) { return uint32_t(a) + b > 0xFFFF; }
+
+// C1:77AD: the coordinate across the move it set (the centre of the cell); C = it moves
+// vertically, V from the centre's last add.
+void lane_regs(const Enemy &e) {
+    centre_regs(e);
+    stage::CellCentre at = stage::Map::centre(e.u16(Object::Cell));
+    bool vertical = e.u16(kHeadingField) >= kVerticalHeadings;
+    g_cpu->y = vertical ? Object::X : Object::Y;
+    load_a(vertical ? at.x : at.y);
+    SetFlag(FC, vertical);
+}
+
+// The end of a stopped step: the move flags as it left them (`and`), X what the step left.
+void step_stop_regs(const Enemy &e, uint16_t x) {
+    stopped_regs(e, x);
+    g_cpu->y = kMoveField;
+    load_a(e.u16(kMoveField));
+}
+
+// C1:6366.
+void move_step_regs(const Enemy &e, const MoveStep &step) {
+    switch (step.reach) {
+    case Reach::Blocked:
+        step_stop_regs(e, e.u16(kTargetField));
+        return;
+    case Reach::NotThere:
+    case Reach::NotCentred:
+        walking_regs(e, step.reach, false);
+        return;
+    case Reach::Centred:
+        continuation_regs(e, *step.cont);
+        if (!*step.cont) step_stop_regs(e, g_cpu->x);
+        return;
+    }
+}
+
+// C1:6315: it reports a finished move with the carry set.
+void finish_step_regs(const Enemy &e, Reach reach) {
+    if (reach == Reach::NotThere || reach == Reach::NotCentred) {
+        walking_regs(e, reach, true);
+        return;
+    }
+    uint16_t x = reach == Reach::Blocked ? e.u16(kTargetField) : uint16_t(e.u16(kSpeedField) << 1);
+    step_stop_regs(e, x);
+    SetFlag(FC, 1);
+}
+
+// C1:6554: A = the list word it stopped on, X = where.
+void cell_taken_regs(const enemy::CellScan &scan) {
+    g_cpu->a = scan.entry;
+    g_cpu->x = scan.index;
+    if (scan.taken) {
+        SetNZ16(0);
+    } else {                                      // (the end marker: bit 15)
+        SetFlag(FN, 1);
+        SetFlag(FZ, 0);
+    }
+    SetFlag(FC, scan.taken);
+}
+
+// C1:6571: the last add was the cell to the right (in the top row: the cell above, then the
+// compare that turned it down).
+void neighbours_regs(const Enemy &e) {
+    uint16_t cell = e.u16(Object::Cell);
+    if (uint16_t(cell - kTopRowEnd) >= kMapSize) {
+        uint16_t up = uint16_t(cell + kRowUp);
+        g_cpu->a = up;
+        g_cpu->y = Object::Cell;
+        compare(up, kMapSize);
+        SetFlag(FV, add_overflows(kRowUp, cell));
+        return;
+    }
+    uint16_t right = uint16_t(cell + kColumnRight);
+    g_cpu->x = right;
+    g_cpu->a = e.u16(kRightTileField);
+    load_y(kRightTileField);
+    SetFlag(FC, add_carries(kColumnRight, cell));
+    SetFlag(FV, add_overflows(kColumnRight, cell));
+}
+
+// C1:6466 (V and, while it waits, X stay).
+void pick_regs(const DirectionPick &pick) {
+    Cpu *c = g_cpu;
+    uint16_t slot = uint16_t(pick.index * 4);     // the direction's entry in the tables C5:D910-D930
+    switch (pick.how) {
+    case Pick::Waiting:
+        c->y = kWaitField;
+        load_a(pick.value);
+        break;
+    case Pick::Wall:
+        c->x = slot;
+        c->y = rom::heading_tile_field(pick.index);
+        c->a = pick.value;
+        SetFlag(FN, pick.value & 0x8000);         // (`bit #$0080` sets Z only)
+        SetFlag(FZ, 0);
+        break;
+    case Pick::Bomb:
+        c->x = slot;
+        c->y = rom::heading_tile_field(pick.index);
+        c->a = pick.value;
+        SetNZ16(0);
+        break;
+    case Pick::Taken:
+        c->y = rom::heading_cell_field(pick.index);
+        cell_taken_regs(pick.scan);
+        break;
+    case Pick::Picked:
+        c->x = uint16_t(slot + 2);
+        c->a = rom::heading_bits(pick.index);
+        load_y(kHeadingField);
+        break;
+    }
+    SetFlag(FC, !pick);
+}
+
+// The flame check and the tick: the tick's tile update leaves the registers. The flame check of a
+// carrier may drop what it carries (its scratch is dead).
+struct HeadWatch {
+    DropWatch drop;
+    bool dropping;
+    explicit HeadWatch(const Enemy &e)
+        : drop(e), dropping((is_kind(e, EnemyType::CarrierA) || is_kind(e, EnemyType::CarrierB)) &&
+                            e.u16(kAction) != 0 && e.drops_carried()) {}
+    void finish(const Enemy &e, const Head &head) const {
+        bool hurt = head.flame == enemy::FlameResult::Wounded || head.flame == enemy::FlameResult::Dying;
+        drop.finish(dropping && hurt);
+        leave_tile_update_registers(head.cell_before, e.u16(Object::Cell));
+    }
+};
+
+// The hurt check: `lda` of the move flags and the bit test that let it go on (or kept it
+// frozen); a resumed move leaves C1:63F6's.
+void resume_regs(const Enemy &e, Resume resume) {
+    switch (resume) {
+    case Resume::NotHurt:
+    case Resume::Frozen: {
+        uint16_t flags = e.u16(kMoveField);
+        g_cpu->a = flags;
+        g_cpu->y = kMoveField;
+        SetFlag(FN, flags & 0x8000);
+        SetFlag(FZ, 1);                           // the bit it tested last is clear
+        break; }
+    case Resume::Resumed:
+        velocity_regs(e);
+        break;
+    }
+}
+
+// The walk: the step, or the look around and the pick (and the start of the move).
+void walk_regs(const Enemy &e, const Walk &w) {
+    if (w.stepped) {
+        move_step_regs(e, w.step);
+        return;
+    }
+    neighbours_regs(e);
+    pick_regs(w.pick);
+    if (w.started) velocity_regs(e);
+}
+
+// What the cell-centre routines leave in $40-$45 (the step) or C1:6571 in $40 (the look around).
+void walk_scratch_words(const Enemy &e, const Walk &w) {
+    if (w.stepped) leave_cell_centre(e);
+    else wram::u16(0x40) = e.u16(Object::Cell);
+}
+
+Scratch operator|(Scratch a, Scratch b) { return Scratch(unsigned(a) | unsigned(b)); }
+// What a step wrote of the enemy scratch: the tolerance once it got to the target cell.
+Scratch step_scratch(Reach reach) {
+    return reach == Reach::NotCentred || reach == Reach::Centred ? Scratch::Tolerance : Scratch::None;
+}
+// ... and a walk: the step's, or the random direction ($5E) once the pause was over.
+Scratch walk_scratch(const Walk &w) {
+    if (w.stepped) return step_scratch(w.step.reach);
+    return w.pick.how == Pick::Waiting ? Scratch::None : Scratch::Cell;
+}
+}  // namespace
+
+extern "C" void Enemy_CellTaken(void) {
+    cell_taken_regs(Enemy::scan_cells(wram::u16(wram::addr::LastCellTested)));
+    Ret_RTL();
+}
+
+extern "C" void Enemy_ReadNeighbours(void) {
+    Enemy e = current();
+    wram::u16(0x40) = e.u16(Object::Cell);            // (it keeps the cell there)
+    e.read_neighbours();
+    neighbours_regs(e);
+    Ret_RTL();
+}
+
+extern "C" void Enemy_PickRandomMove(void) {
+    DirectionPick pick = current().try_pick_direction();
+    pick_regs(pick);
+    leave(pick.how == Pick::Waiting ? Scratch::None : Scratch::Cell);
+}
+
+extern "C" void Enemy_StartMove(void) { Enemy e = current(); e.start_move(); velocity_regs(e); leave(); }
+extern "C" void Enemy_SetVelocity(void) { Enemy e = current(); e.set_velocity(); velocity_regs(e); leave(); }
+
+extern "C" void Enemy_ContinueMove(void) {
+    Enemy e = current();
+    continuation_regs(e, e.try_continue());
+    leave();
+}
+
+extern "C" void Enemy_MoveStep(void) {
+    Enemy e = current();
+    MoveStep step = e.move_step();
+    move_step_regs(e, step);
+    leave_cell_centre(e);
+    leave(step_scratch(step.reach));
+}
+
+extern "C" void Enemy_FinishStep(void) {
+    Enemy e = current();
+    Reach reach;
+    e.finish_step(&reach);
+    finish_step_regs(e, reach);
+    leave_cell_centre(e);
+    leave(step_scratch(reach));
+}
+
+extern "C" void Enemy_KeepToLane(void) {
+    Enemy e = current();
+    e.keep_to_lane();
+    lane_regs(e);
+    leave_cell_centre(e);
+    leave();
+}
+
+extern "C" void Enemy_StopAtCentre(void) {
+    Enemy e = current();
+    e.stop_at_cell_centre();
+    stop_regs(e);
+    leave_cell_centre(e);
+    leave();
+}
+
+// ---------------------------------------------------------------------------------------------
+// The native type routines (C1:62D7, 8A8F, 8B35, 86EB, 87BB) as entered from asm, and through
+// the dispatch.
+namespace {
+using enemy::AttackTick;
+using enemy::BlasterTick;
+using enemy::BlastKind;
+using enemy::BlastSpawn;
+using enemy::BlastWait;
+using enemy::ChaserTick;
+using enemy::Routine;
+using enemy::TypeRun;
+
+constexpr uint16_t kFacingField = 0xDA;
+constexpr uint16_t kTimerField = 0x0C;
+constexpr uint16_t kAnimOver = 0x0FFF;
+constexpr uint16_t kAttackCountField = 0xBE;
+constexpr uint16_t kCountdownField = 0xBC;
+constexpr uint16_t kGfxCellField = 0xAA;
+constexpr uint16_t kQuickPeriod = 0x0140, kPeriod = 0x01C0;
+constexpr uint16_t kLastSlotEnd = 0x4800;        // the slot pointer after the 40 bomb slots
+constexpr uint16_t kEndSegment = 4;              // what the last flame side (right) leaves in A
+constexpr uint16_t kShortRangeWord = 0x0301, kFullRangeWord = 0x0901;
+
+// C1:8A48 / 8F11: A = X = the animation it shows now, or (no change) the heading compared.
+void face_regs(const Enemy &e, bool turned, uint16_t heading, uint16_t seen) {
+    if (turned) {
+        uint16_t anim = e.u16(Object::AnimNumber);
+        g_cpu->a = anim;
+        g_cpu->x = anim;
+        load_y(Object::AnimNumber);
+    } else {
+        g_cpu->a = heading;
+        g_cpu->y = kFacingField;
+        SetNZ16(0);
+    }
+    SetFlag(FC, heading >= seen);
+}
+
+void face_adapter(const enemy::HeadingAnims &anims, Enemy::Action action = Enemy::Action::Restart) {
+    Enemy e = current();
+    uint16_t heading = e.u16(kHeadingField), seen = e.u16(kFacingField);
+    face_regs(e, e.face_heading(anims, action), heading, seen);
+    Ret_RTL();
+}
+
+// `lda` of a word of the record and `bit` with a mask that is set / clear.
+void tested(uint16_t field, uint16_t value, bool set) {
+    g_cpu->a = value;
+    g_cpu->y = field;
+    SetFlag(FN, value & 0x8000);
+    SetFlag(FZ, !set);
+}
+
+// C1:892D: X ran down to 0; A = the cell, the last `ldy` set N/Z.
+void reset_regs(const Enemy &e) {
+    g_cpu->x = 0;
+    g_cpu->a = e.u16(Object::Cell);
+    load_y(kTargetField);
+}
+
+// C1:8A09.
+void start_attack_regs(const Enemy &e, bool started) {
+    if (started) stop_regs(e);
+    else tested(kMoveField, e.u16(kMoveField), true);
+}
+
+// C1:6631: the graphics index; the index arithmetic leaves neither carry nor overflow.
+void gfx_cell_regs(const Enemy &e) {
+    g_cpu->a = e.u16(kGfxCellField);
+    load_y(kGfxCellField);
+    SetFlag(FC, 0);
+    SetFlag(FV, 0);
+}
+
+// C1:8962. `flags_before` is the move flags it was entered with.
+void spawn_regs(const BlastSpawn &spawn, uint16_t flags_before) {
+    Cpu *c = g_cpu;
+    switch (spawn.how) {
+    case BlastSpawn::How::AlreadyBlasted:
+        tested(kMoveField, flags_before, true);
+        break;
+    case BlastSpawn::How::Crouching:
+        c->a = spawn.timer;
+        c->y = kTimerField;
+        compare(spawn.timer, kAnimOver);
+        break;
+    case BlastSpawn::How::NoSlot:                  // C1:278C ran its 40 slots out
+        c->a = kLastSlotEnd;
+        c->x = 0;
+        c->y = kGfxCellField;
+        SetNZ16(0);
+        SetFlag(FC, 1);
+        SetFlag(FV, 0);
+        break;
+    case BlastSpawn::How::Spawned: {
+        bool full = wram::u16(wram::addr::CurrentStage) >= 0x40;
+        c->x = spawn.last_cell ? *spawn.last_cell : (full ? kFullRangeWord : kShortRangeWord);
+        c->a = kEndSegment;
+        c->y = 4;
+        SetNZ16(kEndSegment);
+        SetFlag(FC, spawn.flame_c);
+        SetFlag(FV, spawn.flame_v);
+        break; }
+    }
+    SetM8(0);
+}
+
+// The direct page C1:8962 leaves (the asm callers' view): the kind in $50, the graphics index in
+// $5C, the bomb slot pointer in [$7C]; the extensions' scratch is dead.
+void spawn_scratch(const Enemy &e, const BlastSpawn &spawn, uint16_t kind) {
+    wram::u16(0x50) = kind;
+    if (spawn.how != BlastSpawn::How::NoSlot && spawn.how != BlastSpawn::How::Spawned) return;
+    wram::u16(0x5C) = e.u16(kGfxCellField);
+    wram::u16(0x7C) = spawn.how == BlastSpawn::How::Spawned ? spawn.slot : kLastSlotEnd;
+    wram::u8(0x7E) = 0x7F;
+    if (spawn.how == BlastSpawn::How::Spawned) dead_scratch_poison(DEAD_EXTEND);
+}
+
+// C1:88D4.
+void wait_regs(const Enemy &e, BlastWait wait, uint16_t flags_before) {
+    switch (wait) {
+    case BlastWait::NotBlasted:
+        tested(kMoveField, flags_before, false);
+        break;
+    case BlastWait::Counting:
+        g_cpu->y = kCountdownField;
+        load_a(e.u16(kCountdownField));
+        break;
+    case BlastWait::Resting: {
+        uint16_t timer = e.u16(kTimerField);
+        g_cpu->a = timer;
+        g_cpu->y = kTimerField;
+        compare(timer, kAnimOver);
+        break; }
+    case BlastWait::Over:
+        reset_regs(e);
+        SetFlag(FC, 1);                           // (the timer compared equal)
+        break;
+    case BlastWait::StartedRest:
+        g_cpu->a = e.u16(Object::AnimNumber);
+        load_y(Object::AnimNumber);
+        break;
+    }
+}
+
+// What the attack needs of the enemy as it was: the flash tick (an interpreted bridge between the
+// tile update and the rest) leaves the carry the attack keeps on some paths.
+struct AttackEntry {
+    uint16_t cell, flags, palette, moves;
+    uint8_t flash_time;
+    bool odd_frame;
+    explicit AttackEntry(const Enemy &e)
+        : cell(e.u16(Object::Cell)), flags(e.u16(Object::Flags)), palette(e.u16(0x06)), moves(e.u16(kMoveField)),
+          flash_time(e.u8(0xB9)), odd_frame(wram::u16(wram::addr::NmiFrames) & 1) {}
+    // C0:A570 after C0:BEA6: the tile update's carry, unless it flashes.
+    bool flash_carry(const Enemy &e) const {
+        constexpr uint16_t kFlashing = 0x0020;
+        if (!(flags & kFlashing)) return e.u16(Object::Cell) >= cell;
+        if (flash_time != 0xFF && uint8_t(flash_time - 1) == 0) return false;   // the flash is over
+        if (odd_frame) return flash_time == 0xFF;
+        return palette >= 7;
+    }
+};
+
+// C1:8777 / 8890 (with the move flags as the spawn and the wait saw them).
+void attack_regs(const Enemy &e, const AttackTick &tick, const AttackEntry &entry, uint16_t moves) {
+    g_cpu->x = e.u16(Object::Cell);
+    SetFlag(FC, entry.flash_carry(e));
+    SetFlag(FV, 0);
+    if (tick.reset) {
+        reset_regs(e);
+        g_cpu->y = kMoveField;
+        load_a(e.u16(kMoveField));
+        return;
+    }
+    moves |= uint16_t(enemy::Move::Crouching);
+    start_attack_regs(e, tick.started);
+    spawn_regs(tick.spawn, moves);
+    if (tick.spawn.how == BlastSpawn::How::NoSlot || tick.spawn.how == BlastSpawn::How::Spawned)
+        moves |= uint16_t(enemy::Move::Blasted);
+    wait_regs(e, tick.wait, moves);
+}
+
+void attack_scratch(const Enemy &e, const AttackTick &tick, BlastKind kind) {
+    if (tick.reset) return;
+    if (tick.started) leave_cell_centre(e);
+    spawn_scratch(e, tick.spawn, uint16_t(kind));
+}
+
+// C1:62D7: the head, the hurt check, the walk.
+void generic_regs(const Enemy &e, const GenericTick &tick) {
+    resume_regs(e, tick.resume);
+    if (tick.resume != Resume::Frozen) walk_regs(e, tick.walk);
+}
+
+// C1:8A8F / 8B35 (and the blasters' frame without an attack): the head, the hurt check, then the
+// chase or the look and the walk.
+void chaser_regs(const Enemy &e, const ChaserTick &tick) {
+    resume_regs(e, tick.resume);
+    if (tick.resume == Resume::Frozen) return;
+    if (tick.chasing) {
+        chase_tick_regs(e, tick.chase);
+        return;
+    }
+    if (tick.sighting) {
+        sees_regs(e, *tick.sighting, true);
+        if (tick.spotted) {                       // it marks itself a chaser (`ora`)
+            g_cpu->y = kChaseField;
+            load_a(e.u16(kChaseField));
+        }
+    }
+    walk_regs(e, tick.walk);
+}
+
+using enemy::Pull;
+using enemy::PullTick;
+using enemy::PullerTick;
+
+// The puller's routines (C1:84B0 - 86A6). C1:867B ends on the move flags it masked (Y = their
+// field); C1:86A6 on `ldy` of the animation field after `lda` of the walking animation.
+void let_go_regs(const Enemy &e) {
+    g_cpu->y = kMoveField;
+    load_a(e.u16(kMoveField));
+}
+void stop_pulling_regs() {
+    g_cpu->a = enemy::kWalkAnim;
+    load_y(Object::AnimNumber);
+}
+// C1:861F: X = the pad direction; a horizontal pull ends on `cmp #4` of the heading, a vertical
+// one on `lda #0`.
+void pull_player_regs(uint16_t towards) {
+    g_cpu->x = enemy::pull_pad(towards);
+    if (towards < uint16_t(enemy::Heading::Down)) {
+        g_cpu->a = towards;
+        compare(towards, uint16_t(enemy::Heading::Down));
+    } else {
+        load_a(0);
+        SetFlag(FC, 1);
+    }
+}
+// C1:85D5: the overflow of the cell centre (C1:C6CE), the pull's X and carry, the animation.
+void start_pulling_regs(const Enemy &e, uint16_t towards) {
+    centre_regs(e);
+    pull_player_regs(towards);
+    g_cpu->a = enemy::kPullAnim;
+    load_y(Object::AnimNumber);
+}
+void claim_regs(const Enemy &e, const PullTick &tick) {
+    if (tick.how == Pull::Started) {
+        start_pulling_regs(e, tick.towards);
+        SetFlag(FC, 1);
+    } else {
+        stop_pulling_regs();
+        SetFlag(FC, 0);
+    }
+}
+// C1:8520. `leave` writes the tolerance where the original left it ($52).
+void look_to_pull_regs(const Enemy &e, const PullTick &tick) {
+    Cpu *c = g_cpu;
+    if (tick.how == Pull::PlayerDying) {        // `lda` of the state, `bit #$0800`
+        c->a = tick.player_state;
+        SetFlag(FN, tick.player_state & 0x8000);
+        SetFlag(FZ, 0);
+        SetFlag(FC, 0);
+        return;
+    }
+    wram::u16(0x52) = tick.tolerance;
+    c->x = uint16_t(e.u16(kSpeedField) << 1);
+    c->y = kSpeedField;
+    load_a(tick.tolerance);
+    leave_near_centre_registers(e, tick.tolerance);
+    if (tick.how == Pull::OffCentre) return;
+    load_a(0);
+    sees_regs(e, *tick.sighting, false);
+    if (tick.how == Pull::Unseen) return;
+    claim_regs(e, tick);
+}
+// C1:84F7.
+void keep_pulling_regs(const Enemy &e, const PullTick &tick) {
+    load_a(0);
+    sees_regs(e, *tick.sighting, false);
+    if (tick.how != Pull::Escaped) {
+        g_cpu->y = enemy::kPullFrames;
+        g_cpu->a = tick.count;
+        compare(tick.count, enemy::kPullLimit);
+        if (tick.how == Pull::Holding) {
+            SetFlag(FC, 1);
+            return;
+        }
+    }
+    stop_pulling_regs();
+    SetFlag(FC, 0);
+}
+// C1:84B0.
+void pull_tick_regs(const Enemy &e, const PullTick &tick) {
+    Cpu *c = g_cpu;
+    switch (tick.how) {
+    case Pull::Resting:
+        c->y = enemy::kPullCount;
+        c->a = tick.count;
+        compare(tick.count, enemy::kPullRest);
+        return;
+    case Pull::Hurt:                            // `bit #1` (clear), or `bit #8` (set)
+        c->a = tick.moves;
+        c->y = kMoveField;
+        SetFlag(FN, tick.moves & 0x8000);
+        SetFlag(FZ, !(tick.moves & 1));
+        SetFlag(FC, 0);
+        return;
+    case Pull::LetGo:
+        c->y = kMoveField;
+        load_a(uint16_t((tick.moves & 0xFFF0) | uint16_t(enemy::Move::LetGo)));
+        SetFlag(FC, 0);
+        return;
+    default:
+        break;
+    }
+    c->a = tick.moves;                          // `lda` of the move flags, `bit #1`
+    c->y = kMoveField;
+    SetFlag(FN, tick.moves & 0x8000);
+    SetFlag(FZ, !(tick.moves & 1));
+    if (tick.how == Pull::Holding || tick.how == Pull::Escaped || tick.how == Pull::Tired)
+        keep_pulling_regs(e, tick);
+    else
+        look_to_pull_regs(e, tick);
+}
+// C1:844F: the pull; then the hurt check, and the chase (with C1:8573's look at the heading) or
+// the mark that it chases from now on (`ora #$C0`) and the walk.
+void puller_regs(const Enemy &e, const PullerTick &tick) {
+    pull_tick_regs(e, tick.pull);
+    if (tick.pull.busy()) return;
+    resume_regs(e, tick.resume);
+    if (tick.resume == Resume::Frozen) return;
+    if (tick.chasing) {
+        face_regs(e, tick.heading != tick.facing_before, tick.heading, tick.facing_before);
+        chase_tick_regs(e, tick.chase);
+        return;
+    }
+    g_cpu->y = kChaseField;
+    load_a(e.u16(kChaseField));
+    walk_regs(e, tick.walk);
+}
+
+// What the type routines wrote of the scratch: the tick's tile ($5E), then the walk's (or the
+// chase's: its tolerance and cells).
+struct Written {
+    Scratch words = Scratch::Cell;
+    bool walked = false;            // $40-$45: the cell centre, the neighbour scan's cell
+    bool looked = false;            // $40-$45 and $50: the look for the player
+    bool chased = false;            // $40-$47 (DEAD_CHASE)
+    bool crouched = false;          // $40-$45: the attack's stop on the cell centre
+    bool blasted = false;           // $50: the blast kind (and the extensions' scratch)
+    bool extended = false;
+};
+Written written_by(const GenericTick &tick) {
+    Written w;
+    if (tick.resume == Resume::Frozen) return w;
+    w.walked = true;
+    w.words = w.words | walk_scratch(tick.walk);
+    return w;
+}
+Written written_by(const ChaserTick &tick) {
+    Written w;
+    if (tick.resume == Resume::Frozen) return w;
+    if (tick.chasing) {
+        w.chased = true;
+        w.words = w.words | Scratch::Tolerance;
+        return w;
+    }
+    w.looked = tick.sighting.has_value();
+    w.walked = true;
+    w.words = w.words | walk_scratch(tick.walk);
+    return w;
+}
+Written written_by(const PullerTick &tick) {
+    Written w;
+    const PullTick &pull = tick.pull;
+    if (pull.how == Pull::OffCentre || pull.how == Pull::Unseen || pull.how == Pull::Started ||
+        pull.how == Pull::Taken) {                    // the tolerance ($52), the centre ($40-$44)
+        w.words = w.words | Scratch::Tolerance;
+        w.crouched = true;
+    }
+    if (pull.sighting) w.looked = true;
+    if (pull.busy() || tick.resume == Resume::Frozen) return w;
+    if (tick.chasing) {
+        w.chased = true;
+        w.words = w.words | Scratch::Tolerance;
+        return w;
+    }
+    w.walked = true;
+    w.words = w.words | walk_scratch(tick.walk);
+    return w;
+}
+Written written_by(const BlasterTick &tick) {
+    if (!tick.attacked) return written_by(tick.rest);
+    Written w;                      // ($5E: the cell it stands on)
+    if (tick.attack.reset) return w;
+    w.crouched = tick.attack.started;
+    w.blasted = true;
+    w.extended = tick.attack.spawn.how == BlastSpawn::How::Spawned;
+    return w;
+}
+
+// The head's registers and dropped scratch need the enemy as it was before the routine ran.
+struct TypeEntry {
+    HeadWatch watch;
+    AttackEntry attack;
+    explicit TypeEntry(const Enemy &e) : watch(e), attack(e) {}
+    void finish(const Enemy &e, const TypeRun &run) const {
+        if (auto *tick = std::get_if<GenericTick>(&run.tick)) {
+            watch.finish(e, tick->head);
+            generic_regs(e, *tick);
+            leave_scratch(e, written_by(*tick), &tick->walk);
+        } else if (auto *chaser = std::get_if<ChaserTick>(&run.tick)) {
+            watch.finish(e, chaser->head);
+            chaser_regs(e, *chaser);
+            leave_scratch(e, written_by(*chaser), &chaser->walk);
+        } else if (auto *puller = std::get_if<PullerTick>(&run.tick)) {
+            watch.finish(e, puller->head);
+            puller_regs(e, *puller);
+            leave_scratch(e, written_by(*puller), &puller->walk);
+        } else if (auto *blaster = std::get_if<BlasterTick>(&run.tick)) {
+            if (blaster->attacked) {
+                BlastKind kind = run.routine == Routine::Blaster ? BlastKind::Piercing : BlastKind::Plain;
+                attack_regs(e, blaster->attack, attack, attack.moves | uint16_t(enemy::Move::Attacking));
+                attack_scratch(e, blaster->attack, kind);
+                leave_scratch(e, written_by(*blaster), nullptr);
+            } else {
+                watch.finish(e, blaster->rest.head);
+                chaser_regs(e, blaster->rest);
+                leave_scratch(e, written_by(*blaster), &blaster->rest.walk);
+            }
+        }
+    }
+    // The cell words the asm callers may read, as the original left them, and the poison of the
+    // scratch it wrote.
+    static void leave_scratch(const Enemy &e, const Written &w, const Walk *walk) {
+        if (w.walked && walk) walk_scratch_words(e, *walk);
+        if (w.chased) dead_scratch_poison(DEAD_CHASE);
+        poison(w.words);
+    }
+};
+
+void run_type(Routine routine) {
+    Enemy e = current();
+    TypeEntry entry(e);
+    TypeRun run{routine, GenericTick{}};
+    switch (routine) {
+    case Routine::Generic: run.tick = e.update_generic(); break;
+    case Routine::XRayChaser: run.tick = e.update_xray_chaser(); break;
+    case Routine::HurtChaser: run.tick = e.update_hurt_chaser(); break;
+    case Routine::QuickBlaster: run.tick = e.update_blaster(BlastKind::Plain); break;
+    case Routine::Blaster: run.tick = e.update_blaster(BlastKind::Piercing); break;
+    case Routine::QuickeningChaser: run.tick = e.update_quickening_chaser(); break;
+    case Routine::Puller: run.tick = e.update_puller(); break;
+    }
+    entry.finish(e, run);
+    Ret_RTL();
+}
+
+void attack_adapter(BlastKind kind) {
+    Enemy e = current();
+    AttackEntry entry(e);
+    AttackTick tick = e.attack(kind);
+    attack_regs(e, tick, entry, entry.moves);
+    attack_scratch(e, tick, kind);
+    leave(Scratch::Cell);
+}
+}  // namespace
+
+// The native routines of the update loop leave nothing for asm: only the scratch they did not
+// write is poisoned (SBM2_POISON), the cell words and the look's direction included.
+static void poison_type_scratch(const enemy::TypeRun &run) {
+    Written w;
+    if (auto *tick = std::get_if<GenericTick>(&run.tick)) w = written_by(*tick);
+    else if (auto *chaser = std::get_if<ChaserTick>(&run.tick)) w = written_by(*chaser);
+    else if (auto *blaster = std::get_if<BlasterTick>(&run.tick)) w = written_by(*blaster);
+    else if (auto *puller = std::get_if<PullerTick>(&run.tick)) w = written_by(*puller);
+    if (w.walked || w.looked || w.crouched) dead_scratch_poison(DEAD_WALK);
+    if (w.looked || w.blasted) dead_scratch_poison(DEAD_SIGHT);
+    if (w.chased) dead_scratch_poison(DEAD_CHASE);
+    if (w.extended) dead_scratch_poison(DEAD_EXTEND);
+    poison(w.words);
+}
+
+extern "C" void Enemy_UpdateGeneric(void) { run_type(Routine::Generic); }
+extern "C" void Enemy_UpdateXRayChaser(void) { run_type(Routine::XRayChaser); }
+extern "C" void Enemy_UpdateHurtChaser(void) { run_type(Routine::HurtChaser); }
+extern "C" void Enemy_UpdateBlaster(void) { run_type(Routine::Blaster); }
+extern "C" void Enemy_UpdateQuickBlaster(void) { run_type(Routine::QuickBlaster); }
+extern "C" void Enemy_UpdateQuickeningChaser(void) { run_type(Routine::QuickeningChaser); }
+extern "C" void Enemy_UpdatePuller(void) { run_type(Routine::Puller); }
+
+// The puller's routines as asm calls them; the heading of the player is in $50 (C1:8AF9 noted it).
+extern "C" void Enemy_LetGoOfPlayer(void) {
+    Enemy e = current();
+    e.let_go_of_player();
+    let_go_regs(e);
+    Ret_RTL();
+}
+extern "C" void Enemy_StopPulling(void) {
+    current().stop_pulling();
+    stop_pulling_regs();
+    Ret_RTL();
+}
+extern "C" void Enemy_PullPlayer(void) {
+    uint16_t towards = wram::u16(0x50);
+    Enemy::pull_player(towards);
+    pull_player_regs(towards);
+    Ret_RTL();
+}
+extern "C" void Enemy_StartPulling(void) {
+    Enemy e = current();
+    uint16_t towards = wram::u16(0x50);
+    e.start_pulling(towards);
+    start_pulling_regs(e, towards);
+    leave_cell_centre(e);
+    Ret_RTL();
+}
+extern "C" void Enemy_ClaimPlayer(void) {
+    Enemy e = current();
+    PullTick tick{Pull::Taken, 0, 0, 0, 0, wram::u16(0x50), std::nullopt};
+    if (e.claim_player(tick.towards)) {
+        tick.how = Pull::Started;
+        leave_cell_centre(e);
+    }
+    claim_regs(e, tick);
+    Ret_RTL();
+}
+extern "C" void Enemy_LookToPull(void) {
+    Enemy e = current();
+    PullTick tick = e.look_to_pull();
+    look_to_pull_regs(e, tick);
+    if (tick.how == Pull::Started) leave_cell_centre(e);
+    Ret_RTL();
+}
+extern "C" void Enemy_KeepPulling(void) {
+    Enemy e = current();
+    PullTick tick = e.keep_pulling();
+    keep_pulling_regs(e, tick);
+    Ret_RTL();
+}
+extern "C" void Enemy_PullTick(void) {
+    Enemy e = current();
+    PullTick tick = e.pull_tick();
+    pull_tick_regs(e, tick);
+    if (tick.how == Pull::Started) leave_cell_centre(e);
+    Ret_RTL();
+}
+extern "C" void Enemy_FaceChaseKeepAction(void) { face_adapter(enemy::kChaseAnims, Enemy::Action::Keep); }
+
+// C1:CB92: the compare that turned it down, or the animation flags it cleared bit 15 of (the carry
+// of `cmp #0`).
+extern "C" void Enemy_SpeedUpAfterHit(void) {
+    Enemy e = current();
+    uint16_t hits = e.u16(0xBE);
+    if (e.speed_up_after_hit()) {
+        g_cpu->y = Object::AnimFlags;
+        load_a(e.u16(Object::AnimFlags));
+        SetFlag(FC, 1);
+    } else {
+        g_cpu->a = hits;
+        g_cpu->y = 0xBE;
+        compare(hits, 3);
+    }
+    Ret_RTL();
+}
+
+// C1:8F11 / 8A48 (X stays when the heading did not change).
+extern "C" void Enemy_FaceHurtChase(void) { face_adapter(enemy::kHurtChaseAnims); }
+extern "C" void Enemy_FaceChase(void) { face_adapter(enemy::kChaseAnims); }
+
+extern "C" void Enemy_ResetAI(void) {
+    Enemy e = current();
+    e.reset_ai();
+    reset_regs(e);
+    Ret_RTL();
+}
+
+extern "C" void Enemy_StartAttack(void) {
+    Enemy e = current();
+    bool started = e.start_attack();
+    start_attack_regs(e, started);
+    if (started) leave_cell_centre(e);
+    Ret_RTL();
+}
+
+extern "C" void Enemy_NoteGfxCell(void) {
+    Enemy e = current();
+    e.note_gfx_cell();
+    gfx_cell_regs(e);
+    Ret_RTL();
+}
+
+// C1:8962 with A = the kind.
+extern "C" void Enemy_SpawnBlast(void) {
+    Enemy e = current();
+    BlastKind kind = g_cpu->a ? BlastKind::Piercing : BlastKind::Plain;
+    uint16_t raw = g_cpu->a, moves = e.u16(kMoveField);
+    BlastSpawn spawn = e.spawn_blast(kind, wram::u16(0x5E));   // (the cell the caller noted)
+    spawn_regs(spawn, moves);
+    spawn_scratch(e, spawn, raw);                 // (any non-zero kind pierces; $50 keeps it as given)
+    Ret_RTL();
+}
+
+extern "C" void Enemy_WaitAfterBlast(void) {
+    Enemy e = current();
+    uint16_t moves = e.u16(kMoveField);
+    wait_regs(e, e.wait_after_blast(), moves);
+    Ret_RTL();
+}
+
+extern "C" void Enemy_AttackPiercing(void) { attack_adapter(BlastKind::Piercing); }
+extern "C" void Enemy_AttackPlain(void) { attack_adapter(BlastKind::Plain); }
+
+extern "C" void Enemy_Dispatch(void) {
+    Cpu *c = g_cpu;
+    Enemy e = current();
+    uint16_t brightness = wram::u8(0x30) & 0x0F, stage = wram::u16(wram::addr::CurrentStage) & 0xF0;
+    bool awake = Enemy::awake_screen();
+    TypeEntry entry(e);
+    if (auto run = e.dispatch()) entry.finish(e, *run);
+    if (!awake) {
+        uint16_t limit = stage == 0x50 ? 7 : 0x0F;
+        c->x = brightness;
+        c->a = stage;
+        SetNZ16(uint16_t(brightness - limit));
+        SetFlag(FC, brightness >= limit);
+        SetM8(0);
+    }
+    dead_scratch_poison(DEAD_DISPATCH);
+    Ret_RTL();
+}
+

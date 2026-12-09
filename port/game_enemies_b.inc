@@ -26,79 +26,6 @@ static void ChaseAnimFromDir(void)
     Ret_RTL();
 }
 
-/* C1:CB53 Enemy93ChaseAnim  Same as ChaseAnimFromDir without clearing +$50. */
-static void Enemy93ChaseAnim(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t d = obj_r(0x6C), old = obj_r(0xDA);
-    c->a = d; c->y = 0xDA;
-    SetNZ16(cmp16(d, old));
-    SetFlag(FC, fc);
-    if (d != old) {
-        obj_w(0xDA, d);
-        obj_w(0x68, obj_r(0x68) & 0x7FFF);
-        uint16_t x = (d & 1) ? 0x0A : (d & 2) ? 0x0E : (d & 4) ? 0x0C : 0x08;
-        obj_w(0x6A, x);
-        c->a = x; c->x = x; c->y = 0x6A; SetNZ16(0x6A);
-    }
-    Ret_RTL();
-}
-
-/* C1:CB92 Enemy93SpeedUp  After each of the first 3 hits (+$BE): speed state in +$50/+$46/+$48,
- * +$BE += 1, +$68 bit 15 cleared. Carry ends set. */
-static void Enemy93SpeedUp(void)
-{
-    uint16_t n = obj_r(0xBE);
-    g_cpu->a = n; g_cpu->y = 0xBE; SetNZ16(n - 3);
-    SetFlag(FC, 1);
-    if (n >= 3) { Ret_RTL(); return; }
-    if (n == 0) { obj_w(0x50, 1); obj_w(0x46, 1); obj_w(0x48, 0); }
-    else        { obj_w(0x50, 2); obj_w(0x46, 1); obj_w(0x48, 0x8000); }
-    obj_w(0xBE, n + 1);
-    obj_w(0x68, obj_r(0x68) & 0x7FFF);
-    g_cpu->a = obj_r(0x68); g_cpu->y = 0x68; SetNZ16(g_cpu->a);
-    Ret_RTL();
-}
-
-/* C1:CAEF Enemy93  generic + x-ray sight -> chaser; faster after a hit. */
-static void Enemy93(void)
-{
-    Cpu *c = g_cpu;
-    CallLong(0xC150A4);
-    CallLong(0xC165D2);
-    uint16_t f = obj_r(0xC0);
-    c->a = f; c->y = 0xC0; SetNZ16(f); SetFlag(FZ, !(f & 0x1000));
-    if (f & 0x1000) {
-        SetFlag(FZ, !(f & 0x0800));
-        if (!(f & 0x0800)) { Ret_RTL(); return; }
-        f &= 0xC000;
-        obj_w(0xC0, f);
-        c->a = f; SetNZ16(f);
-        CallLong(0xC1CB92);
-        CallLong(0xC163F6);
-    }
-    f = obj_r(0xD0);
-    c->a = f; c->y = 0xD0; SetNZ16(f); SetFlag(FZ, !(f & 0x80));
-    if (!(f & 0x80)) {
-        CallLong(0xC18AEB);
-        if (GetFlag(FC)) {
-            f |= 0x80;
-            obj_w(0xD0, f);
-            c->a = f; c->y = 0xD0; SetNZ16(f);
-        }
-        f = obj_r(0xC0);
-        c->a = f; c->y = 0xC0; SetNZ16(f); SetFlag(FZ, !(f & 0x8000));
-        if (f & 0x8000) { CallLong(0xC16366); Ret_RTL(); return; }
-        CallLong(0xC16571);
-        CallLong(0xC16466);
-        if (!GetFlag(FC)) CallLong(0xC163F6);
-        Ret_RTL();
-        return;
-    }
-    CallLong(0xC1CB53);
-    JumpLong(0xC18843);
-}
-
 /* C1:BF59 Enemy92StartAttack  Starts the lunge: direction (+$6C) -> animation (+$6A),
  * step in cells (+$BE), stop, hp byte +$43 = $FF (old one kept in +$BB), +$BC = +$DA = 0. */
 static void Enemy92StartAttack(void)
@@ -1165,9 +1092,9 @@ walker:
     { 0xCC9775, "BossBoxHitsObj",    BossBoxHitsObj,    FX, 0, 0 }, \
     { 0xCC9F42, "BossFollowCtl",     BossFollowCtl,     FX, 0, 0 }, \
     { 0xC1BD92, "ChaseAnimFromDir",  ChaseAnimFromDir,  FM | FX, 0, 0 }, \
-    { 0xC1CB53, "Enemy93ChaseAnim",  Enemy93ChaseAnim,  FM | FX, 0, 0 }, \
-    { 0xC1CB92, "Enemy93SpeedUp",    Enemy93SpeedUp,    FM | FX, 0, 0 }, \
-    { 0xC1CAEF, "Enemy93",           Enemy93,           FM | FX, 0, 0 }, \
+    { 0xC1CB53, "Enemy93ChaseAnim",  Enemy_FaceChaseKeepAction,  FM | FX, 0, 0 }, \
+    { 0xC1CB92, "Enemy93SpeedUp",    Enemy_SpeedUpAfterHit,    FM | FX, 0, 0 }, \
+    { 0xC1CAEF, "Enemy93",           Enemy_UpdateQuickeningChaser,           FM | FX, 0, 0 }, \
     { 0xC1BF59, "Enemy92StartAttack", Enemy92StartAttack, FM | FX, 0, 0 }, \
     { 0xC1BE71, "Enemy92AttackHit",  Enemy92AttackHit,  FM | FX, 0, 0 }, \
     { 0xC1BEDF, "Enemy92Attack",     Enemy92Attack,     FM | FX, 0, 0 }, \

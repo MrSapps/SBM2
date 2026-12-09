@@ -279,6 +279,7 @@ native C146E9
 native C1275F
 native C12736
 native C126AA
+native C1844F        # enemies.cpp ($8C, the puller)
 
 native C3A303 C3A657   # sound.cpp: the SPC upload and queue (C3:A303-A657)
 native CC9A85        # bosses.cpp (sun)

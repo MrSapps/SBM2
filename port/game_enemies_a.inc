@@ -16,159 +16,6 @@ static void ea_ld(uint16_t a, uint16_t y) { g_cpu->a = a; g_cpu->y = y; SetNZ16(
 static void ea_ldbit(uint16_t a, uint16_t y, uint16_t mask) { ea_ld(a, y); SetFlag(FZ, !(a & mask)); }
 /* ldy #y (16-bit) as the last register write */
 static void ea_ldy(uint16_t y) { g_cpu->y = y; SetNZ16(y); }
-/* Zero-wait helper: the hurt/start block shared by the walker types. */
-
-/* C1:892D  EnemyResetAI  Clears +$C0..+$DF, +$BE, sets animation +$6A = $0C and
- * the target cell +$4C = current cell. */
-static void EnemyResetAI(void)
-{
-    for (uint16_t y = 0xC0; y < 0xE0; y += 2) obj_w(y, 0);
-    obj_w(0xBE, 0);
-    obj_w(0xC0, 0);
-    obj_w(0xD0, 0);
-    obj_w(0x6A, 0x0C);
-    obj_w(0x4C, obj_r(0xA8));
-    g_cpu->a = obj_r(0xA8);
-    g_cpu->x = 0;
-    ea_ldy(0x4C);
-    Ret_RTL();
-}
-
-/* C1:8A09  Enemy attack start: +$C0 bit 1 set (once), animation $12, wait $20. */
-static void EnemyAttackStart(void)
-{
-    uint16_t f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x0002);
-    if (f & 0x0002) { Ret_RTL(); return; }
-    obj_w(0xC0, f | 0x0002);
-    obj_w(0x68, obj_r(0x68) & 0x7FFF);
-    obj_w(0x0C, 0);
-    obj_w(0x50, 0);
-    obj_w(0x6A, 0x0012);
-    obj_w(0x4E, 0x0020);
-    g_cpu->a = 0x20; g_cpu->y = 0x4E; SetNZ16(0x20);
-    CallLong(0xC18074);
-    Ret_RTL();
-}
-
-/* C1:88D4  Waits out the blast ($BC counts down), then +$0C = 0 and the
- * rest animation $16; resets the AI when it comes round again. */
-static void EnemyBlastWait(void)
-{
-    uint16_t f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x0004);
-    if (!(f & 0x0004)) { Ret_RTL(); return; }
-    uint16_t bc = obj_r(0xBC);
-    ea_ld(bc, 0xBC);
-    if (bc != 0) {
-        bc--;
-        SetNZ16(bc); g_cpu->a = bc;
-        if (bc != 0) { obj_w(0xBC, bc); Ret_RTL(); return; }
-    }
-    f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x0008);
-    if (f & 0x0008) {
-        uint16_t t = obj_r(0x0C);
-        ea_ld(t, 0x0C);
-        ea_cmp(t, 0x0FFF);
-        if (t != 0x0FFF) { Ret_RTL(); return; }
-        CallLong(0xC1892D);
-        Ret_RTL();
-        return;
-    }
-    f |= 0x0008;
-    g_cpu->a = f; SetNZ16(f);
-    obj_w(0xC0, f);
-    obj_w(0x0C, 0);
-    obj_w(0x68, obj_r(0x68) & 0x7FFF);
-    obj_w(0x50, 0);
-    obj_w(0x6A, 0x0016);
-    g_cpu->a = 0x16; ea_ldy(0x6A);
-    Ret_RTL();
-}
-
-/* C1:8962  EnemySpawnBlast  A = 0: blast of range 3 (DP $1A < $40) else 9;
- * once the animation reached frame $0FFF: allocates a bomb slot and fills a
- * self-centred blast (C1:89CA) and its four arms. */
-static void EnemySpawnBlast(void)
-{
-    Cpu *c = g_cpu;
-    ram16_set(0x50, c->a);
-    uint16_t f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x0004);
-    if (f & 0x0004) { Ret_RTL(); return; }
-    uint16_t t = obj_r(0x0C);
-    ea_ld(t, 0x0C);
-    ea_cmp(t, 0x0FFF);
-    if (t != 0x0FFF) { Ret_RTL(); return; }
-    obj_w(0xC0, f | 0x0004);
-    CallLong(0xC16631);
-    ram16_set(0x5C, g_cpu->a);
-    CallLong(0xC1278C);
-    if (!GetFlag(FC)) {
-        CallLong(0xC189CA);
-        CallLong(0xC0323F);
-        CallLong(0xC032E5);
-        CallLong(0xC03386);
-        CallLong(0xC03423);
-    }
-    SetM8(0);
-    Ret_RTL();
-}
-
-/* C1:8777  Enemy89Attack  Drift, tile update, flash; at the cell's tile bit 6
- * the AI resets, else the attack starts, a blast (type 1) goes off. */
-static void EnemyAttackBody(uint16_t blast)
-{
-    CallLong(0xC15643);
-    CallLong(0xC0BEA6);
-    CallLong(0xC0A570);
-    obj_w(0xBE, 0);
-    uint16_t cell = obj_r(0xA8);
-    ram16_set(0x5E, cell);
-    g_cpu->x = cell;
-    uint16_t tile = ram16(TileMap + cell);
-    g_cpu->a = tile;
-    if (tile & 0x0040) {
-        CallLong(0xC1892D);
-        { uint16_t v = obj_r(0xC0) & 0xFF00; obj_w(0xC0, v); ea_ld(v, 0xC0); }
-        Ret_RTL();
-        return;
-    }
-    CallLong(0xC18A09);
-    g_cpu->a = blast;
-    CallLong(0xC18962);
-    CallLong(0xC188D4);
-    Ret_RTL();
-}
-static void Enemy89Attack(void) { EnemyAttackBody(1); }
-/* C1:8890  Enemy88 attack: the same with blast type 0. */
-static void Enemy88Attack(void) { EnemyAttackBody(0); }
-
-/* C1:8A48  Faces +$DA = direction (+$6C): animation by direction. */
-static void ChaseFaceDir(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t d = obj_r(0x6C);
-    ea_ld(d, 0xDA);
-    ea_cmp(d, obj_r(0xDA));
-    if (d == obj_r(0xDA)) { Ret_RTL(); return; }
-    obj_w(0xDA, d);
-    obj_w(0x68, obj_r(0x68) & 0x7FFF);
-    obj_w(0x50, 0);
-    d = obj_r(0x6C);
-    uint16_t x = 0x0A;
-    if (!(d & 1)) {
-        x = 0x0E;
-        if (!(d & 2)) {
-            x = 0x0C;
-            if (!(d & 4)) x = 0x08;
-        }
-    }
-    c->x = x; c->a = x; ea_ldy(0x6A);
-    obj_w(0x6A, x);
-    Ret_RTL();
-}
 
 /* The part of the walker types after the hurt check: a move in progress goes
  * on, else read the neighbours and pick a random direction. */
@@ -180,114 +27,6 @@ static void EnemyWalkOrPick(void)
     CallLong(0xC16571);
     CallLong(0xC16466);
     if (!GetFlag(FC)) CallLong(0xC163F6);
-}
-
-/* C1:86EB / C1:87BB  Enemy89 (period $1C0) and Enemy88 (period $140): a chaser
- * that attacks (blast) once its counter +$BE runs out. */
-static void EnemyBlaster(uint16_t period, uint32_t attack)
-{
-    uint16_t f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x1000);
-    if (!(f & 0x1000)) {
-        f = obj_r(0xC0);
-        ea_ldbit(f, 0xC0, 0x0001);
-        if (f & 0x0001) { CallLong(attack); Ret_RTL(); return; }
-        uint16_t n = obj_r(0xBE) + 1;
-        obj_w(0xBE, n);
-        ea_ld(n, 0xBE);
-        ea_cmp(n, period);
-        if (n >= period) {
-            f = obj_r(0xC0) | 0x0001;
-            obj_w(0xC0, f);
-            ea_ld(f, 0xC0);
-            CallLong(attack);
-            Ret_RTL();
-            return;
-        }
-    }
-    CallLong(0xC150A4);
-    CallLong(0xC165D2);
-    f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x1000);
-    if (f & 0x1000) {
-        SetFlag(FZ, !(f & 0x0800));
-        if (!(f & 0x0800)) { Ret_RTL(); return; }
-        f &= 0xC000;
-        obj_w(0xC0, f);
-        ea_ld(f, 0xC0);
-        CallLong(0xC163F6);
-    }
-    f = obj_r(0xD0);
-    ea_ldbit(f, 0xD0, 0x0080);
-    if (f & 0x0080) {
-        CallLong(0xC18A48);
-        JumpLong(0xC18843);
-        return;
-    }
-    f = obj_r(0xD0) | 0x00C0;
-    obj_w(0xD0, f);
-    ea_ld(f, 0xD0);
-    EnemyWalkOrPick();
-    Ret_RTL();
-}
-static void Enemy89(void) { EnemyBlaster(0x01C0, 0xC18777); }
-static void Enemy88(void) { EnemyBlaster(0x0140, 0xC18890); }
-
-/* C1:8A8F  Enemy85  Generic walker until it sees P1 through walls (C1:8AEB) and
- * then a chaser. */
-static void Enemy85(void)
-{
-    CallLong(0xC150A4);
-    CallLong(0xC165D2);
-    uint16_t f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x1000);
-    if (f & 0x1000) {
-        SetFlag(FZ, !(f & 0x0800));
-        if (!(f & 0x0800)) { Ret_RTL(); return; }
-        f &= 0xC000;
-        obj_w(0xC0, f);
-        ea_ld(f, 0xC0);
-        CallLong(0xC163F6);
-    }
-    f = obj_r(0xD0);
-    ea_ldbit(f, 0xD0, 0x0080);
-    if (f & 0x0080) { JumpLong(0xC18843); return; }
-    CallLong(0xC18AEB);
-    if (GetFlag(FC)) {
-        f = obj_r(0xD0) | 0x0080;
-        obj_w(0xD0, f);
-        ea_ld(f, 0xD0);
-    }
-    EnemyWalkOrPick();
-    Ret_RTL();
-}
-
-/* C1:8B35  Enemy82  Generic walker; after a non-lethal hit it chases at 1 px/f. */
-static void Enemy82(void)
-{
-    CallLong(0xC150A4);
-    CallLong(0xC165D2);
-    uint16_t f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x1000);
-    if (f & 0x1000) {
-        SetFlag(FZ, !(f & 0x0800));
-        if (!(f & 0x0800)) { Ret_RTL(); return; }
-        obj_w(0xC0, f & 0xC000);
-        obj_w(0xD0, obj_r(0xD0) | 0x0080);
-        obj_w(0x46, 1);
-        obj_w(0x48, 0);
-        g_cpu->a = 0; ea_ldy(0x48); SetNZ16(0);
-        CallLong(0xC163F6);
-    }
-    f = obj_r(0xD0);
-    ea_ldbit(f, 0xD0, 0x0080);
-    if (f & 0x0080) {
-        CallLong(0xC18F11);
-        JumpLong(0xC18843);
-        return;
-    }
-    EnemyWalkOrPick();
-    Ret_RTL();
 }
 
 /* C1:6698  Enemy86 wait: +$BC counts to $40 (carry clear while counting, +$4E = 0). */
@@ -1376,18 +1115,19 @@ static void JumpPad(void)
 }
 
 #define HOOKS_ENEMIES_A \
-    { 0xC1892D, "EnemyResetAI",      EnemyResetAI,      FM | FX, 0, 0 }, \
-    { 0xC18A09, "EnemyAttackStart",  EnemyAttackStart,  FM | FX, 0, 0 }, \
-    { 0xC188D4, "EnemyBlastWait",    EnemyBlastWait,    FM | FX, 0, 0 }, \
-    { 0xC18962, "EnemySpawnBlast",   EnemySpawnBlast,   FM | FX, 0, 0 }, \
-    { 0xC18777, "Enemy89Attack",     Enemy89Attack,     FM | FX, 0, 0 }, \
-    { 0xC18890, "Enemy88Attack",     Enemy88Attack,     FM | FX, 0, 0 }, \
-    { 0xC18A48, "ChaseFaceDir",      ChaseFaceDir,      FM | FX, 0, 0 }, \
+    { 0xC1892D, "EnemyResetAI",      Enemy_ResetAI,     FM | FX, 0, 0 }, \
+    { 0xC18A09, "EnemyAttackStart",  Enemy_StartAttack, FM | FX, 0, 0 }, \
+    { 0xC188D4, "EnemyBlastWait",    Enemy_WaitAfterBlast, FM | FX, 0, 0 }, \
+    { 0xC18962, "EnemySpawnBlast",   Enemy_SpawnBlast,  FM | FX, 0, 0 }, \
+    { 0xC18777, "Enemy89Attack",     Enemy_AttackPiercing, FM | FX, 0, 0 }, \
+    { 0xC18890, "Enemy88Attack",     Enemy_AttackPlain, FM | FX, 0, 0 }, \
+    { 0xC18A48, "ChaseFaceDir",      Enemy_FaceChase,   FM | FX, 0, 0 }, \
     { 0xC18843, "ChaseUpdate",       Enemy_ChaseUpdate, FM | FX, 0, 0 }, \
-    { 0xC186EB, "Enemy89",           Enemy89,           FM | FX, 0, 0 }, \
-    { 0xC187BB, "Enemy88",           Enemy88,           FM | FX, 0, 0 }, \
-    { 0xC18A8F, "Enemy85",           Enemy85,           FM | FX, 0, 0 }, \
-    { 0xC18B35, "Enemy82",           Enemy82,           FM | FX, 0, 0 }, \
+    { 0xC186EB, "Enemy89",           Enemy_UpdateBlaster, FM | FX, 0, 0 }, \
+    { 0xC187BB, "Enemy88",           Enemy_UpdateQuickBlaster, FM | FX, 0, 0 }, \
+    { 0xC18A8F, "Enemy85",           Enemy_UpdateXRayChaser, FM | FX, 0, 0 }, \
+    { 0xC1844F, "Enemy8C",           Enemy_UpdatePuller, FM | FX, 0, 0 }, \
+    { 0xC18B35, "Enemy82",           Enemy_UpdateHurtChaser, FM | FX, 0, 0 }, \
     { 0xC16698, "Enemy86Wait",       Enemy86Wait,       FM | FX, 0, 0 }, \
     { 0xC166B1, "Enemy86Move",       Enemy86Move,       FM | FX, 0, 0 }, \
     { 0xC16751, "Enemy86PickDir",    Enemy86PickDir,    FM | FX, 0, 0 }, \

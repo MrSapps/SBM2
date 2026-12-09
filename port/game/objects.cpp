@@ -191,9 +191,28 @@ extern "C" void Object_StopY(void) {
     Ret_RTL();
 }
 
+void leave_near_centre_registers(const Object &o, uint16_t tolerance) {
+    Cpu *c = g_cpu;
+    stage::CellCentre at = stage::Map::centre(o.u16(Object::Cell));
+    for (uint16_t field : {Object::X, Object::Y}) {
+        uint16_t position = o.u16(field), centre = field == Object::X ? at.x : at.y;
+        uint16_t d = uint16_t(position - centre);
+        SetFlag(FV, ((position ^ centre) & (position ^ d) & 0x8000) != 0);
+        if (d & 0x8000) d = uint16_t(-d);
+        c->a = d;
+        c->y = field;
+        SetNZ16(uint16_t(d - tolerance));
+        if (d >= tolerance) {
+            SetFlag(FC, 0);
+            return;
+        }
+    }
+    SetFlag(FC, 1);
+}
+
 extern "C" void Object_NearCellCentre(void) {
+    // (The answer is the carry: near_cell_centre() with the registers the original left.)
     Object o(wram::u16(0x6A));
-    bool near = o.near_cell_centre(wram::u16(0x52));
     // (The asm callers may read the cell centre the original left in $40-$45.)
     uint16_t cell = o.u16(Object::Cell);
     stage::CellCentre at = stage::Map::centre(cell);
@@ -201,6 +220,6 @@ extern "C" void Object_NearCellCentre(void) {
     wram::u16(0x42) = at.x;
     wram::u16(0x44) = at.y;
     // (C1:9BFB only reads the tolerance in $52: its callers keep their own $52 and $5E across it.)
-    SetFlag(FC, near);
+    leave_near_centre_registers(o, wram::u16(0x52));
     Ret_RTL();
 }

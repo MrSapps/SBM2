@@ -15,7 +15,7 @@ game (or the bot) calls are plain functions in the header; everything else is fi
 | `items` | magnets, gold/switch panels, push blocks, barrels, item cells, exit gate | first (callee of bombs) |
 | `bombs` | bomb objects (`$7F2000`), BombList, fuse/animation, explosion, flame lists, blast map, owner bookkeeping | second (reworked) |
 | `player` | pad -> player object, movement, hit check, lives/hearts, bomb button (`BombButton`/`BombPlace`/`BombSetRange`) | |
-| `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | steps 1-7 done: walker core, damage and tick, dispatch/notes/contact/update loop, carriers, sight, chase legs, chase core |
+| `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | steps 1-8 done: walker core, damage and tick, dispatch/notes/contact/update loop, carriers, sight, chase legs, chase core, exact walker adapters + the chaser types $85, $82, $88, $89, $93, $8C |
 | `bosses` | boss objects and engines | |
 | `stage` | stage header, map decode, cell maps, block respawn/destroy, arena shrink | in progress: `stage.{hpp,cpp}` has `Map` (cell lookups), `Exit` (gold panels, gate), `Setup` (layer init, run-length decoders, cell lists) and `CellBitmaps` (object cell masks, with the C0:F117 merge). Left: block respawn/destroy, arena shrink, and the `_core` shim in `game.c` (`MapTileAtXY_core`, `CellCentreXY_core`) for the five `game_c0b.inc` callers and `NearCellCentre`, `EnemySnapCrossAxis`, `EnemyStopAtCentre`, which go once those routines are converted |
 | `items` | item cells, power-ups, gold panels, switches, exit gate, magnets | |
@@ -171,6 +171,31 @@ adapters (Enemy_ChaseDetour / ChaseLeg / ChaseUpdate) take the cell centre from 
 Dead scratch per word: DEAD_ENEMIES is the tolerance $52 and DEAD_ENEMY_CELL the cell word $5E;
 an adapter poisons only the words its routine writes (C1:9A2E keeps both across C1:9BFB, which
 writes neither: poisoning them there broke the whole-game replay at frame 85036).
+Step 8 (exact walker adapters): the walker routines C1:6554, 6571, 6466, 63F6, 640A, 63BB, 6366,
+6315, 77AD, 8074, 9BFB and 62D7 leave the original's A/X/Y/N/Z/C/V (no IGN flags; fuzzed). The
+methods report what they did (`MoveStep`, `DirectionPick`/`Pick`, `Walk`, `Resume`, `Head`,
+`GenericTick`) and the adapters replay the registers of each routine the original went through,
+in order. `Enemy::dispatch` runs the routines in `Routine` natively and returns a `TypeRun`
+(`bridge::run_enemy_ai` only for the rest): the generic walker C1:62D7, $85 (C1:8A8F,
+`update_xray_chaser`: `look_through_walls`, C1:8AEB) and $82 (C1:8B35, `update_hurt_chaser`:
+`face_heading` C1:8F11, 1 px/f once over a hit). The hand-written Enemy85/Enemy82 are gone.
+Dead scratch: DEAD_WALK ($40-$45, the cell centre / neighbour cell / look words a native type
+routine does not write) and DEAD_SIGHT ($50, the direction a look noted), poisoned after a native
+type routine of the update loop.
+Step 9 (blasters, $93): `update_blaster` (C1:86EB / 87BB) with `attack` (C1:8777 / 8890),
+`reset_ai` (892D), `start_attack` (8A09), `note_gfx_cell` (6631), `spawn_blast` (8962 with the
+bomb set-up of 89CA and the four `bombs::Bomb::extend` sides), `wait_after_blast` (88D4) and
+`face_heading` with `kChaseAnims` (8A48); `BlastKind`, `BlastSpawn`, `BlastWait`, `AttackTick`,
+`BlasterTick`, Move::Attacking/Crouching/Blasted/Resting. $93: `update_quickening_chaser`
+(C1:CAEF), `speed_up_after_hit` (CB92), `face_heading(..., Action::Keep)` (CB53). The attack
+adapters replay the interpreted flash tick's carry (C0:A570 runs as a bridge between the tile
+update and the rest: `AttackEntry::flash_carry`).
+Step 10 (the puller $8C): `update_puller` (C1:844F, no longer generated: `native C1844F` in
+gen_c1a_lists.txt) with `pull_tick` (84B0), `keep_pulling` (84F7), `look_to_pull` (8520),
+`claim_player` (8559), `start_pulling` (85D5), `pull_player` (861F), `let_go_of_player` (867B),
+`stop_pulling` (86A6) and `face_heading(kChaseAnims)` for 8573; `Pull`, `PullTick`, `PullerTick`,
+Move::Pulling/LetGo. One puller at a time holds the player ($7E5D9A/5D9C); the pull sets the
+player's pad direction (+$28) and holds the slide step of its axis (+$22 / +$32).
 Step 4 (carriers): `Enemy::drop_carried` (C1:51BE), `copy_carried_tiles` (C1:525E), `drops_carried`;
 the `carried_drop` bridge is gone. Dead scratch DEAD_ALLOC ($20, $7F-$81, $85-$87) and DEAD_DROP
 ($40-$42, $58).

@@ -11,6 +11,7 @@
 #pragma once
 #include <cstdint>
 #include <optional>
+#include <variant>
 
 #include "objects.hpp"
 #include "player.hpp"
@@ -31,6 +32,24 @@ enum class EnemyType : uint8_t {
     Type96 = 0x96,          // dies as soon as its timer is out
     CarrierA = 0xA4,        // carry another object and let go of it when hurt
     CarrierB = 0xA6,
+    HurtChaser = 0x82,      // walks; once a hit has not killed it, it chases at 1 px a frame for good
+    XRayChaser = 0x85,      // walks until it sees the player through walls, then chases for good
+    QuickBlaster = 0x88,    // a chaser that sets off a blast on its own cell every 320 frames
+    Blaster = 0x89,         // ... every 448 frames, a blast that goes through items
+    QuickeningChaser = 0x93,    // as $85, and each of its first three hits makes it faster
+    Puller = 0x8C,          // chases; a player it sees within 4 cells is pulled towards it
+};
+
+// The per-type routines that run natively (the table C1:623E gives the routine of a type; the
+// others still run in the interpreter).
+enum class Routine : uint32_t {
+    Generic = 0xC162D7,     // the plain walkers
+    HurtChaser = 0xC18B35,
+    XRayChaser = 0xC18A8F,
+    QuickBlaster = 0xC187BB,
+    Blaster = 0xC186EB,
+    QuickeningChaser = 0xC1CAEF,
+    Puller = 0xC1844F,
 };
 
 // The direction an enemy moves in (+$6C, bits): Left and Right are the horizontal ones.
@@ -43,6 +62,14 @@ enum class Move : uint16_t {
     Hurt = 0x1000,          // frozen by a hit, until the hurt animation is over
     Recovered = 0x0800,     // the hurt animation is over: start again
     Dropped = 0x0002,       // a carrier: what it carried has been let go
+    // A blaster's attack (the low bits, as the carrier's).
+    Attacking = 0x0001,     // its count ran out: the attack runs instead of the walk
+    Crouching = 0x0002,     // it crouches on its cell's centre
+    Blasted = 0x0004,       // the blast went off
+    Resting = 0x0008,       // it rests after the blast
+    // A puller's hold on the player (the low bits too).
+    Pulling = 0x0001,       // it holds the player in its pull
+    LetGo = 0x0008,         // a hit made it let go (once)
 };
 constexpr Move operator|(Move a, Move b) { return Move(uint16_t(a) | uint16_t(b)); }
 constexpr Move operator&(Move a, Move b) { return Move(uint16_t(a) & uint16_t(b)); }
@@ -156,6 +183,54 @@ struct Continuation {
     explicit operator bool() const { return blocked == Blocker::None; }
 };
 
+// One step of a move (C1:6366): how far it had got, and the cell on it tried when centred.
+struct MoveStep {
+    Reach reach;
+    std::optional<Continuation> cont;   // centred: the try to go on
+    StepResult result;
+};
+// How a random direction pick went (C1:6466).
+enum class Pick {
+    Waiting,                // the pause is not over (the wait counted down)
+    Wall,                   // the random direction holds a wall
+    Bomb,                   // ... or a bomb
+    Taken,                  // another enemy stands in that cell or heads for it
+    Picked,                 // the target, heading and step are set
+};
+struct DirectionPick {
+    Pick how;
+    uint16_t index;         // the random direction (0-3: up, down, left, right)
+    uint16_t value;         // Waiting: the wait left; Wall / Bomb: the tile
+    CellScan scan;          // Taken: where the list scan ended
+    explicit operator bool() const { return how == Pick::Picked; }
+};
+// What a walker does once the hurt check has let it go (C1:62F7 and its copies in the types
+// that walk until they chase): a move goes on, or it looks around and picks a direction.
+struct Walk {
+    bool stepped;                       // it was moving: one step
+    MoveStep step;
+    bool top_row;                       // (not moving) it stands in the top row: no neighbours read
+    DirectionPick pick;
+    bool started;                       // it picked a direction and started the move
+};
+// The hurt check at the head of the walker types (C1:62E3 and its copies).
+enum class Resume {
+    NotHurt,                // it was not hurt
+    Frozen,                 // hurt, the hurt animation still runs: nothing more this frame
+    Resumed,                // the hurt animation is over: the move starts again
+};
+// The flame check and the tick every walker type starts its frame with.
+struct Head {
+    FlameResult flame;
+    uint16_t cell_before;   // the cell before the tick (the tile update moves it)
+};
+// C1:62D7: the frame of the generic walker.
+struct GenericTick {
+    Head head;
+    Resume resume;
+    Walk walk;              // unless Frozen
+};
+
 // A chaser that cannot go on straight turns aside (C1:8BC1 and the routines under it).
 struct DetourTurn {
     bool blocked;           // both sides are blocked
@@ -184,6 +259,106 @@ struct ChaseTick {
     ChaseLeg leg;
 };
 
+// The frame of a walker that turns into a chaser for good (C1:8A8F, 8B35): the head, the hurt
+// check, then the chase, or a look for the player (the types that look) and the walk.
+struct ChaserTick {
+    Head head;
+    Resume resume;
+    bool chasing;                       // it chased (otherwise it walked); not when Frozen
+    std::optional<Sighting> sighting;   // walking: it looked for the player
+    bool spotted;                       // ... saw it, and chases from the next frame on
+    Walk walk;
+    ChaseTick chase;
+};
+
+// The blast a blaster sets off (C1:8962 with A = the kind).
+enum class BlastKind : uint16_t {
+    Plain = 0,              // $88
+    Piercing = 1,           // $89: the flames go through items
+};
+// C1:8962: how the blast went.
+struct BlastSpawn {
+    enum class How {
+        AlreadyBlasted,     // it went off before
+        Crouching,          // the crouch animation is not over (`timer` is its timer)
+        NoSlot,             // every bomb slot is in use: no blast (it counts as gone off)
+        Spawned,
+    } how;
+    uint16_t timer;
+    uint16_t slot;                      // Spawned: the bomb (its slot in bank $7F)
+    std::optional<uint16_t> last_cell;  // Spawned: the last cell a flame side looked at
+    bool flame_c, flame_v;              // Spawned: the carry and overflow the extensions left
+};
+// C1:88D4: what the wait after the blast did.
+enum class BlastWait {
+    NotBlasted,             // no blast yet
+    Counting,               // the countdown (+$BC) runs
+    Resting,                // it rests (the rest animation is not over)
+    Over,                   // the rest is over: the AI starts again (reset_ai)
+    StartedRest,            // the rest starts
+};
+// C1:8777 / 8890: the frame of a blaster's attack.
+struct AttackTick {
+    bool reset;             // it stood on a tile with bit 6 set: no attack, the AI starts again
+    bool started;           // the crouch started this frame
+    BlastSpawn spawn;
+    BlastWait wait;
+};
+// C1:86EB / 87BB: the frame of a blaster.
+struct BlasterTick {
+    bool counted;           // it counted towards the attack
+    uint16_t count;         // ... to this
+    bool attacked;          // the attack ran (otherwise `rest`: the head, the chase or the walk)
+    AttackTick attack;
+    ChaserTick rest;
+};
+
+// C1:84B0: what a puller did about the player this frame.
+enum class Pull {
+    Resting,        // its count (+$EC) has not reached $40 yet
+    Hurt,           // it is hurt (and let go already, or held nothing)
+    LetGo,          // it is hurt: it lets go of the player
+    PlayerDying,    // C1:8520: the player is dying: it does not look
+    OffCentre,      // ... it is not near the centre of its cell
+    Unseen,         // ... the player is not in sight within 4 cells
+    Started,        // ... it is: the pull starts (C1:85D5)
+    Taken,          // ... another puller holds the player: it gives up (C1:86A6)
+    Holding,        // C1:84F7: the player is still in sight: the pull goes on
+    Escaped,        // ... it is not: it gives up
+    Tired,          // ... the pull went on for $140 frames: it gives up
+};
+struct PullTick {
+    Pull how;
+    uint16_t count;                     // +$EC after the count (Resting), +$BE (Holding, Tired)
+    uint16_t moves;                     // the move flags it tested
+    uint16_t player_state;              // PlayerDying: the player's state word
+    uint16_t tolerance;                 // from OffCentre on: how near the centre counts
+    uint16_t towards;                   // Started / Taken: the heading of the player (bits)
+    std::optional<Sighting> sighting;   // from Unseen on (and C1:84F7)
+    bool busy() const { return how == Pull::Started || how == Pull::Holding; }
+};
+// C1:844F: the frame of a puller.
+struct PullerTick {
+    Head head;
+    PullTick pull;
+    Resume resume;                      // (when it was not busy with the player)
+    bool chasing;
+    uint16_t heading, facing_before;    // chasing: what C1:8573 compared
+    ChaseTick chase;
+    Walk walk;
+};
+
+// What the native routine of a type did (Enemy::dispatch).
+struct TypeRun {
+    Routine routine;
+    std::variant<GenericTick, ChaserTick, BlasterTick, PullerTick> tick;
+};
+
+// The animation a chaser shows for each heading.
+struct HeadingAnims { uint16_t right, left, down, up; };
+constexpr HeadingAnims kHurtChaseAnims{0x16, 0x1A, 0x18, 0x14};   // C1:8F11
+constexpr HeadingAnims kChaseAnims{0x0A, 0x0E, 0x0C, 0x08};       // C1:8A48
+
 class Enemy : public Object {
 public:
     explicit Enemy(uint16_t p) : Object(p) {}
@@ -204,13 +379,22 @@ public:
 
     // C1:62D7  The generic walker: the flame check and the tick, then it goes on with a move or
     // waits and picks a new direction.
-    void update_generic() const;
+    GenericTick update_generic() const;
+    // The flame check and the tick (C1:50A4, C1:65D2).
+    Head flame_and_tick() const;
+    // The hurt check: a hurt enemy waits for its hurt animation to end (Frozen), then starts its
+    // move again keeping only Moving and the type bit 14 of its move flags (Resumed).
+    Resume hurt_check() const;
+    void forget_hurt() const;
+    Resume resume_after_hurt() const;
+    // Go on with the move, or look around and pick a direction.
+    Walk walk() const;
 
     // C1:6571  Remember the four neighbour cells and their tiles (nothing at the top edge).
     void read_neighbours() const;
-    // C1:6466  Wait out the pause, then try a random direction. True: it picked a free one and set
-    // the target, heading and step; start_move() sets it off.
-    bool try_pick_direction() const;
+    // C1:6466  Wait out the pause, then try a random direction. Picked: it set the target,
+    // heading and step; start_move() sets it off.
+    DirectionPick try_pick_direction() const;
     // C1:63F6  Start the move: the speed in the direction of the heading.
     void start_move() const;
     // C1:640A  Set the speed along the heading, from Speed and SpeedFrac (the move flags stay).
@@ -220,7 +404,7 @@ public:
     Continuation try_continue() const;
     // C1:6366  One step of a move: stays in its lane and stops (waiting $20 frames) in front of a
     // wall or bomb, or at the centre of a cell whose next cell is blocked.
-    StepResult move_step() const;
+    MoveStep move_step() const;
     // C1:6315  The same up to the target cell, where the move simply ends. `how` receives how far
     // the step had got.
     StepResult finish_step(Reach *how = nullptr) const;
@@ -283,8 +467,9 @@ public:
 
     // C1:61E8  Whether the screen is bright enough for the enemies to act (they freeze in fades).
     static bool awake_screen();
-    // C1:61E8  Run the type's routine (when the screen is bright enough).
-    void dispatch() const;
+    // C1:61E8  Run the type's routine (when the screen is bright enough). Returns what a native
+    // routine did (none: the screen is dark, or the routine ran in the interpreter).
+    std::optional<TypeRun> dispatch() const;
     // C1:623E  The routine of this type (the table is indexed by the type's low 6 bits), and the
     // table offset it was found at.
     uint32_t ai_routine(uint16_t *table_offset = nullptr) const;
@@ -295,6 +480,8 @@ public:
     LineOfSight look_along(Axis axis, Note note, uint16_t range, bool through_walls) const;
     // C1:8AF9  The player is in the same 8-pixel row or column band: look along it.
     Sighting look_for_player(uint16_t range, bool through_walls) const;
+    // C1:8AEB  Look 8 cells through walls and bombs (it sets the stage's sight words so first).
+    Sighting look_through_walls() const;
 
     // The aim of a chaser: the low nibble of +$D0 holds the directions the player is in, as Heading
     // bits (both an x and a y bit when it is diagonal).
@@ -337,6 +524,62 @@ public:
     ChaseLeg chase_leg() const;
     // C1:8843  The chaser's frame: finish the step, then detour or start a leg and take a step.
     ChaseTick chase_update() const;
+    // Whether it chases (+$D0 bit 7).
+    bool chasing() const;
+    // C1:8F11 / 8A48 / CB53  Show the animation of its heading when the heading changed since it
+    // last looked (+$DA); the action starts over (not for C1:CB53). True: it changed.
+    enum class Action { Restart, Keep };
+    bool face_heading(const HeadingAnims &anims, Action action = Action::Restart) const;
+
+    // C1:8A8F  Type $85: walks, looking through walls; once it has seen the player it chases.
+    ChaserTick update_xray_chaser() const;
+    // C1:8B35  Type $82: walks; when it gets over a hit it chases at 1 px a frame.
+    ChaserTick update_hurt_chaser() const;
+    // C1:CB92  After each of its first three hits ($93) it is faster: 1, then 1.5 px a frame.
+    // False: it had been hit three times already.
+    bool speed_up_after_hit() const;
+    // C1:CAEF  Type $93: as $85, getting faster as it is hit.
+    ChaserTick update_quickening_chaser() const;
+
+    // The blasters ($88, $89).
+    // C1:892D  Start the AI over: the type's state (+$C0-$DF) and the attack count go, the
+    // walking animation, the target its own cell.
+    void reset_ai() const;
+    // C1:8A09  Crouch on the cell's centre for $20 frames (once). True: it started now.
+    bool start_attack() const;
+    // C1:6631  Note the graphics index of the cell it stands on (+$AA; the original leaves it in
+    // $46 too, where the next direction pick reads it).
+    uint16_t note_gfx_cell() const;
+    // C1:8962  When the crouch animation is over, a blast centred on its cell (once).
+    // `cell`: where the bomb is (the cell the frame's tile update noted: its own).
+    BlastSpawn spawn_blast(BlastKind kind, uint16_t cell) const;
+    // C1:88D4  After the blast: the countdown, then the rest animation, then the AI starts again.
+    BlastWait wait_after_blast() const;
+    // C1:8777 / 8890  The attack frame: no blast on a tile with bit 6 set.
+    AttackTick attack(BlastKind kind) const;
+    // C1:86EB / 87BB  A chaser that counts its frames; when the count is out it attacks.
+    BlasterTick update_blaster(BlastKind kind) const;
+
+    // The puller ($8C). One puller at a time holds the player ($7E5D9A / $7E5D9C).
+    // C1:867B  Let go of the player (the hold's bits of the move flags go).
+    void let_go_of_player() const;
+    // C1:86A6  Let go and start over: the move, the chase and the counts go, the walking animation.
+    void stop_pulling() const;
+    // C1:861F  Pull the player towards a puller that sees it `towards` (heading bits): the pad
+    // direction it is pushed in, the slide along that axis held. True: a vertical pull.
+    static bool pull_player(uint16_t towards);
+    // C1:85D5  Stop on the cell's centre, take hold of the player, the pull animation.
+    void start_pulling(uint16_t towards) const;
+    // C1:8559  Take hold of the player unless another puller has it (then give up). True: it did.
+    bool claim_player(uint16_t towards) const;
+    // C1:8520  Look for the player (4 cells, not through walls) from the centre of its cell.
+    PullTick look_to_pull() const;
+    // C1:84F7  Hold on while the player stays in sight, for $140 frames at most.
+    PullTick keep_pulling() const;
+    // C1:84B0  The pull's part of the frame: busy() when it holds the player (or just took it).
+    PullTick pull_tick() const;
+    // C1:844F  Type $8C: the pull, the hurt check, then the chase (from its second frame on).
+    PullerTick update_puller() const;
 
     // C1:77AD  Put the coordinate across the direction of movement on the middle of the cell.
     void keep_to_lane() const;
@@ -418,3 +661,28 @@ extern "C" void Enemy_StartLegVertical(void);
 extern "C" void Enemy_ChaseDetour(void);
 extern "C" void Enemy_ChaseLeg(void);
 extern "C" void Enemy_ChaseUpdate(void);
+extern "C" void Enemy_FaceHurtChase(void);
+extern "C" void Enemy_UpdateXRayChaser(void);
+extern "C" void Enemy_UpdateHurtChaser(void);
+extern "C" void Enemy_FaceChase(void);
+extern "C" void Enemy_ResetAI(void);
+extern "C" void Enemy_StartAttack(void);
+extern "C" void Enemy_NoteGfxCell(void);
+extern "C" void Enemy_SpawnBlast(void);
+extern "C" void Enemy_WaitAfterBlast(void);
+extern "C" void Enemy_AttackPiercing(void);
+extern "C" void Enemy_AttackPlain(void);
+extern "C" void Enemy_UpdateBlaster(void);
+extern "C" void Enemy_UpdateQuickBlaster(void);
+extern "C" void Enemy_FaceChaseKeepAction(void);
+extern "C" void Enemy_SpeedUpAfterHit(void);
+extern "C" void Enemy_UpdateQuickeningChaser(void);
+extern "C" void Enemy_LetGoOfPlayer(void);
+extern "C" void Enemy_StopPulling(void);
+extern "C" void Enemy_PullPlayer(void);
+extern "C" void Enemy_StartPulling(void);
+extern "C" void Enemy_ClaimPlayer(void);
+extern "C" void Enemy_LookToPull(void);
+extern "C" void Enemy_KeepPulling(void);
+extern "C" void Enemy_PullTick(void);
+extern "C" void Enemy_UpdatePuller(void);

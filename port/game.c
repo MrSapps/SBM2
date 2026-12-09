@@ -41,6 +41,12 @@ void Enemy_FlameCheck(void), Enemy_Hurt(void), Enemy_HurtStop(void), Enemy_HurtD
 void Enemy_TimerDone(void), Enemy_Die(void), Enemy_DeathAnimation(void), Enemy_DyingOver(void), Enemy_CommonTick(void);
 void Enemy_AimAtPlayer(void), Enemy_StartLeg(void), Enemy_StartLegHorizontal(void), Enemy_StartLegVertical(void);
 void Enemy_ChaseDetour(void), Enemy_ChaseLeg(void), Enemy_ChaseUpdate(void);
+void Enemy_FaceHurtChase(void), Enemy_UpdateXRayChaser(void), Enemy_UpdateHurtChaser(void);
+void Enemy_FaceChase(void), Enemy_ResetAI(void), Enemy_StartAttack(void), Enemy_NoteGfxCell(void), Enemy_SpawnBlast(void);
+void Enemy_WaitAfterBlast(void), Enemy_AttackPiercing(void), Enemy_AttackPlain(void), Enemy_UpdateBlaster(void), Enemy_UpdateQuickBlaster(void);
+void Enemy_FaceChaseKeepAction(void), Enemy_SpeedUpAfterHit(void), Enemy_UpdateQuickeningChaser(void);
+void Enemy_LetGoOfPlayer(void), Enemy_StopPulling(void), Enemy_PullPlayer(void), Enemy_StartPulling(void);
+void Enemy_ClaimPlayer(void), Enemy_LookToPull(void), Enemy_KeepPulling(void), Enemy_PullTick(void), Enemy_UpdatePuller(void);
 void Enemy_SightRow(void), Enemy_SightColumn(void), Enemy_SightRowTarget(void), Enemy_SightColumnTarget(void), Enemy_SeesPlayer(void), Enemy_SeesPlayerXRay(void);
 void Enemy_DropCarried(void), Enemy_CarriedTiles(void), Enemy_NoteCells(void), Enemy_HarmlessType(void), Enemy_OnPlayerCell(void), Enemy_PlayerContact(void), Enemy_Dispatch(void), Enemy_ObjectsUpdate(void);
 /* port/game/player.cpp */
@@ -2515,18 +2521,18 @@ const Hook g_hooks[] = {
     { 0xC08D52, "ObjStopY",          Object_StopY,          FM | FX, 0, 0 },
     { 0xC08D3A, "ObjStopX",          Object_StopX,          FM | FX, 0, 0 },
     { 0xC163E8, "ObjClearFracXY",    ObjClearFracXY,    FM | FX, 0, 0 },
-    { 0xC16554, "EnemyCellTaken",    Enemy_CellTaken,   FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_V },
-    { 0xC19BFB, "NearCellCentre",    Object_NearCellCentre, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_V },
-    { 0xC177AD, "EnemyKeepToLane",   Enemy_KeepToLane,  FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    { 0xC18074, "EnemyStopAtCentre", Enemy_StopAtCentre, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    { 0xC16571, "EnemyReadNeighbours", Enemy_ReadNeighbours, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    { 0xC16466, "EnemyPickRandomMove", Enemy_PickRandomMove, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_V },
-    { 0xC163F6, "EnemyStartMove",    Enemy_StartMove,   FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    { 0xC1640A, "EnemySetVelocity",  Enemy_SetVelocity, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    { 0xC163BB, "EnemyContinueMove", Enemy_ContinueMove, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_V },
-    { 0xC16366, "EnemyMoveStep",     Enemy_MoveStep,    FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    { 0xC16315, "EnemyFinishStep",   Enemy_FinishStep,  FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_V },
-    { 0xC162D7, "EnemyGeneric",      Enemy_UpdateGeneric, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC16554, "EnemyCellTaken",    Enemy_CellTaken,   FM | FX, 0, 0 },
+    { 0xC19BFB, "NearCellCentre",    Object_NearCellCentre, FM | FX, 0, 0 },
+    { 0xC177AD, "EnemyKeepToLane",   Enemy_KeepToLane,  FM | FX, 0, 0 },
+    { 0xC18074, "EnemyStopAtCentre", Enemy_StopAtCentre, FM | FX, 0, 0 },
+    { 0xC16571, "EnemyReadNeighbours", Enemy_ReadNeighbours, FM | FX, 0, 0 },
+    { 0xC16466, "EnemyPickRandomMove", Enemy_PickRandomMove, FM | FX, 0, 0 },
+    { 0xC163F6, "EnemyStartMove",    Enemy_StartMove,   FM | FX, 0, 0 },
+    { 0xC1640A, "EnemySetVelocity",  Enemy_SetVelocity, FM | FX, 0, 0 },
+    { 0xC163BB, "EnemyContinueMove", Enemy_ContinueMove, FM | FX, 0, 0 },
+    { 0xC16366, "EnemyMoveStep",     Enemy_MoveStep,    FM | FX, 0, 0 },
+    { 0xC16315, "EnemyFinishStep",   Enemy_FinishStep,  FM | FX, 0, 0 },
+    { 0xC162D7, "EnemyGeneric",      Enemy_UpdateGeneric, FM | FX, 0, 0 },
     { 0xC0A3E0, "ObjMoveX",          ObjMoveX,          FM | FX, 0, 0 },
     { 0xC0A39F, "ObjMoveY",          ObjMoveY,          FM | FX, 0, 0 },
     { 0xC0A380, "ObjMove",           ObjMove,           FM | FX, 0, 0 },

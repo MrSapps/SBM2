@@ -514,6 +514,20 @@ static void fuzz_profile(Snes *s, const Hook *h)
     } else if (!strncmp(h->name, "Enemy", 5) || !strcmp(h->name, "NearCellCentre") ||
                !strncmp(h->name, "SightScan", 9) || !strncmp(h->name, "SeesP1", 6) ||
                !strncmp(h->name, "Chase", 5)) {
+        /* the walker types that turn into chasers (C1:8A8F, 8B35) get the chase state, and the
+         * one that looks for the player the player in its band */
+        int chaser_type = !strcmp(h->name, "Enemy85") || !strcmp(h->name, "Enemy82") || !strcmp(h->name, "Enemy93");
+        int blaster = !strcmp(h->name, "Enemy88") || !strcmp(h->name, "Enemy89") || !strcmp(h->name, "Enemy88Attack") ||
+                      !strcmp(h->name, "Enemy89Attack") || !strcmp(h->name, "EnemyAttackStart") ||
+                      !strcmp(h->name, "EnemyBlastWait") || !strcmp(h->name, "EnemySpawnBlast");
+        int puller = !strcmp(h->name, "Enemy8C") || !strcmp(h->name, "ChaseTick") || !strcmp(h->name, "ChaseKeep") ||
+                     !strcmp(h->name, "ChaseLook") || !strcmp(h->name, "ChaseClaim") || !strcmp(h->name, "ChaseStart") ||
+                     !strcmp(h->name, "ChaseTrackWords") || !strcmp(h->name, "ChaseRelease") ||
+                     !strcmp(h->name, "ChaseGiveUp");
+        int chase = !strncmp(h->name, "Chase", 5) || chaser_type || blaster || puller;
+        int sight = !strncmp(h->name, "SightScan", 9) || !strncmp(h->name, "SeesP1", 6) || !strcmp(h->name, "Enemy85") ||
+                    puller ||
+                    !strcmp(h->name, "Enemy93");
         /* an enemy standing inside the map: its cell, the cell it heads for and the step to the
          * next one are real cells (rows $80 apart, columns 2 apart), its speed one of the table's */
         uint16_t pl = w[0x6A] | w[0x6B] << 8;
@@ -527,7 +541,7 @@ static void fuzz_profile(Snes *s, const Hook *h)
         o[0x4C] = target; o[0x4D] = target >> 8;
         o[0x46] = rnd() % 9; o[0x47] = 0;
         o[0x6C] = 1 << (rnd() % 4); o[0x6D] = 0;
-        if (!strncmp(h->name, "Chase", 5)) {
+        if (chase) {
             /* a chaser part-way through a leg or a detour: its position at (or near) the centre of
              * its cell half the time, so the steps get as far as the decisions; the state bits, the
              * aim it started with and the detour sides at random */
@@ -543,12 +557,64 @@ static void fuzz_profile(Snes *s, const Hook *h)
             if (st & 2) d0 |= 0x40;
             if (st & 4) d0 |= 0x4000;
             if (st & 8) d0 |= 0x8000;
+            if ((chaser_type || puller) && (rnd() & 1)) d0 |= 0x0080;   /* chasing already */
+            if (chaser_type) {
+                /* moving or not, hurt (frozen or over it) or not */
+                static const uint16_t moves[] = { 0, 0x8000, 0x1000, 0x1800, 0x9000, 0x9800, 0xC000 };
+                uint16_t m = moves[rnd() % 7];
+                o[0xC0] = m; o[0xC1] = m >> 8;
+            }
             o[0xD0] = d0; o[0xD1] = d0 >> 8;
             o[0xCE] = (rnd() & 1) ? (d0 & 0xF) : (rnd() & 0xF); o[0xCF] = 0;
             o[0xCC] = rnd() % 4; o[0xCD] = 0;
             o[0xDC] = rnd() & 1; o[0xDD] = 0; o[0xDE] = rnd() & 1; o[0xDF] = 0;
         }
-        if (!strncmp(h->name, "SightScan", 9) || !strncmp(h->name, "SeesP1", 6)) {
+        if (blaster) {
+            /* a blaster at any point of its attack: the attack bits, its count near the period,
+             * the animation over half the time, a short blast countdown */
+            uint16_t m = (uint16_t)(rnd() & 0x000F);
+            switch (rnd() % 4) {
+            case 0: m |= 0x1000; break;
+            case 1: m |= 0x1800; break;
+            case 2: m |= 0x8000; break;
+            default: break;
+            }
+            o[0xC0] = m; o[0xC1] = m >> 8;
+            uint16_t period = (h->name[6] == '9') ? 0x1C0 : 0x140;
+            uint16_t count = (rnd() & 1) ? (uint16_t)(period - 1 - rnd() % 2) : (uint16_t)(rnd() % 0x200);
+            o[0xBE] = count; o[0xBF] = count >> 8;
+            uint16_t timer = (rnd() & 1) ? 0x0FFF : (uint16_t)(rnd() & 0x0FFF);
+            o[0x0C] = timer; o[0x0D] = timer >> 8;
+            o[0xBC] = rnd() % 3; o[0xBD] = 0;
+            if (rnd() & 1) o[0xD0] = (uint8_t)(o[0xD0] | 0xC0);   /* chasing already */
+            else o[0xD0] = (uint8_t)(o[0xD0] & 0x3F);
+        }
+        if (puller) {
+            /* a puller resting or not ($EC near $40), holding the player or not (the hold bits,
+             * hurt or not), held a while ($BE near $140); the hold taken by it, another or none;
+             * the player dying now and then; the heading the look noted ($50) */
+            static const uint16_t moves[] = { 0, 1, 9, 0x1000, 0x1001, 0x1009, 0x1800, 0x1801, 0x8000, 0x8001, 0xC000 };
+            uint16_t m = moves[rnd() % 11];
+            o[0xC0] = m; o[0xC1] = m >> 8;
+            uint16_t ec = (rnd() & 1) ? (uint16_t)(0x3E + rnd() % 4) : (uint16_t)(rnd() % 0x80);
+            o[0xEC] = ec; o[0xED] = ec >> 8;
+            uint16_t be = (rnd() & 1) ? (uint16_t)(0x13E + rnd() % 4) : (uint16_t)(rnd() % 0x140);
+            o[0xBE] = be; o[0xBF] = be >> 8;
+            uint16_t me = (uint16_t)(w[0x6A] | w[0x6B] << 8);
+            switch (rnd() % 3) {
+            case 0: w[0x5D9A] = 0; w[0x5D9B] = 0; break;
+            case 1: w[0x5D9A] = 0; w[0x5D9B] = 0x80; w[0x5D9C] = me; w[0x5D9D] = me >> 8; break;
+            default: w[0x5D9A] = 0; w[0x5D9B] = 0x80; w[0x5D9C] = (uint8_t)(me + 0x100); w[0x5D9D] = (me + 0x100) >> 8; break;
+            }
+            if (rnd() % 4 == 0) w[0x8001] |= 0x08;
+            else w[0x8001] &= (uint8_t)~0x08;
+            w[0x50] = (uint8_t)(1 << (rnd() % 4)); w[0x51] = 0;
+        }
+        if (!strncmp(h->name, "Enemy93", 7)) {
+            /* the hits it got over so far (it speeds up after the first three) */
+            o[0xBE] = rnd() % 5; o[0xBF] = 0;
+        }
+        if (sight) {
             /* the first player somewhere in the map: in the enemy's row or column band half the time */
             uint8_t *p1 = w + 0x8000;
             uint16_t pc;

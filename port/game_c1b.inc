@@ -734,160 +734,7 @@ static void k_C180D0(void)
 }
 static void sub_C180D0(void) { k_C180D0(); Ret_RTL(); }
 
-/* C1:86A6  Back to wandering: clears $5D9A, the two P1-tracking words ($8020/22/28/30/32), +$0C, +$68,
- * +$C0, +$D0, +$EC, +$50; animation $C. */
-static void k_C186A6(void)
-{
-    C1B_WSET(0x5D9A, 0);
-    C1B_WSET(0x8020, 0); C1B_WSET(0x8022, 0); C1B_WSET(0x8028, 0); C1B_WSET(0x8030, 0); C1B_WSET(0x8032, 0);
-    obj_w(0x0C, 0); obj_w(0x68, 0); obj_w(0xC0, 0); obj_w(0xD0, 0); obj_w(0xEC, 0); obj_w(0x50, 0);
-    obj_w(0x6A, 0x0C);
-    c1b_lda(0x0C); g_cpu->y = 0x6A; SetNZ16(0x6A);
-}
-static void sub_C186A6(void) { k_C186A6(); Ret_RTL(); }
 
-/* C1:867B  Like 86A6 but only +$EC and the low nibble of +$C0 are touched. */
-static void k_C1867B(void)
-{
-    C1B_WSET(0x5D9A, 0);
-    C1B_WSET(0x8020, 0); C1B_WSET(0x8022, 0); C1B_WSET(0x8028, 0); C1B_WSET(0x8030, 0); C1B_WSET(0x8032, 0);
-    obj_w(0xEC, 0);
-    uint16_t v = obj_r(0xC0) & 0xFFF0;
-    obj_w(0xC0, v);
-    g_cpu->y = 0xC0; c1b_lda(v);
-}
-static void sub_C1867B(void) { k_C1867B(); Ret_RTL(); }
-
-/* C1:861F  From the direction bits in $50 (1 right, 2 left, 4 down, 8 up): $8028 = $200/$100/$800/$400,
- * $8020/22/30/32 = (0, $8FFF, 0, 0) for horizontal, (0, 0, 0, $8FFF) for vertical. C = $50 >= 4. */
-static void k_C1861F(void)
-{
-    uint16_t d = ram16(0x50);
-    g_cpu->x = (d & 1) ? 0x200 : (d & 2) ? 0x100 : (d & 4) ? 0x800 : 0x400;
-    C1B_WSET(0x8028, g_cpu->x);
-    C1B_WSET(0x8020, 0); C1B_WSET(0x8022, 0x8FFF);
-    C1B_WSET(0x8030, 0); C1B_WSET(0x8032, 0);
-    g_cpu->a = d;
-    c1b_cmp(d, 4);
-    if (d < 4) return;
-    C1B_WSET(0x8030, 0); C1B_WSET(0x8032, 0x8FFF);
-    C1B_WSET(0x8020, 0); C1B_WSET(0x8022, 0);
-    c1b_lda(0);
-}
-static void sub_C1861F(void) { k_C1861F(); Ret_RTL(); }
-
-/* C1:85D5  The chaser has seen P1: sub_C1C6CE, claim $5D9A/$5D9C, +$C0 bit 0, +$BE = 0, direction
- * tracking words, stop, animation $12. */
-static void k_C185D5(void)
-{
-    CallLong(0xC1C6CE);
-    C1B_WSET(0x5D9A, 0x8000);
-    C1B_WSET(0x5D9C, ram16(0x6A));
-    obj_w(0xC0, obj_r(0xC0) | 1);
-    obj_w(0xBE, 0);
-    k_C1861F();
-    obj_w(0x0C, 0);
-    obj_w(0x68, obj_r(0x68) & 0x7FFF);
-    obj_w(0x50, 0);
-    obj_w(0x6A, 0x12);
-    c1b_lda(0x12); g_cpu->y = 0x6A; SetNZ16(0x6A);
-}
-static void sub_C185D5(void) { k_C185D5(); Ret_RTL(); }
-
-/* C1:8559  Seen P1: if another chaser holds $5D9A (bit 15) go back to wandering (C clear), else take over
- * (C set). */
-static void k_C18559(void)
-{
-    if ((C1B_W(0x5D9A) & 0x8000) && C1B_W(0x5D9C) != ram16(0x6A)) {
-        k_C186A6();
-        SetFlag(FC, 0);
-        return;
-    }
-    k_C185D5();
-    SetFlag(FC, 1);
-}
-static void sub_C18559(void) { k_C18559(); Ret_RTL(); }
-
-/* C1:8520  Wandering chaser at a cell centre looks for P1 (SeesP1, range 4): C set = it started a chase. */
-static void k_C18520(void)
-{
-    uint16_t pw = C1B_W(0x8000);
-    if (pw & 0x0800) { c1b_lda(pw); SetFlag(FC, 0); return; }
-    c1b_setbox();
-    CallLong(0xC19BFB);
-    if (!GetFlag(FC)) { SetFlag(FC, 0); return; }
-    C1B_WSET(0x5D96, 4);
-    C1B_WSET(0x5D98, 0);
-    c1b_lda(0);
-    CallLong(0xC18AF9);
-    if (!GetFlag(FC)) { SetFlag(FC, 0); return; }
-    k_C18559();
-}
-static void sub_C18520(void) { k_C18520(); Ret_RTL(); }
-
-/* C1:84F7  A chasing enemy: still sees P1 and < $140 frames: C set; else back to wandering. */
-static void k_C184F7(void)
-{
-    C1B_WSET(0x5D96, 4);
-    C1B_WSET(0x5D98, 0);
-    c1b_lda(0);
-    CallLong(0xC18AF9);
-    if (GetFlag(FC)) {
-        uint16_t n = obj_r(0xBE) + 1;
-        obj_w(0xBE, n);
-        g_cpu->y = 0xBE; c1b_lda(n);
-        c1b_cmp(n, 0x140);
-        if (n < 0x140) { SetFlag(FC, 1); return; }
-    }
-    k_C186A6();
-    SetFlag(FC, 0);
-}
-static void sub_C184F7(void) { k_C184F7(); Ret_RTL(); }
-
-/* C1:84B0  Every enemy tick: +$EC + 1; below $40: C clear. Later: with +$C0 bit 12 (hurt) release the
- * chase once (bit 3); else chasing (+$C0 bit 0) -> 84F7, wandering -> 8520. C set = the enemy
- * is busy chasing. */
-static void k_C184B0(void)
-{
-    uint16_t a = obj_r(0xEC) + 1;
-    obj_w(0xEC, a);
-    g_cpu->y = 0xEC; c1b_lda(a);
-    c1b_cmp(a, 0x40);
-    if (a < 0x40) { SetFlag(FC, 0); return; }
-    a = obj_r(0xC0);
-    g_cpu->y = 0xC0; c1b_lda(a);
-    if (a & 0x1000) {
-        if (!(a & 1)) SetFlag(FZ, 1);
-        else if (!(a & 8)) {
-            k_C1867B();
-            uint16_t v = obj_r(0xC0) | 8;
-            obj_w(0xC0, v);
-            g_cpu->y = 0xC0; c1b_lda(v);
-        }
-        SetFlag(FC, 0);
-        return;
-    }
-    if (a & 1) k_C184F7(); else k_C18520();
-}
-static void sub_C184B0(void) { k_C184B0(); Ret_RTL(); }
-
-/* C1:8573/8F11  Face the direction (+$6C) when it changed since +$DA: remember it, +$68 bit 15 off, +$50 = 0,
- * animation +$6A from the table (A/E/C/8 resp. 16/1A/18/14). C = (+$6C >= +$DA). */
-static void c1b_face(uint16_t a0, uint16_t a1, uint16_t a2, uint16_t a3)
-{
-    uint16_t d = obj_r(0x6C), old = obj_r(0xDA);
-    g_cpu->a = d; g_cpu->y = 0xDA;
-    c1b_cmp(d, old);
-    if (d == old) return;
-    obj_w(0xDA, d);
-    obj_w(0x68, obj_r(0x68) & 0x7FFF);
-    obj_w(0x50, 0);
-    uint16_t xv = (d & 1) ? a0 : (d & 2) ? a1 : (d & 4) ? a2 : a3;
-    obj_w(0x6A, xv);
-    g_cpu->x = xv; g_cpu->a = xv; g_cpu->y = 0x6A; SetNZ16(0x6A);
-}
-static void sub_C18573(void) { c1b_face(0x0A, 0x0E, 0x0C, 0x08); Ret_RTL(); }
-static void sub_C18F11(void) { c1b_face(0x16, 0x1A, 0x18, 0x14); Ret_RTL(); }
 
 /* C1:89CA  Enemy bomb object at [$7C]: type $8020 (+$8024 when $50), +2 = $5C, +4 = 1, +6 = $301 ($901
  * from world 4), +$A = $5E, +$C = 4. C = stage >= $40. */
@@ -1501,16 +1348,6 @@ static void sub_C1AB52(void)
     Ret_RTL();
 }
 
-/* C1:6631  Graphics cell of the object's x/y (TileGfxIndexAtXY) -> +$AA; A = the cell. */
-static void sub_C16631(void)
-{
-    ram16_set(0x4C, obj_r(0x18));
-    ram16_set(0x4A, obj_r(0x10));
-    CallLong(C1B_GFXIDX);
-    obj_w(0xAA, ram16(0x46));
-    g_cpu->a = ram16(0x46); g_cpu->y = 0xAA; SetNZ16(0xAA);
-    Ret_RTL();
-}
 
 /* C1:B23B/B2D4/B1CA/B1AE  Scripted walker (script pointer +$AC, 3 bytes; records of 6: +0 flags, +2/+4 velocities;
  * $FFFF ends). */
@@ -2117,16 +1954,16 @@ static void sub_C1A93F(void)
     { 0xC18184, "EnemyLayBomb", sub_C18184, FM | FX, 0, 0 }, \
     { 0xC180F1, "EnemyMaybeLayBomb", sub_C180F1, FM | FX, 0, 0 }, \
     { 0xC180D0, "EnemyBombCountdown", sub_C180D0, FM | FX, 0, 0 }, \
-    { 0xC186A6, "ChaseGiveUp", sub_C186A6, FM | FX, 0, 0 }, \
-    { 0xC1867B, "ChaseRelease", sub_C1867B, FM | FX, 0, 0 }, \
-    { 0xC1861F, "ChaseTrackWords", sub_C1861F, FM | FX, 0, 0 }, \
-    { 0xC185D5, "ChaseStart", sub_C185D5, FM | FX, 0, 0 }, \
-    { 0xC18559, "ChaseClaim", sub_C18559, FM | FX, 0, 0 }, \
-    { 0xC18520, "ChaseLook", sub_C18520, FM | FX, 0, 0 }, \
-    { 0xC184F7, "ChaseKeep", sub_C184F7, FM | FX, 0, 0 }, \
-    { 0xC184B0, "ChaseTick", sub_C184B0, FM | FX, 0, 0 }, \
-    { 0xC18573, "EnemyFaceDir", sub_C18573, FM | FX, 0, 0 }, \
-    { 0xC18F11, "EnemyFaceDirB", sub_C18F11, FM | FX, 0, 0 }, \
+    { 0xC186A6, "ChaseGiveUp", Enemy_StopPulling, FM | FX, 0, 0 }, \
+    { 0xC1867B, "ChaseRelease", Enemy_LetGoOfPlayer, FM | FX, 0, 0 }, \
+    { 0xC1861F, "ChaseTrackWords", Enemy_PullPlayer, FM | FX, 0, 0 }, \
+    { 0xC185D5, "ChaseStart", Enemy_StartPulling, FM | FX, 0, 0 }, \
+    { 0xC18559, "ChaseClaim", Enemy_ClaimPlayer, FM | FX, 0, 0 }, \
+    { 0xC18520, "ChaseLook", Enemy_LookToPull, FM | FX, 0, 0 }, \
+    { 0xC184F7, "ChaseKeep", Enemy_KeepPulling, FM | FX, 0, 0 }, \
+    { 0xC184B0, "ChaseTick", Enemy_PullTick, FM | FX, 0, 0 }, \
+    { 0xC18573, "EnemyFaceDir", Enemy_FaceChase, FM | FX, 0, 0 }, \
+    { 0xC18F11, "EnemyFaceDirB", Enemy_FaceHurtChase, FM | FX, 0, 0 }, \
     { 0xC189CA, "EnemyBlastObjInit", sub_C189CA, FM | FX, 0, 0 }, \
     { 0xC18BA2, "ChaseDetour", Enemy_ChaseDetour, FM | FX, 0, 0 }, \
     { 0xC18EA9, "ChaseStep", Enemy_ChaseLeg, FM | FX, 0, 0 }, \
@@ -2168,7 +2005,7 @@ static void sub_C1A93F(void)
     { 0xC1B0E0, "RobotE2Tick", sub_C1B0E0, FM | FX, 0, 0 }, \
     { 0xC1AF90, "RobotBombUpkeep", sub_C1AF90, FM | FX, 0, 0 }, \
     { 0xC1AB52, "RobotObject", sub_C1AB52, FM | FX, 0, 0 }, \
-    { 0xC16631, "ObjGfxCellUpdate", sub_C16631, FM | FX, 0, 0 }, \
+    { 0xC16631, "ObjGfxCellUpdate", Enemy_NoteGfxCell, FM | FX, 0, 0 }, \
     { 0xC1B2D4, "WalkerDrop", sub_C1B2D4, FM | FX, 0, 0 }, \
     { 0xC1B23B, "WalkerScriptEnd", sub_C1B23B, FM | FX, 0, 0 }, \
     { 0xC1B1CA, "WalkerScriptStep", sub_C1B1CA, FM | FX, 0, 0 }, \

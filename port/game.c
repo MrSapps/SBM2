@@ -19,6 +19,10 @@ void Boss_InsertChild(void), Boss_SpawnChild(void), Boss_Defeated(void), Boss_Ke
     Boss_AnchorSprites(void), Boss_AnchorSpritesDefault(void), Boss_TouchPlayer(void);
 void Sun_Intro(void), Sun_Walk(void), Sun_TurnPause(void), Sun_Strike(void), Sun_Hurt(void), Sun_Dying(void), Sun_Fading(void);
 void SunSpark_Appear(void), SunSpark_Burn(void);
+void SunGlow_Appear(void), SunGlow_Follow(void), SunGlow_Fade(void), SunFlare_Appear(void), SunFlare_Charge(void),
+    SunFlare_Burst(void), SunFlare_Hold(void), SunArm_Right0(void), SunArm_Right1(void), SunArm_Right2(void),
+    SunArm_Left0(void), SunArm_Left1(void), SunArm_Left2(void), SunArm_Sway(void), SunHand_Right(void),
+    SunHand_Left(void), SunHand_Strike(void);
 void Sound_Cmd(void), Sound_CmdRaw(void), Sound_CmdVolume(void), Sound_CmdFade(void), Sound_MenuMove(void), Sound_MenuConfirm(void),
     Sound_PasswordRejected(void), Sound_PasswordChecked(void), Sound_CueRecordStart(void), Sound_CuePasswordIdle(void),
     Sound_CueAccepted(void), Sound_CueCountdownEnd(void), Sound_CueCountdown(void);
@@ -2440,6 +2444,23 @@ const Hook g_hooks[] = {
     { 0xCC9DB4, "SunFading",    Sun_Fading,    FM | FX, 0, BOSS_STATE },
     { 0xCC9EE4, "SunSparkAppear", SunSpark_Appear, FM | FX, 0, BOSS_STATE },
     { 0xCC9F37, "SunSparkBurn", SunSpark_Burn, FM | FX, 0, BOSS_STATE },
+    { 0xCC9F51, "SunGlowAppear", SunGlow_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCC9F7C, "SunGlowFollow", SunGlow_Follow, FM | FX, 0, BOSS_STATE },
+    { 0xCC9F9E, "SunGlowFade", SunGlow_Fade, FM | FX, 0, BOSS_STATE },
+    { 0xCC9FC0, "SunFlareAppear", SunFlare_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCC9FF2, "SunFlareCharge", SunFlare_Charge, FM | FX, 0, BOSS_STATE },
+    { 0xCCA022, "SunFlareBurst", SunFlare_Burst, FM | FX, 0, BOSS_STATE },
+    { 0xCCA04C, "SunFlareHold", SunFlare_Hold, FM | FX, 0, BOSS_STATE },
+    { 0xCCA055, "SunArmRight0", SunArm_Right0, FM | FX, 0, BOSS_STATE },
+    { 0xCCA070, "SunArmRight1", SunArm_Right1, FM | FX, 0, BOSS_STATE },
+    { 0xCCA089, "SunArmRight2", SunArm_Right2, FM | FX, 0, BOSS_STATE },
+    { 0xCCA0A2, "SunArmLeft0", SunArm_Left0, FM | FX, 0, BOSS_STATE },
+    { 0xCCA0BB, "SunArmLeft1", SunArm_Left1, FM | FX, 0, BOSS_STATE },
+    { 0xCCA0D4, "SunArmLeft2", SunArm_Left2, FM | FX, 0, BOSS_STATE },
+    { 0xCCA10B, "SunArmSway", SunArm_Sway, FM | FX, 0, BOSS_STATE },
+    { 0xCCA1A2, "SunHandRight", SunHand_Right, FM | FX, 0, BOSS_STATE },
+    { 0xCCA1C2, "SunHandLeft", SunHand_Left, FM | FX, 0, BOSS_STATE },
+    { 0xCCA203, "SunHandStrike", SunHand_Strike, FM | FX, 0, BOSS_STATE },
     /* The routines every boss calls (bosses.cpp); the generated code of the other bosses calls them
      * through these rows. The adapters leave the registers and flags exactly as the original. */
     { 0xCCE655, "BossObjInsert",  Boss_InsertChild,  FX, 0, 0 },

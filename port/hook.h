@@ -117,6 +117,12 @@ extern uint32_t g_calllong_crossed_at;
 extern const Hook g_hooks[];
 extern const int g_nhooks;
 
+/* A native routine that stands in for a ROM routine somebody watches (the bot's exec callbacks on
+ * the boss routines) calls this where the original would have been entered, so the watcher sees
+ * the entry: `x` is the X register the original's callers pass. Only the bot runner sets it. */
+extern void (*g_hook_observer)(uint32_t addr);
+void hook_observe(uint32_t addr, uint16_t x);
+
 /* Installs the dispatcher on s. enable: per-hook flags (NULL = all). */
 void hook_install(Snes *s, const uint8_t *enable);
 /* Shadow check: each hooked call is also run by the interpreter on a copy of

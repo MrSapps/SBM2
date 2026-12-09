@@ -114,8 +114,13 @@ int dead_scratch(uint32_t off)
 void dead_scratch_poison(int owner)
 {
     static int on = -1;
-    if (on < 0) { const char *e = getenv("SBM2_POISON"); on = e && *e == '1'; }
-    if (!on) return;
+    static unsigned long mask = ~0ul;       /* SBM2_POISON_MASK=hex: only the owners with their bit set (to find a live range) */
+    if (on < 0) {
+        const char *e = getenv("SBM2_POISON"), *m = getenv("SBM2_POISON_MASK");
+        on = e && *e == '1';
+        if (m && *m) mask = strtoul(m, 0, 16);
+    }
+    if (!on || !(mask >> owner & 1)) return;
     for (int i = 0; i < g_ndead_scratch; i++)
         if (g_dead_scratch[i].owner == owner)
             for (uint32_t a = g_dead_scratch[i].lo; a <= g_dead_scratch[i].hi; a++) g_ram[a] = 0xA5;

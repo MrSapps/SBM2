@@ -36,6 +36,8 @@ enum class Effect : uint8_t {
     CueCountdown = 0x53,     // and every frame of it
     BossBlast = 0x4F,    // a boss's death blast (CC:815D with 15)
     BossHurt = 0x50,     // a boss is hit (CC:815D with 16)
+    SunFlare = 0x71,     // the sun's flare bursts (CC:815D with $31)
+    SunSwing = 0x64,     // the sun's hands start to strike (CC:815D with $24)
 };
 
 // What a queue entry says. A command is either an effect on port 0, or (port 0 = 0) a command on

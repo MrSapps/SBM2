@@ -30,6 +30,8 @@ public:
 
     // C:E73D  Move along the facing by `speed` (8.8 fixed point, 24-bit position at +$10).
     void move_along_facing(uint16_t speed) const;
+    // C:E787  Move down by the signed `speed` (the same fixed point, at +$13).
+    void move_vertically(uint16_t speed) const;
     // C:E3A1  The draw offsets of the sprites round the body: the scroll registers in $7E5EF9 /
     // $7E5EFF are set to (anchor - position).
     void anchor_sprites(uint16_t anchor_x = 0x30, uint16_t anchor_y = 0x30) const;
@@ -104,6 +106,7 @@ protected:
     void restore_state() const;
 
 private:
+    void move_axis(uint8_t fraction_at, int16_t step) const;
     void flash_palette(HurtFlash flash) const;
     bool eat_bomb(uint16_t cell, uint16_t tile) const;
 
@@ -135,14 +138,18 @@ public:
     void dying() const;
     void fading() const;
 
+    // What the parts of the sun follow: the side the player was seen on (a Side bit) and the
+    // frames of the strike left.
+    wram::Ref<uint16_t> seen_side() const { return u16(0x32); }
+    wram::Ref<uint16_t> strike_timer() const { return u16(0x36); }
+    bool in_phase(Phase p) const;
+
 private:
     // Frames left of: the walk, the strike, the cooldown before the next strike; and the
-    // pause / intro / death countdown. `seen_side` bit 0 / 1: the player was seen right / left.
+    // pause / intro / death countdown. `seen_side`: the player was seen left (1) / right (2).
     wram::Ref<uint16_t> walk_timer() const { return u16(0x34); }
-    wram::Ref<uint16_t> strike_timer() const { return u16(0x36); }
     wram::Ref<uint16_t> strike_cooldown() const { return u16(0x38); }
     wram::Ref<uint16_t> phase_timer() const { return u16(0x3A); }
-    wram::Ref<uint16_t> seen_side() const { return u16(0x32); }
 
     void enter(Phase p) const;
     // The checks every phase but the intro runs; true when the body was hit.
@@ -167,6 +174,90 @@ private:
 };
 
 // Hook adapters (game.c); X = the boss record.
+// The records the sun's intro makes beside the sun (C:97F0): they follow its position and are
+// drawn from animation scripts.
+class SunPart : public Boss {
+public:
+    using Boss::Boss;
+
+protected:
+    // C:9F44  Take the sun's position.
+    void follow_sun() const;
+    // C:E4BE  Draw the current animation frame; true when the animation has run out.
+    bool draw() const;
+    // C:E49E  Start an animation script (bank $CA).
+    void start_animation(uint16_t script) const;
+    // The sprite layer and sheet the animation draws on.
+    void set_sprites(uint8_t layer, uint8_t sheet) const;
+};
+
+// The glow of the sun's intro: it follows the sun until the sun has left its intro, then puts the
+// palette back and is gone.
+class SunGlow : public SunPart {
+public:
+    enum class Phase : uint8_t { Appear, Follow, Fade };
+    using SunPart::SunPart;
+    void appear() const;
+    void follow() const;
+    void fade() const;
+
+private:
+    void enter(Phase p) const;
+};
+
+// The flare in front of the sun: waits, bursts (sound) and stays lit.
+class SunFlare : public SunPart {
+public:
+    enum class Phase : uint8_t { Appear, Charge, Burst, Hold };
+    using SunPart::SunPart;
+    void appear() const;
+    void charge() const;
+    void burst() const;
+    void hold() const;
+
+private:
+    wram::Ref<uint16_t> charge_timer() const { return u16(0x34); }
+    void enter(Phase p) const;
+};
+
+// The side a limb of the sun is on, as the sun notes where it saw the player.
+enum class SunSide : uint8_t { Left = 1, Right = 2 };
+
+// A limb swings with the sun's strike (C:A118): the further out, the further it moves.
+class SunLimb : public SunPart {
+public:
+    using SunPart::SunPart;
+
+protected:
+    void swing() const;
+    wram::Ref<uint16_t> side() const { return u16(0x34); }
+    wram::Ref<uint16_t> reach() const { return u16(0x32); }
+};
+
+// The three segments of an arm on each side (the sun's intro makes six).
+class SunArm : public SunLimb {
+public:
+    enum class Phase : uint8_t { Sway };
+    using SunLimb::SunLimb;
+    static constexpr uint8_t kSegments = 3;
+    // Set up arm `index` (side * 3 + segment, right side first); the states are the six starts.
+    void appear(uint8_t index) const;
+    void sway() const;
+};
+
+// The hands strike the player: they swing, and touching one is deadly.
+class SunHand : public SunLimb {
+public:
+    enum class Phase : uint8_t { Right, Left, Strike };
+    using SunLimb::SunLimb;
+    void appear(SunSide side) const;
+    void strike() const;
+
+private:
+    wram::Ref<uint16_t> offset_x() const { return u16(0x22); }   // the contact box lies this far off
+    wram::Ref<uint16_t> offset_y() const { return u16(0x24); }
+};
+
 extern "C" {
 void Sun_Intro(void);
 void Sun_Walk(void);
@@ -177,6 +268,23 @@ void Sun_Dying(void);
 void Sun_Fading(void);
 void SunSpark_Appear(void);
 void SunSpark_Burn(void);
+void SunGlow_Appear(void);
+void SunGlow_Follow(void);
+void SunGlow_Fade(void);
+void SunFlare_Appear(void);
+void SunFlare_Charge(void);
+void SunFlare_Burst(void);
+void SunFlare_Hold(void);
+void SunArm_Right0(void);
+void SunArm_Right1(void);
+void SunArm_Right2(void);
+void SunArm_Left0(void);
+void SunArm_Left1(void);
+void SunArm_Left2(void);
+void SunArm_Sway(void);
+void SunHand_Right(void);
+void SunHand_Left(void);
+void SunHand_Strike(void);
 
 // The routines every boss calls (hooked at their ROM addresses; the registers as the callers
 // leave and read them).

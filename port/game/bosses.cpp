@@ -58,6 +58,35 @@ constexpr uint16_t kBossFrameCount = 0x1C7A;   // BossEngineTick counts frames h
 constexpr uint16_t kTouchMarkerChild = 0xA43C; // the child of a contact check
 constexpr uint16_t kMarkerBoxField = 0x30;     // ... it keeps the box it belongs to
 constexpr uint16_t kBoxBase = 0x1000;          // box words are offsets from this
+// ROM routines the bot watches (exec callbacks): the code that replaces them reports their entry.
+constexpr uint32_t kContactEntry = 0xCCA538, kFlameSenseEntry = 0xCCA266, kEatBombEntry = 0xCCA2C4;
+constexpr uint32_t kSensePoint = 0x4A;         // x, y of the point being sensed
+constexpr uint32_t kBoxPointer = 0x6D;         // the box a contact check takes
+// The parts of the sun (animation scripts are in bank $CA, the box in $CC).
+constexpr uint32_t kGlowPalette = 0xCAE474, kScenePalette = 0x7E25A0;   // what the glow's end restores
+constexpr uint16_t kGlowScript = 0xC757, kGlowSprites = 0x14;
+constexpr uint8_t kGlowLayer = 0x08;
+constexpr uint16_t kFlareScripts[] = {0xC717, 0xC71C, 0xC749};   // appear, burst, hold
+constexpr uint16_t kFlareChargeFrames = 0x40;
+constexpr uint8_t kFlareLayer = 0x04, kFlareSheet = 0x10;
+constexpr uint8_t kLimbLayer = 0x06, kLimbSheet = 0x12;
+constexpr uint16_t kHandReach = 3, kHandDrop = 0x24, kHandSpan = 0x1C;
+constexpr uint16_t kHandScript[] = {0xC635, 0xC621};             // right, left
+constexpr uint16_t kHandBox = 0xA23F;
+// How far a limb swings down while the sun strikes: by the frames of the strike left.
+constexpr uint16_t kSwingSoundAt = 0x70, kSwingFallingBelow = 0x70, kSwingPlateauBelow = 0x5A;
+constexpr uint16_t kSwingHoldBelow = 0x26, kSwingStartBelow = 0x10, kSwingHold = 0x16;
+struct ArmKind { uint16_t script; SunSide side; uint16_t segment; };
+constexpr ArmKind kArms[] = {
+    {0xC626, SunSide::Right, 0}, {0xC62B, SunSide::Right, 1}, {0xC630, SunSide::Right, 2},
+    {0xC612, SunSide::Left, 0},  {0xC617, SunSide::Left, 1},  {0xC61C, SunSide::Left, 2},
+};
+constexpr uint16_t kPartState[] = {
+    0x9F51, 0x9F7C, 0x9F9E,                 // glow
+    0x9FC0, 0x9FF2, 0xA022, 0xA04C,         // flare
+    0xA10B,                                 // arm sway
+    0xA1A2, 0xA1C2, 0xA203,                 // hands
+};
 
 // The record list at $001000 (docs/enemies.md section 6a): 32 records of 64 bytes; a free one has
 // a zero first word. The records are linked in the order the engine runs them (by priority).
@@ -160,11 +189,17 @@ void Boss::restore_state() const {
 // C:E73D  A 24-bit position: the fraction word at +$10 and the high byte at +$12 follow the
 // carry or borrow of the signed step.
 void Boss::move_along_facing(uint16_t speed) const {
-    int16_t step = faces_left() ? -int16_t(speed) : int16_t(speed);
-    uint32_t sum = uint32_t(uint16_t(u16(0x10))) + uint16_t(step);
-    u16(0x10) = uint16_t(sum);
+    move_axis(0x10, faces_left() ? -int16_t(speed) : int16_t(speed));
+}
+
+void Boss::move_vertically(uint16_t speed) const { move_axis(0x13, int16_t(speed)); }
+
+// A 16-bit fraction at `fraction_at` and the byte above it that follows its carry or borrow.
+void Boss::move_axis(uint8_t fraction_at, int16_t step) const {
+    uint32_t sum = uint32_t(uint16_t(u16(fraction_at))) + uint16_t(step);
+    u16(fraction_at) = uint16_t(sum);
     bool carry = sum > 0xFFFF;
-    if (step < 0 ? !carry : carry) u8(0x12) += step < 0 ? 0xFF : 1;
+    if (step < 0 ? !carry : carry) u8(fraction_at + 2) += step < 0 ? 0xFF : 1;
 }
 
 // C:E3A1
@@ -199,6 +234,9 @@ bool Boss::box_has_player(uint16_t box) const { return player_in_box(rom(box)); 
 // $6D as its cursor) leaves $6D pointing at the last node it looked at, so on those frames the
 // contact test reads its box from there and not from the table.
 uint32_t Boss::touch_player(uint32_t box) const {
+    wram::u16(kBoxPointer) = uint16_t(box);       // (the callers pass the box in [$6D]; the bot reads it there)
+    wram::u8(kBoxPointer + 2) = uint8_t(box >> 16);
+    hook_observe(kContactEntry, record());
     uint32_t box_ptr = box;
     if (!(wram::u16(kBossFrameCount) & 1)) {
         Child marker = spawn_child(rom(kTouchMarkerChild));
@@ -313,6 +351,7 @@ void Boss::flash_palette(HurtFlash flash) const {
 
 // C:A266
 bool Boss::sense_flames(uint32_t points) const {
+    hook_observe(kFlameSenseEntry, record());
     bool ate = false;
     if (hurt_timer()) return ate;
     for (; wram::rom16(points) != kSenseEnd; points += 4) ate = sense_flame_at(wram::rom16(points), wram::rom16(points + 2));
@@ -320,9 +359,13 @@ bool Boss::sense_flames(uint32_t points) const {
 }
 
 bool Boss::sense_flame_at(uint16_t dx, uint16_t dy) const {
-    uint16_t cell = stage::Map::cell_at(uint16_t(x() + dx), uint16_t(y() + dy));
+    uint16_t px = uint16_t(x() + dx), py = uint16_t(y() + dy);
+    wram::u16(kSensePoint) = px;                  // (the bot reads the point where it is eaten)
+    wram::u16(kSensePoint + 2) = py;
+    uint16_t cell = stage::Map::cell_at(px, py);
     uint16_t tile = wram::tile(cell);
     if (tile == tile::Flame) hit() = 0xFFFF;
+    hook_observe(kEatBombEntry, record());
     return eat_bomb(cell, tile);
 }
 
@@ -542,17 +585,155 @@ void SunSpark::burn() const {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The parts of the sun
+
+void SunPart::follow_sun() const {
+    x() = wram::u16(kBossController + 0x11);
+    y() = wram::u16(kBossController + 0x14);
+}
+
+bool SunPart::draw() const { return asm_::draw_animation_done(record()); }
+
+void SunPart::start_animation(uint16_t script) const { asm_::start_script(record(), script); }
+
+void SunPart::set_sprites(uint8_t layer, uint8_t sheet) const {
+    u8(0x1E) = layer;
+    u8(0x1D) = sheet;
+}
+
+bool SunBoss::in_phase(Phase p) const { return state_address() == kSunState[uint8_t(p)]; }
+
+namespace {
+// C:E3D0  Sixteen colours.
+void copy_colours(uint32_t to, uint32_t from) {
+    for (uint16_t i = 0; i < kPaletteWords; ++i) wram::u16(to + 2 * i) = wram::rom16(from + 2 * i);
+}
+}  // namespace
+
+// --- the glow (C:9F51)
+void SunGlow::enter(Phase p) const { set_state_address(kPartState[uint8_t(p)]); }
+
+void SunGlow::appear() const {
+    set_sprites(kGlowLayer, kGlowSprites);
+    start_animation(kGlowScript);
+    enter(Phase::Follow);
+}
+
+void SunGlow::follow() const {
+    follow_sun();
+    draw();
+    if (!SunBoss(kBossController).in_phase(SunBoss::Phase::Intro)) enter(Phase::Fade);
+}
+
+void SunGlow::fade() const {
+    copy_colours(kScenePalette, kGlowPalette);
+    asm_::remove(record());
+}
+
+// --- the flare (C:9FC0)
+void SunFlare::enter(Phase p) const { set_state_address(kPartState[3 + uint8_t(p)]); }
+
+void SunFlare::appear() const {
+    set_sprites(kFlareLayer, kFlareSheet);
+    start_animation(kFlareScripts[0]);
+    charge_timer() = kFlareChargeFrames;
+    enter(Phase::Charge);
+}
+
+void SunFlare::charge() const {
+    draw();
+    if (--charge_timer() != 0) return;
+    start_animation(kFlareScripts[1]);
+    sound::play(sound::Effect::SunFlare);
+    enter(Phase::Burst);
+}
+
+void SunFlare::burst() const {
+    follow_sun();
+    if (!draw()) return;
+    start_animation(kFlareScripts[2]);
+    enter(Phase::Hold);
+}
+
+void SunFlare::hold() const {
+    follow_sun();
+    draw();
+}
+
+// --- limbs (C:A118)
+// While the sun strikes, a limb on the side it saw the player on moves down: faster as the strike
+// goes on, held, then released; a limb further out (a larger reach) moves more.
+void SunLimb::swing() const {
+    SunBoss sun(kBossController);
+    if (!(sun.seen_side() & side() & 3)) return;
+    uint16_t left = sun.strike_timer();
+    if (left == 0) return;
+    if (left == kSwingSoundAt && reach() == kHandReach) sound::play(sound::Effect::SunSwing);
+    uint16_t amount;
+    if (left >= kSwingFallingBelow) return;
+    else if (left >= kSwingPlateauBelow) amount = kSwingFallingBelow - left;
+    else if (left >= kSwingHoldBelow) amount = kSwingHold;
+    else if (left >= kSwingStartBelow) amount = left - kSwingStartBelow;
+    else return;
+    uint16_t step = uint16_t(amount << 8);
+    move_vertically(uint16_t(step * ((reach() & 3) + 1)));
+}
+
+void SunArm::appear(uint8_t index) const {
+    const ArmKind &kind = kArms[index];
+    side() = uint16_t(kind.side);
+    reach() = kind.segment;
+    start_animation(kind.script);
+    set_sprites(kLimbLayer, kLimbSheet);
+    set_state_address(kPartState[7]);
+}
+
+void SunArm::sway() const {
+    follow_sun();
+    swing();
+    draw();
+}
+
+void SunHand::appear(SunSide which) const {
+    bool right = which == SunSide::Right;
+    offset_x() = right ? kHandSpan : uint16_t(-int16_t(kHandSpan));
+    offset_y() = kHandDrop;
+    side() = uint16_t(which);
+    start_animation(kHandScript[right ? 0 : 1]);
+    reach() = kHandReach;
+    set_sprites(kLimbLayer, kLimbSheet);
+    set_state_address(kPartState[10]);
+}
+
+// The contact box lies at the hand's offset from the sun's position.
+void SunHand::strike() const {
+    follow_sun();
+    swing();
+    draw();
+    uint16_t home_x = x(), home_y = y();
+    x() = uint16_t(home_x + offset_x());
+    y() = uint16_t(home_y + offset_y());
+    touch_player(rom(kHandBox));
+    x() = home_x;
+    y() = home_y;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Hook adapters (game.c). The caller is the boss loop, which resets the register widths and reads
 // nothing but X; the DP temporaries are dead scratch of this module.
 
 namespace {
-template <class T, void (T::*state)() const>
-void run_state() {
+template <class T, class F>
+void run_state_with(F state) {
     uint16_t record = g_cpu->x;
-    (T(record).*state)();
+    state(T(record));
     dead_scratch_poison(DEAD_BOSSES);
     g_cpu->x = record;
     Ret_RTL();
+}
+template <class T, void (T::*state)() const>
+void run_state() {
+    run_state_with<T>([](const T &boss) { (boss.*state)(); });
 }
 }  // namespace
 
@@ -566,6 +747,23 @@ void Sun_Dying(void) { run_state<SunBoss, &SunBoss::dying>(); }
 void Sun_Fading(void) { run_state<SunBoss, &SunBoss::fading>(); }
 void SunSpark_Appear(void) { run_state<SunSpark, &SunSpark::appear>(); }
 void SunSpark_Burn(void) { run_state<SunSpark, &SunSpark::burn>(); }
+void SunGlow_Appear(void) { run_state<SunGlow, &SunGlow::appear>(); }
+void SunGlow_Follow(void) { run_state<SunGlow, &SunGlow::follow>(); }
+void SunGlow_Fade(void) { run_state<SunGlow, &SunGlow::fade>(); }
+void SunFlare_Appear(void) { run_state<SunFlare, &SunFlare::appear>(); }
+void SunFlare_Charge(void) { run_state<SunFlare, &SunFlare::charge>(); }
+void SunFlare_Burst(void) { run_state<SunFlare, &SunFlare::burst>(); }
+void SunFlare_Hold(void) { run_state<SunFlare, &SunFlare::hold>(); }
+void SunArm_Right0(void) { run_state_with<SunArm>([](const SunArm &a) { a.appear(0); }); }
+void SunArm_Right1(void) { run_state_with<SunArm>([](const SunArm &a) { a.appear(1); }); }
+void SunArm_Right2(void) { run_state_with<SunArm>([](const SunArm &a) { a.appear(2); }); }
+void SunArm_Left0(void) { run_state_with<SunArm>([](const SunArm &a) { a.appear(3); }); }
+void SunArm_Left1(void) { run_state_with<SunArm>([](const SunArm &a) { a.appear(4); }); }
+void SunArm_Left2(void) { run_state_with<SunArm>([](const SunArm &a) { a.appear(5); }); }
+void SunArm_Sway(void) { run_state<SunArm, &SunArm::sway>(); }
+void SunHand_Right(void) { run_state_with<SunHand>([](const SunHand &h) { h.appear(SunSide::Right); }); }
+void SunHand_Left(void) { run_state_with<SunHand>([](const SunHand &h) { h.appear(SunSide::Left); }); }
+void SunHand_Strike(void) { run_state<SunHand, &SunHand::strike>(); }
 }
 
 // ---------------------------------------------------------------------------------------------

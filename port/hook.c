@@ -102,6 +102,17 @@ void CallLong(uint32_t addr)
     g_snes = s; g_cpu = c; g_ram = ram;
 }
 
+void (*g_hook_observer)(uint32_t addr);
+
+void hook_observe(uint32_t addr, uint16_t x)
+{
+    if (!g_hook_observer) return;
+    uint16_t keep = g_cpu->x;
+    g_cpu->x = x;
+    g_hook_observer(addr);
+    g_cpu->x = keep;
+}
+
 uint32_t g_entry_pc;
 long g_calllong_crossed;
 uint32_t g_calllong_crossed_at;
@@ -285,12 +296,14 @@ static void fuzz_profile_boss(Snes *s, const Hook *h)
     /* the sun: the controller record $1000 (its position is where the sparks gather) and the
      * record the state runs on; each field from a small set that reaches every branch */
     uint8_t *w = s->wram;
-    uint16_t rec = !strncmp(h->name, "SunSpark", 8) ? 0x1100 : 0x1000;
+    int part = !strncmp(h->name, "SunSpark", 8) || !strncmp(h->name, "SunGlow", 7) || !strncmp(h->name, "SunFlare", 8) ||
+               !strncmp(h->name, "SunArm", 6) || !strncmp(h->name, "SunHand", 7);   /* a record beside the sun's */
+    uint16_t rec = part ? 0x1100 : 0x1000;
     static const uint16_t states[] = { 0x9A85, 0x9ABA, 0x9B54, 0x9BDD, 0x9CA7, 0x9D44, 0x9DB4 };
-    static const uint16_t small[] = { 0, 1, 2, 3, 0x20, 0x40, 0x80, 0xC0, 0x140 };
+    static const uint16_t small[] = { 0, 1, 2, 3, 0x20, 0x40, 0x80, 0xC0, 0x140, 0x70, 0x5A, 0x12 };
     memset(w + 0x1000, 0, 0x140);
     for (uint16_t r = 0x1000; r <= rec; r += 0x100) {
-        uint16_t code = r == rec && strncmp(h->name, "SunSpark", 8) ? (uint16_t)h->addr : states[rnd() % 7];
+        uint16_t code = r == rec && !part ? (uint16_t)h->addr : states[rnd() % 7];
         if (r != 0x1000 && r != rec) continue;
         uint16_t v[] = { code, 0xCC, (uint16_t)(rnd() & 0x80), (uint16_t)(0x40 + rnd() % 0xE0), (uint16_t)(0x30 + rnd() % 0x40) };
         w[r] = v[0]; w[r + 1] = v[0] >> 8; w[r + 2] = v[1];
@@ -303,13 +316,13 @@ static void fuzz_profile_boss(Snes *s, const Hook *h)
         w[r + 0x26] = rnd() % 3;
         w[r + 0x32] = rnd() & 3;
         for (uint16_t o = 0x34; o <= 0x3A; o += 2) {
-            uint16_t t = small[rnd() % 9]; w[r + o] = t; w[r + o + 1] = t >> 8;
+            uint16_t t = small[rnd() % 12]; w[r + o] = t; w[r + o + 1] = t >> 8;
         }
         uint16_t sx = 0x40 + rnd() % 0xE0; w[r + 0x1A] = sx; w[r + 0x1B] = sx >> 8;
     }
     w[0x1C8A] = 0x00; w[0x1C8B] = 0x22; w[0x1C8C] = 0x7E;   /* the sprite list the draw routine fills */
-    if (!strncmp(h->name, "SunSpark", 8)) {
-        /* a spark that has been started (CC:9EE4): its animation script (CA:C79F), the frame
+    if (part) {
+        /* a part that has been started (a spark, CC:9EE4): its animation script (CA:C79F), the frame
          * counters and the attribute bits; without them the draw reads whatever lies at $0000 */
         uint8_t *r = w + rec;
         r[8] = 0x9F; r[9] = 0xC7; r[0xA] = 0xCA; r[0xB] = 0; r[0xC] = rnd() % 3; r[0xD] = 1 + rnd() % 3;

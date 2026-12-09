@@ -272,66 +272,6 @@ static void CCE787(void) { cc_bossmove_core(0x13, 0x15); Ret_RTL(); }
 /* CC:E74E BossMoveX: the same on $10,x / $12,x. */
 static void CCE74E(void) { cc_bossmove_core(0x10, 0x12); Ret_RTL(); }
 
-/* CC:A118  Boss vertical wobble: on ticks selected by $1032 & $34,x moves Y by a ramp
- * derived from $1036 (and plays sound $24 when $1036 = $70 on its 3rd frame). */
-static void CCA118(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t x = c->x;
-    SetM8(0);
-    load_cv();
-    uint16_t a = ram16(0x1032) & 3 & ram16(0x34 + x);
-    if (!a) { c->a = a; SetNZ16(a); Ret_RTL(); return; }
-    uint16_t v = ram16(0x1036), r;
-    if (v == 0) { c->a = v; SetNZ16(v); Ret_RTL(); return; }
-    cmp16(v, 0x70);
-    if (v == 0x70) {
-        cmp16(ram16(0x32 + x), 3);
-        if (ram16(0x32 + x) == 3) {
-            c->a = 0x24;
-            SetNZ16(0x24);
-            store_cv();
-            CallLong(0xCC815D);
-            load_cv();
-            SetM8(0);
-        }
-    }
-    v = ram16(0x1036);
-    r = cmp16(v, 0x70);
-    if (fc) { c->a = v; SetNZ16(r); store_cv(); Ret_RTL(); return; }
-    r = cmp16(v, 0x5A);
-    if (fc) {
-        a = sbc16(0x70, v, 1);
-    } else {
-        r = cmp16(v, 0x26);
-        if (fc) {
-            a = 0x16;
-        } else {
-            r = cmp16(v, 0x10);
-            if (!fc) { c->a = v; SetNZ16(r); store_cv(); Ret_RTL(); return; }
-            a = sbc16(v, 0x10, 1);
-        }
-    }
-    for (int i = 0; i < 8; i++) { fc = a >> 15; a <<= 1; }
-    ram16_set(0x42, a);
-    ram16_set(0x40, a);
-    uint16_t n = ram16(0x32 + x) & 3;
-    ram16_set(0x44, n);
-    uint16_t res = 0;
-    if (n) {
-        do {
-            res = adc16(ram16(0x42), ram16(0x40), 0);
-            ram16_set(0x40, res);
-            n--;
-            ram16_set(0x44, n);
-        } while (n);
-    }
-    c->a = res;
-    SetNZ16(0);
-    store_cv();
-    CallLong(0xCCE787);
-    Ret_RTL();
-}
 
 /* CC:A573 BoxHasP1, exact registers: box [$6D] (x0, x1, y0, y1 offsets) around +$11/+$14 of the
  * object at DP X against P1's position; carry = inside. Leaves A, Y, $46, flags as the original. */
@@ -2040,7 +1980,6 @@ static void CC5466(void)
     { 0xCC3E41, "CC3E41", CC3E41, 0, 0, 0 }, \
     { 0xCCE787, "BossMoveY", CCE787, 0, 0, 0 }, \
     { 0xCCE74E, "BossMoveX", CCE74E, 0, 0, 0 }, \
-    { 0xCCA118, "CCA118", CCA118, 0, 0, 0 }, \
     { 0xCCE90F, "CCE90F", CCE90F, 0, 0, 0 }, \
     { 0xCCE88A, "CCE88A", CCE88A, 0, 0, 0 }, \
     { 0xCCE446, "CCE446", CCE446, FX, 0, 0 }, \

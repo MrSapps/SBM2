@@ -104,6 +104,22 @@ static void run_mem_cbs(int type, uint32_t addr, int value)
             call_ref(cbs[i].ref, 1, addr, value);
 }
 
+#ifdef SBM2_AGENT
+/* agentrun without a script: the C driver (cd_*, below) plays the agent */
+static int cdrv;
+static void cd_frame(void);
+static void cd_exec(uint32_t pc);
+#endif
+
+/* A native routine reports entering a watched ROM routine (hook_observe): its exec callbacks run. */
+static void observe_exec(uint32_t pc)
+{
+#ifdef SBM2_AGENT
+    if (cdrv) cd_exec(pc);   /* the C++ agent's own boss view (agentrun has no Lua) */
+#endif
+    if (pc >= cb_lo[CB_EXEC] && pc <= cb_hi[CB_EXEC]) run_mem_cbs(CB_EXEC, pc, 0);
+}
+
 static uint8_t (*bus_read)(void *, uint32_t);
 static void (*bus_write)(void *, uint32_t, uint8_t);
 
@@ -143,12 +159,6 @@ static void vblank_run(void);
 static int use_hooks;
 #endif
 static uint16_t *load_words(const char *path, uint32_t *n);
-#ifdef SBM2_AGENT
-/* agentrun without a script: the C driver (cd_*, below) plays the agent */
-static int cdrv;
-static void cd_frame(void);
-static void cd_exec(uint32_t pc);
-#endif
 #ifdef SBM2_AGENT
 /* SBM2_PCTRACE=1: ring of the last pcs; a jump into $CA:0000-00FF (code that is
  * not there) prints it and ends the run (debugging a hang of the hooked port) */
@@ -2231,6 +2241,7 @@ int main(int argc, char **argv)
             }
             hook_fn = m.hook;
             m.hook = step_hook;
+            g_hook_observer = observe_exec;
         }
     }
 #endif

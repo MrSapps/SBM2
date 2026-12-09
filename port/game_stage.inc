@@ -1379,47 +1379,6 @@ static void sub_C19601(void)
     Ret_RTL();
 }
 
-/* C1:9661  Player 1 on the exit's cell and within 8 pixels of its centre: the
- * player is captured by the exit (carry set), otherwise carry clear. */
-static void sub_C19661(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a = st_ldy(0xA8);
-    uint16_t cell = ram16(Player1 + OBJ_CELL);
-    xcmp(a, cell);
-    if (a != cell) { SetFlag(FC, 0); Ret_RTL(); return; }
-    load_cv();
-    for (int pass = 0; pass < 2; pass++) {
-        a = st_ldy(pass ? 0x18 : 0x10);
-        a = sbc16(a, ram16(pass ? 0x7E8018 : 0x7E8010), 1);
-        xlda(a); SetFlag(FC, fc); SetFlag(FV, fv);
-        if (a & 0x8000) { a = ~a; xlda(a); a++; xlda(a); }
-        xcmp(a, 8);
-        if (a >= 8) { SetFlag(FC, 0); Ret_RTL(); return; }
-    }
-    int v = fv;
-    a = st_ldy(0xC0) | 0x4000; xlda(a);
-    ind16_set(0x6A, 0xC0, a);
-    a = ram16(0x7E8060) | 0x8000; xlda(a);
-    ram16_set(0x7E8060, a);
-    ram16_set(0x7E8062, ram16(0x6A));
-    ram16_set(0x7E8010, ind16(0x6A, 0x10));
-    ram16_set(0x7E8018, ind16(0x6A, 0x18));
-    c->y = 0x18;
-    ram16_set(0x7E8050, 8);
-    ram16_set(0x7E800E, (ram16(0x7E800E) | 0x3000) & 0x3FFF);
-    ram16_set(0x7E800C, 0x0FFF);
-    ram16_set(0x7E806E, 0);
-    ram16_set(0x7E8014, 0);
-    ram16_set(0x7E8016, 0);
-    ram16_set(0x7E801C, 0);
-    ram16_set(0x7E801E, 0);
-    c->a = 0;
-    SetNZ16(0);
-    SetFlag(FC, 1);
-    SetFlag(FV, v);
-    Ret_RTL();
-}
 
 /* C1:94F6  The exit object's per-frame logic: blocked exit (negative
  * Exit_Blocked) captures the player at the end and turns enemies on the exit
@@ -1813,7 +1772,7 @@ static void sub_C10EC8(void)
     { 0xC19490, "sub_C19490", sub_C19490, FM | FX, 0, 0 }, \
     { 0xC194B1, "sub_C194B1", sub_C194B1, FM | FX, 0, 0 }, \
     { 0xC19601, "sub_C19601", sub_C19601, FM | FX, 0, 0 }, \
-    { 0xC19661, "sub_C19661", sub_C19661, FM | FX, 0, 0 }, \
+    { 0xC19661, "sub_C19661", Enemy_CatchPlayer, FM | FX, 0, 0 }, \
     { 0xC194F6, "sub_C194F6", sub_C194F6, FM | FX, 0, 0 }, \
     { 0xC1486A, "World2Update", World2Update, FM | FX, 0, 0 }, \
     { 0xC14897, "World2ButtonCheck", World2ButtonCheck, FM | FX, 0, 0 }, \

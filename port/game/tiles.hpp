@@ -7,11 +7,13 @@ namespace tile {
 
 // TileMap codes. Bit 7 = solid (a blast stops on it); bit 6 = something stands on it that a
 // blast stops on (bombs, items); `code & TypeMask` is the "type" most of the game switches on.
+constexpr uint16_t Empty = 0x00;           // bare floor
 constexpr uint16_t Flame = 0x01;           // a flame is on the cell
 constexpr uint16_t BombTicking = 0x43;     // a lit bomb ($40-$43 are its animation frames)
 constexpr uint16_t Item = 0x44;            // a pick-up on the floor
 constexpr uint16_t GoldPanel = 0x73;       // gold panels while stepped on
 constexpr uint16_t GoldPanelUp = 0x74;
+constexpr uint16_t SoftBlock = 0xC2;       // a soft block (a blast breaks it)
 constexpr uint16_t Ember = 0xCF;           // a flame over it spawns an ember object
 constexpr uint16_t Hole = 0xD3;            // a pushed block fills it
 

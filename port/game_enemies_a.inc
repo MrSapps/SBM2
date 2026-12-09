@@ -17,221 +17,6 @@ static void ea_ldbit(uint16_t a, uint16_t y, uint16_t mask) { ea_ld(a, y); SetFl
 /* ldy #y (16-bit) as the last register write */
 static void ea_ldy(uint16_t y) { g_cpu->y = y; SetNZ16(y); }
 
-/* C1:6698  Enemy86 wait: +$BC counts to $40 (carry clear while counting, +$4E = 0). */
-static void Enemy86Wait(void)
-{
-    uint16_t v = obj_r(0xBC);
-    ea_ld(v, 0xBC);
-    ea_cmp(v, 0x40);
-    if (v >= 0x40) { Ret_RTL(); return; }
-    obj_w(0xBC, v + 1);
-    obj_w(0x4E, 0);
-    g_cpu->a = 0; g_cpu->y = 0x4E; SetNZ16(0);
-    SetFlag(FC, 0);
-    Ret_RTL();
-}
-
-/* C1:66B1  Enemy86Move  One step of the walk (<= 4 cells): stop at a wall or after
- * 4 cells, rest 128 f. */
-static void Enemy86Move(void)
-{
-    Cpu *c = g_cpu;
-    CallLong(0xC177AD);
-    uint16_t cell = adc16(obj_r(0xA8), obj_r(0x4A), 0);
-    SetFlag(FC, fc); SetFlag(FV, fv);
-    uint16_t tile = ram16(TileMap + cell);
-    c->x = cell; c->a = tile;
-    ea_cmp(tile, 0x43);
-    if (tile == 0x43 || (tile & 0x80)) { /* blocked */ }
-    else {
-        uint16_t tc = obj_r(0x4C);
-        tile = ram16(TileMap + tc);
-        c->x = tc; c->a = tile;
-        ea_cmp(tile, 0x43);
-        if (tile == 0x43 || (tile & 0x80)) { /* blocked */ }
-        else {
-            uint16_t here = obj_r(0xA8);
-            ea_ld(here, 0x4C);
-            ea_cmp(here, tc);
-            if (here != tc) { Ret_RTL(); return; }
-            {
-                uint16_t v46 = obj_r(0x46), xi = (uint16_t)(v46 << 1), v = PeekLong16(0xC5D900 + xi);
-                ram16_set(0x52, v);
-                c->a = v; c->x = xi; c->y = 0x46; SetNZ16(v); SetFlag(FC, (v46 >> 15) & 1);
-            }
-            CallLong(0xC19BFB);
-            if (!GetFlag(FC)) { Ret_RTL(); return; }
-            uint16_t n = obj_r(0xBE) + 1;
-            obj_w(0xBE, n);
-            ea_ld(n, 0xBE);
-            ea_cmp(n, 4);
-            if (n >= 4) {
-                obj_w(0x4E, 0x80);
-                c->a = 0x80; c->y = 0x4E; SetNZ16(0x80);
-                goto fin;
-            }
-            CallLong(0xC163BB);
-            if (!GetFlag(FC)) { Ret_RTL(); return; }
-        }
-    }
-    obj_w(0x4E, 0x80);
-    c->a = 0x80; c->y = 0x4E; SetNZ16(0x80);
-fin:
-    CallLong(0xC18074);
-    obj_w(0xC0, obj_r(0xC0) & 0x7F00);
-    obj_w(0x0C, 0);
-    obj_w(0x68, obj_r(0x68) & 0x7FFF);
-    obj_w(0x6A, 0x12);
-    c->a = 0x12; c->y = 0x6A; SetNZ16(0x12);
-    Ret_RTL();
-}
-
-/* C1:6751  Enemy86PickDir  When the wait is over: toward P1 if in line of sight,
- * else random; carry set = no move. */
-static void Enemy86PickDir(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t w = obj_r(0x4E);
-    ea_ld(w, 0x4E);
-    if (w != 0) {
-        w--;
-        c->a = w; SetNZ16(w);
-        if (w != 0) {
-            obj_w(0x4E, w);
-            SetFlag(FC, 1);
-            Ret_RTL();
-            return;
-        }
-    }
-    CallLong(0xC164D6);
-    ram16_set(0x7E5D96, 8);
-    ram16_set(0x7E5D98, 0);
-    CallLong(0xC18AF9);
-    uint16_t a;
-    if (GetFlag(FC)) {
-        uint16_t b = ram16(0x50);
-        uint16_t x = 0;
-        if (!(b & 8)) {
-            x = 1;
-            if (!(b & 4)) {
-                x = 2;
-                if (!(b & 2)) x = 3;
-            }
-        }
-        a = x;
-    } else {
-        a = ram16(0x400);
-    }
-    uint16_t dir = (a & 3) << 2;
-    ram16_set(0x5E, dir);
-    uint16_t y = PeekLong16(0xC5D910 + dir);
-    uint16_t tile = obj_r(y);
-    c->a = tile; c->x = dir; c->y = y;
-    SetNZ16(tile);
-    SetFlag(FC, 0);
-    SetFlag(FZ, !(tile & 0x80));
-    if (tile & 0x80) { SetFlag(FC, 1); Ret_RTL(); return; }
-    ea_cmp(tile, 0x43);
-    if (tile == 0x43) { SetFlag(FC, 1); Ret_RTL(); return; }
-    y = PeekLong16(0xC5D910 + dir + 2);
-    ram16_set(0x46, obj_r(y));
-    c->x = dir + 2; c->y = y; c->a = obj_r(y); SetNZ16(obj_r(y));
-    CallLong(0xC16554);
-    if (GetFlag(FC)) { Ret_RTL(); return; }
-    obj_w(0x50, 0);
-    obj_w(0x4C, ram16(0x46));
-    obj_w(0x6A, PeekLong16(0xC5D920 + dir));
-    obj_w(0x4A, PeekLong16(0xC5D930 + dir));
-    obj_w(0x6C, PeekLong16(0xC5D920 + dir + 2));
-    obj_w(0xBE, 0);
-    c->a = 0; c->x = dir + 2; c->y = 0xBE; SetNZ16(0);
-    SetFlag(FC, 0);
-    Ret_RTL();
-}
-
-/* C1:664B  Enemy86  Waits 64 f, walks <= 4 cells towards P1 when in line of
- * sight, rests 128 f. */
-static void Enemy86(void)
-{
-    CallLong(0xC150A4);
-    CallLong(0xC165D2);
-    CallLong(0xC16698);
-    if (!GetFlag(FC)) { Ret_RTL(); return; }
-    uint16_t f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x1000);
-    if (f & 0x1000) {
-        SetFlag(FZ, !(f & 0x0800));
-        if (!(f & 0x0800)) { Ret_RTL(); return; }
-        f &= 0xC000;
-        obj_w(0xC0, f);
-        ea_ld(f, 0xC0);
-        CallLong(0xC163F6);
-    }
-    f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x8000);
-    if (f & 0x8000) { CallLong(0xC166B1); Ret_RTL(); return; }
-    CallLong(0xC16571);
-    CallLong(0xC16751);
-    if (GetFlag(FC)) { Ret_RTL(); return; }
-    CallLong(0xC163F6);
-    obj_w(0xBE, 0);
-    g_cpu->a = 0; g_cpu->y = 0xBE; SetNZ16(0);
-    Ret_RTL();
-}
-
-
-/* C1:CDB2  Enemy87DropBlock  Every 3rd call on an empty cell: a soft block ($C2)
- * and its cell attribute ($0C02). */
-static void Enemy87DropBlock(void)
-{
-    uint16_t n = obj_r(0xBE) + 1;
-    obj_w(0xBE, n);
-    ea_ld(n, 0xBE);
-    ea_cmp(n, 3);
-    if (n < 3) { Ret_RTL(); return; }
-    uint16_t cell = obj_r(0xA8);
-    uint16_t tile = ram16(TileMap + cell);
-    g_cpu->x = cell; ea_ld(tile, 0xA8);
-    ea_cmp(tile, 0);
-    if (tile != 0) { Ret_RTL(); return; }
-    ram16_set(TileMap + cell, 0x00C2);
-    CallLong(0xC16631);
-    uint16_t aa = obj_r(0xAA);
-    g_cpu->x = aa;
-    ram16_set(0x7FA000 + aa, 0x0C02);
-    obj_w(0xBE, 0);
-    g_cpu->a = 0; g_cpu->y = 0xBE; SetNZ16(0);
-    Ret_RTL();
-}
-
-/* C1:CD70  Enemy87  The generic walker, plus a dropped block on each fresh start. */
-static void Enemy87(void)
-{
-    CallLong(0xC150A4);
-    CallLong(0xC165D2);
-    uint16_t f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x1000);
-    if (f & 0x1000) {
-        SetFlag(FZ, !(f & 0x0800));
-        if (!(f & 0x0800)) { Ret_RTL(); return; }
-        f &= 0xC000;
-        obj_w(0xC0, f);
-        ea_ld(f, 0xC0);
-        CallLong(0xC163F6);
-    }
-    f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x8000);
-    if (f & 0x8000) { CallLong(0xC16366); Ret_RTL(); return; }
-    CallLong(0xC16571);
-    CallLong(0xC16466);
-    if (!GetFlag(FC)) {
-        CallLong(0xC163F6);
-        CallLong(0xC1CDB2);
-    }
-    Ret_RTL();
-}
-
-
 /* C1:6B4D  Clears the movement fields (+$4A..$4E, +$6C/$6E, +$AC/$AE, +$BA..$BE, +$C0..$DF). */
 static void EnemyType24Clear(void)
 {
@@ -799,43 +584,6 @@ static void Type26Stop(void)
     Ret_RTL();
 }
 
-/* C1:9661  Carry set when P1 stands (within 8 pixels) on this object's cell: P1 is
- * grabbed (+$C0 bit 14, P1 state $7E8060 bit 15, $7E8062 = this object, P1 stopped
- * at the object's position, state $7E800C = $0FFF...). */
-static void PlayerGrab(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a8 = obj_r(0xA8), p = ram16(0x7E80A8);
-    c->a = a8; c->y = 0xA8;
-    ea_cmp(a8, p);
-    if (a8 != p) { SetFlag(FC, 0); Ret_RTL(); return; }
-    uint16_t d = sbc16(obj_r(0x10), ram16(0x7E8010), 1);
-    SetFlag(FV, fv);
-    if (d & 0x8000) d = (uint16_t)(~d + 1);
-    c->a = d; c->y = 0x10;
-    ea_cmp(d, 8);
-    if (d >= 8) { SetFlag(FC, 0); Ret_RTL(); return; }
-    d = sbc16(obj_r(0x18), ram16(0x7E8018), 1);
-    SetFlag(FV, fv);
-    if (d & 0x8000) d = (uint16_t)(~d + 1);
-    c->a = d; c->y = 0x18;
-    ea_cmp(d, 8);
-    if (d >= 8) { SetFlag(FC, 0); Ret_RTL(); return; }
-    obj_w(0xC0, obj_r(0xC0) | 0x4000);
-    ram16_set(0x7E8060, ram16(0x7E8060) | 0x8000);
-    ram16_set(0x7E8062, ram16(0x6A));
-    ram16_set(0x7E8010, obj_r(0x10));
-    ram16_set(0x7E8018, obj_r(0x18));
-    ram16_set(0x7E8050, 8);
-    ram16_set(0x7E800E, (ram16(0x7E800E) | 0x3000) & 0x3FFF);
-    ram16_set(0x7E800C, 0x0FFF);
-    ram16_set(0x7E806E, 0);
-    ram16_set(0x7E8014, 0); ram16_set(0x7E8016, 0);
-    ram16_set(0x7E801C, 0); ram16_set(0x7E801E, 0);
-    c->a = 0; c->y = 0x18; SetNZ16(0);
-    SetFlag(FC, 1);
-    Ret_RTL();
-}
 
 /* C1:99E5  Picks the animation by direction +$C4 (list C5:D8E8/D8F8, D8F0 off the $66 tile);
  * a new animation restarts and the player's stance is set (C1:99C2). */
@@ -980,45 +728,6 @@ static void EnemyType26(void)
     Ret_RTL();
 }
 
-/* C1:A4FE  Types 32/33 (jump pad $E0 / $A0): P1 on it and not busy is launched. */
-static void JumpPad(void)
-{
-    Cpu *c = g_cpu;
-    CallLong(0xC0A380);
-    CallLong(0xC15643);
-    CallLong(0xC0BEA6);
-    uint16_t f = obj_r(0xC0);
-    ea_ld(f, 0xC0);
-    if (f & 0x8000) { CallLong(0xC1A585); Ret_RTL(); return; }
-    SetFlag(FZ, !(f & 1));
-    if (f & 1) {
-        uint16_t v = obj_r(0xC2);
-        ea_ld(v, 0xC2);
-        if (v != 0) {
-            v--;
-            c->a = v; SetNZ16(v);
-            if (v != 0) { obj_w(0xC2, v); Ret_RTL(); return; }
-        }
-        CallLong(0xC1A603);
-        Ret_RTL();
-        return;
-    }
-    uint16_t s = ram16(0x7E8052);
-    c->a = s; SetNZ16(s); SetFlag(FZ, !(s & 0x0803));
-    if (s & 0x0803) { Ret_RTL(); return; }
-    CallLong(0xC19661);
-    if (!GetFlag(FC)) { Ret_RTL(); return; }
-    ram16_set(0x7E8018, ram16(0x7E8018) - 1);
-    obj_w(0xC0, obj_r(0xC0) | 1);
-    ram16_set(0x7E8002, ram16(0x7E8002) | 0x8000);
-    ram16_set(0x7E8052, ram16(0x7E8052) | 0x0801);
-    ram16_set(0x7E8060, ram16(0x7E8060) & 0x7FFF);
-    obj_w(0xC2, 0x24);
-    obj_w(0x6A, 2);
-    c->a = 2; ea_ldy(0x6A);
-    CallLong(0xC19C53);
-    Ret_RTL();
-}
 
 #define HOOKS_ENEMIES_A \
     { 0xC1892D, "EnemyResetAI",      Enemy_ResetAI,     FM | FX, 0, 0 }, \
@@ -1034,12 +743,15 @@ static void JumpPad(void)
     { 0xC18A8F, "Enemy85",           Enemy_UpdateXRayChaser, FM | FX, 0, 0 }, \
     { 0xC1844F, "Enemy8C",           Enemy_UpdatePuller, FM | FX, 0, 0 }, \
     { 0xC18B35, "Enemy82",           Enemy_UpdateHurtChaser, FM | FX, 0, 0 }, \
-    { 0xC16698, "Enemy86Wait",       Enemy86Wait,       FM | FX, 0, 0 }, \
-    { 0xC166B1, "Enemy86Move",       Enemy86Move,       FM | FX, 0, 0 }, \
-    { 0xC16751, "Enemy86PickDir",    Enemy86PickDir,    FM | FX, 0, 0 }, \
-    { 0xC1664B, "Enemy86",           Enemy86,           FM | FX, 0, 0 }, \
-    { 0xC1CDB2, "Enemy87DropBlock",  Enemy87DropBlock,  FM | FX, 0, 0 }, \
-    { 0xC1CD70, "Enemy87",           Enemy87,           FM | FX, 0, 0 }, \
+    { 0xC16698, "Enemy86Wait",       Enemy_WarmUp,       FM | FX, 0, 0 }, \
+    { 0xC166B1, "Enemy86Move",       Enemy_DashStep,       FM | FX, 0, 0 }, \
+    { 0xC16751, "Enemy86PickDir",    Enemy_PickDashDirection,    FM | FX, 0, 0 }, \
+    { 0xC1664B, "Enemy86",           Enemy_UpdateDasher,           FM | FX, 0, 0 }, \
+    { 0xC183B0, "Enemy8BPose",       Enemy_LurkPose,       FM | FX, 0, 0 }, \
+    { 0xC183E0, "Enemy8BStep",       Enemy_LurkStep,       FM | FX, 0, 0 }, \
+    { 0xC1836E, "Enemy8B",           Enemy_UpdateLurker,   FM | FX, 0, 0 }, \
+    { 0xC1CDB2, "Enemy87DropBlock",  Enemy_LayBlock,  FM | FX, 0, 0 }, \
+    { 0xC1CD70, "Enemy87",           Enemy_UpdateBlockLayer,           FM | FX, 0, 0 }, \
     { 0xC1B937, "Enemy97SwitchMode", Enemy_SwitchWaysOdd, FM | FX, 0, 0 }, \
     { 0xC1B9D1, "Enemy8ASwitchMode", Enemy_SwitchWaysEven, FM | FX, 0, 0 }, \
     { 0xC1B85A, "Enemy8A",           Enemy_UpdateEvenSwitchChaser,           FM | FX, 0, 0 }, \
@@ -1075,9 +787,11 @@ static void JumpPad(void)
     { 0xC190D2, "EnemyType1",        EnemyType1,        FM | FX, 0, 0 }, \
     { 0xC19C53, "ObjAnimRestart",    ObjAnimRestart,    FM | FX, 0, 0 }, \
     { 0xC19C2C, "Type26Stop",        Type26Stop,        FM | FX, 0, 0 }, \
-    { 0xC19661, "PlayerGrab",        PlayerGrab,        FM | FX, 0, 0 }, \
+    { 0xC19661, "PlayerGrab",        Enemy_CatchPlayer,        FM | FX, 0, 0 }, \
     { 0xC199E5, "Type26Anim",        Type26Anim,        FM | FX, 0, 0 }, \
     { 0xC1991F, "Type26Carry",       Type26Carry,       FM | FX, 0, 0 }, \
     { 0xC19954, "Type26Grab",        Type26Grab,        FM | FX, 0, 0 }, \
     { 0xC1989E, "EnemyType26",       EnemyType26,       FM | FX, 0, 0 }, \
-    { 0xC1A4FE, "JumpPad",           JumpPad,           FM | FX, 0, 0 },
+    { 0xC1A4FE, "JumpPad",           Enemy_UpdateJumpPad,           FM | FX, 0, 0 }, \
+    { 0xC1A585, "JumpPadLand",       Enemy_LandPlayer,       FM | FX, 0, 0 }, \
+    { 0xC1A603, "JumpPadThrow",      Enemy_ThrowPlayer,      FM | FX, 0, 0 },

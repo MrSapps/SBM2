@@ -54,6 +54,10 @@ void Enemy_FaceChaseKeepAction(void), Enemy_SpeedUpAfterHit(void), Enemy_UpdateQ
 void Enemy_LetGoOfPlayer(void), Enemy_StopPulling(void), Enemy_PullPlayer(void), Enemy_StartPulling(void);
 void Enemy_ClaimPlayer(void), Enemy_LookToPull(void), Enemy_KeepPulling(void), Enemy_PullTick(void), Enemy_UpdatePuller(void);
 void Enemy_SwitchWaysEven(void), Enemy_SwitchWaysOdd(void), Enemy_UpdateEvenSwitchChaser(void), Enemy_UpdateOddSwitchChaser(void);
+void Enemy_WarmUp(void), Enemy_DashStep(void), Enemy_PickDashDirection(void), Enemy_UpdateDasher(void);
+void Enemy_LurkPose(void), Enemy_LurkStep(void), Enemy_UpdateLurker(void); void Enemy_LayBlock(void), Enemy_UpdateBlockLayer(void);
+void Enemy_TryPassOn(void), Enemy_PassStep(void), Enemy_PickPassDirection(void), Enemy_UpdateBlockPasser(void);
+void Enemy_CatchPlayer(void), Enemy_LandPlayer(void), Enemy_ThrowPlayer(void), Enemy_UpdateJumpPad(void);
 void Enemy_SightRow(void), Enemy_SightColumn(void), Enemy_SightRowTarget(void), Enemy_SightColumnTarget(void), Enemy_SeesPlayer(void), Enemy_SeesPlayerXRay(void);
 void Enemy_DropCarried(void), Enemy_CarriedTiles(void), Enemy_NoteCells(void), Enemy_HarmlessType(void), Enemy_OnPlayerCell(void), Enemy_PlayerContact(void), Enemy_Dispatch(void), Enemy_ObjectsUpdate(void);
 /* port/game/player.cpp */

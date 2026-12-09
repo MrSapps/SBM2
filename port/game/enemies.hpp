@@ -40,6 +40,12 @@ enum class EnemyType : uint8_t {
     Puller = 0x8C,          // chases; a player it sees within 4 cells is pulled towards it
     EvenSwitchChaser = 0x8A,    // the switch panel even: a fast x-ray chaser; odd: a slow walker
     OddSwitchChaser = 0x97,     // ... the other way round
+    Dasher = 0x86,          // after 64 frames: dashes up to 4 cells (towards the player in sight), rests
+    JumpPadRight = 0xE0,    // world 3: catches the player on its centre, throws it 8 cells right
+    JumpPadLeft = 0xA0,     // ... left (the two share the routine: the table is indexed by 6 bits)
+    BlockPasser = 0x8E,     // walks through soft blocks and walls but $C5 / $C6; heads for a player in sight
+    BlockLayer = 0x87,      // the generic walker; every third move it starts leaves a soft block behind
+    Lurker = 0x8B,          // a walker that rests $500 frames wherever it stops, crouching at the end
 };
 
 // The per-type routines that run natively (the table C1:623E gives the routine of a type; the
@@ -54,6 +60,11 @@ enum class Routine : uint32_t {
     Puller = 0xC1844F,
     EvenSwitchChaser = 0xC1B85A,
     OddSwitchChaser = 0xC1B81B,
+    Dasher = 0xC1664B,
+    Lurker = 0xC1836E,
+    BlockLayer = 0xC1CD70,
+    BlockPasser = 0xC1CBE7,
+    JumpPad = 0xC1A4FE,
 };
 
 // The direction an enemy moves in (+$6C, bits): Left and Right are the horizontal ones.
@@ -186,6 +197,9 @@ struct Continuation {
     uint16_t cell, tile, index;
     explicit operator bool() const { return blocked == Blocker::None; }
 };
+// C1:64FE: what an enemy noted of its cells in the object lists.
+enum class Noted { NotListed, Hidden, HiddenMount, Visible };
+struct Noting { Noted how; uint16_t index; };
 
 // One step of a move (C1:6366): how far it had got, and the cell on it tried when centred.
 struct MoveStep {
@@ -367,10 +381,128 @@ struct SwitchChaserTick {
     uint16_t heading, facing_before;    // chasing: what C1:BD92 compared
 };
 
+// C1:66B1: how one step of a dash ($86) went.
+enum class Dash {
+    AheadBlocked,           // the cell on from its own holds a wall or a bomb: it stops
+    TargetBlocked,          // ... the target cell does
+    NotThere,               // it has not got to the target cell yet
+    NotCentred,             // in the target cell, not near its centre yet
+    Continued,              // at the centre: it goes on to the next cell
+    Done,                   // ... it has dashed 4 cells: it stops
+    Stuck,                  // ... the next cell is not free: it stops
+};
+struct DashStep {
+    Dash how;
+    uint16_t ahead;                     // the cell on from its own (its cell + the step)
+    uint16_t target;                    // the target cell it looked at
+    uint16_t tile;                      // AheadBlocked / TargetBlocked: the tile that stopped it
+    uint16_t tolerance;                 // from NotCentred on: how near the centre counts
+    uint16_t cells;                     // Continued / Done / Stuck: the cells it has dashed (+$BE)
+    std::optional<Continuation> cont;   // Continued / Stuck: the try to go on
+    bool stopped() const { return how != Dash::NotThere && how != Dash::NotCentred && how != Dash::Continued; }
+};
+// C1:6751: a dasher picks its direction: towards the player when it sees it, else at random.
+struct DashPick {
+    std::optional<Sighting> sighting;   // the wait was over: it looked
+    DirectionPick pick;
+};
+// C1:664B: the frame of a dasher.
+struct DasherTick {
+    Head head;
+    bool warming;                       // its first 64 frames: nothing more
+    uint16_t warm_count;                // not warming: the count it compared (+$BC)
+    Resume resume;
+    bool stepped;                       // it was dashing: one step
+    DashStep step;
+    DashPick pick;                      // not dashing: it looked around and picked a direction
+    bool started;                       // ... and set off
+};
+
+// C1:83B0: the lurker's pose at the end of its rest.
+struct LurkPose {
+    bool hurt;                          // it is hurt: nothing
+    uint16_t moves;                     // the move flags it tested
+    uint16_t wait;                      // ... else the rest it has left (+$4E)
+    bool crouched;                      // ... at $20: it crouches
+};
+// C1:836E: the frame of a lurker.
+struct LurkerTick {
+    Head head;
+    LurkPose pose;
+    Resume resume;
+    Walk walk;                          // unless Frozen; its step is C1:83E0
+};
+
+// C1:CDB2: the block a block layer leaves behind.
+struct BlockDrop {
+    uint16_t count;                     // the moves it counted (+$BE) ...
+    bool due;                           // ... up to 3: a block is due
+    uint16_t tile;                      // ... what its cell holds (only an empty one gets the block)
+    bool laid;
+};
+// C1:CD70: the frame of a block layer.
+struct BlockLayerTick {
+    GenericTick walker;
+    std::optional<BlockDrop> drop;      // it started a move
+};
+
+// C1:CC87: a block passer picks its direction: towards the player when it sees it, else (when
+// the wait is over) at random.
+struct PassPick {
+    Sighting sighting;
+    DirectionPick pick;
+    Noting noted;                       // Picked: C1:64FE noted the new target
+};
+// C1:CBE7: the frame of a block passer.
+struct PasserTick {
+    Head head;
+    Resume resume;
+    bool stepped;                       // it was moving: one step (C1:CC2D)
+    MoveStep step;
+    PassPick pick;                      // not moving: it looked around and picked a direction ...
+    bool started;                       // ... and set off
+};
+
+// C1:9661: an object catches the first player standing (within 8 pixels each way) on its cell.
+struct Catch {
+    uint16_t cell, player_cell;         // the cells it compared
+    uint16_t dx, dy;                    // ... then the distances (the sign dropped)
+    bool dx_overflow, dy_overflow;      // ... and the overflow of their subtractions
+    enum class How { OtherCell, FarX, FarY, Caught } how;
+    explicit operator bool() const { return how == How::Caught; }
+};
+// C1:A603: a jump pad throws the player.
+struct Throw {
+    uint16_t side;                      // 0: a right pad, 2: a left one (X at the end)
+    uint16_t sound_next, sound_head;    // the sound queue: its tail + 4 and its head before the push
+    bool sound_stored;                  // ... the launch sound got a slot
+    sound::Command sound;               // ... as it was queued
+};
+// C1:A4FE: the frame of a jump pad.
+struct JumpPadTick {
+    uint16_t cell_before;               // the cell before the tile update
+    uint16_t moves;                     // the move flags it tested
+    enum class How {
+        Flying,                         // it has thrown the player: it waits for it to land ...
+        Holding,                        // it holds the player while its count (+$C2) runs ...
+        Thrown,                         // ... the count ran out: it throws it
+        Busy,                           // idle; the player is busy (status $0803): no catch
+        Missed,                         // ... the catch failed
+        Caught,                         // ... it caught the player
+    } how;
+    bool landed;                        // Flying: the player came down on the landing cell
+    uint16_t landing;                   // ... the cell it compared with the player's
+    uint16_t count;                     // Holding: the count left
+    uint16_t player_status;             // idle: the player's status word it tested
+    Catch grab;
+    Throw thrown;
+};
+
 // What the native routine of a type did (Enemy::dispatch).
 struct TypeRun {
     Routine routine;
-    std::variant<GenericTick, ChaserTick, BlasterTick, PullerTick, SwitchChaserTick> tick;
+    std::variant<GenericTick, ChaserTick, BlasterTick, PullerTick, SwitchChaserTick, DasherTick, LurkerTick,
+                 BlockLayerTick, PasserTick, JumpPadTick> tick;
 };
 
 // The animation a chaser shows for each heading.
@@ -464,8 +596,8 @@ public:
 
     // C1:64FE  Where the live object list stands in `index` (the end of the list when it is not
     // there) and what is written for it in ObjectCells / ObjectTargetCells.
-    enum class Noted { NotListed, Hidden, HiddenMount, Visible };
-    struct Noting { Noted how; uint16_t index; };
+    using Noted = enemy::Noted;
+    using Noting = enemy::Noting;
     Noting note_cells() const;
 
     // C1:5624  Whether its type is one of those that never hurt (the list C5:D850). `end` is the
@@ -610,6 +742,58 @@ public:
     // C1:B85A / B81B  Type $8A / $97.
     SwitchChaserTick update_switch_chaser(SwitchParity parity) const;
 
+    // The dasher ($86).
+    // C1:6698  Its first 64 frames (+$BC counts them) it stands still with no wait: true while
+    // it counts.
+    bool warming_up(uint16_t *count = nullptr) const;
+    // C1:66B1  One step of a dash: it stops (and rests 128 frames, crouching) in front of a wall or
+    // a bomb, after 4 cells, or at a cell whose next cell is not free.
+    DashStep dash_step() const;
+    // C1:6751  Wait out the rest, then pick a direction: towards the player if it sees it (8
+    // cells, walls and bombs block), else at random; a picked direction starts a new count of cells.
+    DashPick pick_dash_direction() const;
+    // C1:664B  Type $86.
+    DasherTick update_dasher() const;
+
+    // The lurker ($8B).
+    // C1:83B0  When its rest is down to $20 frames (and it is not hurt) it crouches.
+    LurkPose lurk_pose() const;
+    // C1:83E0  A step as C1:6366's, but a stop rests $500 frames in the rest pose.
+    MoveStep lurk_step() const;
+    // C1:836E  Type $8B: the generic walker with the pose and the long rest.
+    LurkerTick update_lurker() const;
+
+    // The block layer ($87).
+    // C1:CDB2  Count the move it starts; on the third, an empty cell it stands in gets a soft block
+    // (its graphics too) and the count starts over.
+    BlockDrop lay_block() const;
+    // C1:CD70  Type $87: the generic walker, and lay_block() when it starts a move.
+    BlockLayerTick update_block_layer() const;
+
+    // The block passer ($8E): only $C5 / $C6 and bombs stop it (and flames and other enemies
+    // the cell on).
+    // C1:CD39  Aim at the next cell on unless one of those is there.
+    Continuation try_pass_on() const;
+    // C1:CC2D  One step of a move, as C1:6366 with those blockers.
+    MoveStep pass_step() const;
+    // C1:CC87  Pick a direction: towards the player in sight (8 cells, walls and bombs block),
+    // else, once the wait is over, at random; a picked direction is noted at once (C1:64FE).
+    PassPick pick_pass_direction() const;
+    // C1:CBE7  Type $8E.
+    PasserTick update_block_passer() const;
+
+    // The jump pads ($A0, $E0).
+    // C1:9661  Catch the first player standing on its cell (8 pixels each way): it rides the
+    // object (+$C0 bit 14), stands still on its position, its pad cleared.
+    Catch catch_player() const;
+    // C1:A585  The thrown player came down on the landing cell (+$C2): it stands on its centre,
+    // still, facing the way it flew; the pad is idle again. True: it landed.
+    bool land_player(uint16_t *landing = nullptr) const;
+    // C1:A603  Throw the player 8 cells right ($E0) or left ($A0), with the launch sound.
+    Throw throw_player() const;
+    // C1:A4FE  Type $A0 / $E0.
+    JumpPadTick update_jump_pad() const;
+
     // C1:77AD  Put the coordinate across the direction of movement on the middle of the cell.
     void keep_to_lane() const;
 
@@ -621,8 +805,23 @@ private:
     void stop_on_cell_centre() const;
     // The side step of a detour on an axis: +-2 along the row, +-$80 along the column.
     uint16_t side_step(Axis axis) const;
-    // Stand on the centre of the cell and wait; `keep` is what stays of the move flags.
-    void stop_for_a_while(Move keep) const;
+    // Stand on the centre of the cell and wait `rest` frames; `keep` is what stays of the move
+    // flags.
+    void stop_for_a_while(Move keep, uint16_t rest) const;
+    // The head of C1:66B1 (after the lane): the cell on and the target cell must be free; then
+    // NotThere, or NotCentred for the caller to test.
+    Dash dash_reach(DashStep &step) const;
+    // C1:6366 / 83E0  A move step whose stop rests `rest` frames.
+    MoveStep step_or_rest(uint16_t rest) const;
+    // Walk with `step` as the step of a move in progress.
+    Walk walk_with(MoveStep (Enemy::*step)() const) const;
+    // The wait of C1:6466 / 6751: a pause that is not over counts down (Waiting).
+    std::optional<DirectionPick> count_down_wait() const;
+    // The rest of C1:6466 / 6751 once the wait is over and the own entry is free: try the heading
+    // with index `h` (0-3: up, down, left, right).
+    DirectionPick pick_heading(uint16_t h) const;
+    // ... its cell part, once the neighbour's `tile` let it: taken by another enemy, or picked.
+    DirectionPick take_heading(uint16_t h, uint16_t tile) const;
     // C1:64D6  Free the object's own entry in ObjectCells / ObjectTargetCells (its old target
     // must not block it), unless an earlier enemy heads for the cell that was tested last.
     void release_own_entry() const;
@@ -721,3 +920,20 @@ extern "C" void Enemy_SwitchWaysEven(void);
 extern "C" void Enemy_SwitchWaysOdd(void);
 extern "C" void Enemy_UpdateEvenSwitchChaser(void);
 extern "C" void Enemy_UpdateOddSwitchChaser(void);
+extern "C" void Enemy_WarmUp(void);
+extern "C" void Enemy_DashStep(void);
+extern "C" void Enemy_PickDashDirection(void);
+extern "C" void Enemy_UpdateDasher(void);
+extern "C" void Enemy_LurkPose(void);
+extern "C" void Enemy_LurkStep(void);
+extern "C" void Enemy_UpdateLurker(void);
+extern "C" void Enemy_LayBlock(void);
+extern "C" void Enemy_UpdateBlockLayer(void);
+extern "C" void Enemy_TryPassOn(void);
+extern "C" void Enemy_PassStep(void);
+extern "C" void Enemy_PickPassDirection(void);
+extern "C" void Enemy_UpdateBlockPasser(void);
+extern "C" void Enemy_CatchPlayer(void);
+extern "C" void Enemy_LandPlayer(void);
+extern "C" void Enemy_ThrowPlayer(void);
+extern "C" void Enemy_UpdateJumpPad(void);

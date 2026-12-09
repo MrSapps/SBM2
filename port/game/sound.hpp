@@ -23,7 +23,8 @@ enum class Effect : uint8_t {
     BombThrown = 0x43,
     BombPlaced = 0x48,
     BombLifted = 0x48,   // the same chime as placing
-    Stage5Note = 0x6A,   // the chime of a flame crossing a note cell in stage 5
+    Stage5Note = 0x6A,
+    JumpPadLaunch = 0x6D,  // a jump pad throws the player   // the chime of a flame crossing a note cell in stage 5
     // The scenes' sounds (CC:8193-81DB add $40 to their id; where each is played is noted).
     MenuMove = 0x51,         // the cursor stepped
     MenuConfirm = 0x52,      // an item was chosen

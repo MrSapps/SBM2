@@ -741,145 +741,6 @@ walker:
     Ret_RTL();
 }
 
-/* C1:CD39 Enemy8ETryStep  The cell one step on (+$A8 + +$4A, kept in $46) becomes the target
- * (+$4C) unless it is $C6/$C5/$43/$01 or holds an enemy. Carry set = blocked. */
-static void Enemy8ETryStep(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t cell = adc16(obj_r(0xA8), obj_r(0x4A), 0);
-    SetFlag(FV, fv);
-    ram16_set(0x46, cell);
-    uint16_t tile = ram16(TileMap + cell);
-    c->x = cell; c->a = tile; c->y = 0x4A;
-    if (tile == 0xC6 || tile == 0xC5 || tile == 0x43 || tile == 0x01) {
-        SetNZ16(0); SetFlag(FC, 1); Ret_RTL(); return;
-    }
-    SetNZ16(cmp16(tile, 1)); SetFlag(FC, fc);
-    CallLong(0xC16554);
-    if (GetFlag(FC)) { Ret_RTL(); return; }
-    obj_w(0x4C, ram16(0x46));
-    c->a = ram16(0x46); c->y = 0x4C; SetNZ16(c->a);
-    SetFlag(FC, 0);
-    Ret_RTL();
-}
-
-/* C1:CC2D Enemy8EMoveStep  A move step of the soft-block passer: snap, then keep going until
- * the target (+$4C) is reached or blocked ($43/$C6/$C5); at the target near a cell centre try the next
- * step; stopping: +$4E = $20, +$C0 keeps bits 8-14. */
-static void Enemy8EMoveStep(void)
-{
-    Cpu *c = g_cpu;
-    CallLong(0xC177AD);
-    uint16_t target = obj_r(0x4C);
-    uint16_t tile = ram16(TileMap + target);
-    c->x = target; c->a = tile; c->y = 0x4C;
-    if (!(tile == 0x43 || tile == 0xC6 || tile == 0xC5)) {
-        uint16_t here = obj_r(0xA8);
-        c->a = here; c->y = 0x4C;
-        SetNZ16(cmp16(here, target));
-        SetFlag(FC, fc);
-        if (here != target) { Ret_RTL(); return; }
-        {
-            uint16_t v46 = obj_r(0x46), xi = (uint16_t)(v46 << 1), tv = PeekLong16(0xC5D900 + xi);
-            ram16_set(0x52, tv);
-            c->a = tv; c->x = xi; c->y = 0x46; SetNZ16(tv); SetFlag(FC, (v46 >> 15) & 1);
-        }
-        CallLong(0xC19BFB);
-        if (!GetFlag(FC)) { Ret_RTL(); return; }
-        CallLong(0xC1CD39);
-        if (!GetFlag(FC)) { Ret_RTL(); return; }
-    }
-    obj_w(0x4E, 0x20);
-    c->a = 0x20; c->y = 0x4E; SetNZ16(0x20);
-    CallLong(0xC18074);
-    {
-        uint16_t f = obj_r(0xC0) & 0x7F00;
-        obj_w(0xC0, f);
-        c->a = f; c->y = 0xC0; SetNZ16(f);
-    }
-    Ret_RTL();
-}
-
-/* C1:CC87 Enemy8EPickDir  Direction choice: when P1 is seen along a row/column ($5D96 = 8,
- * $5D98 = 0 for the scan) head for him ($50 bits), else count +$4E down (carry set =
- * still waiting) then a random one. The direction needs a free next cell: carry set = none;
- * on success +$4C/+$4A/+$6A/+$6C are set and C1:64FE notes the cells; carry clear. */
-static void Enemy8EPickDir(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a;
-    ram16_set(0x7E5D96, 8);
-    ram16_set(0x7E5D98, 0);
-    c->a = 0; SetNZ16(0);
-    CallLong(0xC18AF9);
-    if (GetFlag(FC)) {
-        uint16_t f = ram16(0x50);
-        uint16_t x = (f & 8) ? 0 : (f & 4) ? 1 : (f & 2) ? 2 : 3;
-        a = x;
-    } else {
-        uint16_t v = obj_r(0x4E);
-        ea_ld(v, 0x4E);
-        if (v != 0) {
-            v--;
-            c->a = v; SetNZ16(v);
-            if (v != 0) { obj_w(0x4E, v); SetFlag(FC, 1); Ret_RTL(); return; }
-        }
-        CallLong(0xC164D6);
-        a = ram16(0x400);
-    }
-    uint16_t x = (a & 3) << 2;
-    ram16_set(0x5E, x);
-    uint16_t y = PeekLong16(0xC5D910 + x);
-    uint16_t t = obj_r(y);
-    c->x = x; c->y = y; c->a = t; SetNZ16(t);
-    if (t == 0xC6 || t == 0xC5 || t == 0x43 || t == 0x01) { SetNZ16(0); SetFlag(FC, 1); Ret_RTL(); return; }
-    x += 2;
-    y = PeekLong16(0xC5D910 + x);
-    ram16_set(0x46, obj_r(y));
-    c->x = x; c->y = y; c->a = obj_r(y); SetNZ16(c->a);
-    CallLong(0xC16554);
-    if (GetFlag(FC)) { Ret_RTL(); return; }
-    obj_w(0x50, 0);
-    obj_w(0x4C, ram16(0x46));
-    x = ram16(0x5E);
-    obj_w(0x6A, PeekLong16(0xC5D920 + x));
-    obj_w(0x4A, PeekLong16(0xC5D930 + x));
-    x += 2;
-    obj_w(0x6C, PeekLong16(0xC5D920 + x));
-    c->a = PeekLong16(0xC5D920 + x); c->x = x; c->y = 0x6C; SetNZ16(c->a);
-    CallLong(0xC164FE);
-    SetFlag(FC, 0);
-    Ret_RTL();
-}
-
-/* C1:CBE7 Enemy8E  passes soft blocks; only $C5/$C6/$43/$01 block. */
-static void Enemy8E(void)
-{
-    Cpu *c = g_cpu;
-    CallLong(0xC150A4);
-    CallLong(0xC165D2);
-    uint16_t f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x1000);
-    if (f & 0x1000) {
-        SetFlag(FZ, !(f & 0x0800));
-        if (!(f & 0x0800)) { Ret_RTL(); return; }
-        f &= 0xC000;
-        obj_w(0xC0, f);
-        c->a = f; SetNZ16(f);
-        CallLong(0xC163F6);
-    }
-    f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x8000);
-    if (f & 0x8000) { CallLong(0xC1CC2D); Ret_RTL(); return; }
-    CallLong(0xC16571);
-    CallLong(0xC1CC87);
-    if (GetFlag(FC)) { Ret_RTL(); return; }
-    CallLong(0xC163F6);
-    obj_w(0xBE, 0);
-    c->a = 0; c->y = 0xBE; SetNZ16(0);
-    Ret_RTL();
-}
-
 /* C1:C5D2  Carry set when cell $46 is the cell ($7E26A0 / $7E2720 lists) of an object in the
  * $7E2620 list (from the third entry). */
 static void Enemy98CellTaken(void)
@@ -1053,10 +914,10 @@ walker:
 #define HOOKS_ENEMIES_B \
     { 0xC1525E, "CarriedCopyTiles",   Enemy_CarriedTiles, FM | FX, 0, 0 }, \
     { 0xC151BE, "CarriedDrop",        Enemy_DropCarried, FM | FX, 0, 0 }, \
-    { 0xC1CD39, "Enemy8ETryStep",    Enemy8ETryStep,    FM | FX, 0, 0 }, \
-    { 0xC1CC2D, "Enemy8EMoveStep",   Enemy8EMoveStep,   FM | FX, 0, 0 }, \
-    { 0xC1CC87, "Enemy8EPickDir",    Enemy8EPickDir,    FM | FX, 0, 0 }, \
-    { 0xC1CBE7, "Enemy8E",           Enemy8E,           FM | FX, 0, 0 }, \
+    { 0xC1CD39, "Enemy8ETryStep",    Enemy_TryPassOn,    FM | FX, 0, 0 }, \
+    { 0xC1CC2D, "Enemy8EMoveStep",   Enemy_PassStep,   FM | FX, 0, 0 }, \
+    { 0xC1CC87, "Enemy8EPickDir",    Enemy_PickPassDirection,    FM | FX, 0, 0 }, \
+    { 0xC1CBE7, "Enemy8E",           Enemy_UpdateBlockPasser,           FM | FX, 0, 0 }, \
     { 0xC1C5D2, "Enemy98CellTaken",  Enemy98CellTaken,  FM | FX, 0, 0 }, \
     { 0xC1C59E, "Enemy98PickCell",   Enemy98PickCell,   FM | FX, 0, 0 }, \
     { 0xC1C523, "Enemy98Pre",        Enemy98Pre,        FM | FX, 0, 0 }, \

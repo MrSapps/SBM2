@@ -564,6 +564,28 @@ static void fuzz_profile(Snes *s, const Hook *h)
         /* the dropped object is a spawn slot ([$85]) */
         uint16_t p = (uint16_t)(0x8500 + 0x100 * (rnd() % 27));
         w[0x85] = p; w[0x86] = p >> 8; w[0x87] = 0x7E;
+    } else if (!strncmp(h->name, "JumpPad", 7) || !strcmp(h->name, "PlayerGrab") || !strcmp(h->name, "sub_C19661")) {
+        /* a jump pad (right or left, the Kind word's high byte now and then set) idle, holding or
+         * flying; its count or landing cell; the first player on its cell or the landing cell or
+         * elsewhere, within a few pixels of it or not, busy or not */
+        uint16_t pl = w[0x6A] | w[0x6B] << 8;
+        uint8_t *o = w + pl, *p1 = w + 0x8000;
+        uint16_t cell = (uint16_t)(0x80 * (1 + rnd() % 28) + 2 * (2 + rnd() % 26));
+        o[0xA8] = cell; o[0xA9] = cell >> 8;
+        o[0x7E] = (rnd() & 1) ? 0xE0 : 0xA0; o[0x7F] = (rnd() % 4 == 0) ? 1 : 0;
+        static const uint16_t moves[] = { 0, 1, 0x8000, 0x8001, 0x4000, 0x4001 };
+        uint16_t m = moves[rnd() % 6];
+        o[0xC0] = m; o[0xC1] = m >> 8;
+        uint16_t c2 = (rnd() & 1) ? (uint16_t)(rnd() % 3) : (uint16_t)(cell + ((rnd() & 1) ? 0x10 : 0xFFF0));
+        o[0xC2] = c2; o[0xC3] = c2 >> 8;
+        uint16_t pc = (rnd() % 3 == 0) ? (uint16_t)(0x80 * (1 + rnd() % 28) + 2 * (1 + rnd() % 28)) : (rnd() & 1) ? cell : c2;
+        p1[0xA8] = pc; p1[0xA9] = pc >> 8;
+        uint16_t px = (uint16_t)(o[0x10] | o[0x11] << 8), py = (uint16_t)(o[0x18] | o[0x19] << 8);
+        px = (uint16_t)(px + (int)(rnd() % 19) - 9); py = (uint16_t)(py + (int)(rnd() % 19) - 9);
+        p1[0x10] = px; p1[0x11] = px >> 8; p1[0x18] = py; p1[0x19] = py >> 8;
+        static const uint16_t status[] = { 0, 0, 0x0800, 0x0001, 0x0002, 0x0004 };
+        uint16_t st = status[rnd() % 6];
+        p1[0x52] = st; p1[0x53] = st >> 8;
     } else if (!strncmp(h->name, "Enemy", 5) || !strcmp(h->name, "NearCellCentre") ||
                !strncmp(h->name, "SightScan", 9) || !strncmp(h->name, "SeesP1", 6) ||
                !strncmp(h->name, "Chase", 5)) {
@@ -580,8 +602,13 @@ static void fuzz_profile(Snes *s, const Hook *h)
                      !strcmp(h->name, "ChaseGiveUp");
         int switcher = !strcmp(h->name, "Enemy8A") || !strcmp(h->name, "Enemy97") ||
                        !strcmp(h->name, "Enemy8ASwitchMode") || !strcmp(h->name, "Enemy97SwitchMode");
-        int chase = !strncmp(h->name, "Chase", 5) || chaser_type || blaster || puller || switcher;
+        int dasher = !strncmp(h->name, "Enemy86", 7), lurker = !strncmp(h->name, "Enemy8B", 7);
+        int passer = !strncmp(h->name, "Enemy8E", 7);
+        int chase = !strncmp(h->name, "Chase", 5) || chaser_type || blaster || puller || switcher || dasher || lurker ||
+                    passer;
         int sight = !strncmp(h->name, "SightScan", 9) || !strncmp(h->name, "SeesP1", 6) || !strcmp(h->name, "Enemy85") ||
+                    !strcmp(h->name, "Enemy86") || !strcmp(h->name, "Enemy86PickDir") ||
+                    !strcmp(h->name, "Enemy8E") || !strcmp(h->name, "Enemy8EPickDir") ||
                     puller || !strcmp(h->name, "Enemy8A") || !strcmp(h->name, "Enemy97") ||
                     !strcmp(h->name, "Enemy93");
         /* an enemy standing inside the map: its cell, the cell it heads for and the step to the
@@ -676,6 +703,49 @@ static void fuzz_profile(Snes *s, const Hook *h)
             w[0x5AAC] = st; w[0x5AAD] = st >> 8;
             o[0xBE] = noted; o[0xBF] = noted >> 8;
             for (int i = 0x90; i <= 0x98; i++) o[i] = rnd();
+        }
+        if (dasher) {
+            /* warming up or not (+$BC near 64), dashing or not, hurt or not; the cells dashed so
+             * far (+$BE near 4); the rest (+$4E) about to run out or not */
+            static const uint16_t moves[] = { 0, 0x8000, 0x1000, 0x1800, 0x9000, 0x9800, 0xC000 };
+            uint16_t m = moves[rnd() % 7];
+            o[0xC0] = m; o[0xC1] = m >> 8;
+            o[0xBC] = (rnd() & 1) ? 0x40 : (uint8_t)(0x3E + rnd() % 4); o[0xBD] = 0;
+            o[0xBE] = rnd() % 6; o[0xBF] = 0;
+            static const uint16_t waits[] = { 0, 1, 2, 0x80 };
+            uint16_t wt = waits[rnd() % 4];
+            o[0x4E] = wt; o[0x4F] = wt >> 8;
+        }
+        if (!strncmp(h->name, "Enemy87", 7)) {
+            /* the moves counted towards the next block (+$BE near 3), the cell empty or not */
+            o[0xBE] = rnd() % 4; o[0xBF] = 0;
+            if (rnd() & 1) { w[0x1C000 + cell] = 0; w[0x1C001 + cell] = 0; }
+            static const uint16_t moves[] = { 0, 0x8000, 0x1000, 0x1800, 0xC000 };
+            uint16_t m = moves[rnd() % 5];
+            o[0xC0] = m; o[0xC1] = m >> 8;
+            o[0x4E] = rnd() % 3; o[0x4F] = 0;
+        }
+        if (passer) {
+            /* moving or not, hurt or not, the wait about to run out; the target cell, the cell on
+             * and the neighbours hold what stops it ($C5, $C6, a bomb, a flame), a soft block or
+             * floor */
+            static const uint16_t moves[] = { 0, 0x8000, 0x1000, 0x1800, 0x9000, 0xC000 };
+            uint16_t m = moves[rnd() % 6];
+            o[0xC0] = m; o[0xC1] = m >> 8;
+            o[0x4E] = rnd() % 3; o[0x4F] = 0;
+            static const uint8_t tiles[] = { 0, 0xC2, 0xC5, 0xC6, 0x43, 0x01, 0x80 };
+            uint16_t cells[3] = { target, (uint16_t)(cell + step), (uint16_t)(cell + steps[rnd() % 4]) };
+            for (int i = 0; i < 3; i++)
+                if (rnd() & 1) { w[0x1C000 + cells[i]] = tiles[rnd() % 7]; w[0x1C001 + cells[i]] = 0; }
+        }
+        if (lurker) {
+            /* moving or not, hurt or not; the rest (+$4E) at the crouch ($20) or not */
+            static const uint16_t moves[] = { 0, 0x8000, 0x1000, 0x1800, 0x9000, 0x9800, 0xC000 };
+            uint16_t m = moves[rnd() % 7];
+            o[0xC0] = m; o[0xC1] = m >> 8;
+            static const uint16_t waits[] = { 0, 1, 2, 0x1F, 0x20, 0x21, 0x500 };
+            uint16_t wt = waits[rnd() % 7];
+            o[0x4E] = wt; o[0x4F] = wt >> 8;
         }
         if (!strncmp(h->name, "Enemy93", 7)) {
             /* the hits it got over so far (it speeds up after the first three) */

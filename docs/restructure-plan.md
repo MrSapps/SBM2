@@ -15,7 +15,7 @@ game (or the bot) calls are plain functions in the header; everything else is fi
 | `items` | magnets, gold/switch panels, push blocks, barrels, item cells, exit gate | first (callee of bombs) |
 | `bombs` | bomb objects (`$7F2000`), BombList, fuse/animation, explosion, flame lists, blast map, owner bookkeeping | second (reworked) |
 | `player` | pad -> player object, movement, hit check, lives/hearts, bomb button (`BombButton`/`BombPlace`/`BombSetRange`) | |
-| `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | steps 1-8 done: walker core, damage and tick, dispatch/notes/contact/update loop, carriers, sight, chase legs, chase core, exact walker adapters + the chaser types $85, $82, $88, $89, $93, $8C, $8A, $97 |
+| `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | steps 1-8 done: walker core, damage and tick, dispatch/notes/contact/update loop, carriers, sight, chase legs, chase core, exact walker adapters + the chaser types $85, $82, $88, $89, $93, $8C, $8A, $97 + the walker types $86, $8B, $87, $8E and the jump pads $A0/$E0 (step 12) |
 | `bosses` | boss objects and engines | |
 | `stage` | stage header, map decode, cell maps, block respawn/destroy, arena shrink | in progress: `stage.{hpp,cpp}` has `Map` (cell lookups), `Exit` (gold panels, gate), `Setup` (layer init, run-length decoders, cell lists) and `CellBitmaps` (object cell masks, with the C0:F117 merge). Left: block respawn/destroy and arena shrink. The C callers (the enemy routines, the tile scans) take the lookups as values: `Stage_TileUnder` / `Stage_CentreOf` |
 | `items` | item cells, power-ups, gold panels, switches, exit gate, magnets | |
@@ -201,10 +201,27 @@ from the centre of its cell it notes the switch panel ($7E5AAC); a change runs `
 (C1:B9D1 / B937: stop on the centre, start over at the chaser's or the walker's speed and
 palette). On its parity it is an x-ray chaser (with C1:BD92 = `face_heading(kChaseAnims)`),
 else the generic walker. DEAD_CHASE no longer covers $46 (LastCellTested is real state).
-Still through `bridge::run_enemy_ai`: $80 (C1:947F), $81 (90D2), $86 (664B), $87 (CD70),
-$8B (836E, interpreted), $8E (CBE7), $90 (C091), $91 (BA6B), $92 (BDD9), $95 (B347),
+Step 12 (the walker types $86, $8B, $87, $8E): `update_dasher` (C1:664B) with `warming_up` (6698),
+`dash_step` (66B1) and `pick_dash_direction` (6751); `update_lurker` (836E, was interpreted) with
+`lurk_pose` (83B0) and `lurk_step` (83E0); `update_block_layer` (CD70) with `lay_block` (CDB2);
+`update_block_passer` (CBE7) with `try_pass_on` (CD39), `pass_step` (CC2D) and
+`pick_pass_direction` (CC87, which notes its cells at once: C1:64FE). Shared pieces: the wait of
+C1:6466 (`count_down_wait`), the heading's tile and cell parts (`pick_heading` / `take_heading`),
+a step with its own rest (`step_or_rest`, `walk_with`), and `Noted` / `Noting` at namespace scope.
+`DashStep`, `DashPick`, `DasherTick`, `LurkPose`, `LurkerTick`, `BlockDrop`, `BlockLayerTick`,
+`PassPick`, `PasserTick`; exact register adapters and fuzz profiles for each.
+The jump pads ($A0/$A1 by the table; a Kind word of $E0 throws right, any other left): `update_jump_pad` (C1:A4FE) with `catch_player`
+(C1:9661, also the exit's catch: both hand-written copies go), `land_player` (A585) and
+`throw_player` (A603, with the launch sound $6D; `native C1A585 C1A602` / `C1A603 C1A6F2`, no longer
+generated); `Catch`, `Throw`, `JumpPadTick`, rom::jump_pad_throw_*. The side is the whole Kind word
+compared with $E0, as the original does.
+Coverage (dispatches by Kind byte, native replays): R1 and R3 dispatch $82 $83 $86 $88 $8C $8D $92
+$94 $A5 $A6 $AA $AB $C0 $DF $E2 $E3 $E9 $EF $F1 (R4 only $83 $88 $8C $94 $C0 $E9); so $86 is replayed,
+$8B, $87, $8E and the jump pads are covered by fuzz only, and no type past $B2 ($B3-$BF, $F3-$FF) is
+ever dispatched.
+Still through `bridge::run_enemy_ai`: $80 (C1:947F), $81 (90D2), $90 (C091), $91 (BA6B), $92 (BDD9), $95 (B347),
 $96 (CA78, interpreted), $98 (C473), $99 (96FA, interpreted), $9A/$9B (989E), $9C (9C66,
-interpreted), $9D (A1ED, interpreted), $9E (A43F, interpreted), $9F (A8CE), $A0/$A1 (A4FE),
+interpreted), $9D (A1ED, interpreted), $9E (A43F, interpreted), $9F (A8CE),
 $A2 (A6F3), $A3 (AAC0), $A4/$A6 (6B90), $A5/$A7/$A8 (6D3C), $A9 (AB52), $AA/$AB (CC:EA01/EA28,
 generated), $AC-$AE (CC:EA4F/EA76/EA9D, interpreted), $AF (B0E0), $B0 (B07D, interpreted),
 $B1 (B1AE), $B2 (BFD5); $B3-$BF read past the table (no routine).

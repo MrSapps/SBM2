@@ -78,6 +78,12 @@ inline uint16_t heading_tile_field(uint16_t h) { return wram::rom16(0xC5D910u + 
 inline uint16_t heading_cell_field(uint16_t h) { return wram::rom16(0xC5D912u + h * 4u); }
 inline uint16_t heading_anim(uint16_t h) { return wram::rom16(0xC5D920u + h * 4u); }
 inline uint16_t heading_bits(uint16_t h) { return wram::rom16(0xC5D922u + h * 4u); }
+// C5:D8D4  The state bits (+$00 low byte) of a player a jump pad throws: [0] a right pad, [1] a left one.
+inline uint16_t jump_pad_throw_state(uint16_t i) { return wram::rom16(0xC5D8D4u + i * 2u); }
+// C5:D8D8 / D8E0  ... its motion words: [0] / [1] the speed and fraction along y / x, [2] / [3]
+// what changes it each frame.
+inline uint16_t jump_pad_throw_y(uint16_t i) { return wram::rom16(0xC5D8D8u + i * 2u); }
+inline uint16_t jump_pad_throw_x(uint16_t i) { return wram::rom16(0xC5D8E0u + i * 2u); }
 inline uint16_t heading_step(uint16_t h) { return wram::rom16(0xC5D930u + h * 4u); }
 
 // Enemies: the types that never hurt on contact ($FFFF-ended list, C5:D850), and the table of the

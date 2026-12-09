@@ -85,7 +85,7 @@ const DeadRange g_dead_scratch[] = {
     { 0x73, 0x75, DEAD_BOSS_HURT, "the palette script record the hurt flash hands to C:E3D0" },
     /* enemies (enemies.cpp, objects.cpp: the walker core) */
     { 0x52, 0x53, DEAD_ENEMIES, "centre tolerance of the near-centre test (C1:6315, 6366)" },
-    { 0x5E, 0x5F, DEAD_ENEMIES, "the random direction pick (C1:6466), the harmless-type scan (C1:5624)" },
+    { 0x5E, 0x5F, DEAD_ENEMY_CELL, "the random direction pick (C1:6466), the harmless-type scan (C1:5624)" },
     { 0x22, 0x23, DEAD_CONTACT, "the list position of the enemy-on-cell scan (C1:558E)" },
     { 0x97, 0x99, DEAD_CONTACT, "the pointer to the object the scan looks at (C1:558E)" },
     { 0x20, 0x21, DEAD_ALLOC, "the slot count of the free-object search (C1:2EC4)" },

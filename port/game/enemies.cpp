@@ -412,8 +412,17 @@ void Enemy::common_tick() const {
 // callers branch on it; their other registers are not read.
 namespace {
 inline enemy::Enemy current() { return enemy::Enemy(wram::u16(0x6A)); }
-inline void done(bool carry = false) {
-    dead_scratch_poison(DEAD_ENEMIES);
+// The enemy direct-page words an original routine writes as temporaries, and so leaves dead: the
+// centre tolerance $52 (DEAD_ENEMIES) and the cell word $5E (DEAD_ENEMY_CELL). Only those the
+// routine writes are dead after it: an asm caller can keep its own value there across the call
+// (C1:9A2E keeps $52 and $5E across C1:9BFB).
+enum class Scratch : unsigned { None = 0, Tolerance = 1, Cell = 2, Both = 3 };
+inline void poison(Scratch s) {
+    if (unsigned(s) & unsigned(Scratch::Tolerance)) dead_scratch_poison(DEAD_ENEMIES);
+    if (unsigned(s) & unsigned(Scratch::Cell)) dead_scratch_poison(DEAD_ENEMY_CELL);
+}
+inline void done(bool carry = false, Scratch written = Scratch::None) {
+    poison(written);
     SetFlag(FC, carry);
     Ret_RTL();
 }
@@ -430,21 +439,21 @@ inline void leave_cell_centre(const enemy::Enemy &e) {
 }  // namespace
 
 extern "C" void Enemy_CellTaken(void) { done(enemy::Enemy::cell_taken(wram::u16(wram::addr::LastCellTested))); }
-extern "C" void Enemy_UpdateGeneric(void) { current().update_generic(); done(); }
+extern "C" void Enemy_UpdateGeneric(void) { current().update_generic(); done(false, Scratch::Both); }
 extern "C" void Enemy_ReadNeighbours(void) {
     wram::u16(0x40) = current().u16(Object::Cell);     // (it keeps the cell there)
     current().read_neighbours();
     done();
 }
-extern "C" void Enemy_PickRandomMove(void) { done(!current().try_pick_direction()); }
+extern "C" void Enemy_PickRandomMove(void) { done(!current().try_pick_direction(), Scratch::Cell); }
 extern "C" void Enemy_StartMove(void) { current().start_move(); done(); }
 extern "C" void Enemy_SetVelocity(void) { current().set_velocity(); done(); }
 extern "C" void Enemy_ContinueMove(void) { done(!current().try_continue()); }
-extern "C" void Enemy_MoveStep(void) { current().move_step(); leave_cell_centre(current()); done(); }
+extern "C" void Enemy_MoveStep(void) { current().move_step(); leave_cell_centre(current()); done(false, Scratch::Tolerance); }
 extern "C" void Enemy_FinishStep(void) {
     bool stopped = current().finish_step() == enemy::StepResult::Stopped;
     leave_cell_centre(current());
-    done(stopped);
+    done(stopped, Scratch::Tolerance);
 }
 extern "C" void Enemy_KeepToLane(void) { current().keep_to_lane(); leave_cell_centre(current()); done(); }
 extern "C" void Enemy_StopAtCentre(void) { current().stop_at_cell_centre(); leave_cell_centre(current()); done(); }
@@ -586,8 +595,8 @@ void regs_dying(const Enemy &e) {
     SetM8(0);
 }
 
-inline void leave() {
-    dead_scratch_poison(DEAD_ENEMIES);
+inline void leave(Scratch written = Scratch::None) {
+    poison(written);
     Ret_RTL();
 }
 }  // namespace
@@ -761,7 +770,7 @@ extern "C" void Enemy_CommonTick(void) {
     uint16_t before = e.u16(Object::Cell);
     e.common_tick();
     leave_tile_update_registers(before, e.u16(Object::Cell));
-    leave();
+    leave(Scratch::Cell);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1276,7 +1285,7 @@ extern "C" void Enemy_HarmlessType(void) {
     c->a = scan.entry;
     SetNZ16(scan.harmless ? 0 : scan.entry);
     SetFlag(FC, scan.harmless);
-    leave();
+    leave(Scratch::Cell);
 }
 
 extern "C" void Enemy_OnPlayerCell(void) {
@@ -1300,7 +1309,7 @@ extern "C" void Enemy_OnPlayerCell(void) {
     }
     wram::u16(0x40) = who.u16(Object::Cell);         // the cell it looked for (asm callers read it)
     dead_scratch_poison(DEAD_CONTACT);
-    leave();
+    leave(Scratch::Cell);
 }
 
 extern "C" void Enemy_PlayerContact(void) {
@@ -1353,7 +1362,7 @@ extern "C" void Enemy_PlayerContact(void) {
         break;
     }
     }
-    leave();
+    leave(Scratch::Cell);
 }
 
 extern "C" void Enemy_Dispatch(void) {
@@ -1789,7 +1798,7 @@ void leg_regs(const Enemy &e, const ChaseLeg &leg) {
 }
 
 inline void leave_chase() {
-    dead_scratch_poison(DEAD_ENEMIES);
+    poison(Scratch::Tolerance);
     dead_scratch_poison(DEAD_CHASE);
     Ret_RTL();
 }

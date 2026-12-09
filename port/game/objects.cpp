@@ -200,7 +200,7 @@ extern "C" void Object_NearCellCentre(void) {
     wram::u16(0x40) = cell;
     wram::u16(0x42) = at.x;
     wram::u16(0x44) = at.y;
-    dead_scratch_poison(DEAD_ENEMIES);
+    // (C1:9BFB only reads the tolerance in $52: its callers keep their own $52 and $5E across it.)
     SetFlag(FC, near);
     Ret_RTL();
 }

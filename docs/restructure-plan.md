@@ -168,6 +168,9 @@ Step 7 (chase core): `choose_detour_sides` (C1:8E05), `turn_to` (C1:8DCF / 8D99)
 `DetourTurn`, `ChaseLeg`, `ChaseTick`; the hand-written C1:8BC1-8E05 and C1:8843 are gone. The
 adapters (Enemy_ChaseDetour / ChaseLeg / ChaseUpdate) take the cell centre from `stage::Map::centre`
 (C and V of C0:EE1C's last add computed there, no `_core` call). Dead scratch DEAD_CHASE ($40-$47).
+Dead scratch per word: DEAD_ENEMIES is the tolerance $52 and DEAD_ENEMY_CELL the cell word $5E;
+an adapter poisons only the words its routine writes (C1:9A2E keeps both across C1:9BFB, which
+writes neither: poisoning them there broke the whole-game replay at frame 85036).
 Step 4 (carriers): `Enemy::drop_carried` (C1:51BE), `copy_carried_tiles` (C1:525E), `drops_carried`;
 the `carried_drop` bridge is gone. Dead scratch DEAD_ALLOC ($20, $7F-$81, $85-$87) and DEAD_DROP
 ($40-$42, $58).

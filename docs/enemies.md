@@ -554,11 +554,13 @@ give the bot all it needs without knowing a boss's states:
   at `[$6D]`: four words, each `$1000` + an offset. P1 is caught when
   x + a < P1 x <= x + b − 1 and the same for y (`BoxHasP1` CC:A573,
   half-open). `BoxHasP1` is also called on its own with sight boxes that
-  never kill (CC:9E5F, 3-8 below), so only calls through `CC:A538` count.
+  never kill (CC:9E5F), so only calls through `CC:A538` count.
 
   | box | dx | dy | used by |
   |---|---|---|---|
-  | CC:9B4C | −32..+31 | −32..+55 | 3-8 sun body (CC:9AC7, 9B54, 9BDD, hurt) |
+  | CC:9B4C | −32..+31 | −32..+55 | 1-8 sun body (CC:9AC7, 9B54, 9BDD, hurt) |
+| CC:B66C | −32..+31 | −32..+31 | 3-8 body |
+| CC:BC21 | −8..+7 | −8..+7 | 3-8 shots |
   | CC:A23F | −16..+15 | −16..+15 | `sub_CCA118` (CC:A1E0) |
   | CC:CA20 | −38..+37 | −48..+35 | 5-8 form 1 body |
   | CC:DC11 | −8..+7 | −8..+7 | 5-8 balls |
@@ -578,22 +580,43 @@ give the bot all it needs without knowing a boss's states:
   `+$52` bit 4 (thrown, docs/mechanics.md 10b) is a hit; bit 5 just
   removes it.
 
-### 8.1 3-8 (stage `$37`): the sun
+### 8.1 3-8 (stage `$37`): the bouncer
 
-* HP 11 (`+$20` = `$0B`, set by the intro state before CC:9A85).
-* Sense points: CC:A31E, a 5×5 grid at x, y + {−32, −16, 0, 16, 32}. Any
-  flame within two cells of the centre hurts it.
-* Body contact: box CC:9B4C (above). It reaches 3½ cells below the
-  centre, further than the sense grid.
-* Moves diagonally at about 0.5 px/frame on each axis (`BossMoveXFacing`),
-  turning back at the arena edges **[bot log]**. When P1 is level with it
-  and 16..40 px to either side (sight boxes CC:9E9A/9EA2), it stops for
-  `$C0` frames (state CC:9BDD).
-* At HP < 5 it spawns children around itself (`sub_CC9EAA`, every 32
-  frames, every 8 at HP < 3). They kill on contact too; the bot reads
-  their boxes the same way.
-* HP 0: P1 is frozen (`PlayerCutsceneLock`), and after the death
-  animation `BossStageClear` ends the stage (CC:9DBB).
+The stage's spawn list (C5:DB84 by stage) puts a type `$AC` object at
+(400, 80). Its routine (C:EA4F) starts the boss engine with the setup
+C:B33F (`Bouncer` in bosses.cpp). This is not the sun: the sun's code
+(C:97F0, 9A85...) runs only on 1-8 (type `$AA`).
+
+* HP 11 (`+$20` = `$0B`, set by the setup). The body is a picture in
+  the scene buffer. It comes down from y −64 for `$180` frames while P1
+  is frozen (C:B4E9).
+* Sense points: CC:A31E (the sun's list), a 5×5 grid at x, y +
+  {−32, −16, 0, 16, 32}. Any flame within two cells of the centre hurts
+  it. Thrown bombs hit it in box CC:97D0.
+* Body contact: box CC:B66C, −32..+31 on both axes.
+* **Bounce** (C:B549): 0.5 px/frame on each axis. It turns back when x
+  is below `$30` or from `$D1` on, and when y is below `$30` or from
+  `$C1` on. After `$C0` frames it stops (random table CC:B674) and
+  either:
+  * lets out a **ring** of 8 shots (C:B6EF; speeds from table CC:E0EF,
+    1.5 px/frame along the axes and about 1.03 / 1.13 px/frame per axis
+    on the diagonals), or
+  * lets out a **seeker** (C:B6A4).
+
+  It then stands for `$80` frames (C:B76D).
+* Shots (C:BC5C) fly straight until they leave the screen; contact box
+  CC:BC21 (±8 px).
+* A seeker (C:BB56) turns one step of 16 towards P1 every 16 frames for
+  `$140` frames, then flies straight on. On a flame tile it bursts
+  (C:BC03), which sets the body's chase timer `+$3C` to `$180`.
+* **Chase** (C:B7E9): while `+$3C` is between `$40` and `$FF` the body
+  steers at P1 (one step every 16 frames, speed by heading from table
+  CC:E12F). At 0 it goes back to bouncing.
+* Hurt (C:B940): the hurt flash, then back to bouncing (or the chase).
+* HP 0: P1 is frozen (`PlayerCutsceneLock`). After `$140` frames of
+  blasts the white-out runs, and `$140` frames later `BossStageClear`
+  ends the stage.
+* Its eye (C:BCB6) follows the body and only draws.
 
 ### 8.2 4-8 (stage `$47`): the robot
 

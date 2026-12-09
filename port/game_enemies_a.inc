@@ -398,171 +398,6 @@ static void EnemyType0(void)
     Ret_RTL();
 }
 
-/* The charge set-up shared by the two directions (C1:9217 vertical, C1:929E horizontal):
- * stop, then velocity words (+$CC.+$CE x, +$DC.+$DE y) for the charge, wait $20,
- * +$C0 bit 7, DP $40 = the cell step, animation and direction by its sign. */
-static void ChargeStart(int horiz)
-{
-    CallLong(0xC08D52);
-    CallLong(0xC08D3A);
-    CallLong(0xC163E8);
-    obj_w(horiz ? 0xCC : 0xDC, 1);
-    obj_w(horiz ? 0xCE : 0xDE, 0x8000);
-    obj_w(horiz ? 0xDC : 0xCC, 0);
-    obj_w(horiz ? 0xDE : 0xCE, 0);
-    obj_w(0xCA, 0x20);
-    obj_w(0xC0, obj_r(0xC0) | 0x0080);
-    obj_w(0x68, obj_r(0x68) & 0x7FFF);
-    obj_w(0x50, 1);
-    obj_w(0x4A, ram16(0x40));
-    obj_w(0x00, obj_r(0x00) & 0xFFFC);
-    obj_w(0x6A, horiz ? 0x0A : 0x0C);
-    obj_w(0x6C, horiz ? 1 : 4);
-    if (ram16(0x40) & 0x8000) {
-        obj_w(0x00, obj_r(0x00) | (horiz ? 1 : 2));
-        obj_w(0x6A, horiz ? 0x0E : 0x08);
-        obj_w(0x6C, horiz ? 2 : 8);
-    }
-    g_cpu->y = 0x6C;
-    if (ram16(0x40) & 0x8000) g_cpu->a = horiz ? 2 : 8;
-    else g_cpu->a = ram16(0x40);
-    SetNZ16(g_cpu->a);
-    Ret_RTL();
-}
-static void ChargeVert(void) { ChargeStart(0); }
-static void ChargeHoriz(void) { ChargeStart(1); }
-
-/* C1:91D3  P1 in the same row/column within sight: sets up the charge; carry = charge. */
-static void ChargeSight(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a = ram16(0x7E8018) & 0x01F8;
-    ram16_set(0x40, a);
-    uint16_t b = obj_r(0x18) & 0x01F8;
-    c->a = b; c->y = 0x18;
-    ea_cmp(b, a);
-    if (b == a) {
-        CallLong(0xC193D2);
-        if (!GetFlag(FC)) { SetFlag(FC, 0); Ret_RTL(); return; }
-        CallLong(0xC1929E);
-        SetFlag(FC, 1);
-        Ret_RTL();
-        return;
-    }
-    a = ram16(0x7E8010) & 0x01F8;
-    ram16_set(0x40, a);
-    b = obj_r(0x10) & 0x01F8;
-    c->a = b; c->y = 0x10;
-    ea_cmp(b, a);
-    if (b != a) { SetFlag(FC, 0); Ret_RTL(); return; }
-    CallLong(0xC19325);
-    if (!GetFlag(FC)) { SetFlag(FC, 0); Ret_RTL(); return; }
-    CallLong(0xC19217);
-    SetFlag(FC, 1);
-    Ret_RTL();
-}
-
-/* C1:9178  Type 1 walking: like EnemyMoveStep but at each cell centre looks for P1
- * (C1:91D3) and charges, else continues; stops at walls, wait $20. */
-static void ChargeCheck(void)
-{
-    Cpu *c = g_cpu;
-    CallLong(0xC177AD);
-    uint16_t tc = obj_r(0x4C);
-    uint16_t tile = ram16(TileMap + tc);
-    c->x = tc; c->a = tile; c->y = 0x4C;
-    ea_cmp(tile, 0x43);
-    if (tile != 0x43) SetFlag(FZ, !(tile & 0x80));
-    if (!(tile == 0x43 || (tile & 0x80))) {
-        uint16_t a8 = obj_r(0xA8);
-        c->a = a8; c->y = 0x4C;
-        ea_cmp(a8, tc);
-        if (a8 != tc) { Ret_RTL(); return; }
-        {
-            uint16_t v46 = obj_r(0x46), xi = (uint16_t)(v46 << 1), tv = PeekLong16(0xC5D900 + xi);
-            ram16_set(0x52, tv);
-            c->a = tv; c->x = xi; c->y = 0x46; SetNZ16(tv); SetFlag(FC, (v46 >> 15) & 1);
-        }
-        CallLong(0xC19BFB);
-        if (!GetFlag(FC)) { Ret_RTL(); return; }
-        CallLong(0xC191D3);
-        if (GetFlag(FC)) { Ret_RTL(); return; }
-        CallLong(0xC163BB);
-        if (!GetFlag(FC)) { Ret_RTL(); return; }
-    }
-    obj_w(0x4E, 0x20);
-    c->a = 0x20; ea_ldy(0x4E); SetNZ16(0x20);
-    CallLong(0xC18074);
-    {
-        uint16_t f = obj_r(0xC0) & 0x7FFF;
-        obj_w(0xC0, f);
-        c->a = f; c->y = 0xC0; SetNZ16(f);
-    }
-    Ret_RTL();
-}
-
-/* C1:9128  Type 1 charging: wait +$CA frames (carry as left), then the charge velocity
- * from +$CC..$DE is applied (+$C0 bit 6) and the move goes on. */
-static void ChargeStep(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x0040);
-    if (!(f & 0x0040)) {
-        uint16_t w = obj_r(0xCA);
-        ea_ld(w, 0xCA);
-        if (w != 0) {
-            w--;
-            c->a = w; SetNZ16(w);
-            if (w != 0) { obj_w(0xCA, w); Ret_RTL(); return; }
-        }
-        obj_w(0x14, obj_r(0xCC));
-        obj_w(0x16, obj_r(0xCE));
-        obj_w(0x1C, obj_r(0xDC));
-        obj_w(0x1E, obj_r(0xDE));
-        c->a = obj_r(0xDE); ea_ldy(0x1E);
-        f = obj_r(0xC0) | 0x0040;
-        obj_w(0xC0, f);
-        ea_ld(f, 0xC0);
-    }
-    CallLong(0xC16366);
-    Ret_RTL();
-}
-
-/* C1:90D2  Type 1: a walker that charges at P1 when it sees it in line (range 6). */
-static void EnemyType1(void)
-{
-    Cpu *c = g_cpu;
-    CallLong(0xC150A4);
-    CallLong(0xC165D2);
-    uint16_t f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x1000);
-    if (f & 0x1000) {
-        SetFlag(FZ, !(f & 0x0800));
-        if (!(f & 0x0800)) { Ret_RTL(); return; }
-        f &= 0xC000;
-        obj_w(0xC0, f);
-        ea_ld(f, 0xC0);
-        CallLong(0xC163F6);
-    }
-    f = obj_r(0xC0);
-    ea_ldbit(f, 0xC0, 0x8000);
-    if (f & 0x8000) {
-        SetFlag(FZ, !(f & 0x0080));
-        if (f & 0x0080) { CallLong(0xC19128); Ret_RTL(); return; }
-        ram16_set(0x7E5D96, 6);
-        ram16_set(0x7E5D98, 0);
-        c->a = 0; SetNZ16(0);
-        CallLong(0xC19178);
-        Ret_RTL();
-        return;
-    }
-    CallLong(0xC16571);
-    CallLong(0xC16466);
-    if (!GetFlag(FC)) CallLong(0xC163F6);
-    Ret_RTL();
-}
-
 /* C1:9C53  Animation timer +$0C = 0 and +$68 bit 15 cleared (restart the animation). */
 static void ObjAnimRestart(void)
 {
@@ -779,12 +614,12 @@ static void EnemyType26(void)
     { 0xC18AF9, "SeesP1",            Enemy_SeesPlayer,  FM | FX, 0, 0 }, \
     { 0xC18AEB, "SeesP1XRay",        Enemy_SeesPlayerXRay, FM | FX, 0, 0 }, \
     { 0xC1906D, "ChaseDirToP1",      Enemy_AimAtPlayer, FM | FX, 0, 0 }, \
-    { 0xC19217, "ChargeVert",        ChargeVert,        FM | FX, 0, 0 }, \
-    { 0xC1929E, "ChargeHoriz",       ChargeHoriz,       FM | FX, 0, 0 }, \
-    { 0xC191D3, "ChargeSight",       ChargeSight,       FM | FX, 0, 0 }, \
-    { 0xC19178, "ChargeCheck",       ChargeCheck,       FM | FX, 0, 0 }, \
-    { 0xC19128, "ChargeStep",        ChargeStep,        FM | FX, 0, 0 }, \
-    { 0xC190D2, "EnemyType1",        EnemyType1,        FM | FX, 0, 0 }, \
+    { 0xC19217, "ChargeVert",        Enemy_SetOffColumn,        FM | FX, 0, 0 }, \
+    { 0xC1929E, "ChargeHoriz",       Enemy_SetOffRow,       FM | FX, 0, 0 }, \
+    { 0xC191D3, "ChargeSight",       Enemy_LookToCharge,       FM | FX, 0, 0 }, \
+    { 0xC19178, "ChargeCheck",       Enemy_WatchStep,       FM | FX, 0, 0 }, \
+    { 0xC19128, "ChargeStep",        Enemy_ChargeStep,        FM | FX, 0, 0 }, \
+    { 0xC190D2, "EnemyType1",        Enemy_UpdateCharger,        FM | FX, 0, 0 }, \
     { 0xC19C53, "ObjAnimRestart",    ObjAnimRestart,    FM | FX, 0, 0 }, \
     { 0xC19C2C, "Type26Stop",        Type26Stop,        FM | FX, 0, 0 }, \
     { 0xC19661, "PlayerGrab",        Enemy_CatchPlayer,        FM | FX, 0, 0 }, \

@@ -15,12 +15,12 @@ game (or the bot) calls are plain functions in the header; everything else is fi
 | `items` | magnets, gold/switch panels, push blocks, barrels, item cells, exit gate | first (callee of bombs) |
 | `bombs` | bomb objects (`$7F2000`), BombList, fuse/animation, explosion, flame lists, blast map, owner bookkeeping | second (reworked) |
 | `player` | pad -> player object, movement, hit check, lives/hearts, bomb button (`BombButton`/`BombPlace`/`BombSetRange`) | |
-| `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | steps 1-8 done: walker core, damage and tick, dispatch/notes/contact/update loop, carriers, sight, chase legs, chase core, exact walker adapters + the chaser types $85, $82, $88, $89, $93, $8C, $8A, $97 + the walker types $86, $8B, $87, $8E and the jump pads $A0/$E0 (step 12) |
-| `bosses` | boss objects and engines | |
+| `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | steps 1-8 done: walker core, damage and tick, dispatch/notes/contact/update loop, carriers, sight, chase legs, chase core, exact walker adapters + the chaser types $85, $82, $88, $89, $93, $8C, $8A, $97 + the walker types $86, $8B, $87, $8E and the jump pads $A0/$E0 (step 12) + the lunger $92 and the charger $81 (step 13) |
+| `bosses` | boss objects and engines | in progress: the shared boss routines (records, hurt ticks, senses, contact), the sun (1-8), the 3-8 bouncer (`Bouncer` with its shots, seekers and eye; setup C:B33F), the 2-8 dropper, the 4-8 robot, the 5-8 final boss (`FinalBoss` with its arm, head, beam and balls; setup C:C63D spans frames like the sun's) and `BossEngine` (the spawners $AC-$AE, C:EA4F/EA76/EA9D; $AC starts the 3-8 bouncer, C:B33F) |
 | `stage` | stage header, map decode, cell maps, block respawn/destroy, arena shrink | in progress: `stage.{hpp,cpp}` has `Map` (cell lookups), `Exit` (gold panels, gate), `Setup` (layer init, run-length decoders, cell lists) and `CellBitmaps` (object cell masks, with the C0:F117 merge). `BlockRespawn` (the random block respawn: tick, animation, pick, the object-near test) and `ArenaShrink` (gate and step). Left: block destroy (C0:DCDA, DCB4, DD76 and its battle callees) and the respawn list builders. The C callers (the enemy routines, the tile scans) take the lookups as values: `Stage_TileUnder` / `Stage_CentreOf` |
 | `items` | item cells, power-ups, gold panels, switches, exit gate, magnets | |
 | `hud` | score/timer digits, hearts, stage banner | |
-| `scenes` | title, menus, password, stage select, results (the CC bank) | started: `scenes.{hpp,cpp}` has `MenuCursor` (CC:15F5/1B5A) and the battle character picker (CC:223A); the CC bank's sound calls (CC:814E-81DB) are `sound::send_*`/`Effect` |
+| `scenes` | title, menus, password, stage select, results (the CC bank) | in progress: `scenes.{hpp,cpp}` has `MenuCursor` (CC:15F5/1B5A), the battle character picker (CC:223A), the intro (CC:03F4-0C0B), the title (CC:0C0C-15F4), the stage select (CC:2399-26E8), starting the stage (CC:26E9-2721), the story screens (CC:356E, 36AA-37B4; the world 3-5 variants CC:35D8/362F/3675 stay interpreted: no replay reaches them), and CC:41D5-6489 (the continue screen, a battle without a winner, the battle results, the champion, the lottery, the stage preview change); the CC bank's sound calls (CC:814E-81DB) are `sound::send_*`/`Effect`. Not done: the ending (CC:37CB-41D4), no replay reaches it |
 | `sound` | sound command queue and the SPC upload (C3:A303-A657) | done: `sound.{hpp,cpp}` |
 | `video` | NMI body, OAM/VRAM/CGRAM uploads, scroll/HDMA tables, object drawing | |
 | `frame` | the frame driver: `StageFrame`, `MainLoopFrame`, boot (`ResetBoot`), wait points | |
@@ -219,11 +219,25 @@ Coverage (dispatches by Kind byte, native replays): R1 and R3 dispatch $82 $83 $
 $94 $A5 $A6 $AA $AB $C0 $DF $E2 $E3 $E9 $EF $F1 (R4 only $83 $88 $8C $94 $C0 $E9); so $86 is replayed,
 $8B, $87, $8E and the jump pads are covered by fuzz only, and no type past $B2 ($B3-$BF, $F3-$FF) is
 ever dispatched.
-Still through `bridge::run_enemy_ai`: $80 (C1:947F), $81 (90D2), $90 (C091), $91 (BA6B), $92 (BDD9), $95 (B347),
+Step 13 (the lunger $92): `update_lunger` (C1:BDD9) with `lunge_tick` (BE1E: count 192 frames, then
+lunge from a cell centre), `start_lunge` (BF59: the heading's animation and cell step, immune while it
+lunges, the hit points kept in +$BB), `lunge_frame` (BEDF: the strike until the animation is over,
+then the hit points, the walking animation and the struck cell's tile back) and `strike` (BE71: in
+frames $3E-$54 a player 1-3 cells ahead gets a flame on its cell, once); `Strike`, `LungeStrike`,
+`LungeFrame`, `Lunge`, `LungeTick`, `LungerTick`. Not busy with the lunge, it is the generic walker.
+The hand-written Enemy92* go; exact register adapters and a fuzz profile. Replayed (R1, R3).
+The charger $81: `update_charger` (C1:90D2: the generic walker whose moving steps are `watch_step`,
+C1:9178, or once it saw the player `charge_step`, C1:9128) with `look_to_charge` (91D3: C1:8AF9's
+look, `look_for_player(..., Note::Target)`, 6 cells by the stage's sight words) and `set_off_charge`
+(929E / 9217: stopped, 1.5 px a frame noted in +$CC/+$CE or +$DC/+$DE, a 32-frame wait in +$CA, the
+heading, `kChaseAnims` and the sign bit of State); Move::Charging / Rushing, `WatchStep`,
+`ChargeStep`, `ChargerTick`. The hand-written Charge* / EnemyType1 go; fuzz only (no replay
+dispatches $81).
+Still through `bridge::run_enemy_ai`: $80 (C1:947F), $90 (C091), $91 (BA6B), $95 (B347),
 $96 (CA78, interpreted), $98 (C473), $99 (96FA, interpreted), $9A/$9B (989E), $9C (9C66,
 interpreted), $9D (A1ED, interpreted), $9E (A43F, interpreted), $9F (A8CE),
 $A2 (A6F3), $A3 (AAC0), $A4/$A6 (6B90), $A5/$A7/$A8 (6D3C), $A9 (AB52), $AA/$AB (CC:EA01/EA28,
-generated), $AC-$AE (CC:EA4F/EA76/EA9D, interpreted), $AF (B0E0), $B0 (B07D, interpreted),
+generated), $AC-$AE (CC:EA4F/EA76/EA9D: bosses.cpp `BossEngine`), $AF (B0E0), $B0 (B07D, interpreted),
 $B1 (B1AE), $B2 (BFD5); $B3-$BF read past the table (no routine).
 Step 4 (carriers): `Enemy::drop_carried` (C1:51BE), `copy_carried_tiles` (C1:525E), `drops_carried`;
 the `carried_drop` bridge is gone. Dead scratch DEAD_ALLOC ($20, $7F-$81, $85-$87) and DEAD_DROP

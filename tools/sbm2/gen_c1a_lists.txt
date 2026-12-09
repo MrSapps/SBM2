@@ -6,7 +6,6 @@
 # Entries after the first block were found with --closure (call targets of generated code that
 # unhooked_calls.py listed). C3:A5xx are the SPC handshake loops (APU port polls, native).
 nsd CC03F4
-nsd CC6360
 nsd CC3365
 nsd C1408B
 nsd C10D14
@@ -225,28 +224,6 @@ extra CC2C7E
 extra CC313B
 extra CC3350
 extra CC346C
-extra CC45B7
-extra CC460F
-extra CC4614
-extra CC464C
-extra CC4882
-extra CC48A7
-extra CC48CD
-extra CC4B72
-extra CC4E7E
-extra CC4EF0
-extra CC4F29
-extra CC50D9
-extra CC51E5
-extra CC529A
-extra CC5316
-extra CC5894
-extra CC593E
-extra CC5A10
-extra CC5C6E
-extra CC5FE3
-extra CC6032
-extra CC60BA
 extra CC7D41
 extra CC7D4C
 extra CC7D4F
@@ -323,4 +300,8 @@ native C120F9
 native CC03F4 CC0C0B   # scenes.cpp: the intro (CC:03F4-0C0B)
 native CC0C0C CC15F4   # scenes.cpp: the title screen (CC:0C0C-15F4)
 native CC2399 CC26E8   # scenes.cpp: the stage select screen (CC:2399-26E8)
+native CC26E9 CC2721   # scenes.cpp: starting the stage (CC:26E9-2721)
+native CC356E CC35D7   # scenes.cpp: the story screen of worlds 1-2 (CC:356E)
+native CC36AA CC37B4   # scenes.cpp: the story screens' set-up, run and leave (CC:36AA-37B4)
+native CC41D5 CC6489   # scenes.cpp: continue, tie, results, champion, lottery, stage preview (CC:41D5-6489)
 native CCA90B CCB33E        # bosses.cpp (the death blast, the 2-8 boss and what it throws)

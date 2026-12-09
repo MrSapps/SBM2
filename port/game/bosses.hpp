@@ -118,6 +118,11 @@ protected:
     void vanish(uint16_t flash_child, uint16_t fade_frames) const;
     // The fade-out is over: the stage ends.
     void end_stage() const;
+    // C:E2F3  The animated picture in the scene buffer: `script` (records of a map and its frames)
+    // is played through `words`. The step and the frames left of it are in the record.
+    void animate_scene(uint32_t script, uint32_t words) const;
+    wram::Ref<uint16_t> scene_step() const { return u16(0x16); }
+    wram::Ref<uint16_t> scene_delay() const { return u16(0x18); }
     wram::Ref<uint16_t> countdown() const { return u16(0x3A); }
     wram::Ref<uint16_t> u16(uint16_t o) const { return wram::u16(uint32_t(rec_) + o); }
     wram::Ref<uint8_t> u8(uint16_t o) const { return wram::u8(uint32_t(rec_) + o); }
@@ -352,8 +357,6 @@ private:
     wram::Ref<uint16_t> speed_x() const { return u16(0x28); }
     wram::Ref<uint16_t> speed_y() const { return u16(0x2A); }
     wram::Ref<uint16_t> travel_timer() const { return u16(0x34); }
-    wram::Ref<uint16_t> mouth_step() const { return u16(0x16); }
-    wram::Ref<uint16_t> mouth_delay() const { return u16(0x18); }
 
     void enter(Phase p) const;
     void pick_spot() const;
@@ -433,6 +436,7 @@ public:
         uint16_t first_script, second_script; // the animations (bank $C7)
         bool at_rest_position;                // starts where the controller's body died ($1A)
         uint16_t states[3];                   // the three routines (the phases)
+        bool ends_music = true;               // the fight's music is replaced at the end (not on 3-8)
     };
     DeathFlash(uint16_t record, const Look &look) : Boss(record), look_(look) {}
     void appear() const;
@@ -507,7 +511,338 @@ private:
     void enter(Phase p) const;
 };
 
+// The 5-8 final boss (docs/enemies.md section 7). Form 1, a skull machine, patrols the top of the
+// arena, slams down on the player below it and lets its arm drop balls that roll the grid; its
+// picture lives in the scene buffer and changes with its hit points. Beaten, it breaks down in a
+// cut scene and comes back as form 2, which flies between waypoints and is hurt only by thrown
+// bombs. Its last death starts the escape (the player runs, the arena shakes).
+class FinalBoss : public Boss {
+public:
+    enum class Phase : uint8_t {
+        Appear,     // flickers in while the player is frozen
+        Patrol,     // sweeps left and right; picks a slam or a volley
+        Slam,       // drops on the player below and rises again
+        Volley,     // stands while the arm drops balls
+        Collapse,   // form 1 is beaten: the blast, the colours fade out, the bombs go off
+        Pose,       // the player is put in front of it and strikes a pose
+        Brighten,   // the colours come back
+        Hold,       // a pause
+        Descend,    // the player walks down
+        Burst,      // the player poses again; two blasts go off on the body
+        Vanish,     // the body flickers out; form 2's music and colours
+        Reform,     // form 2 flickers in
+        Fly,        // form 2 flies between waypoints
+        Hurt,       // form 2 took a hit: the hurt flash
+        Dying,      // form 2 blinks while the blasts go off
+        Silence,    // gone: a pause
+        Escape,     // the player runs, blasts go off round the arena, then the stage ends
+        Over,       // nothing left to do
+    };
+    using Boss::Boss;
+
+    // C:C63D  The fight starts: like the sun's, the setup spans frames while the tile blocks go to
+    // the video memory; `begin` makes the arm and the head and starts the appearance.
+    static constexpr unsigned kTileBlocks = 8;
+    static constexpr uint16_t kFirstState = 0xC884;
+    static uint32_t upload_return(unsigned i);
+    void prepare() const;
+    void queue_tile_block(unsigned i) const;
+    Child begin() const;
+
+    void appear() const;
+    void patrol() const;
+    void slam() const;
+    void volley() const;
+    // The cut scene between the forms.
+    void collapse_scene() const;
+    void pose() const;
+    void brighten() const;
+    void hold() const;
+    void descend() const;
+    void burst() const;
+    void vanish_form1() const;
+    // Form 2 and the end.
+    void reform() const;
+    void fly() const;
+    void hurt() const;
+    void dying() const;
+    void silence() const;
+    void escape() const;
+    void over() const {}
+
+    bool in_phase(Phase p) const;
+
+protected:
+    // The countdown of the cut scene and of form 2 (the field the sweep counts in).
+    wram::Ref<uint16_t> scene_timer() const { return u16(0x34); }
+    // The palette fades of the cut scene: to the dark colours (C:CCDE, the scene's colours kept
+    // aside first) and back (C:CDE3).
+    void fade_out_colours() const;
+    void fade_in_colours() const;
+
+private:
+    // Form 1: frames of the sweep left (it moves while $50 or more are left), of the slam, of the
+    // cooldown before the next slam; frames of moving before the next volley (the appearance's
+    // countdown at first) and of the volley.
+    wram::Ref<uint16_t> sweep_timer() const { return u16(0x34); }
+    wram::Ref<uint16_t> slam_timer() const { return u16(0x36); }
+    wram::Ref<uint16_t> slam_cooldown() const { return u16(0x38); }
+    wram::Ref<uint16_t> volley_wait() const { return u16(0x3A); }
+    wram::Ref<uint16_t> volley_timer() const { return u16(0x3C); }
+    wram::Ref<uint16_t> unused_32() const { return u16(0x32); }   // cleared at the start, never read
+    void enter(Phase p) const;
+    // C:C9C2  Form 1's picture plays the animation its hit points pick.
+    void animate_by_hit_points() const;
+    // C:E37F  The sprites are drawn round the body.
+    void anchor() const;
+    // C:C8C4  Contact with the player.
+    void touch() const;
+    // What every phase of form 1 senses: thrown bombs, flames (a bomb on a sense point is eaten).
+    void sense_hits() const;
+    // C:CBE1  Form 1 is beaten: the blast starts and the cut scene follows.
+    void collapse() const;
+    // Form 2: the waypoint it flies to and the direction it heads in (a sixteenth of the circle, in
+    // the byte at +$2F); the escape's direction (pad bits), its frames left, and the frames to the
+    // next blasts.
+    wram::Ref<uint16_t> waypoint() const { return u16(0x28); }
+    wram::Ref<uint8_t> heading() const { return u8(0x2F); }
+    wram::Ref<uint16_t> run_direction() const { return u16(0x3E); }
+    wram::Ref<uint16_t> run_timer() const { return u16(0x3C); }
+    wram::Ref<uint16_t> blast_timer() const { return u16(0x38); }
+    // C:E390  Form 2's sprites are drawn round its body.
+    void anchor_form2() const;
+    // C:9C4E  The fight goes on: the player gets the hearts back and can be hurt again.
+    void fight_resumes() const;
+    void aim() const;
+    void start_dying() const;
+    void pick_run_direction() const;
+    void scatter_blasts() const;
+};
+
+// The arm of form 1: hangs from the body; for a volley it drops, drops the balls and is pulled
+// back; in the cut scene it sinks out of sight.
+class FinalBossArm : public Boss {
+public:
+    enum class Phase : uint8_t { Appear, Hang, Drop, Hold, Lift, Sink, Fall, Gone };
+    using Boss::Boss;
+    void appear() const;
+    void hang() const;
+    void drop() const;
+    void hold() const;
+    void lift() const;
+    void sink() const;
+    void fall() const;
+    void gone() const;
+
+private:
+    wram::Ref<uint16_t> drop_step() const { return u16(0x26); }
+    void enter(Phase p) const;
+    // C:D714  The cut scene has begun: it sinks.
+    void start_sinking() const;
+};
+
+// The head of form 1: on top of the body; in the cut scene it is left behind in the middle of the
+// arena, rises, flashes (a beam) and fades.
+class FinalBossHead : public Boss {
+public:
+    enum class Phase : uint8_t { Appear, Watch, Fallen, Rise, Rest, Flash, Fade };
+    using Boss::Boss;
+    void appear() const;
+    void watch() const;
+    void fallen() const;
+    void rise() const;
+    void rest() const;
+    void flash() const;
+    void fade() const;
+
+private:
+    wram::Ref<uint16_t> timer() const { return u16(0x34); }
+    void enter(Phase p) const;
+};
+
+// The beam of the head's flash: falls a little and is gone.
+class FinalBossBeam : public Boss {
+public:
+    enum class Phase : uint8_t { Appear, Fall };
+    using Boss::Boss;
+    void appear() const;
+    void fall() const;
+
+private:
+    wram::Ref<uint16_t> timer() const { return u16(0x34); }
+    void enter(Phase p) const;
+};
+
+// A ball of the volley: dropped below the arm on a column, it blinks for a while (and already
+// rolls), then a second record takes it over (it copies the ball's fields) and rolls on: one
+// pixel a frame along the grid, re-aimed every 32 frames towards the player, turned clockwise at
+// a bomb or a hard block ahead; deadly to touch, gone after its time.
+class FinalBall : public Boss {
+public:
+    enum class Phase : uint8_t { Drop, Blink, HandOver, TakeOver, Roll };
+    using Boss::Boss;
+    void drop() const;
+    void blink() const;
+    void hand_over() const { remove(); }
+    void take_over() const;
+    void roll_on() const;
+
+private:
+    // Frames left to live; the direction (0 up, 1 right, 2 down, 3 left); frames to the next aim;
+    // frames it waits (blocked on every side); the blink before the hand-over (the record the
+    // second one copies, there); the turns left of the obstacle check.
+    wram::Ref<uint16_t> life() const { return u16(0x34); }
+    wram::Ref<uint16_t> direction() const { return u16(0x36); }
+    wram::Ref<uint16_t> aim_timer() const { return u16(0x38); }
+    wram::Ref<uint16_t> stuck() const { return u16(0x2E); }
+    wram::Ref<uint16_t> blink_timer() const { return u16(0x30); }
+    wram::Ref<uint16_t> turns_left() const { return u16(0x3E); }
+    void enter(Phase p) const;
+    void move() const;
+    void aim() const;
+    void steer() const;
+    void avoid_obstacles() const;
+    bool blocked_ahead() const;
+    void draw_and_age() const;
+    void roll() const;
+};
+
+// The 3-8 boss (stage $37, spawned by the type $AC object; docs/enemies.md 8.1). Its body is a
+// picture in the scene buffer that comes down from above the screen and bounces round the arena
+// diagonally. Between bounces it stops and either lets out a ring of eight shots or a seeker; a
+// seeker that runs into a flame makes it chase the player for a while.
+class Bouncer : public Boss {
+public:
+    enum class Phase : uint8_t {
+        Descend,    // comes down into the arena while the player is frozen
+        Bounce,     // drifts diagonally, bouncing off the arena's edges
+        Seeker,     // stops and lets a seeker out
+        Ring,       // stops and lets out a ring of eight shots
+        Hold,       // stands for a while
+        Chase,      // a seeker found a flame: goes for the player
+        Hurt,       // took a hit: the hurt flash
+        Dying,      // blinks while the blasts go off
+        Fading,     // gone: waits for the stage to end
+    };
+    using Boss::Boss;
+
+    // C:B33F  The fight starts (the type $AC spawner gives the controller this as its first
+    // state): like the sun's, the setup spans frames while the tile blocks go to the video memory.
+    static constexpr unsigned kTileBlocks = 6;
+    static constexpr uint16_t kFirstState = 0xB4E9;
+    static uint32_t upload_return(unsigned i);
+    void prepare() const;
+    void queue_tile_block(unsigned i) const;
+    // Makes the eye and starts the descent; returns the eye.
+    Child begin() const;
+
+    void descend() const;
+    void bounce() const;
+    void let_out_seeker() const;
+    void let_out_ring() const;
+    void hold() const;
+    void chase() const;
+    void hurt() const;
+    void dying() const;
+    void fading() const;
+
+    // Frames left of the chase a seeker started (C:BC03 sets it; from $100 down it moves).
+    wram::Ref<uint16_t> chase_timer() const { return u16(0x3C); }
+    bool in_phase(Phase p) const;
+
+private:
+    // Frames of the bounce / of the stop; the frames to the next turn of the chase.
+    wram::Ref<uint16_t> bounce_timer() const { return u16(0x34); }
+    wram::Ref<uint16_t> hold_timer() const { return u16(0x36); }
+    wram::Ref<uint16_t> turn_timer() const { return u16(0x28); }
+    void enter(Phase p) const;
+    // C:E776  Move down along the facing's vertical bit (+$0F bit 6: up).
+    void move_along_vertical_facing(uint16_t speed) const;
+    void show_picture(uint32_t map) const;
+    // The checks the moving phases share: the sprites anchored, thrown bombs, flames, contact.
+    void checks() const;
+    void keep_inside_arena() const;
+    void start_chase() const;
+    void take_hit() const;
+    void head_for_player() const;
+};
+
+// What the 3-8 boss lets out flies until it has left the screen (C:BC90: x and y within -$10..$FF).
+class BouncerPart : public Boss {
+public:
+    using Boss::Boss;
+
+protected:
+    bool left_screen() const;
+};
+
+// A shot of the ring: flies straight on at the speed the body gave it (+$34, +$36); touching it
+// kills.
+class BouncerShot : public BouncerPart {
+public:
+    enum class Phase : uint8_t { Appear, Fly };
+    using BouncerPart::BouncerPart;
+    void appear() const;
+    void fly() const;
+
+private:
+    void enter(Phase p) const;
+};
+
+// A seeker: flies at the player, turning towards it every 16 frames for a while, then straight on.
+// When it flies into a flame it bursts, and the body chases the player (unless it does already).
+class BouncerSeeker : public BouncerPart {
+public:
+    enum class Phase : uint8_t { Appear, Seek, Burst };
+    using BouncerPart::BouncerPart;
+    void appear() const;
+    void seek() const;
+    void burst() const;
+
+private:
+    // Frames to the next turn; frames it still turns (then it flies until it is off the screen).
+    wram::Ref<uint16_t> turn_timer() const { return u16(0x34); }
+    wram::Ref<uint16_t> life() const { return u16(0x36); }
+    void enter(Phase p) const;
+};
+
+// The eye of the 3-8 boss: it opens while the body comes down, then looks towards the player (with
+// a wilder look while the body chases) and winces while the body is hurt.
+class BouncerEye : public Boss {
+public:
+    enum class Phase : uint8_t { Appear, Open, Watch };
+    using Boss::Boss;
+    void appear() const;
+    void open() const;
+    void watch() const;
+
+private:
+    wram::Ref<uint16_t> open_timer() const { return u16(0x32); }
+    void enter(Phase p) const;
+};
+
+// The boss engine: the records at $1000 and the palette fades the bosses use. The enemy types $AC,
+// $AD and $AE (on 3-8, 4-8 and 5-8) are only spawners: their routine (C:EA4F, EA76, EA9D) starts a boss when no boss
+// record is in use, with the spawner's object as the controller's +$2A pointer.
+class BossEngine {
+public:
+    enum class Kind : uint8_t {
+        Bouncer,  // C:B33F  the 3-8 boss
+        Robot,    // C:BE05  the 4-8 arena
+        Final,    // C:C63D  the 5-8 final boss
+    };
+    // C:EC05 / EC40 / EC7B
+    static void start(Kind boss, uint32_t spawner);
+    // C:EB31  All records free; the list's two end records (they do nothing) linked.
+    static void reset();
+    // C:E95E  No palette fades running (each slot keeps its palette's offset).
+    static void reset_palette_fades();
+};
+
 extern "C" {
+void BossEngine_SpawnBouncer(void);   // C:EA4F
+void BossEngine_SpawnRobot(void);     // C:EA76
+void BossEngine_SpawnFinal(void);     // C:EA9D
 void Sun_Setup(void);                 // C:97F0 (and where its tile uploads return to)
 void Explosion_Start(void);           // C:A90B
 void Explosion_Burst(void);           // C:A92E
@@ -534,6 +869,27 @@ void DropperFace_Follow(void);        // C:B336
 void DropperFlash_Appear(void);       // C:AFA3
 void DropperFlash_First(void);        // C:AFD6
 void DropperFlash_Second(void);       // C:B003
+void Bouncer_Setup(void);             // C:B33F (and where its tile uploads return to)
+void Bouncer_Descend(void);           // C:B4E9
+void Bouncer_Bounce(void);            // C:B549
+void Bouncer_Seeker(void);            // C:B6A4
+void Bouncer_Ring(void);              // C:B6EF
+void Bouncer_Hold(void);              // C:B76D
+void Bouncer_Chase(void);             // C:B7E9
+void Bouncer_Hurt(void);              // C:B940
+void Bouncer_Dying(void);             // C:BA1C
+void Bouncer_Fading(void);            // C:BA83
+void BouncerFlash_Appear(void);       // C:BA9D
+void BouncerFlash_First(void);        // C:BAD0
+void BouncerFlash_Second(void);       // C:BAFD
+void BouncerShot_Appear(void);        // C:BC29
+void BouncerShot_Fly(void);           // C:BC5C
+void BouncerSeeker_Appear(void);      // C:BB15
+void BouncerSeeker_Seek(void);        // C:BB56
+void BouncerSeeker_Burst(void);       // C:BC03
+void BouncerEye_Appear(void);         // C:BCB6
+void BouncerEye_Open(void);           // C:BCEC
+void BouncerEye_Watch(void);          // C:BD41
 void Robot_Setup(void);               // C:BE05 (and where its tile uploads return to)
 void Robot_Idle(void);                // C:BFCF
 void Robot_Arrive(void);              // C:BFD0
@@ -546,6 +902,47 @@ void RobotFlash_First(void);          // C:C43A
 void RobotFlash_Second(void);         // C:C467
 void RobotBomb_Arm(void);             // C:C554
 void RobotBomb_Fuse(void);            // C:C596
+void FinalBoss_Setup(void);           // C:C63D (and where its tile uploads return to)
+void FinalBoss_Appear(void);          // C:C884
+void FinalBoss_Patrol(void);          // C:C8D6
+void FinalBoss_Slam(void);            // C:CAC4
+void FinalBoss_Volley(void);          // C:CB56
+void FinalBoss_Collapse(void);        // C:CC4B
+void FinalBoss_Pose(void);            // C:CEEA
+void FinalBoss_Brighten(void);        // C:CF14
+void FinalBoss_Hold(void);            // C:CF52
+void FinalBoss_Descend(void);         // C:CF82
+void FinalBoss_Burst(void);           // C:CFB6
+void FinalBoss_Vanish(void);          // C:D03A
+void FinalBoss_Reform(void);          // C:D0B8
+void FinalBoss_Fly(void);             // C:D139
+void FinalBoss_Hurt(void);            // C:D2E7
+void FinalBoss_Dying(void);           // C:D382
+void FinalBoss_Silence(void);         // C:D3DD
+void FinalBoss_Escape(void);          // C:D416
+void FinalBoss_Over(void);            // C:D59A
+void FinalBossArm_Appear(void);       // C:D5A3
+void FinalBossArm_Hang(void);         // C:D5CE
+void FinalBossArm_Drop(void);         // C:D5FC
+void FinalBossArm_Hold(void);         // C:D647
+void FinalBossArm_Lift(void);         // C:D6CA
+void FinalBossArm_Sink(void);         // C:D733
+void FinalBossArm_Fall(void);         // C:D770
+void FinalBossArm_Gone(void);         // C:D7A4
+void FinalBall_Drop(void);            // C:D7C6
+void FinalBall_Blink(void);           // C:D813
+void FinalBall_HandOver(void);        // C:D849
+void FinalBall_TakeOver(void);        // C:DA58
+void FinalBall_Roll(void);            // C:DAA8
+void FinalBossHead_Appear(void);      // C:DCF6
+void FinalBossHead_Watch(void);       // C:DD21
+void FinalBossHead_Fallen(void);      // C:DD70
+void FinalBossHead_Rise(void);        // C:DDA6
+void FinalBossHead_Rest(void);        // C:DDE2
+void FinalBossHead_Flash(void);       // C:DE13
+void FinalBossHead_Fade(void);        // C:DE67
+void FinalBossBeam_Appear(void);      // C:DE83
+void FinalBossBeam_Fall(void);        // C:DEBD
 void Sun_Intro(void);
 void Sun_Walk(void);
 void Sun_TurnPause(void);

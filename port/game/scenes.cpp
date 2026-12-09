@@ -212,6 +212,7 @@ unsigned PasswordScreen::draw_digits() { return draw_row(kEntryRowVram, kEntryRo
 // --- hook adapters ---------------------------------------------------------------------------
 
 namespace scenes {
+void draw_choice();   // CC:44EE (the continue screen, below)
 namespace {
 
 // CC:1BD7 as the routine leaves the registers: A = 4, X kept (N/Z from it), C set.
@@ -265,9 +266,9 @@ void cursor_step(MenuCursor::Axis axis, Redraw redraw) {
     Ret_RTL();
 }
 
-// The cursor columns of two other screens (still the original drawing code).
-// TODO(scenes): CC:44EE and CC:6C2B belong to those screens' own conversions.
-void redraw_list_cursor_a() { CallLong(0xCC44EE); }
+// The cursor columns of two other screens: the continue screen's choice (CC:44EE) and the original
+// drawing code of the other. TODO(scenes): CC:6C2B belongs to that screen's own conversion.
+void redraw_list_cursor_a() { draw_choice(); }
 void redraw_list_cursor_b() { CallLong(0xCC6C2B); }
 
 }  // namespace
@@ -491,7 +492,7 @@ extern "C" void Scenes_RecordCountStep(void) {
 //   CC:2550 StageSelectArrows        per frame: draw, blink the arrows, switch the two records' scripts
 //   CC:2616 / 26E3 / 26E4            draw the animation frame (261A / 26E8: the return after it)
 //   CC:261B / 2659 / 267F / 26BD     start one arrow's script (C7:7C94 / 7CB5), then draw
-//   (CC:26E9 / 26FC start the stage: still the generated code)
+//   (CC:26E9 / 26FC / 270F start the stage: StageStart / StageRestart / StageRestartSetup, below)
 namespace scenes {
 namespace {
 
@@ -518,8 +519,22 @@ public:
     wram::Ref<uint16_t> sprite_y() const { return wram::u16(kTaskBase + x_ + 0x14); }
     wram::Ref<uint8_t> blink_phase() const { return wram::u8(kTaskBase + x_ + 0x1F); }
     wram::Ref<uint16_t> counter() const { return wram::u16(kTaskBase + x_ + 0x20); }   // frames to wait / sprite offset
+    // Runs the code kept at +$38 again (the registers as `lda +$38; sta; sep; lda +$3A; sta` leave them).
+    void resume_saved() const {
+        SetM8(0);
+        const uint16_t code = saved_code();
+        wram::u16(kTaskBase + x_) = code;
+        SetM8(1);
+        const uint8_t bank = saved_code_bank();
+        wram::u8(kTaskBase + x_ + 2) = bank;
+        g_cpu->a = uint16_t(code & 0xFF00) | bank;
+        SetNZ8(bank);
+    }
     wram::Ref<uint16_t> blink_left() const { return wram::u16(kTaskBase + x_ + 0x22); }
     wram::Ref<uint16_t> blink_period() const { return wram::u16(kTaskBase + x_ + 0x24); }
+    // A screen's own field of the record (offset into it).
+    wram::Ref<uint16_t> field16(uint16_t offset) const { return wram::u16(kTaskBase + x_ + offset); }
+    wram::Ref<uint8_t> field8(uint16_t offset) const { return wram::u8(kTaskBase + x_ + offset); }
     wram::Ref<uint16_t> saved_code() const { return wram::u16(kTaskBase + x_ + 0x38); }
     wram::Ref<uint8_t> saved_code_bank() const { return wram::u8(kTaskBase + x_ + 0x3A); }
     wram::Ref<uint16_t> next_code() const { return wram::u16(kTaskBase + x_ + 0x3C); }
@@ -1787,3 +1802,2181 @@ extern "C" void Scenes_TitleCursorOpen(void) { scenes::title_cursor_open(); Ret_
 extern "C" void Scenes_TitleCursor(void) { scenes::title_cursor(); Ret_RTL(); }
 extern "C" void Scenes_TitleCursorMove(void) { if (!scenes::title_cursor_move()) Ret_RTL(); }
 extern "C" void Scenes_TitleCursorMoving(void) { if (!scenes::title_cursor_moving()) Ret_RTL(); }
+
+// --- starting the stage (CC:26E9-2721) --------------------------------------------------------------
+//
+// The scenes between stages (the stage select, the story screens, the battle results) run with the game
+// mode set to "scenes" ($1000); the mode the game had is kept at $1CAD (CC:273E). Starting the stage puts
+// it back and hands over to the stage code in bank C0. Names, from the asm:
+//   CC:26E9 StageStart          the next stage (C0:FD7C, which goes on at C0:FBFA)
+//   CC:26FC StageRestart        through C0:FBD1: the power-on reset, the CPU/PPU set-up, or the stage
+//   CC:270F StageRestartSetup   the same with the CPU/PPU registers set up again ($7E5C40 = 1)
+namespace scenes {
+namespace {
+
+constexpr uint32_t kSavedGameMode = 0x001CAD;
+constexpr uint32_t kStageSetUpRegisters = 0x7E5C40;   // C0:FBD1 sets the CPU/PPU registers up again (C0:FA48)
+constexpr uint32_t kStageNext = 0xC0FD7C, kStageRestart = 0xC0FBD1;
+
+enum class StageEntry { Next, Restart, RestartSetUp };
+
+void start_stage(StageEntry entry) {
+    SetM8(0);
+    wram::u16(kStageSetUpRegisters) = entry == StageEntry::RestartSetUp ? 1 : 0;
+    const uint16_t mode = wram::u16(kSavedGameMode);
+    wram::u16(wram::addr::GameModeFlags) = mode;
+    g_cpu->a = mode;
+    SetNZ16(mode);
+    JumpLong(entry == StageEntry::Next ? kStageNext : kStageRestart);
+}
+
+}  // namespace
+}  // namespace scenes
+
+extern "C" void Scenes_StageStart(void) { scenes::start_stage(scenes::StageEntry::Next); }
+extern "C" void Scenes_StageRestart(void) { scenes::start_stage(scenes::StageEntry::Restart); }
+extern "C" void Scenes_StageRestartSetup(void) { scenes::start_stage(scenes::StageEntry::RestartSetUp); }
+
+// --- the story screens (CC:356E-37B4) ---------------------------------------------------------------
+//
+// Between worlds the game shows a story screen: a backdrop that scrolls up while the scene's sprite tasks
+// play, until its timer runs out or Start/A is pressed; then it fades and the next stage starts (CC:26E9).
+// CC:273E picks the screen through the table at CC:28A9, by the world the game enters. Names, from the asm:
+//   CC:356E StoryOpenEarly     worlds 1-2: six scene tasks (CC:31A0 2EDB 2F57 3028 3088 2FC8), then the set-up
+//   CC:35D8 / 362F / 3675      worlds 3, 4, 5: their own tasks (still interpreted: no replay reaches them)
+//   CC:36AA StorySetUp         the music, the graphics, a fade in; 384 frames
+//   CC:372E StoryRun           the backdrop scrolls (CC:37B5); Start/A or the timer: music down, fade out
+//   CC:3780 StoryLeave         when the fade's 64 frames have run: the stage starts (next code CC:26E9)
+namespace scenes {
+namespace {
+
+constexpr uint16_t kStoryEarlyTasks[] = { 0x31A0, 0x2EDB, 0x2F57, 0x3028, 0x3088, 0x2FC8 };
+constexpr uint32_t kStorySongPack = 0xC3A267;
+constexpr uint8_t kStoryMusic = 1;
+constexpr uint32_t kStoryGraphics[3] = { 0xCC70FD, 0xCC7069, 0xCC7024 };   // banks, palettes, blocks
+constexpr uint16_t kStoryFrames = 0x0180, kStoryFadeFrames = 0x40;
+constexpr uint16_t kStoryRunCode = 0x372E, kStoryLeaveCode = 0x3780, kStageStartCode = 0x26E9,
+                   kIdleTaskCode = 0x135C;
+constexpr uint32_t kStoryScroll = 0xCC37B5;    // the backdrop: one line up every other frame
+
+void play_music(uint32_t song_pack, uint8_t music) {
+    pass_pointer(song_pack, 0x70);
+    CallLong(kSongPackUpload);
+    SetM8(1);
+    g_cpu->a = (g_cpu->a & 0xFF00) | music;
+    SetNZ8(music);
+    CallLong(kSoundCmdRaw);
+}
+
+void story_set_up() {
+    const Task t(g_cpu->x);
+    CallLong(kScreenOff);
+    play_music(kStorySongPack, kStoryMusic);
+    CallLong(kScreenOff);
+    pass_pointer(kStoryGraphics[0], 0x70);
+    CallLong(kLoadVramBanks);
+    pass_pointer(kStoryGraphics[1], 0x70);
+    CallLong(kLoadPalettes);
+    pass_pointer(kStoryGraphics[2], 0x70);
+    CallLong(kDrawBlockList);
+    insert_task(kFadeTask);
+    CallLong(kClearScroll);
+    SetM8(0);
+    t.counter() = kStoryFrames;
+    t.set_code(kStoryRunCode);
+}
+
+template <size_t N>
+void story_open(const uint16_t (&tasks)[N]) {
+    for (const uint16_t code : tasks) insert_task(0xCC0000u | code);
+    story_set_up();
+}
+
+void story_run() {
+    const Task t(g_cpu->x);
+    CallLong(kStoryScroll);
+    if (fading()) return;
+    if (!skip_pressed() && !ticked_out(t.counter())) return;
+    SetM8(0);
+    t.counter() = kStoryFadeFrames;
+    g_cpu->a = kStoryFadeFrames;
+    SetNZ16(kStoryFadeFrames);
+    CallLong(kMusicVolume);
+    insert_fade_task();
+    t.set_code(kStoryLeaveCode);
+}
+
+void story_leave() {
+    const Task t(g_cpu->x);
+    CallLong(kStoryScroll);
+    if (!ticked_out(t.counter())) return;
+    t.next_code() = kStageStartCode;
+    SetM8(1);
+    t.next_code_bank() = kCodeBank;
+    t.set_code(kIdleTaskCode);
+}
+
+}  // namespace
+}  // namespace scenes
+
+extern "C" void Scenes_StoryOpenEarly(void) {
+    scenes::story_open(scenes::kStoryEarlyTasks);
+    Ret_RTL();
+}
+extern "C" void Scenes_StorySetUp(void) { scenes::story_set_up(); Ret_RTL(); }
+extern "C" void Scenes_StoryRun(void) { scenes::story_run(); Ret_RTL(); }
+extern "C" void Scenes_StoryLeave(void) { scenes::story_leave(); Ret_RTL(); }
+
+// --- the stage preview changing (CC:6295-6489) ------------------------------------------------------
+//
+// When the stage select's count changes (CC:61AA) its task keeps its code at +$38 and runs these: the preview
+// blurs out (mosaic), the new stage's map is unpacked and sent to VRAM over four frames, its palette is set,
+// the preview scrolls to the stage and sharpens again; then the kept code runs on. Names, from the asm:
+//   CC:6295 PreviewChange       the scroll away, the mosaic starts at 2
+//   CC:62BF PreviewBlur         mosaic +1 a frame (the scroll moves every second frame); then the map (CC:64F3)
+//   CC:6360 PreviewUpload       a 2 KiB block of the map a frame (CC:7D41 waits for the frame), four times
+//   CC:63C9 PreviewPalette      the stage's palette (table CC:6493, 6 bytes a stage)
+//   CC:6401 PreviewScroll       the scroll target of the stage (CC:6523) + 1000, the mosaic at its largest
+//   CC:6449 PreviewSharpen      mosaic -1 a frame (the scroll moves back); at the end the kept code
+namespace scenes {
+namespace {
+
+constexpr uint32_t kMosaicReg = 0x002106;
+constexpr uint32_t kPreviewMaps = 0xCC64F3, kPreviewPalettes = 0xCC6493;
+constexpr uint32_t kPreviewScrollX = 0x7F4026, kPreviewScrollY = 0x7F4028;
+constexpr uint32_t kLayerScrollX = 0x7F4022, kLayerScrollY = 0x7F4024;
+constexpr uint16_t kPreviewAwayX = 0x0300, kPreviewScrollBase = 0x03E8;
+constexpr uint8_t kMosaicFirst = 0x02, kMosaicLargest = 0xF2, kMosaicStep = 0x10;
+constexpr uint32_t kMapBuffer = 0x7F2000;           // where UnpackRuns leaves the map
+constexpr uint16_t kMapBlockBytes = 0x0800, kMapBlockVram = 0x0400, kMapBlocks = 4;
+constexpr uint16_t kPreviewBlurCode = 0x62BF, kPreviewUploadCode = 0x6360, kPreviewPaletteCode = 0x63C9,
+                   kPreviewScrollCode = 0x6401, kPreviewSharpenCode = 0x6449;
+constexpr uint32_t kUnpackRuns = 0xCC7D95, kUploadBlock = 0xCC7D41, kSetPalette = 0xCC7CFC;
+
+// `clc; adc` and `sec; sbc` with the flags they leave.
+uint16_t add16(uint16_t a, uint16_t b) {
+    const uint32_t r = uint32_t(a) + b;
+    SetFlag(FC, r > 0xFFFF);
+    SetFlag(FV, (~(a ^ b) & (a ^ r) & 0x8000) != 0);
+    SetNZ16(uint16_t(r));
+    return uint16_t(r);
+}
+uint8_t add8(uint8_t a, uint8_t b) {
+    const unsigned r = unsigned(a) + b;
+    SetFlag(FC, r > 0xFF);
+    SetFlag(FV, (~(a ^ b) & (a ^ r) & 0x80) != 0);
+    SetNZ8(uint8_t(r));
+    return uint8_t(r);
+}
+uint8_t sub8(uint8_t a, uint8_t b) {
+    const uint8_t r = uint8_t(a - b);
+    SetFlag(FC, a >= b);
+    SetFlag(FV, ((a ^ b) & (a ^ r) & 0x80) != 0);
+    SetNZ8(r);
+    return r;
+}
+
+// The fields the preview keeps in the task.
+class PreviewTask {
+public:
+    explicit PreviewTask(uint16_t x) : task_(x), x_(x) {}
+    const Task &task() const { return task_; }
+    wram::Ref<uint8_t> mosaic() const { return wram::u8(kTaskBase + x_ + 0x20); }
+    wram::Ref<uint16_t> source() const { return wram::u16(kTaskBase + x_ + 0x22); }   // 24-bit, the map block to send
+    wram::Ref<uint8_t> source_bank() const { return wram::u8(kTaskBase + x_ + 0x24); }
+    wram::Ref<uint16_t> vram() const { return wram::u16(kTaskBase + x_ + 0x26); }
+    wram::Ref<uint8_t> flag() const { return wram::u8(kTaskBase + x_ + 0x28); }
+    wram::Ref<uint16_t> blocks_left() const { return wram::u16(kTaskBase + x_ + 0x2A); }
+    void set_code(uint16_t address) const { task_.set_code(address); }
+
+private:
+    Task task_;
+    uint16_t x_;
+};
+
+uint16_t preview_stage() { return wram::u16(kCountWord) & 0xF; }
+
+void preview_change() {
+    const PreviewTask t(g_cpu->x);
+    SetM8(0);
+    wram::u16(kLayerScrollX) = kPreviewAwayX;
+    wram::u16(kLayerScrollY) = 0;
+    SetM8(1);
+    t.mosaic() = kMosaicFirst;
+    t.set_code(kPreviewBlurCode);
+}
+
+// One step of the scroll (every second mosaic step): both words move by `by`.
+void preview_scroll_step(int by) {
+    SetM8(0);
+    wram::u16(kPreviewScrollX) = uint16_t(wram::u16(kPreviewScrollX) + by);
+    const uint16_t y = uint16_t(wram::u16(kPreviewScrollY) + by);
+    wram::u16(kPreviewScrollY) = y;
+    g_cpu->a = y;
+    SetNZ16(y);
+}
+
+void preview_unpack_map(const PreviewTask &t) {
+    CallLong(kScreenApplyFade);
+    SetM8(0);
+    const uint16_t stage = preview_stage();
+    wram::u16(0x40) = stage;
+    const uint16_t entry = uint16_t(3 * stage);
+    wram::u16(0x6A) = uint16_t(kPreviewMaps);
+    wram::u8(0x6C) = uint8_t(kPreviewMaps >> 16);
+    wram::u16(0x6D) = PeekLong16(kPreviewMaps + entry);
+    const uint16_t high = PeekLong16(kPreviewMaps + entry + 1);
+    wram::u16(0x6E) = high;
+    g_cpu->a = high;
+    g_cpu->y = uint16_t(entry + 1);
+    SetNZ16(high);
+    SetFlag(FC, 0);
+    SetFlag(FV, 0);
+    CallLong(kUnpackRuns);
+    SetM8(0);
+    wram::u16(kPreviewScrollY) = kPreviewAwayX;
+    t.blocks_left() = kMapBlocks;
+    t.source() = uint16_t(kMapBuffer);
+    t.source_bank() = uint8_t(kMapBuffer >> 16);
+    t.vram() = 0;
+    t.flag() = 0;
+    t.set_code(kPreviewUploadCode);
+}
+
+void preview_blur() {
+    const PreviewTask t(g_cpu->x);
+    SetM8(1);
+    const uint8_t mosaic = add8(t.mosaic(), kMosaicStep);
+    g_cpu->a = (g_cpu->a & 0xFF00) | mosaic;
+    if (GetFlag(FC)) return preview_unpack_map(t);
+    t.mosaic() = mosaic;
+    WriteLong8(kMosaicReg, mosaic);
+    SetFlag(FZ, !(mosaic & kMosaicStep));
+    if (!(mosaic & kMosaicStep)) preview_scroll_step(+1);
+}
+
+void preview_palette() {
+    const PreviewTask t(g_cpu->x);
+    pass_pointer(kPreviewPalettes);
+    SetM8(0);
+    const uint16_t stage = preview_stage();
+    wram::u16(0x40) = uint16_t(2 * stage);
+    const uint16_t at = uint16_t(uint16_t(kPreviewPalettes) + 6 * stage);
+    wram::u16(0x6A) = at;
+    g_cpu->a = at;
+    SetNZ16(at);
+    SetFlag(FC, 0);
+    SetFlag(FV, 0);
+    CallLong(kSetPalette);
+    t.set_code(kPreviewScrollCode);
+}
+
+void preview_scroll() {
+    const PreviewTask t(g_cpu->x);
+    SetM8(0);
+    const uint16_t entry = uint16_t(wram::u16(kCountWord) << 2);
+    pass_pointer(kScrollTargets);
+    SetM8(0);
+    wram::u16(kPreviewScrollX) = add16(PeekLong16(kScrollTargets + entry), kPreviewScrollBase);
+    wram::u16(kPreviewScrollY) = add16(PeekLong16(kScrollTargets + uint16_t(entry + 2)), kPreviewScrollBase);
+    g_cpu->y = uint16_t(entry + 2);
+    SetM8(1);
+    t.mosaic() = kMosaicLargest;
+    t.set_code(kPreviewSharpenCode);
+}
+
+void preview_sharpen() {
+    const PreviewTask t(g_cpu->x);
+    SetM8(1);
+    const uint8_t now = t.mosaic();
+    WriteLong8(kMosaicReg, now);
+    const uint8_t mosaic = sub8(now, kMosaicStep);
+    g_cpu->a = (g_cpu->a & 0xFF00) | mosaic;
+    if (!GetFlag(FC)) {
+        // sharp again: back to the code the task kept
+        WriteLong8(kMosaicReg, 0);
+        SetM8(0);
+        t.task().resume_saved();
+        return;
+    }
+    t.mosaic() = mosaic;
+    SetFlag(FZ, !(mosaic & kMosaicStep));
+    if (!(mosaic & kMosaicStep)) preview_scroll_step(-1);
+}
+
+}  // namespace
+}  // namespace scenes
+
+extern "C" void Scenes_PreviewChange(void) { scenes::preview_change(); Ret_RTL(); }
+extern "C" void Scenes_PreviewBlur(void) { scenes::preview_blur(); Ret_RTL(); }
+extern "C" void Scenes_PreviewPalette(void) { scenes::preview_palette(); Ret_RTL(); }
+extern "C" void Scenes_PreviewScroll(void) { scenes::preview_scroll(); Ret_RTL(); }
+extern "C" void Scenes_PreviewSharpen(void) { scenes::preview_sharpen(); Ret_RTL(); }
+
+// CC:6360 (and its continuation at CC:637C, after the frame CC:7D41 waits for).
+extern "C" void Scenes_PreviewUpload(void) {
+    using namespace scenes;
+    CO_BEGIN;
+    {
+        const PreviewTask t(g_cpu->x);
+        SetM8(0);
+        wram::u16(0x40) = t.vram();
+        const uint16_t source = t.source();
+        wram::u16(0x6A) = source;
+        SetM8(1);
+        const uint8_t bank = t.source_bank();
+        wram::u8(0x6C) = bank;
+        g_cpu->a = uint16_t(source & 0xFF00) | bank;
+        SetNZ8(bank);
+    }
+    CO_CALL(0xCC7D41, 0xCC637C);
+    {
+        const PreviewTask t(g_cpu->x);
+        SetM8(0);
+        t.source() = add16(t.source(), kMapBlockBytes);
+        t.vram() = add16(t.vram(), kMapBlockVram);
+        const uint16_t step = uint16_t((t.blocks_left() & 2) - 1);   // the scroll moves back and forth
+        wram::u16(0x40) = step;
+        wram::u16(kPreviewScrollX) = add16(wram::u16(kPreviewScrollX), step);
+        const uint16_t left = uint16_t(t.blocks_left() - 1);
+        t.blocks_left() = left;
+        g_cpu->a = left;
+        SetNZ16(left);
+        if (!left) t.set_code(kPreviewPaletteCode);
+        Ret_RTL();
+    }
+    CO_END;
+}
+
+// --- the continue screen (CC:41D5-4676) -------------------------------------------------------------
+//
+// After the last life is lost (CC:28D2) the game shows the world's password and asks whether to continue,
+// counting down from 10. Names, from the asm:
+//   CC:41D5 ContinueOpen        music 4, the graphics, the password of the world (CC:0000), the title task
+//   CC:42F1 ContinueChoose      Start/A takes the row ($7F0032: continue / end), else the count runs down,
+//                               its digits redrawn every 64 frames; left/right moves the cursor (CC:4471)
+//   CC:4362 ContinueFade        128 frames, then the music down and the fade
+//   CC:439E ContinueLeave       continue: 4 lives, the stage starts again (CC:26E9); else back to the start (CC:0157)
+//   CC:43E2 (draw_countdown)    the count's two digit tiles (table CC:4455)
+//   CC:44EE ChoiceDraw          the two rows of the choice, the selected one animated (CC:4564, CC:4568)
+//   CC:4578 ContinueTitle       the "continue?" sprite; CC:45B3 waits for the choice and plays its answer
+//   CC:460B / 4610 / 4648       the answer: "game over" stays; "continue" shows, then rises off the screen
+namespace scenes {
+namespace {
+
+constexpr uint8_t kContinueMusic = 4;
+constexpr uint32_t kContinueGraphics[3] = { 0xCC6F6E, 0xCC6F3E, 0xCC4667 };
+constexpr uint16_t kContinueFrames = 0x02C4, kContinueFadeWait = 0x80, kContinueFadeFrames = 0x20;
+constexpr uint16_t kCountdownRedrawMask = 0x3F;
+constexpr uint32_t kSavedRowVram = 0xCC1B32, kSavedRowTiles = 0xCC1B4A;
+constexpr uint32_t kDrawDigitRow = 0xCC1ABA;
+constexpr uint16_t kContinueChooseCode = 0x42F1, kContinueFadeCode = 0x4362, kContinueLeaveCode = 0x439E,
+                   kRestartCode = 0x0157;
+constexpr uint16_t kContinueTitleCode = 0x4578, kContinueWaitCode = 0x45B3, kAnswerEndCode = 0x460B,
+                   kAnswerContinueCode = 0x4610, kAnswerRiseCode = 0x4648;
+enum class ContinueChoice : uint16_t { Waiting = 0, Continue = 1, End = 2 };
+constexpr uint16_t kCountdownVram = 0x40C7;
+constexpr uint32_t kCountdownTiles = 0xCC4455;
+constexpr uint32_t kChoiceVram = 0xCC4564, kChoiceTiles = 0xCC4568;
+constexpr uint16_t kChoiceUnselectedFrame = 4, kChoices = 2;
+constexpr uint32_t kTitleScript = 0xC6F031, kEndScript = 0xC6F04E, kContinueScript = 0xC6F0EB, kRiseScript = 0xC6F100;
+constexpr uint16_t kTitleX = 0x80, kTitleY = 0xC8, kRiseFirst = 0x10, kRiseStep = 8, kRiseGone = 0xFFE0;
+constexpr uint8_t kTitleLook = 0x30;
+constexpr uint32_t kDeleteTask = 0xCC78B5;
+constexpr uint32_t kListCursorStep = 0xCC4471;
+
+// The VRAM port, DB-relative as the scene code writes it.
+void vram_reg(uint32_t reg, uint8_t v) { WriteLong8(uint32_t(g_cpu->db) << 16 | reg, v); }
+void vram_address(uint16_t at) {
+    vram_reg(kVramAddressReg, uint8_t(at));
+    vram_reg(kVramAddressReg + 1, uint8_t(at >> 8));
+}
+// A tile word through the scratch word $40 (`sta $40; sep; lda $40; sta $2118; lda $41; sta $2119`).
+void vram_tile(uint16_t tile) {
+    wram::u16(0x40) = tile;
+    vram_reg(kVramDataReg, uint8_t(tile));
+    vram_reg(kVramDataReg + 1, uint8_t(tile >> 8));
+    SetM8(1);
+    g_cpu->a = uint16_t(tile & 0xFF00) | uint8_t(tile >> 8);
+    SetNZ8(uint8_t(tile >> 8));
+}
+uint16_t tile_word(uint8_t index) { return PeekLong16(kTileWords + 2u * index); }
+
+// CC:43E2
+void draw_countdown(const Task &t) {
+    SetM8(1);
+    vram_reg(kVramIncrementReg, kVramIncrementOnHighByte);
+    SetM8(0);
+    wram::u16(0x40) = kCountdownVram;
+    vram_address(kCountdownVram);
+    const uint16_t pair = uint16_t((t.counter() & 0x0FC0) >> 5);
+    vram_tile(tile_word(PeekLong8(kCountdownTiles + pair)));
+    vram_tile(tile_word(PeekLong8(kCountdownTiles + pair + 1)));
+    SetFlag(FC, 0);
+}
+
+}  // namespace
+
+// CC:44EE: the rows of the choice, the one [$70] points at animated.
+void draw_choice() {
+    SetM8(1);
+    vram_reg(kVramIncrementReg, kVramIncrementOnHighByte);
+    SetM8(0);
+    const uint16_t selected = PeekLong16(wram::ptr24(kCursorPointer));
+    for (uint16_t row = 0; row < kChoices; row++) {
+        wram::u16(0x42) = row;
+        const uint16_t at = PeekLong16(kChoiceVram + 2u * row);
+        wram::u16(0x40) = at;
+        vram_address(at);
+        const uint16_t frame = row == selected ? (wram::u16(kFrame) >> 3) & 3 : kChoiceUnselectedFrame;
+        vram_tile(tile_word(PeekLong8(kChoiceTiles + 8u * row + frame)));
+        SetM8(0);
+    }
+    wram::u16(0x42) = kChoices;
+    g_cpu->a = kChoices;
+    SetFlag(FV, 0);       // the last adc
+    SetFlag(FC, 1);       // cmp #2
+    SetNZ16(g_cpu->x);    // plx
+}
+
+namespace {
+
+void continue_open() {
+    const Task t(g_cpu->x);
+    play_music(kStorySongPack, kContinueMusic);
+    CallLong(kScreenOff);
+    pass_pointer(kContinueGraphics[0], 0x70);
+    CallLong(kLoadVramBanks);
+    pass_pointer(kContinueGraphics[1], 0x70);
+    CallLong(kLoadPalettes);
+    pass_pointer(kContinueGraphics[2], 0x70);
+    CallLong(kDrawBlockList);
+    SetM8(0);
+    wram::u16(kMenuLast) = 1;
+    wram::u16(kMenuFirst) = 0;
+    load_a16(0);
+    CallLong(kClearScroll);
+    insert_task(kFadeTask);
+    SetM8(0);
+    t.counter() = kContinueFrames;
+    wram::u16(kMenuSelection + g_cpu->x) = uint16_t(ContinueChoice::Waiting);
+    wram::u16(kMenuSelection + 2 + g_cpu->x) = 0;
+    // The world's password, shown in the saved row.
+    const uint16_t stage = wram::u16(wram::addr::CurrentStage);
+    const uint16_t diff = uint16_t(stage - 0x10);
+    SetFlag(FV, ((stage ^ 0x10) & (stage ^ diff) & 0x8000) != 0);
+    SetFlag(FC, 0);
+    const uint16_t code = uint16_t((diff & 0x70) >> 2);
+    pass_pointer(kPasswordCodes);
+    SetM8(0);
+    uint16_t digit = 0;
+    for (unsigned k = 0; k < PasswordScreen::kDigits; k++) {
+        digit = PeekLong8(kPasswordCodes + code + k);
+        wram::u16(kDigitWords + 2 * k) = digit;
+        wram::u16(kSavedDigits + 2 * k) = digit;
+    }
+    g_cpu->y = uint16_t(code + PasswordScreen::kDigits - 1);
+    g_cpu->a = digit;
+    pass_pointer(kSavedRowTiles, 0x7C);
+    pass_pointer(kSavedRowVram, 0x76);
+    CallLong(kDrawDigitRow);
+    insert_task(0xCC0000u | kContinueTitleCode);
+    t.set_code(kContinueChooseCode);
+}
+
+void continue_fade_wait(const Task &t) {
+    SetM8(0);
+    t.counter() = kContinueFadeWait;
+    t.set_code(kContinueFadeCode);
+}
+
+void continue_choose() {
+    const Task t(g_cpu->x);
+    if (fading()) return;
+    if (skip_pressed()) {
+        const uint16_t choice = uint16_t(wram::u16(kMenuSelection + 2 + g_cpu->x) + 1);
+        wram::u16(kMenuSelection + g_cpu->x) = choice;
+        g_cpu->a = choice;
+        sound::send_effect(sound::Effect::MenuConfirm);
+        return continue_fade_wait(t);
+    }
+    if (ticked_out(t.counter())) {
+        load_a16(uint16_t(ContinueChoice::End));
+        wram::u16(kMenuSelection + g_cpu->x) = uint16_t(ContinueChoice::End);
+        return continue_fade_wait(t);
+    }
+    const uint16_t phase = t.counter() & kCountdownRedrawMask;
+    g_cpu->a = phase;
+    SetNZ16(phase);
+    if (!phase) draw_countdown(t);
+    SetM8(1);
+    wram::u8(kCursorPointer + 2) = 0x7F;
+    SetM8(0);
+    const uint16_t cursor = add16(g_cpu->x, 0x32);
+    wram::u16(kCursorPointer) = cursor;
+    g_cpu->a = cursor;
+    CallLong(kListCursorStep);
+}
+
+void continue_fade() {
+    const Task t(g_cpu->x);
+    if (!ticked_out(t.counter())) return;
+    t.counter() = kContinueFadeFrames;
+    g_cpu->a = kContinueFadeFrames;
+    SetNZ16(kContinueFadeFrames);
+    CallLong(kMusicVolume);
+    insert_fade_task();
+    t.set_code(kContinueLeaveCode);
+}
+
+void continue_leave() {
+    const Task t(g_cpu->x);
+    if (!ticked_out(t.counter())) return;
+    const uint16_t choice = wram::u16(kMenuSelection + g_cpu->x);
+    g_cpu->a = choice;
+    SetNZ16(choice);
+    bool goes_on = false;
+    if (choice != uint16_t(ContinueChoice::Waiting)) {
+        cmp16(choice, uint16_t(ContinueChoice::End));
+        goes_on = choice != uint16_t(ContinueChoice::End);
+    }
+    uint16_t next = kRestartCode;
+    if (goes_on) {
+        wram::u16(wram::addr::Lives) = kTitleLives;
+        next = kStageStartCode;
+    }
+    t.next_code() = next;
+    SetM8(1);
+    t.next_code_bank() = kCodeBank;
+    g_cpu->a = uint16_t(next & 0xFF00) | kCodeBank;
+    SetNZ8(kCodeBank);
+}
+
+// The sprite tasks: a position, a look and a script, then `code`.
+void start_sprite(uint16_t x, uint16_t y, uint8_t look, uint32_t script, uint16_t code) {
+    const Task t(g_cpu->x);
+    SetM8(0);
+    t.sprite_x() = x;
+    t.sprite_y() = y;
+    SetM8(1);
+    t.sprite_flags() = look;
+    pass_pointer(script);
+    CallLong(kAnimStart);
+    t.set_code(code);
+}
+
+void start_script(uint32_t script, uint16_t code) {
+    pass_pointer(script);
+    CallLong(kAnimStart);
+    Task(g_cpu->x).set_code(code);
+}
+
+void continue_title_wait() {
+    draw_frame();
+    SetM8(0);
+    const uint16_t choice = wram::u16(kMenuSelection);
+    g_cpu->a = choice;
+    SetNZ16(choice);
+    if (!choice) return;
+    cmp16(choice, uint16_t(ContinueChoice::End));
+    if (choice == uint16_t(ContinueChoice::End)) start_script(kEndScript, kAnswerEndCode);
+    else start_script(kContinueScript, kAnswerContinueCode);
+}
+
+// sec; sbc on the sprite's y: the new y (C and V as the subtraction leaves them).
+uint16_t sprite_rise(const Task &t, uint16_t by) {
+    SetM8(0);
+    const uint16_t y = t.sprite_y();
+    const uint16_t to = uint16_t(y - by);
+    SetFlag(FC, y >= by);
+    SetFlag(FV, ((y ^ by) & (y ^ to) & 0x8000) != 0);
+    SetNZ16(to);
+    t.sprite_y() = to;
+    g_cpu->a = to;
+    return to;
+}
+
+void continue_answer() {
+    draw_frame();
+    if (!GetFlag(FC)) return;
+    pass_pointer(kRiseScript);
+    CallLong(kAnimStart);
+    const Task t(g_cpu->x);
+    sprite_rise(t, kRiseFirst);
+    t.set_code(kAnswerRiseCode);
+}
+
+// True when the task ended (a jump to CC:78B5).
+bool continue_rise() {
+    draw_frame();
+    const Task t(g_cpu->x);
+    const uint16_t y = sprite_rise(t, kRiseStep);
+    if (!(y & 0x8000)) return false;
+    cmp16(y, kRiseGone);
+    if (y >= kRiseGone) return false;
+    JumpLong(kDeleteTask);
+    return true;
+}
+
+}  // namespace
+}  // namespace scenes
+
+extern "C" void Scenes_ContinueOpen(void) { scenes::continue_open(); Ret_RTL(); }
+extern "C" void Scenes_ContinueChoose(void) { scenes::continue_choose(); Ret_RTL(); }
+extern "C" void Scenes_ContinueFade(void) { scenes::continue_fade(); Ret_RTL(); }
+extern "C" void Scenes_ContinueLeave(void) { scenes::continue_leave(); Ret_RTL(); }
+extern "C" void Scenes_ChoiceDraw(void) {
+    const uint16_t x = g_cpu->x;
+    scenes::draw_choice();
+    g_cpu->x = x;
+    Ret_RTL();
+}
+extern "C" void Scenes_ContinueTitle(void) {
+    scenes::start_sprite(scenes::kTitleX, scenes::kTitleY, scenes::kTitleLook, scenes::kTitleScript, scenes::kContinueWaitCode);
+    Ret_RTL();
+}
+extern "C" void Scenes_ContinueTitleWait(void) { scenes::continue_title_wait(); Ret_RTL(); }
+extern "C" void Scenes_ContinueAnswer(void) { scenes::continue_answer(); Ret_RTL(); }
+extern "C" void Scenes_ContinueRise(void) { if (!scenes::continue_rise()) Ret_RTL(); }
+
+// --- a battle without a winner (CC:4677-48DE) -------------------------------------------------------
+//
+// When a battle ends with no winner ($7E5C3E = $FFFF, CC:2802) the game shows the "draw" screen: four
+// bombers that turn and fly off; then the same battle is played again (CC:26FC). Names, from the asm:
+//   CC:4677 TieOpen          music 2, the graphics, the fade in, the four bomber tasks, the players' panels
+//                            (CC:2C91; CC:2C6A colours them for a team battle)
+//   CC:474E TieWait          320 frames (Start/A cuts them short once 48 have run), then music down, fade
+//   CC:47AE TieLeave         when the fade has run: the battle again
+//   CC:47CE 47F1 4812 4833   the bombers: x $50 $70 $90 $B0, speed -1.25 / +1.25 px; CC:4852 their start
+//   CC:487E TieBomberTurn    when the stand animation ends: flying left or right
+//   CC:48BD TieBomberFly     128 frames of flight, then the task ends (CC:78B5)
+namespace scenes {
+namespace {
+
+constexpr uint8_t kTieMusic = 2;
+constexpr uint32_t kTieGraphics[3] = { 0xCC6F2C, 0xCC6EFC, 0xCC48F4 };
+constexpr uint16_t kTieFrames = 0x0140, kTieSkipBelow = 0x0110, kTieFadeFrames = 0x20;
+constexpr uint16_t kTieBomberCodes[] = { 0x47CE, 0x47F1, 0x4812, 0x4833 };
+constexpr uint16_t kTieWaitCode = 0x474E, kTieLeaveCode = 0x47AE, kStageRestartCode = 0x26FC,
+                   kBomberTurnCode = 0x487E, kBomberFlyCode = 0x48BD;
+constexpr uint32_t kPlayerPanels = 0xCC2C91, kTeamColours = 0xCC2C6A;
+constexpr uint16_t kTeamBattle = 0x2000;              // in the saved game mode
+constexpr uint32_t kBomberStandScript = 0xC6F2EB, kBomberFlyRightScript = 0xC6F2CA, kBomberFlyLeftScript = 0xC6F2F0;
+constexpr uint16_t kBomberY = 0xA0, kBomberFlyFrames = 0x80;
+constexpr uint16_t kBomberSpeed = 0x30, kBomberFramesLeft = 0x32;   // fields of the bomber's record
+constexpr uint32_t kFixAddX = 0xCC7E88;
+
+// The next screen of the scheduler (+$3C), with the registers `rep; lda #code; sta; sep; lda #$CC; sta` leave.
+void hand_over(const Task &t, uint16_t code) {
+    SetM8(0);
+    t.next_code() = code;
+    SetM8(1);
+    t.next_code_bank() = kCodeBank;
+    g_cpu->a = uint16_t(code & 0xFF00) | kCodeBank;
+    SetNZ8(kCodeBank);
+}
+
+// The saved game mode, loaded and tested for a team battle (Z as `bit #$2000` leaves it).
+bool team_battle() {
+    SetM8(0);
+    const uint16_t mode = wram::u16(kSavedGameMode);
+    g_cpu->a = mode;
+    SetNZ16(mode);
+    SetFlag(FZ, !(mode & kTeamBattle));
+    return mode & kTeamBattle;
+}
+
+void tie_open() {
+    const Task t(g_cpu->x);
+    play_music(kStorySongPack, kTieMusic);
+    CallLong(kScreenOff);
+    load_scene_graphics(kTieGraphics);
+    insert_task(kFadeTask);
+    SetM8(0);
+    t.counter() = kTieFrames;
+    for (const uint16_t code : kTieBomberCodes) insert_task(0xCC0000u | code);
+    CallLong(kPlayerPanels);
+    if (team_battle()) CallLong(kTeamColours);
+    t.set_code(kTieWaitCode);
+}
+
+void tie_wait() {
+    const Task t(g_cpu->x);
+    if (fading()) return;
+    SetM8(0);
+    const uint16_t left = t.counter();
+    g_cpu->a = left;
+    cmp16(left, kTieSkipBelow);
+    if (left < kTieSkipBelow && skip_pressed()) {
+        t.counter() = 1;
+        load_a16(1);
+    }
+    if (!ticked_out(t.counter())) return;
+    t.counter() = kTieFadeFrames;
+    load_a16(kTieFadeFrames);
+    CallLong(kMusicVolume);
+    insert_fade_task();
+    t.set_code(kTieLeaveCode);
+}
+
+void tie_leave() {
+    const Task t(g_cpu->x);
+    if (!ticked_out(t.counter())) return;
+    hand_over(t, kStageRestartCode);
+}
+
+void tie_bomber(uint16_t x, uint16_t speed, uint8_t look) {
+    const Task t(g_cpu->x);
+    SetM8(0);
+    t.sprite_x() = x;
+    t.sprite_y() = kBomberY;
+    t.field16(kBomberSpeed) = speed;
+    SetM8(1);
+    t.sprite_flags() = look;
+    SetM8(0);
+    t.field16(kBomberFramesLeft) = kBomberFlyFrames;
+    start_script(kBomberStandScript, kBomberTurnCode);
+}
+
+void tie_bomber_turn() {
+    draw_frame();
+    if (!GetFlag(FC)) return;
+    const Task t(g_cpu->x);
+    pass_pointer(kBomberFlyRightScript);
+    SetM8(0);
+    const uint16_t speed = t.field16(kBomberSpeed);
+    g_cpu->a = speed;
+    SetNZ16(speed);
+    if (speed & 0x8000) pass_pointer(kBomberFlyLeftScript);
+    CallLong(kAnimStart);
+    t.set_code(kBomberFlyCode);
+}
+
+// True when the task ended (a jump to CC:78B5).
+bool tie_bomber_fly() {
+    const Task t(g_cpu->x);
+    SetM8(0);
+    const uint16_t speed = t.field16(kBomberSpeed);
+    wram::u16(0x40) = speed;
+    g_cpu->a = speed;
+    SetNZ16(speed);
+    CallLong(kFixAddX);
+    draw_frame();
+    if (!ticked_out(t.field16(kBomberFramesLeft))) return false;
+    JumpLong(kDeleteTask);
+    return true;
+}
+
+}  // namespace
+}  // namespace scenes
+
+extern "C" void Scenes_TieOpen(void) { scenes::tie_open(); Ret_RTL(); }
+extern "C" void Scenes_TieWait(void) { scenes::tie_wait(); Ret_RTL(); }
+extern "C" void Scenes_TieLeave(void) { scenes::tie_leave(); Ret_RTL(); }
+extern "C" void Scenes_TieBomber1(void) { scenes::tie_bomber(0x50, 0xFEC0, 0x30); Ret_RTL(); }
+extern "C" void Scenes_TieBomber2(void) { scenes::tie_bomber(0x70, 0xFEC0, 0x34); Ret_RTL(); }
+extern "C" void Scenes_TieBomber3(void) { scenes::tie_bomber(0x90, 0x0140, 0x38); Ret_RTL(); }
+extern "C" void Scenes_TieBomber4(void) { scenes::tie_bomber(0xB0, 0x0140, 0x3C); Ret_RTL(); }
+extern "C" void Scenes_TieBomberTurn(void) { scenes::tie_bomber_turn(); Ret_RTL(); }
+extern "C" void Scenes_TieBomberFly(void) { if (!scenes::tie_bomber_fly()) Ret_RTL(); }
+
+// --- the battle results (CC:4904-5212) --------------------------------------------------------------
+//
+// After a battle with a winner ($7E5C3E = the winning player, CC:27C2) the results screen: the winner flies up,
+// its trophy is added, every player's trophies ($7E5E66, one word each) are drawn. When the winner has the
+// trophies the match needs ($7E5C5A) the champion screen follows (CC:5213), else the next battle (CC:26FC).
+// Names, from the asm:
+//   CC:4904 / 49EB ResultsOpenTeam / ResultsOpen   the graphics, the winner and trophy tasks, the four panels
+//   CC:4ACD ResultsTally       when every player has a trophy: a line of tiles (CC:4B72 draws a pair)
+//   CC:4BB8 (all_have_trophies) $7F402A = 1 when all four players have one
+//   CC:4BE7 ResultsWait        the backdrop scrolls; 320 frames (Start/A after 48), then fade, music down
+//   CC:4C5B ResultsLeave       the winner's trophy is counted; champion or the next battle
+//   CC:4D16 WinnerOpen         the winner's bomber: where its new trophy goes (tables CC:4E2B/4E33/4E3B)
+//   CC:4E43 / 4EB5 WinnerRise / WinnerFall   it flies (sparks every second frame), then falls onto the place
+//   CC:4F2A TrophiesOpen       CC:4F72 / 4FAD draw the trophies (team / single battle) with CC:5032 (TrophiesDraw)
+//   CC:5062 Spark              a spark beside the winner; CC:50B1 50C3 50D5 its animation, then it ends
+//   CC:50E0 5100 512F 515E     the players' panels; CC:518B the winner's raised
+//   CC:51E6 (accelerate)       the speed +$2E grows by +$2C, at most 7 px a frame either way
+namespace scenes {
+namespace {
+
+constexpr uint32_t kResultsBanks = 0xCC6EEA, kResultsPalettes = 0xCC6EBA;
+constexpr uint32_t kResultsBlocksTeam = 0xCC4CF7, kResultsBlocks = 0xCC4CD8;
+constexpr uint32_t kResultsScrollY = 0x7F4028, kBackdropScroll = 0x7F4026;
+constexpr uint16_t kResultsScrollTop = 0x30;
+constexpr uint32_t kAllHaveTrophies = 0x7F402A;
+constexpr uint32_t kTrophies = 0x7E5E66;              // a word per player
+constexpr uint32_t kWinner = 0x7E5C3E, kTrophiesToWin = 0x7E5C5A;
+constexpr uint32_t kTrophyCounters = 0xCC28F0;        // a pointer per player to its trophy word
+constexpr uint16_t kResultsFrames = 0x0140, kResultsSkipBelow = 0x0110, kResultsFadeFrames = 0x20;
+constexpr uint16_t kResultsTasks[] = { 0x4D16, 0x4F2A };
+constexpr uint16_t kPanelTasks[] = { 0x50E0, 0x5100, 0x512F, 0x515E };
+constexpr uint16_t kResultsWaitCode = 0x4BE7, kResultsLeaveCode = 0x4C5B, kChampionCode = 0x5213,
+                   kWinnerRiseCode = 0x4E43, kWinnerFallCode = 0x4EB5, kWinnerLandedCode = 0x4F25,
+                   kTrophiesCode = 0x4FAD, kTrophiesTeamCode = 0x4F72, kSparkCode = 0x5062,
+                   kSparkRunCodes[3] = { 0x50B1, 0x50C3, 0x50D5 }, kPanelCode = 0x51E1;
+constexpr uint32_t kResultsPanels = 0xCC292B, kResultsNamesTeam = 0xCC2AB3, kResultsNames = 0xCC2ADA;
+constexpr uint32_t kTallyTiles = 0xCC9575;
+struct TallyPair { uint16_t vram; uint8_t tile; };
+constexpr TallyPair kTally[] = { { 0x4044, 0x95 }, { 0x4064, 0x97 }, { 0x4084, 0x99 }, { 0x40A4, 0x97 }, { 0x40C4, 0x99 },
+                                 { 0x40E4, 0x97 }, { 0x4104, 0x99 }, { 0x4124, 0x97 }, { 0x4144, 0x9B } };
+constexpr uint32_t kWinnerX = 0xCC4E2B, kWinnerY = 0xCC4E33, kWinnerFrames = 0xCC4E3B;
+constexpr uint16_t kTrophySpacing = 0x20;
+constexpr uint32_t kWinnerScript = 0xC77D06, kWinnerLandScript = 0xC77D0B, kSparkScript = 0xC77D24;
+constexpr uint32_t kPanelScript = 0xC77CE4, kPanelWinnerScript = 0xC77CFD;
+constexpr uint8_t kWinnerLook = 0x30, kSparkLook = 0x30;
+constexpr uint16_t kWinnerPull = 0x20, kWinnerFallSpeed = 0xFE00, kWinnerFallFrames = 0x20, kWinnerDrift = 0xFF40;
+constexpr uint16_t kSpeedMax = 0x0700, kSpeedMin = 0xF900;
+constexpr uint16_t kPanelY = 0xC0, kPanelRaise = 8;
+constexpr uint16_t kAccel = 0x2C, kSpeed = 0x2E;      // fields of the winner's record
+constexpr uint32_t kAnimDrawPieces = 0xCC72EA;
+
+uint16_t winner() { return wram::u16(kWinner); }
+
+// CC:4B72: two tiles of the tally line at `vram` ($42), `tile` and the next ($44).
+void draw_tally_pair() {
+    SetM8(1);
+    vram_address(wram::u16(0x42));
+    SetM8(0);
+    const uint8_t tile = wram::u8(0x44);
+    vram_tile(PeekLong16(kTallyTiles + 2u * tile));
+    SetM8(0);
+    vram_tile(PeekLong16(kTallyTiles + 2u * uint8_t(wram::u16(0x44) + 1)));
+    SetFlag(FC, 0);
+    SetNZ16(g_cpu->x);    // plx
+}
+
+// CC:4BB8
+void count_all_have_trophies() {
+    SetM8(0);
+    wram::u16(kAllHaveTrophies) = 0;
+    for (unsigned player = 0; player < kPlayers; player++) {
+        const uint16_t n = wram::u16(kTrophies + 2 * player);
+        g_cpu->a = n;
+        SetNZ16(n);
+        if (!n) return;
+    }
+    wram::u16(kAllHaveTrophies) = 1;
+    g_cpu->a = 1;
+    SetNZ16(1);
+}
+
+}  // namespace
+
+// CC:4ACD
+void results_tally() {
+    count_all_have_trophies();
+    SetM8(0);
+    const uint16_t all = wram::u16(kAllHaveTrophies);
+    g_cpu->a = all;
+    SetNZ16(all);
+    if (!all) return;
+    SetM8(1);
+    vram_reg(kVramIncrementReg, kVramIncrementOnHighByte);
+    for (const TallyPair &p : kTally) {
+        SetM8(0);
+        wram::u16(0x42) = p.vram;
+        wram::u16(0x44) = p.tile;
+        draw_tally_pair();
+    }
+}
+
+namespace {
+
+void results_open(bool team) {
+    const Task t(g_cpu->x);
+    CallLong(kScreenOff);
+    const uint32_t graphics[3] = { kResultsBanks, kResultsPalettes, team ? kResultsBlocksTeam : kResultsBlocks };
+    load_scene_graphics(graphics);
+    SetM8(0);
+    wram::u16(kResultsScrollY) = kResultsScrollTop;
+    insert_task(kFadeTask);
+    SetM8(0);
+    t.counter() = kResultsFrames;
+    for (const uint16_t code : kResultsTasks) insert_task(0xCC0000u | code);
+    if (team) {
+        load_a16(0);
+        wram::u16(kAllHaveTrophies) = 0;
+    } else {
+        results_tally();
+    }
+    for (const uint16_t code : kPanelTasks) insert_task(0xCC0000u | code);
+    CallLong(kResultsPanels);
+    CallLong(team ? kResultsNamesTeam : kResultsNames);
+    t.set_code(kResultsWaitCode);
+}
+
+// Every fourth frame the backdrop scrolls a line.
+void scroll_backdrop() {
+    SetM8(0);
+    const uint16_t phase = wram::u16(kFrame) & 3;
+    g_cpu->a = phase;
+    SetNZ16(phase);
+    if (phase) return;
+    const uint16_t y = uint16_t(wram::u16(kBackdropScroll) + 1);
+    wram::u16(kBackdropScroll) = y;
+    g_cpu->a = y;
+    SetNZ16(y);
+}
+
+void results_wait() {
+    const Task t(g_cpu->x);
+    scroll_backdrop();
+    if (fading()) return;
+    SetM8(0);
+    const uint16_t left = t.counter();
+    g_cpu->a = left;
+    cmp16(left, kResultsSkipBelow);
+    if (left < kResultsSkipBelow && skip_pressed()) {
+        t.counter() = 1;
+        load_a16(1);
+    }
+    if (!ticked_out(t.counter())) return;
+    t.counter() = kResultsFadeFrames;
+    load_a16(kResultsFadeFrames);
+    insert_fade_task();
+    CallLong(kMusicVolume);
+    t.set_code(kResultsLeaveCode);
+}
+
+// The address of the winner's trophy word, as the routines find it: `y = 3 * (winner & 3)` through the
+// table at CC:28F0 into [$6D] (Y left at the second read).
+uint32_t winner_trophies() {
+    SetM8(0);
+    const uint16_t slot = winner() & 3;
+    wram::u16(0x40) = slot;
+    const uint16_t entry = add16(uint16_t(slot << 1), slot);
+    pass_pointer(kTrophyCounters);
+    SetM8(0);
+    wram::u16(0x6D) = PeekLong16(kTrophyCounters + entry);
+    const uint16_t high = PeekLong16(kTrophyCounters + entry + 1);
+    wram::u16(0x6E) = high;
+    g_cpu->y = uint16_t(entry + 1);
+    return wram::ptr24(0x6D);
+}
+
+void results_leave() {
+    const Task t(g_cpu->x);
+    scroll_backdrop();
+    if (!ticked_out(t.counter())) return;
+    const uint32_t trophies = winner_trophies();
+    const uint16_t count = uint16_t(PeekLong16(trophies) + 1);
+    WriteLong16(trophies, count);
+    g_cpu->a = count;
+    cmp16(count, wram::u16(kTrophiesToWin));
+    if (count < wram::u16(kTrophiesToWin)) return hand_over(t, kStageRestartCode);
+    CallLong(kClearRecords);
+    t.set_code(kChampionCode);
+}
+
+// The index into the winner tables: the player (team battle: its team, 1 or 2), times two; C as `asl` leaves it.
+uint16_t winner_entry() {
+    SetM8(0);
+    uint16_t entry = uint16_t((winner() & 3) << 1);
+    g_cpu->y = entry;
+    if (team_battle()) entry = uint16_t(((winner() & 1) + 1) << 1);
+    g_cpu->a = entry;
+    g_cpu->y = entry;
+    SetNZ16(entry);
+    SetFlag(FC, 0);
+    return entry;
+}
+
+uint16_t winner_table(uint32_t table) {
+    const uint16_t entry = winner_entry();
+    pass_pointer(table);
+    SetM8(0);
+    const uint16_t v = PeekLong16(table + entry);
+    g_cpu->a = v;
+    SetNZ16(v);
+    return v;
+}
+
+void winner_open() {
+    const Task t(g_cpu->x);
+    const uint16_t trophies = PeekLong16(winner_trophies());
+    t.sprite_x() = uint16_t((trophies & 7) << 5);
+    const uint16_t dx = winner_table(kWinnerX);
+    t.sprite_x() = add16(dx, t.sprite_x());
+    const bool v = GetFlag(FV);
+    t.counter() = winner_table(kWinnerFrames);
+    t.sprite_y() = winner_table(kWinnerY);
+    SetFlag(FV, v);
+    SetM8(1);
+    t.sprite_flags() = kWinnerLook;
+    SetM8(0);
+    t.field16(kAccel) = kWinnerPull;
+    t.field16(kSpeed) = 0;
+    start_script(kWinnerScript, kWinnerRiseCode);
+}
+
+}  // namespace
+
+// CC:51E6
+void accelerate() {
+    const Task t(g_cpu->x);
+    SetM8(0);
+    const uint16_t speed = add16(t.field16(kAccel), t.field16(kSpeed));
+    t.field16(kSpeed) = speed;
+    g_cpu->a = speed;
+    if (speed & 0x8000) {
+        cmp16(speed, kSpeedMin);
+        if (speed >= kSpeedMin) return;
+        t.field16(kSpeed) = kSpeedMin;
+        load_a16(kSpeedMin);
+    } else {
+        cmp16(speed, kSpeedMax);
+        if (speed < kSpeedMax) return;
+        t.field16(kSpeed) = kSpeedMax;
+        load_a16(kSpeedMax);
+    }
+}
+
+namespace {
+
+// One frame of the winner's flight; true when its counter ran out.
+bool winner_fly() {
+    const Task t(g_cpu->x);
+    SetM8(0);
+    const uint16_t phase = wram::u16(kFrame) & 1;
+    g_cpu->a = phase;
+    SetNZ16(phase);
+    if (!phase) insert_task(0xCC0000u | kSparkCode);
+    accelerate();
+    SetM8(0);
+    const uint16_t speed = t.field16(kSpeed);
+    wram::u16(0x40) = speed;
+    g_cpu->a = speed;
+    SetNZ16(speed);
+    CallLong(kFixAddY);
+    load_a16(kWinnerDrift);
+    wram::u16(0x40) = kWinnerDrift;
+    CallLong(kFixAddX);
+    draw_frame();
+    return ticked_out(t.counter());
+}
+
+void winner_rise() {
+    if (!winner_fly()) return;
+    const Task t(g_cpu->x);
+    t.field16(kAccel) = kWinnerPull;
+    t.field16(kSpeed) = kWinnerFallSpeed;
+    t.counter() = kWinnerFallFrames;
+    g_cpu->a = kWinnerFallFrames;
+    t.set_code(kWinnerFallCode);
+}
+
+void winner_fall() {
+    if (!winner_fly()) return;
+    pass_pointer(kWinnerLandScript);
+    CallLong(kAnimStart);
+    sound::send_effect(sound::Effect::CueRecordStart);
+    Task(g_cpu->x).set_code(kWinnerLandedCode);
+}
+
+void trophies_open() {
+    const Task t(g_cpu->x);
+    SetM8(1);
+    t.sprite_flags() = kWinnerLook;
+    start_script(kWinnerScript, kTrophiesCode);
+    if (team_battle()) t.set_code(kTrophiesTeamCode);
+}
+
+// CC:5032: the player's trophies ([$6A]) in a row from the record's x; with every player holding one
+// ($7F402A) the first place is left out.
+void trophies_draw() {
+    const Task t(g_cpu->x);
+    SetM8(0);
+    const uint16_t count = PeekLong16(wram::ptr24(0x6A));
+    g_cpu->a = count;
+    SetNZ16(count);
+    if (!count) return;
+    wram::u16(0x40) = count;
+    const uint16_t skip = wram::u16(kAllHaveTrophies);
+    g_cpu->a = skip;
+    SetNZ16(skip);
+    bool draw = !skip;
+    for (;;) {
+        if (draw) {
+            SetM8(0);
+            const uint16_t left = wram::u16(0x40);
+            push16(left);
+            CallLong(kAnimDrawPieces);
+            SetM8(0);
+            const uint16_t back = pull16();
+            g_cpu->a = back;
+            wram::u16(0x40) = back;
+        }
+        draw = true;
+        SetM8(0);
+        t.sprite_x() = add16(kTrophySpacing, t.sprite_x());
+        g_cpu->a = t.sprite_x();
+        const uint16_t left = uint16_t(wram::u16(0x40) - 1);
+        wram::u16(0x40) = left;
+        SetNZ16(left);
+        if (!left) return;
+    }
+}
+
+void trophy_row(uint32_t trophies, uint16_t x, uint16_t y, bool bytes) {
+    const Task t(g_cpu->x);
+    pass_pointer(trophies);
+    if (bytes) {
+        // (the team rows store only the low bytes)
+        t.field8(0x11) = uint8_t(x);
+        t.field8(0x14) = uint8_t(y);
+        g_cpu->a = uint16_t(g_cpu->a & 0xFF00) | uint8_t(y);
+        SetNZ8(uint8_t(y));
+    } else {
+        SetM8(0);
+        t.sprite_x() = x;
+        t.sprite_y() = y;
+        g_cpu->a = y;
+        SetNZ16(y);
+    }
+    trophies_draw();
+}
+
+void trophies_team() {
+    trophy_row(kTrophies, 0x4C, 0x58, true);
+    trophy_row(kTrophies + 2, 0x4C, 0x78, true);
+}
+
+void trophies_single() {
+    for (unsigned player = 0; player < kPlayers; player++) trophy_row(kTrophies + 2 * player, 0x4C, uint16_t(0x38 + 0x20 * player), false);
+}
+
+void spark_open() {
+    const Task t(g_cpu->x);
+    SetM8(0);
+    const uint16_t spread = uint16_t((g_cpu->x & 0xC0) >> 4);
+    const uint16_t d = uint16_t(spread - 2);
+    SetFlag(FC, spread >= 2);
+    wram::u16(0x40) = d;
+    t.sprite_x() = add16(d, t.sprite_x());
+    t.sprite_y() = add16(d, t.sprite_y());
+    SetM8(1);
+    t.sprite_flags() = kSparkLook;
+    start_script(kSparkScript, kSparkRunCodes[0]);
+}
+
+// True when the spark ended (a jump to CC:78B5).
+bool spark_last() {
+    draw_frame();
+    if (!GetFlag(FC)) return false;
+    JumpLong(kDeleteTask);
+    return true;
+}
+
+// The panels: `slot` is the player the panel stands for; in a team battle `team_slot` (kNoTeamSlot: the
+// first panel, which does not look) is the team instead.
+constexpr uint8_t kNoTeamSlot = 0xFF;
+void panel_open(uint16_t x, uint8_t look, uint8_t slot, uint8_t team_slot) {
+    const Task t(g_cpu->x);
+    SetM8(0);
+    t.sprite_x() = x;
+    t.sprite_y() = kPanelY;
+    SetM8(1);
+    t.sprite_flags() = look;
+    g_cpu->a = (g_cpu->a & 0xFF00) | slot;
+    SetNZ8(slot);
+    wram::u8(0x40) = slot;
+    if (team_slot != kNoTeamSlot && team_battle()) {
+        SetM8(1);
+        g_cpu->a = (g_cpu->a & 0xFF00) | team_slot;
+        SetNZ8(team_slot);
+        wram::u8(0x40) = team_slot;
+    }
+    SetM8(0);
+    const uint16_t mine = wram::u16(0x40) & 3;
+    push16(mine);
+    pass_pointer(kPanelScript);
+    SetM8(0);
+    const uint16_t won = winner() & 3;
+    wram::u16(0x40) = won;
+    const uint16_t back = pull16();
+    g_cpu->a = back;
+    cmp16(back, won);
+    if (back == won) {
+        pass_pointer(kPanelWinnerScript);
+        SetM8(0);
+        t.sprite_y() = add16(t.sprite_y(), kPanelRaise);
+        g_cpu->a = t.sprite_y();
+    }
+    CallLong(kAnimStart);
+    t.set_code(kPanelCode);
+}
+
+}  // namespace
+}  // namespace scenes
+
+extern "C" void Scenes_ResultsOpenTeam(void) { scenes::results_open(true); Ret_RTL(); }
+extern "C" void Scenes_ResultsOpen(void) { scenes::results_open(false); Ret_RTL(); }
+extern "C" void Scenes_ResultsTally(void) { scenes::results_tally(); Ret_RTL(); }
+extern "C" void Scenes_TallyPair(void) {
+    const uint16_t x = g_cpu->x;
+    scenes::draw_tally_pair();
+    g_cpu->x = x;
+    Ret_RTL();
+}
+extern "C" void Scenes_CountAllTrophies(void) { scenes::count_all_have_trophies(); Ret_RTL(); }
+extern "C" void Scenes_ResultsWait(void) { scenes::results_wait(); Ret_RTL(); }
+extern "C" void Scenes_ResultsLeave(void) { scenes::results_leave(); Ret_RTL(); }
+extern "C" void Scenes_WinnerOpen(void) { scenes::winner_open(); Ret_RTL(); }
+extern "C" void Scenes_WinnerRise(void) { scenes::winner_rise(); Ret_RTL(); }
+extern "C" void Scenes_WinnerFall(void) { scenes::winner_fall(); Ret_RTL(); }
+extern "C" void Scenes_TrophiesOpen(void) { scenes::trophies_open(); Ret_RTL(); }
+extern "C" void Scenes_TrophiesTeam(void) { scenes::trophies_team(); Ret_RTL(); }
+extern "C" void Scenes_TrophiesSingle(void) { scenes::trophies_single(); Ret_RTL(); }
+extern "C" void Scenes_TrophiesDraw(void) { scenes::trophies_draw(); Ret_RTL(); }
+extern "C" void Scenes_SparkOpen(void) { scenes::spark_open(); Ret_RTL(); }
+extern "C" void Scenes_SparkRun1(void) { scenes::Task(g_cpu->x).set_code(scenes::kSparkRunCodes[1]); Ret_RTL(); }
+extern "C" void Scenes_SparkRun2(void) { scenes::Task(g_cpu->x).set_code(scenes::kSparkRunCodes[2]); Ret_RTL(); }
+extern "C" void Scenes_SparkLast(void) { if (!scenes::spark_last()) Ret_RTL(); }
+extern "C" void Scenes_Panel1(void) { scenes::panel_open(0x38, 0x31, 0, scenes::kNoTeamSlot); Ret_RTL(); }
+extern "C" void Scenes_Panel2(void) { scenes::panel_open(0x68, 0x33, 1, 0); Ret_RTL(); }
+extern "C" void Scenes_Panel3(void) { scenes::panel_open(0x98, 0x35, 2, 1); Ret_RTL(); }
+extern "C" void Scenes_Panel4(void) { scenes::panel_open(0xC8, 0x37, 3, 1); Ret_RTL(); }
+extern "C" void Scenes_Accelerate(void) { scenes::accelerate(); Ret_RTL(); }
+
+// --- the champion (CC:5213-5A60) --------------------------------------------------------------------
+//
+// The player (or team) that has won the match: the champion screen, its banner spelt out a column a frame,
+// confetti, the four bombers cheering or sulking. Then the lottery (CC:5B0E, when $7E5C5C is set) or the
+// battle menu (CC:1D6E). Names, from the asm:
+//   CC:5213 ChampionOpen        music, graphics, 24 confetti tasks, the bombers, the fade in; the backdrop's
+//                               animation is a script of VRAM copies at CC:5661 (+$10)
+//   CC:537E ChampionPlay        the script runs (CC:556B) until it reaches its long wait; Start/A leaves
+//   CC:53CC ChampionShow        the banner (CC:5466); 448 frames or Start/A, then fade, music down
+//   CC:5420 ChampionLeave       the lottery or the battle menu
+//   CC:5466 (banner_step)       a column of the banner each second frame: five blank ones, then 17 of letters
+//   CC:556B (script_step)       the backdrop script: wait N frames / copy two tile rows (CC:55F4) / restart
+//   CC:56AC ChampionCheer       the crowd's sound every 128 frames, the fanfare at random
+//   CC:5727 5762 579B 57D4      the bombers; CC:580D (single battle) / 5895 (team) pick cheering or sulking
+//   CC:5957 / 59F1 Confetti     a piece of confetti in the champion's colour, falling and swaying
+namespace scenes {
+namespace {
+
+constexpr uint32_t kChampionSongPack = 0xC3A2F7;
+constexpr uint8_t kChampionMusic = 1;
+constexpr uint32_t kChampionBanks = 0xCC7012, kChampionMap = 0xC4AAB3, kChampionPalettes = 0xCC6FE2,
+                   kChampionBlocks = 0xCC6FD2;
+constexpr uint32_t kDrawBlockListB = 0xCC7AEA, kChampionPanels = 0xCC2BA8;
+constexpr uint16_t kChampionScroll = 8, kConfettiPerBatch = 0x0C;
+constexpr uint16_t kChampionTasks[] = { 0x5727, 0x5762, 0x579B, 0x57D4, 0x56AC };
+constexpr uint16_t kConfettiCode = 0x5957, kConfettiFallCode = 0x59F1;
+constexpr uint16_t kChampionShowFrames = 0x01C0, kChampionScriptEnd = 0x0FFC, kChampionFadeFrames = 0x20;
+constexpr uint16_t kChampionScript = 0x5661;
+constexpr uint16_t kChampionPlayCode = 0x537E, kChampionShowCode = 0x53CC, kChampionLeaveCode = 0x5420,
+                   kLotteryCode = 0x5B0E, kBattleMenuCode2 = 0x1D6E, kSingleBomberCode = 0x5890, kTeamBomberCode = 0x593A;
+constexpr uint32_t kLotteryWon = 0x7E5C5C;
+constexpr uint32_t kBannerBlank = 0xCC5557, kBannerLetters = 0xCAE6F4, kBannerLetterTiles = 0xCAE8F4;
+constexpr uint16_t kBannerBlankColumns = 5, kBannerColumns = 0x11, kBannerVram = 0x4000, kBannerRowStep = 0x10,
+                   kBannerRows = 0x80;
+constexpr uint16_t kTilePaletteBits = 0x1C00;
+constexpr uint16_t kScriptCopyBytes = 0x40;
+constexpr uint32_t kCheerRandom = 0xCC5A92;
+constexpr uint32_t kCheerScript = 0xC6EF2E, kCheerLeftScript = 0xC6F12A, kSulkAfterScript = 0xC6EF9C,
+                   kSulkBeforeScript = 0xC6EF7B;
+constexpr uint32_t kConfettiScripts = 0xCC593F;
+constexpr uint16_t kConfettiFall = 0x0380, kConfettiBottom = 0xE0;
+constexpr uint32_t kDmaParams = 0x4300, kDmaStart = 0x420B;
+constexpr uint32_t kMusicFade = 0xCC8182;
+
+// The fields the champion's tasks keep.
+constexpr uint16_t kWait = 0x30, kStep = 0x32, kColumn = 0x34, kRow = 0x36;   // banner / script
+constexpr uint16_t kScriptPointer = 0x10;
+// the bombers' x shift beside the champion: standing after it (its player or team number is higher) / before it
+constexpr uint16_t kShiftAfter = 0x30, kShiftBefore = 0x32;
+
+uint16_t random_word() {
+    CallLong(kCheerRandom);
+    return g_cpu->a;
+}
+
+// `and #mask` on A (16 bits), with N/Z.
+uint16_t and16(uint16_t v, uint16_t mask) {
+    SetM8(0);
+    const uint16_t r = v & mask;
+    g_cpu->a = r;
+    SetNZ16(r);
+    return r;
+}
+
+void insert_confetti(const Task &t) {
+    SetM8(0);
+    t.counter() = kConfettiPerBatch;
+    for (;;) {
+        insert_task(0xCC0000u | kConfettiCode);
+        if (ticked_out(t.counter())) return;
+    }
+}
+
+void champion_open() {
+    const Task t(g_cpu->x);
+    play_music(kChampionSongPack, kChampionMusic);
+    CallLong(kMusicFade);
+    CallLong(kScreenOff);
+    pass_pointer(kChampionBanks, 0x70);
+    CallLong(kLoadVramBanks);
+    pass_pointer(kChampionMap, 0x6D);
+    CallLong(kUnpackRuns);
+    pass_pointer(kChampionPalettes, 0x70);
+    CallLong(kLoadPalettes);
+    pass_pointer(kChampionBlocks, 0x70);
+    CallLong(kDrawBlockListB);
+    CallLong(kClearScroll);
+    SetM8(0);
+    wram::u16(kLayerScrollX) = kChampionScroll;
+    wram::u16(kBackdropScroll) = kChampionScroll;
+    CallLong(kChampionPanels);
+    CallLong(kPlayerPanels);
+    insert_confetti(t);
+    for (const uint16_t code : kChampionTasks) insert_task(0xCC0000u | code);
+    insert_confetti(t);
+    insert_task(kFadeTask);
+    SetM8(0);
+    t.field16(0x22) = kChampionShowFrames;
+    t.field16(kScriptPointer) = kChampionScript;
+    SetM8(1);
+    t.field8(kScriptPointer + 2) = kCodeBank;
+    load_a16(0);
+    t.field16(kWait) = 0;
+    t.field16(kStep) = 0;
+    t.set_code(kChampionPlayCode);
+}
+
+}  // namespace
+
+// CC:55F4: two DMA copies of [$44] bytes to VRAM: [$6A] to the word address $42, and the bytes 512 on to
+// the row after it ($42 + 256).
+void copy_tile_rows() {
+    SetM8(1);
+    auto reg = [](uint32_t r, uint8_t v) { WriteLong8(uint32_t(g_cpu->db) << 16 | r, v); };
+    reg(kVramIncrementReg, kVramIncrementOnHighByte);
+    wram::u8(0x40) = 0x01;       // DMA mode: two registers, one write each
+    wram::u8(0x41) = 0x18;       // to $2118
+    for (unsigned half = 0; half < 2; half++) {
+        if (half == 0) {
+            reg(kDmaParams, wram::u8(0x40));
+            reg(kDmaParams + 1, wram::u8(0x41));
+        }
+        reg(kVramAddressReg, wram::u8(0x42));
+        reg(kVramAddressReg + 1, uint8_t(wram::u8(0x43) + half));
+        reg(kDmaParams + 2, wram::u8(0x6A));
+        reg(kDmaParams + 3, uint8_t(wram::u8(0x6B) + 2 * half));
+        reg(kDmaParams + 4, wram::u8(0x6C));
+        reg(kDmaParams + 5, wram::u8(0x44));
+        reg(kDmaParams + 6, wram::u8(0x45));
+        reg(kDmaStart, 0x01);
+    }
+    g_cpu->a = uint16_t(g_cpu->a & 0xFF00) | 0x01;
+    SetNZ8(0x01);
+}
+
+// CC:556B (CC:555E restarts it): one frame of the backdrop script at [+$10] + [+$30]. Entries of 3 bytes:
+// a word and a kind (0: wait the word's frames, 1: back to the start, else the bank of a copy's entry).
+void script_step() {
+    const Task t(g_cpu->x);
+    for (;;) {
+        SetM8(0);
+        const uint16_t wait = t.field16(kStep);
+        g_cpu->a = wait;
+        SetNZ16(wait);
+        if (wait) break;
+        const uint16_t at = add16(t.field16(kWait), t.field16(kScriptPointer));
+        wram::u16(0x6A) = at;
+        SetM8(1);
+        wram::u8(0x6C) = t.field8(kScriptPointer + 2);
+        SetM8(0);
+        const uint16_t word = PeekLong16(wram::ptr24(0x6A));
+        wram::u16(0x6D) = word;
+        wram::u16(0x6A) = uint16_t(at + 2);
+        SetM8(1);
+        const uint8_t kind = PeekLong8(wram::ptr24(0x6A));
+        wram::u8(0x6F) = kind;
+        g_cpu->a = uint16_t(word & 0xFF00) | kind;
+        SetFlag(FC, 1);
+        SetNZ8(kind);
+        if (kind == 0) {
+            SetM8(0);
+            t.field16(kStep) = word;
+            g_cpu->a = word;
+            break;
+        }
+        SetNZ8(uint8_t(kind - 1));
+        if (kind == 1) {
+            SetM8(0);
+            load_a16(0);
+            t.field16(kWait) = 0;
+            t.field16(kStep) = 0;
+            continue;
+        }
+        // a copy: [$6D] holds the source (3 bytes) and the VRAM word address
+        SetM8(0);
+        const uint32_t entry = wram::ptr24(0x6D);
+        wram::u16(0x6A) = PeekLong16(entry);
+        SetM8(1);
+        wram::u8(0x6C) = PeekLong8(entry + 2);
+        SetM8(0);
+        g_cpu->y = 3;
+        wram::u16(0x42) = PeekLong16(entry + 3);
+        wram::u16(0x44) = kScriptCopyBytes;
+        load_a16(kScriptCopyBytes);
+        copy_tile_rows();
+        break;
+    }
+    SetM8(0);
+    uint16_t wait = t.field16(kStep);
+    g_cpu->a = wait;
+    SetNZ16(wait);
+    if (wait) {
+        wait = uint16_t(wait - 1);
+        t.field16(kStep) = wait;
+        g_cpu->a = wait;
+        SetNZ16(wait);
+        if (wait) return;
+    }
+    const uint16_t next = add16(t.field16(kWait), 3);
+    t.field16(kWait) = next;
+    g_cpu->a = next;
+}
+
+// CC:5466: one column of the banner (8 tile rows) a step, a step every second call.
+void banner_step() {
+    const Task t(g_cpu->x);
+    SetM8(0);
+    const uint16_t wait = t.field16(kWait);
+    g_cpu->a = wait;
+    SetNZ16(wait);
+    if (wait) {
+        t.field16(kWait) = uint16_t(wait - 1);
+        g_cpu->a = uint16_t(wait - 1);
+        SetNZ16(uint16_t(wait - 1));
+        return;
+    }
+    t.field16(kWait) = 1;
+    t.field16(kRow) = 0;
+    for (;;) {
+        SetM8(0);
+        const uint16_t step = t.field16(kStep);
+        g_cpu->a = step;
+        cmp16(step, kBannerBlankColumns);
+        uint32_t source;
+        uint16_t index;
+        if (step < kBannerBlankColumns) {
+            pass_pointer(kBannerBlank);
+            source = kBannerBlank;
+            index = step;
+        } else {
+            t.field16(kStep) = 0xFFFF;
+            pass_pointer(kBannerLetters);
+            SetM8(0);
+            source = kBannerLetters;
+            index = add16(t.field16(kRow), t.field16(kColumn));
+        }
+        g_cpu->y = index;
+        SetM8(0);
+        const uint8_t letter = PeekLong8(source + index);
+        uint16_t tile = PeekLong16(kBannerLetterTiles + 2u * letter);
+        tile = uint16_t((tile & ~kTilePaletteBits) | (((wram::u8(kWinner) & 3) + 1) << 10));
+        wram::u16(0x40) = tile;
+        const uint16_t row2 = uint16_t(t.field16(kRow) << 1);
+        const uint16_t at = add16(add16(row2, t.field16(kColumn)), kBannerVram);
+        wram::u16(0x42) = at;
+        SetM8(1);
+        vram_address(at);
+        vram_reg(kVramDataReg, uint8_t(tile));
+        vram_reg(kVramDataReg + 1, uint8_t(tile >> 8));
+        SetM8(0);
+        const uint16_t row = add16(t.field16(kRow), kBannerRowStep);
+        t.field16(kRow) = row;
+        g_cpu->a = row;
+        cmp16(row, kBannerRows);
+        if (row >= kBannerRows) break;
+    }
+    t.field16(kRow) = 0;
+    const uint16_t step = uint16_t(t.field16(kStep) + 1);
+    t.field16(kStep) = step;
+    g_cpu->a = step;
+    SetNZ16(step);
+    if (step) return;
+    const uint16_t column = uint16_t(t.field16(kColumn) + 1);
+    t.field16(kColumn) = column;
+    g_cpu->a = column;
+    cmp16(column, kBannerColumns);
+    if (column < kBannerColumns) return;
+    t.field16(kWait) = 0xFFFF;
+    load_a16(0);
+    t.field16(kColumn) = 0;
+}
+
+namespace {
+
+void champion_fade(const Task &t) {
+    SetM8(0);
+    t.field16(0x22) = kChampionFadeFrames;
+    insert_fade_task();
+    CallLong(kMusicVolume);
+    t.set_code(kChampionLeaveCode);
+}
+
+void champion_play() {
+    const Task t(g_cpu->x);
+    if (fading()) return;
+    if (skip_pressed()) return champion_fade(t);
+    script_step();
+    SetM8(0);
+    const uint16_t wait = t.field16(kStep);
+    g_cpu->a = wait;
+    cmp16(wait, kChampionScriptEnd);
+    if (wait != kChampionScriptEnd) return;
+    load_a16(1);
+    t.field16(kWait) = 1;
+    load_a16(0);
+    t.field16(kStep) = 0;
+    t.field16(kColumn) = 0;
+    t.set_code(kChampionShowCode);
+}
+
+void champion_show() {
+    const Task t(g_cpu->x);
+    if (skip_pressed()) {
+        t.field16(0x22) = 1;
+        load_a16(1);
+    }
+    banner_step();
+    if (!ticked_out(t.field16(0x22))) return;
+    champion_fade(t);
+}
+
+void champion_leave() {
+    const Task t(g_cpu->x);
+    if (!ticked_out(t.field16(0x22))) return;
+    const uint16_t lottery = wram::u16(kLotteryWon);
+    g_cpu->a = lottery;
+    SetNZ16(lottery);
+    CallLong(kClearRecords);
+    if (lottery) return t.set_code(kLotteryCode);
+    CallLong(kWriteRegTable);
+    t.set_code(kBattleMenuCode2);
+}
+
+// The crowd's sound every 128 frames; the fanfare when the random wait (+$30, a byte) runs out, and at
+// frame $70 of every 256.
+void champion_cheer() {
+    const Task t(g_cpu->x);
+    if (!and16(wram::u16(kFrame), 0x7F)) sound::send_effect(sound::Effect::CuePasswordIdle);
+    const uint16_t phase = and16(wram::u16(kFrame), 0xFF);
+    cmp16(phase, 0x70);
+    if (phase != 0x70) {
+        const uint16_t left = and16(uint16_t(t.field16(kWait) - 1), 0xFF);
+        t.field16(kWait) = left;
+        if (left) return;
+        const uint16_t wait = random_word();
+        SetM8(0);
+        t.field16(kWait) = wait;
+    }
+    sound::send_effect(sound::Effect::PasswordChecked);
+}
+
+// The single battle: the champion cheers (8 px higher), the others sulk facing it.
+void bomber_pick_single(const Task &t) {
+    SetM8(0);
+    const uint16_t mine = and16(wram::u16(0x40), 3);
+    push16(mine);
+    const uint16_t won = and16(winner(), 3);
+    wram::u16(0x40) = won;
+    const uint16_t back = pull16();
+    g_cpu->a = back;
+    cmp16(back, won);
+    if (back == won) {
+        pass_pointer(kCheerScript);
+        wram::u8(0x40) = 0;
+        t.field8(0x14) = sub8(t.field8(0x14), kPanelRaise);
+        g_cpu->a = uint16_t(g_cpu->a & 0xFF00) | t.field8(0x14);
+    } else {
+        const bool after = GetFlag(FC);
+        SetM8(0);
+        const uint16_t shift = t.field16(kShiftAfter);
+        wram::u16(0x40) = shift;
+        g_cpu->a = shift;
+        pass_pointer(kSulkAfterScript);
+        if (!after) {
+            SetM8(0);
+            const uint16_t s = t.field16(kShiftBefore);
+            wram::u16(0x40) = s;
+            pass_pointer(kSulkBeforeScript);
+        }
+    }
+    SetM8(0);
+    t.sprite_x() = add16(wram::u16(0x40), t.sprite_x());
+    g_cpu->a = t.sprite_x();
+    CallLong(kAnimStart);
+    t.set_code(kSingleBomberCode);
+}
+
+// The team battle: the champion team cheers (facing the middle), the other sulks.
+void bomber_pick_team(const Task &t) {
+    SetM8(0);
+    const uint16_t mine = and16(wram::u16(0x40), 1);
+    push16(mine);
+    const uint16_t won = and16(winner(), 1);
+    wram::u16(0x40) = won;
+    const uint16_t back = pull16();
+    g_cpu->a = back;
+    cmp16(back, won);
+    if (back == won) {
+        pass_pointer(kCheerScript);
+        SetM8(0);
+        const uint16_t x = t.sprite_x();
+        g_cpu->a = x;
+        cmp16(x, 0x80);
+        if (x < 0x80) pass_pointer(kCheerLeftScript);
+        SetM8(0);
+        wram::u16(0x40) = 0;
+        const uint16_t y = t.sprite_y();
+        const uint16_t to = uint16_t(y - kPanelRaise);
+        SetFlag(FC, y >= kPanelRaise);
+        SetFlag(FV, ((y ^ kPanelRaise) & (y ^ to) & 0x8000) != 0);
+        t.sprite_y() = to;
+        g_cpu->a = to;
+        SetNZ16(to);
+    } else {
+        SetM8(0);
+        wram::u16(0x40) = t.field16(kShiftAfter);
+        const uint16_t x = t.sprite_x();
+        cmp16(x, 0x80);
+        pass_pointer(kSulkAfterScript);
+        if (x < 0x80) {
+            SetM8(0);
+            const uint16_t s = t.field16(kShiftBefore);
+            wram::u16(0x40) = s;
+            pass_pointer(kSulkBeforeScript);
+        }
+    }
+    SetM8(0);
+    t.sprite_x() = add16(wram::u16(0x40), t.sprite_x());
+    g_cpu->a = t.sprite_x();
+    CallLong(kAnimStart);
+    t.set_code(kTeamBomberCode);
+}
+
+// CC:56E7 / 5708: a team battle's bomber takes its team's look and number (`other`: the champion's
+// opponents, else the champion's team).
+void bomber_team(const Task &t, uint16_t other) {
+    SetM8(1);
+    const uint8_t look = uint8_t((((wram::u8(kWinner) + other) & 1) << 2) | 0x30);
+    t.sprite_flags() = look;
+    SetM8(0);
+    const uint16_t slot = and16(uint16_t(winner() + other), 1);
+    wram::u16(0x40) = slot;
+    bomber_pick_team(t);
+}
+
+// CC:5727 5762 579B 57D4: where the bomber stands, how far it steps aside, its look and player; in a team
+// battle `other_team` gives it the opponents' look (CC:56E7) or the champion team's (CC:5708).
+void champion_bomber(uint16_t x, uint16_t after, uint16_t before, uint8_t look, uint8_t slot, bool other_team) {
+    const Task t(g_cpu->x);
+    SetM8(0);
+    t.sprite_x() = x;
+    t.sprite_y() = kPanelY;
+    t.field16(kShiftAfter) = after;
+    t.field16(kShiftBefore) = before;
+    SetM8(1);
+    t.sprite_flags() = look;
+    g_cpu->a = uint16_t(g_cpu->a & 0xFF00) | slot;
+    SetNZ8(slot);
+    wram::u8(0x40) = slot;
+    if (!team_battle()) return bomber_pick_single(t);
+    bomber_team(t, other_team ? 1 : 0);
+}
+
+void confetti_open() {
+    const Task t(g_cpu->x);
+    const uint16_t r = and16(random_word(), 0xE);
+    wram::u16(0x40) = r;
+    const uint16_t entry = add16(uint16_t(r >> 1), r);
+    g_cpu->y = entry;
+    pass_pointer(kConfettiScripts, 0x6D);
+    SetM8(0);
+    wram::u16(0x6A) = PeekLong16(kConfettiScripts + entry);
+    const uint16_t high = PeekLong16(kConfettiScripts + entry + 1);
+    wram::u16(0x6B) = high;
+    g_cpu->a = high;
+    SetNZ16(high);
+    g_cpu->y = uint16_t(entry + 1);
+    CallLong(kAnimStart);
+    t.sprite_x() = and16(random_word(), 0xFF);
+    t.sprite_y() = and16(random_word(), 0xFF);
+    SetM8(1);
+    const uint8_t look = uint8_t(((wram::u8(kWinner) & 3) << 2) | 0x30);
+    t.sprite_flags() = look;
+    SetNZ8(look);
+    load_a16(0);
+    t.field16(kSpeed) = 0;
+    auto sway = [&]() {
+        const uint16_t v = and16(random_word(), 0x1F);
+        const uint16_t to = uint16_t(v - 0x10);
+        SetFlag(FC, v >= 0x10);
+        SetFlag(FV, ((v ^ 0x10) & (v ^ to) & 0x8000) != 0);
+        SetNZ16(to);
+        g_cpu->a = to;
+        return to;
+    };
+    t.field16(kAccel) = sway();
+    for (const uint16_t field : { 0x0C, 0x0D }) {
+        const uint8_t v = uint8_t(random_word() & 3);
+        SetM8(1);
+        g_cpu->a = uint16_t(g_cpu->a & 0xFF00) | v;
+        SetNZ8(v);
+        t.field8(field) = v;
+    }
+    t.set_code(kConfettiFallCode);
+}
+
+void confetti_fall() {
+    const Task t(g_cpu->x);
+    accelerate();
+    SetM8(0);
+    const uint16_t speed = t.field16(kSpeed);
+    wram::u16(0x40) = speed;
+    g_cpu->a = speed;
+    SetNZ16(speed);
+    CallLong(kFixAddX);
+    load_a16(kConfettiFall);
+    wram::u16(0x40) = kConfettiFall;
+    CallLong(kFixAddY);
+    draw_frame();
+    t.sprite_x() = and16(t.sprite_x(), 0xFF);
+    const uint16_t y = t.sprite_y();
+    g_cpu->a = y;
+    SetNZ16(y);
+    if (y & 0x8000) return;
+    cmp16(y, kConfettiBottom);
+    if (y < kConfettiBottom) return;
+    // at the bottom: again from the top somewhere
+    t.sprite_x() = and16(random_word(), 0xFF);
+    auto top = [&](uint16_t below) {
+        const uint16_t v = and16(random_word(), 0x1F);
+        const uint16_t to = uint16_t(v - below);
+        SetFlag(FC, v >= below);
+        SetFlag(FV, ((v ^ below) & (v ^ to) & 0x8000) != 0);
+        SetNZ16(to);
+        g_cpu->a = to;
+        return to;
+    };
+    t.sprite_y() = top(0x20);
+    load_a16(0);
+    t.field16(kSpeed) = 0;
+    t.field16(kAccel) = top(0x10);
+}
+
+}  // namespace
+}  // namespace scenes
+
+extern "C" void Scenes_ChampionOpen(void) { scenes::champion_open(); Ret_RTL(); }
+extern "C" void Scenes_ChampionPlay(void) { scenes::champion_play(); Ret_RTL(); }
+extern "C" void Scenes_ChampionShow(void) { scenes::champion_show(); Ret_RTL(); }
+extern "C" void Scenes_ChampionLeave(void) { scenes::champion_leave(); Ret_RTL(); }
+extern "C" void Scenes_BannerStep(void) { scenes::banner_step(); Ret_RTL(); }
+extern "C" void Scenes_BackdropScriptStep(void) { scenes::script_step(); Ret_RTL(); }
+extern "C" void Scenes_CopyTileRows(void) { scenes::copy_tile_rows(); Ret_RTL(); }
+extern "C" void Scenes_ChampionCheer(void) { scenes::champion_cheer(); Ret_RTL(); }
+extern "C" void Scenes_ChampionBomber1(void) { scenes::champion_bomber(0x4C, 0x0000, 0xFFD0, 0x30, 0, true); Ret_RTL(); }
+extern "C" void Scenes_ChampionBomber2(void) { scenes::champion_bomber(0x64, 0x003C, 0xFFD8, 0x34, 1, false); Ret_RTL(); }
+extern "C" void Scenes_ChampionBomber3(void) { scenes::champion_bomber(0x9C, 0x0028, 0xFFC4, 0x38, 2, false); Ret_RTL(); }
+extern "C" void Scenes_ChampionBomber4(void) { scenes::champion_bomber(0xB4, 0x0030, 0x0000, 0x3C, 3, true); Ret_RTL(); }
+extern "C" void Scenes_ConfettiOpen(void) { scenes::confetti_open(); Ret_RTL(); }
+extern "C" void Scenes_ConfettiFall(void) { scenes::confetti_fall(); Ret_RTL(); }
+
+// --- the lottery (CC:5B0E-60FF) ---------------------------------------------------------------------
+//
+// After the champion screen of a match with the lottery on ($7E5C5C): a wheel (mode 7) spins and slows, six
+// prizes light up in turn until the roll stops; the prize ($7F0034, a handicap for the next match) is kept at
+// $7E5C42 / $1CB1 and the battle menu comes back (CC:1D6E). Names, from the asm:
+//   CC:5B0E LotteryOpen       music 2, the graphics (a packed tile set, CC:6105 / 613A), mode 7, the spin speed
+//   CC:5C0A LotterySpin       the wheel turns (CC:7F0B) and slows; at its end the six prize tasks (CC:6033)
+//   CC:5CC2 LotteryStop       the wheel set straight, the arrow and the button tasks
+//   CC:5D1E LotteryWait       Start/A or the wait: the roll's length (shorter when the champion's lucky flag, CC:681E)
+//   CC:5D9B LotteryRoll       the light moves along the prizes, slower and slower; the tick sound each step
+//   CC:5E3D / 5E60            the roll's prize blinks 30 times (Start/A cuts it short), then fade, music down
+//   CC:5F4A LotteryLeave      the prize is kept; the battle menu
+//   CC:5FA4 / 5FE4            the arrow and the "press a button" tasks (the latter ends with the roll)
+//   CC:6033 / 609A            a prize: its script and place (CC:60DB, CC:60BB), lit while it is the roll's
+namespace scenes {
+namespace {
+
+constexpr uint8_t kLotteryMusic = 2;
+constexpr uint32_t kLotteryBanks = 0xCC60F3, kLotteryTiles = 0xC4CB55, kLotteryMap = 0xC4EFC3,
+                   kLotteryPalettes = 0xCC617A;
+constexpr uint32_t kBackdropColour = 0x7E2420, kLotteryColour = 0xC4F3C3;
+constexpr uint32_t kMode7Origin[2] = { 0x7F400C, 0x7F400E };
+constexpr uint32_t kMode7Scale = 0x7F4010, kMode7Rotation[2] = { 0x7F4012, 0x7F4018 };
+constexpr uint32_t kMode7Zero[4] = { 0x7F401A, 0x7F401C, 0x7F4014, 0x7F4016 };
+constexpr uint16_t kMode7Centre = 0x80, kLotteryScale = 0xC0, kLotteryRotation = 0x7F00;
+constexpr uint16_t kSpinStart = 0x1000, kSpinAngleStart = 0x86, kSpinStop = 0xD0, kFullTurn = 0x0169;
+constexpr uint16_t kPrizes = 6, kNoPrize = 0x0F;
+constexpr uint32_t kSetWheel = 0xCC7F0B;
+constexpr uint32_t kLuckyFlags = 0xCC681E;                 // per player, a pointer to its flag
+constexpr uint16_t kRollBase = 0x0200, kLuckyRoll = 0x40, kRollStepFirst = 2, kRollSlow = 0x0C, kRollSlower = 8;
+constexpr uint16_t kRollLastSteps = 0x0A, kBlinkEnd = 0xE8, kBlinkSkipFrom = 0x40, kBlinkSkipTo = 0xE7;
+constexpr uint16_t kLotteryFadeFrames = 0x20, kArrowWait = 0x40, kRollWaitFirst = 8;
+constexpr uint16_t kLotterySpinCode = 0x5C0A, kLotteryStopCode = 0x5CC2, kLotteryWaitCode = 0x5D1E,
+                   kLotteryRollCode = 0x5D9B, kLotteryRolledCode = 0x5E3D, kLotteryBlinkCode = 0x5E60, kLotteryLeaveCode = 0x5F4A,
+                   kPrizeCode = 0x6033, kPrizeLitCode = 0x609A, kArrowCode = 0x5FA4, kButtonsCode = 0x5FE4,
+                   kArrowRunCode = 0x5FDF, kButtonsRunCode = 0x601F;
+constexpr uint32_t kPrizeScripts = 0xCC60DB, kPrizePlaces = 0xCC60BB;
+constexpr uint32_t kArrowScript = 0xC77F29, kButtonsScript = 0xC77F20;
+constexpr uint32_t kPadNewAny = 0x7F402C;                 // buttons newly pressed, any pad
+constexpr uint32_t kPrizeKept[2] = { 0x7E5C42, 0x001CB1 }, kChampionKept[2] = { 0x001CAF, 0x7E5C3C };
+constexpr uint8_t kPrizeLook = 0x02, kPrizeLitLook = 0x00;
+constexpr uint32_t kNibbleUnpack = 0xCC6105, kCopyTileMap = 0xCC613A;
+
+// The lottery task's fields.
+constexpr uint16_t kSpin = 0x30, kAngle = 0x32;              // while the wheel turns
+constexpr uint16_t kLit = 0x30, kStepWait = 0x32, kStepLength = 0x34, kLastSteps = 0x36, kRollWait = 0x38;
+constexpr uint16_t kBlink = 0x32, kPrize = 0x34;
+
+bool any_pressed(uint16_t buttons) {
+    SetM8(0);
+    const uint16_t pressed = wram::u16(kPadNewAny);
+    g_cpu->a = pressed;
+    SetNZ16(pressed);
+    SetFlag(FZ, !(pressed & buttons));
+    return pressed & buttons;
+}
+
+void lottery_open() {
+    const Task t(g_cpu->x);
+    play_music(kChampionSongPack, kLotteryMusic);
+    CallLong(kMusicFade);
+    CallLong(kScreenOff);
+    pass_pointer(kLotteryBanks, 0x70);
+    CallLong(kLoadVramBanks);
+    pass_pointer(kLotteryTiles);
+    CallLong(kNibbleUnpack);
+    pass_pointer(kLotteryMap);
+    CallLong(kCopyTileMap);
+    pass_pointer(kLotteryPalettes, 0x70);
+    CallLong(kLoadPalettes);
+    load_a16(0);
+    wram::u16(kBackdropColour) = 0;
+    insert_task(kFadeTask);
+    CallLong(kClearScroll);
+    SetM8(1);
+    g_cpu->a = (g_cpu->a & 0xFF00) | kBannerBgMode;
+    WriteLong8(kBgModeReg, kBannerBgMode);
+    g_cpu->a &= 0xFF00;
+    SetNZ8(0);
+    WriteLong8(kColourMathReg, 0);
+    WriteLong8(kSubscreenReg, 0);
+    WriteLong8(kSubscreenDesignateReg, 0);
+    SetM8(0);
+    for (const uint32_t at : kMode7Origin) wram::u16(at) = kMode7Centre;
+    wram::u16(kMode7Scale) = kLotteryScale;
+    for (const uint32_t at : kMode7Zero) wram::u16(at) = 0;
+    for (const uint32_t at : kMode7Rotation) wram::u16(at) = kLotteryRotation;
+    for (const uint32_t at : kMode7Origin) wram::u16(at) = kMode7Centre;
+    load_a16(kMode7Centre);
+    t.field16(kSpin) = kSpinStart;
+    t.field16(kAngle) = kSpinAngleStart;
+    sound::send_effect(sound::Effect::CueAccepted);
+    t.set_code(kLotterySpinCode);
+}
+
+void lottery_spin() {
+    const Task t(g_cpu->x);
+    SetM8(0);
+    wram::u16(0x40) = t.field16(kSpin);
+    wram::u16(0x42) = t.field16(kAngle);
+    g_cpu->a = t.field16(kAngle);
+    CallLong(kSetWheel);
+    SetM8(0);
+    // the faster it turns, the more it slows: speed / 8 below $100, / 16 below $200, / 32 below $400, else / 64
+    uint16_t speed = t.field16(kSpin);
+    cmp16(speed, 0x100);
+    unsigned shifts = 3;
+    if (speed >= 0x100) {
+        cmp16(speed, 0x200);
+        shifts++;
+        if (speed >= 0x200) {
+            cmp16(speed, 0x400);
+            shifts++;
+            if (speed >= 0x400) shifts++;
+        }
+    }
+    SetFlag(FC, (speed >> (shifts - 1)) & 1);
+    const uint16_t slow = uint16_t(speed >> shifts);
+    wram::u16(0x40) = slow;
+    const uint16_t to = uint16_t(speed - slow);
+    SetFlag(FC, speed >= slow);
+    SetFlag(FV, ((speed ^ slow) & (speed ^ to) & 0x8000) != 0);
+    t.field16(kSpin) = to;
+    g_cpu->a = to;
+    cmp16(to, kSpinStop);
+    if (to >= kSpinStop) {
+        uint16_t angle = add16(uint16_t(to >> 5), t.field16(kAngle));
+        cmp16(angle, kFullTurn);
+        if (angle >= kFullTurn) {
+            const uint16_t r = uint16_t(angle - kFullTurn);
+            SetFlag(FC, 1);
+            SetFlag(FV, ((angle ^ kFullTurn) & (angle ^ r) & 0x8000) != 0);
+            SetNZ16(r);
+            angle = r;
+        }
+        t.field16(kAngle) = angle;
+        g_cpu->a = angle;
+        return;
+    }
+    // stopped: the six prizes
+    SetM8(0);
+    t.field16(kLit) = 0;
+    for (;;) {
+        insert_task(0xCC0000u | kPrizeCode);
+        SetM8(0);
+        const uint16_t prize = t.field16(kLit);
+        g_cpu->y = 0x30;
+        WriteLong16(wram::ptr24(kCursorPointer) + 0x30, prize);
+        const uint16_t next = uint16_t(prize + 1);
+        t.field16(kLit) = next;
+        g_cpu->a = next;
+        cmp16(next, kPrizes);
+        if (next == kPrizes) break;
+    }
+    t.field16(kLit) = and16(random_word(), 3);
+    load_a16(kRollStepFirst);
+    t.field16(kStepWait) = kRollStepFirst;
+    t.field16(kStepLength) = kRollStepFirst;
+    t.set_code(kLotteryStopCode);
+}
+
+void lottery_stop() {
+    const Task t(g_cpu->x);
+    SetM8(0);
+    wram::u16(0x40) = kSpinStop;
+    load_a16(0);
+    wram::u16(0x42) = 0;
+    CallLong(kSetWheel);
+    SetM8(0);
+    wram::u16(kBackdropColour) = PeekLong16(kLotteryColour);
+    t.field16(kRollWait) = kArrowWait;
+    t.field16(kLit) = kRollWaitFirst;
+    for (const uint16_t code : { kArrowCode, kButtonsCode }) insert_task(0xCC0000u | code);
+    t.set_code(kLotteryWaitCode);
+}
+
+void lottery_wait() {
+    const Task t(g_cpu->x);
+    if (!any_pressed(kSkipButtons) && !ticked_out(t.field16(kRollWait))) return;
+    SetM8(0);
+    load_a16(0);
+    t.field16(kLastSteps) = 0;
+    t.field16(kRollWait) = add16(and16(random_word(), 0x1F), kRollBase);
+    // the champion's lucky flag shortens the roll
+    const uint16_t slot = and16(winner(), 3);
+    wram::u16(0x40) = slot;
+    const uint16_t entry = add16(uint16_t(slot << 1), slot);
+    pass_pointer(kLuckyFlags);
+    SetM8(0);
+    wram::u16(0x6D) = PeekLong16(kLuckyFlags + entry);
+    wram::u16(0x6E) = PeekLong16(kLuckyFlags + entry + 1);
+    g_cpu->y = uint16_t(entry + 1);
+    const uint16_t lucky = PeekLong16(wram::ptr24(0x6D));
+    g_cpu->a = lucky;
+    SetNZ16(lucky);
+    if (lucky) {
+        const uint16_t wait = t.field16(kRollWait);
+        const uint16_t less = uint16_t(wait - kRollBase);
+        SetFlag(FC, wait >= kRollBase);
+        SetFlag(FV, ((wait ^ kRollBase) & (wait ^ less) & 0x8000) != 0);
+        t.field16(kRollWait) = add16(less, kLuckyRoll);
+        g_cpu->a = t.field16(kRollWait);
+    }
+    t.set_code(kLotteryRollCode);
+}
+
+void lottery_roll() {
+    const Task t(g_cpu->x);
+    if (ticked_out(t.field16(kStepWait))) {
+        // the light moves on
+        t.field16(kStepWait) = t.field16(kStepLength);
+        uint16_t lit = uint16_t(t.field16(kLit) + 1);
+        g_cpu->a = lit;
+        cmp16(lit, kPrizes);
+        if (lit >= kPrizes) {
+            const uint16_t length = t.field16(kStepLength);
+            g_cpu->a = length;
+            cmp16(length, kRollSlow);
+            if (length >= kRollSlow) t.field16(kStepLength) = add16(length, kRollSlower);
+            lit = 0;
+            load_a16(0);
+        }
+        t.field16(kLit) = lit;
+        SetM8(0);
+        bool ticked = true;
+        const uint16_t last = t.field16(kLastSteps);
+        g_cpu->a = last;
+        SetNZ16(last);
+        if (last && ticked_out(t.field16(kLastSteps))) {
+            sound::send_effect(sound::Effect::CueCountdownEnd);
+            t.set_code(kLotteryRolledCode);
+            ticked = false;
+        }
+        if (ticked) sound::send_effect(sound::Effect::CueCountdown);
+    }
+    SetM8(0);
+    const uint16_t length = t.field16(kStepLength);
+    g_cpu->a = length;
+    cmp16(length, kRollSlow);
+    if (length >= kRollSlow) return;
+    if (!ticked_out(t.field16(kRollWait)) && !any_pressed(kSkipButtons)) return;
+    // the roll ends: the last few steps, slow
+    load_a16(kRollSlow);
+    t.field16(kStepWait) = kRollSlow;
+    t.field16(kStepLength) = kRollSlow;
+    t.field16(kLastSteps) = add16(and16(random_word(), 1), kRollLastSteps);
+    g_cpu->a = t.field16(kLastSteps);
+}
+
+void lottery_rolled() {
+    const Task t(g_cpu->x);
+    SetM8(0);
+    load_a16(0);
+    t.field16(kBlink) = 0;
+    const uint16_t prize = t.field16(kLit);
+    t.field16(kPrize) = prize;
+    g_cpu->a = prize;
+    SetNZ16(prize);
+    t.set_code(kLotteryBlinkCode);
+}
+
+void lottery_blink() {
+    const Task t(g_cpu->x);
+    SetM8(0);
+    const uint16_t blink = t.field16(kBlink);
+    g_cpu->a = blink;
+    cmp16(blink, kBlinkSkipFrom);
+    if (blink >= kBlinkSkipFrom && any_pressed(kSkipButtons)) {
+        t.field16(kBlink) = kBlinkSkipTo;
+        load_a16(kBlinkSkipTo);
+    }
+    SetM8(0);
+    const uint16_t now = uint16_t(t.field16(kBlink) + 1);
+    t.field16(kBlink) = now;
+    g_cpu->a = now;
+    // on at frames 8, $18, $30, $50 ... $D0, off at $10, $20, $40 ... $E0
+    static constexpr uint16_t kSwitches[] = { 0x08, 0x10, 0x18, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x90,
+                                              0xA0, 0xB0, 0xC0, 0xD0, 0xE0 };
+    for (unsigned k = 0; k < sizeof kSwitches / sizeof *kSwitches; k++) {
+        cmp16(now, kSwitches[k]);
+        if (now != kSwitches[k]) continue;
+        const uint16_t lit = k % 2 == 0 ? uint16_t(t.field16(kPrize)) : kNoPrize;
+        t.field16(kLit) = lit;
+        g_cpu->a = lit;
+        SetNZ16(lit);
+        return;
+    }
+    cmp16(now, kBlinkEnd);
+    if (now != kBlinkEnd) return;
+    t.field16(0x22) = kLotteryFadeFrames;
+    load_a16(kLotteryFadeFrames);
+    CallLong(kMusicVolume);
+    insert_fade_task();
+    t.set_code(kLotteryLeaveCode);
+}
+
+void lottery_leave() {
+    const Task t(g_cpu->x);
+    if (!ticked_out(t.field16(0x22))) return;
+    SetM8(0);
+    const uint16_t prize = t.field16(kPrize);
+    for (const uint32_t at : kPrizeKept) wram::u16(at) = prize;
+    const uint16_t champion = and16(winner(), 3);
+    for (const uint32_t at : kChampionKept) wram::u16(at) = champion;
+    CallLong(kClearRecords);
+    CallLong(kWriteRegTable);
+    t.set_code(kBattleMenuCode2);
+}
+
+// True when the task ended (the roll is over: a jump to CC:78B5).
+bool lottery_buttons() {
+    SetM8(0);
+    const uint16_t length = wram::u16(kTaskBase + kStepLength);
+    g_cpu->a = length;
+    cmp16(length, kRollSlow);
+    if (length >= kRollSlow) {
+        JumpLong(kDeleteTask);
+        return true;
+    }
+    draw_frame();
+    return false;
+}
+
+void prize_open() {
+    const Task t(g_cpu->x);
+    SetM8(0);
+    const uint16_t prize = and16(t.field16(kLit), 7);
+    wram::u16(0x40) = prize;
+    const uint16_t entry = add16(uint16_t(prize << 1), prize);
+    pass_pointer(kPrizeScripts, 0x6D);
+    SetM8(0);
+    wram::u16(0x6A) = PeekLong16(kPrizeScripts + entry);
+    const uint16_t high = PeekLong16(kPrizeScripts + entry + 1);
+    wram::u16(0x6B) = high;
+    g_cpu->a = high;
+    SetNZ16(high);
+    g_cpu->y = uint16_t(entry + 1);
+    CallLong(kAnimStart);
+    const uint16_t place = uint16_t(and16(t.field16(kLit), 7) << 2);
+    pass_pointer(kPrizePlaces, 0x6D);
+    SetM8(0);
+    t.sprite_x() = PeekLong16(kPrizePlaces + place);
+    const uint16_t y = PeekLong16(kPrizePlaces + place + 2);
+    t.sprite_y() = y;
+    g_cpu->a = y;
+    SetNZ16(y);
+    g_cpu->y = uint16_t(place + 2);
+    SetFlag(FC, 0);
+    t.set_code(kPrizeLitCode);
+}
+
+void prize_lit() {
+    const Task t(g_cpu->x);
+    SetM8(1);
+    t.sprite_flags() = kPrizeLook;
+    SetM8(0);
+    const uint16_t lit = wram::u16(kTaskBase + kLit);
+    g_cpu->a = lit;
+    cmp16(lit, t.field16(kLit));
+    if (lit == t.field16(kLit)) {
+        SetM8(1);
+        g_cpu->a &= 0xFF00;
+        SetNZ8(0);
+        t.sprite_flags() = kPrizeLitLook;
+    }
+    draw_frame();
+}
+
+}  // namespace
+}  // namespace scenes
+
+extern "C" void Scenes_LotteryOpen(void) { scenes::lottery_open(); Ret_RTL(); }
+extern "C" void Scenes_LotterySpin(void) { scenes::lottery_spin(); Ret_RTL(); }
+extern "C" void Scenes_LotteryStop(void) { scenes::lottery_stop(); Ret_RTL(); }
+extern "C" void Scenes_LotteryWait(void) { scenes::lottery_wait(); Ret_RTL(); }
+extern "C" void Scenes_LotteryRoll(void) { scenes::lottery_roll(); Ret_RTL(); }
+extern "C" void Scenes_LotteryRolled(void) { scenes::lottery_rolled(); Ret_RTL(); }
+extern "C" void Scenes_LotteryBlink(void) { scenes::lottery_blink(); Ret_RTL(); }
+extern "C" void Scenes_LotteryLeave(void) { scenes::lottery_leave(); Ret_RTL(); }
+extern "C" void Scenes_LotteryArrow(void) {
+    scenes::start_sprite(0x88, 0x30, 0x30, scenes::kArrowScript, scenes::kArrowRunCode);
+    Ret_RTL();
+}
+extern "C" void Scenes_LotteryButtonsOpen(void) {
+    scenes::start_sprite(0x80, 0xC8, 0x30, scenes::kButtonsScript, scenes::kButtonsRunCode);
+    Ret_RTL();
+}
+extern "C" void Scenes_LotteryButtons(void) { if (!scenes::lottery_buttons()) Ret_RTL(); }
+extern "C" void Scenes_PrizeOpen(void) { scenes::prize_open(); Ret_RTL(); }
+extern "C" void Scenes_PrizeLit(void) { scenes::prize_lit(); Ret_RTL(); }

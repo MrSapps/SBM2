@@ -43,6 +43,8 @@ HOOKS=(
   Enemy87,Enemy87DropBlock                                         # enemies ($87)
   Enemy8E,Enemy8ETryStep,Enemy8EMoveStep,Enemy8EPickDir            # enemies ($8E)
   JumpPad,JumpPadLand,JumpPadThrow,PlayerGrab                      # enemies (the jump pads $A0 / $E0)
+  Enemy92,Enemy92Pre,Enemy92Attack,Enemy92AttackHit,Enemy92StartAttack   # enemies ($92)
+  EnemyType1,ChargeStep,ChargeCheck,ChargeSight,ChargeHoriz,ChargeVert   # enemies ($81)
   Enemy8C,ChaseTick,ChaseKeep,ChaseLook,ChaseClaim,ChaseStart,ChaseTrackWords,ChaseRelease,ChaseGiveUp,EnemyFaceDir   # enemies ($8C)
   SunIntro,SunWalk,SunTurnPause,SunStrike,SunHurt,SunDying,SunFading   # bosses (the sun)
   SunSparkAppear,SunSparkBurn                                      # bosses (its sparks)
@@ -53,6 +55,12 @@ HOOKS=(
   BossObjInsert,BossSpawnChild,BossDefeated,BossNoDieWhileP1Dies    # bosses (every boss)
   BossHurtTick2,BossHurtTick,BossFlameSense,BossBombObjHit          # bosses (every boss)
   BossMoveXFacing,CCE3A1,CCE36E,BossContactP1                       # bosses (every boss)
+  FinalBoss_Appear,FinalBoss_Patrol,FinalBoss_Slam,FinalBoss_Volley,FinalBoss_Collapse,FinalBoss_Pose,FinalBoss_Brighten,FinalBoss_Hold,FinalBoss_Descend,FinalBoss_Burst,FinalBoss_Vanish,FinalBoss_Reform,FinalBoss_Fly,FinalBoss_Hurt,FinalBoss_Dying,FinalBoss_Silence,FinalBoss_Escape,FinalBoss_Over   # bosses (the 5-8 final boss)
+  FinalBossArm_Appear,FinalBossArm_Hang,FinalBossArm_Drop,FinalBossArm_Hold,FinalBossArm_Lift,FinalBossArm_Sink,FinalBossArm_Fall,FinalBossArm_Gone,FinalBossHead_Appear,FinalBossHead_Watch,FinalBossHead_Fallen,FinalBossHead_Rise,FinalBossHead_Rest,FinalBossHead_Flash,FinalBossHead_Fade,FinalBossBeam_Appear,FinalBossBeam_Fall   # bosses (the final boss's arms, head, beam)
+  FinalBall_Drop,FinalBall_Blink,FinalBall_HandOver,FinalBall_TakeOver,FinalBall_Roll   # bosses (the final boss's balls)
+  BossEngineSpawnBouncer,BossEngineSpawnRobot,BossEngineSpawnFinal      # bosses (the spawners)
+  Bouncer_Descend,Bouncer_Bounce,Bouncer_Seeker,Bouncer_Ring,Bouncer_Hold,Bouncer_Chase,Bouncer_Hurt,Bouncer_Dying,Bouncer_Fading,BouncerFlash_Appear,BouncerFlash_First,BouncerFlash_Second   # bosses (the 3-8 bouncer)
+  BouncerShot_Appear,BouncerShot_Fly,BouncerSeeker_Appear,BouncerSeeker_Seek,BouncerSeeker_Burst,BouncerEye_Appear,BouncerEye_Open,BouncerEye_Watch   # bosses (its shots, seekers and eye)
   ThrownScatter,ThrownDebris                                       # thrown
   MapTileAtXY,TileGfxIndexAtXY,CellCentreXY                        # stage
   FindTileInMap,FindItemInMap                                      # stage
@@ -66,6 +74,14 @@ HOOKS=(
   IntroBannerHold,IntroBannerOpen,IntroBannerZoom,IntroEmblemOpen,IntroEmblemRun,IntroEmblemSecond,IntroFade,IntroOpen,IntroReturnA,IntroReturnB,IntroReturnC,IntroSecondFade,IntroSecondOpen,IntroSecondRun,IntroSecondSprite1,IntroSecondSprite2,IntroSecondSprite3,IntroSecondSprite4,IntroSecondSprite5,IntroSkip,IntroSkipHold,IntroSprite1,IntroSprite2,IntroSprite3,IntroSprite4,IntroSprite5,IntroSpriteDrift,IntroSpriteShow,IntroSpriteWait,IntroWait   # scenes
   TitleOpen,TitleOpenWaited,TitleRestart,TitleReopen,TitleSettle,TitleHold,TitleHoldWaited,TitleReady,TitleBackSprite1,TitleBackSprite2,TitleBackRun,TitleLogo1,TitleLogo2,TitleLogo3,TitleLogo4,TitleLogo5,TitleLogoRun,TitleMenu,TitleDemo,TitleLeave,TitleSecretCode,TitleCursorOpen,TitleCursor,TitleCursorMove,TitleCursorMoving   # scenes
   StageSelectOpen,StageSelectChoose,StageSelectConfirm,StageSelectFlash,StageSelectLeave,StageSelectArrowsAppear,StageSelectArrows,StageSelectDrawFrame,ArrowAStart,ArrowAShown,ArrowBStart,ArrowBShown,AnimDrawFrame   # scenes
+  StageStart,StageRestart,StageRestartSetup   # scenes (stage start)
+  StoryOpenEarly,StorySetUp,StoryRun,StoryLeave   # scenes (story screens)
+  ContinueOpen,ContinueChoose,ContinueFade,ContinueLeave,ChoiceDraw,ContinueTitle,ContinueTitleWait,ContinueAnswerEnd,ContinueAnswer,ContinueRise   # scenes (continue screen)
+  TieOpen,TieWait,TieLeave,TieBomber1,TieBomber2,TieBomber3,TieBomber4,TieBomberTurn,TieBomberFly   # scenes (a battle without a winner)
+  ResultsOpenTeam,ResultsOpen,ResultsTally,TallyPair,CountAllTrophies,ResultsWait,ResultsLeave,WinnerOpen,WinnerRise,WinnerFall,WinnerLanded,TrophiesOpen,TrophiesTeam,TrophiesSingle,TrophiesDraw,SparkOpen,SparkRun1,SparkRun2,SparkLast,Panel1,Panel2,Panel3,Panel4,PanelRun,Accelerate   # scenes (battle results)
+  ChampionOpen,ChampionPlay,ChampionShow,ChampionLeave,BannerStep,BackdropScriptStep,CopyTileRows,ChampionCheer,ChampionBomber1,ChampionBomber2,ChampionBomber3,ChampionBomber4,ChampionBomberRun,ChampionTeamRun,ConfettiOpen,ConfettiFall   # scenes (champion)
+  LotteryOpen,LotterySpin,LotteryStop,LotteryWait,LotteryRoll,LotteryRolled,LotteryBlink,LotteryLeave,LotteryArrow,LotteryArrowRun,LotteryButtonsOpen,LotteryButtons,PrizeOpen,PrizeLit   # scenes (lottery)
+  PreviewChange,PreviewBlur,PreviewPalette,PreviewScroll,PreviewSharpen   # scenes (stage preview; not PreviewUpload: it waits for a frame)
 )
 fail=0
 for run in "${RUNS[@]}"; do

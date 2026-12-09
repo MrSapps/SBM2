@@ -231,6 +231,7 @@ bool upload_music_pack(uint32_t pack) {
     g_cpu->db = 0;
     up.finish_music_pack();
     queue_reset_after_upload();
+    SetFlag(FI, 0);   // (the upload ends with interrupts enabled, whatever its caller had)
     return true;
 }
 

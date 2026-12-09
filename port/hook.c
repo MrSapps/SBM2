@@ -236,7 +236,13 @@ static void check_call(Snes *s, int i)
             break;
         }
     }
-    if (memcmp(s->ppu, s_shadow.ppu, sizeof s->ppu)) report(h, "PPU registers", 0, 0);
+    for (unsigned r = 0; r < sizeof s->ppu; r++)
+        if (s->ppu[r] != s_shadow.ppu[r]) {
+            char what[32];
+            snprintf(what, sizeof what, "PPU register $21%02X", r);
+            report(h, what, s_shadow.ppu[r], s->ppu[r]);
+            break;
+        }
     if (memcmp(s->dma, s_shadow.dma, sizeof s->dma)) report(h, "DMA registers", 0, 0);
     if (s->wram_addr != s_shadow.wram_addr) report(h, "$2181 address", s_shadow.wram_addr, s->wram_addr);
 }
@@ -407,13 +413,26 @@ static void fuzz_profile_boss_callee(Snes *s, const Hook *h)
     s_fuzz_x = 0x1000;
 }
 
+/* The scene tasks of the CC bank (scenes.cpp) that draw their record's animation. */
+static int is_scene_task(const char *name)
+{
+    static const char *const prefixes[] = { "StageStart", "StageRestart", "Story", "Continue", "Choice", "Tie", "Results", "Tally",
+                                            "CountAll", "Winner", "Trophies", "Spark", "Panel", "Accelerate",
+                                            "Champion", "Banner", "Backdrop", "CopyTile", "Confetti", "Lottery",
+                                            "Prize", "Preview" };
+    for (unsigned k = 0; k < sizeof prefixes / sizeof *prefixes; k++)
+        if (!strncmp(name, prefixes[k], strlen(prefixes[k]))) return 1;
+    return 0;
+}
+
 /* The 2-8 boss and what it throws, and the death blast: the world of the boss callees (map with
  * flames and bombs, the player, the bomb list), the head at $1000 and the record the state runs on
  * at $1100 (the head itself for its own states). */
 static int is_drop_hook(const char *n)
 {
     return !strncmp(n, "Dropper", 7) || !strncmp(n, "DroppedBomb", 11) || !strncmp(n, "DropMarker", 10) ||
-           !strncmp(n, "LaunchPuff", 10) || !strncmp(n, "Explosion", 9) || !strncmp(n, "Robot", 5);
+           !strncmp(n, "LaunchPuff", 10) || !strncmp(n, "Explosion", 9) || !strncmp(n, "Robot", 5) ||
+           !strncmp(n, "Final", 5) || !strncmp(n, "Bouncer", 7);
 }
 static void fuzz_profile_drop(Snes *s, const Hook *h)
 {
@@ -422,7 +441,8 @@ static void fuzz_profile_drop(Snes *s, const Hook *h)
     static const uint16_t small[] = { 0, 1, 2, 3, 6, 0x10, 0x20, 0x40, 0x7F, 0x80, 0x81, 0x100, 0x140, 0x8000 };
     static const uint16_t steps[] = { 0, 1, 2, 5, 6, 9, 13, 15 };
     static const uint16_t picks[] = { 0, 0, 0x10, 4, 8, 0xC, 0x20 };
-    int body = (!strncmp(h->name, "Dropper", 7) && strncmp(h->name, "DropperF", 8)) || !strncmp(h->name, "Robot_", 6);
+    int body = (!strncmp(h->name, "Dropper", 7) && strncmp(h->name, "DropperF", 8)) || !strncmp(h->name, "Robot_", 6) ||
+               !strncmp(h->name, "FinalBoss_", 10) || !strncmp(h->name, "Bouncer_", 8);
     uint16_t rec = body ? 0x1000 : 0x1100;
     uint8_t *r = w + rec;
     uint16_t px = 0x40 + rnd() % 0xC0, py = 0x30 + rnd() % 0x80;
@@ -459,15 +479,77 @@ static void fuzz_profile_drop(Snes *s, const Hook *h)
     s_fuzz_x = rec;
 }
 
+/* The 3-8 boss: as the 2-8 boss, with its chase timer round the points it acts on, the state a hurt
+ * flash goes back to, either facing on each axis and a heading; the parts see the body in the
+ * states they look at, and stay on the screen (the seeker reads the map under it). */
+static void fuzz_profile_bouncer(Snes *s, const Hook *h)
+{
+    fuzz_profile_drop(s, h);
+    uint8_t *r = s->wram + s_fuzz_x;
+    static const uint16_t chase[] = { 0, 0, 1, 2, 0x20, 0x21, 0x40, 0x41, 0xFF, 0x100, 0x101, 0x180 };
+    static const uint16_t saved[] = { 0xB549, 0xB76D, 0xB7E9, 0xB567 };
+    static const uint16_t eye[] = { 0, 1, 7, 8, 0x10, 0x40, 0x60, 0x61, 0x68, 0x180 };
+    uint16_t v = chase[rnd() % 12]; r[0x3C] = v; r[0x3D] = v >> 8;
+    v = saved[rnd() % 4]; r[3] = v; r[4] = v >> 8; r[5] = 0xCC;
+    r[0x0F] = rnd() & 0xC0;
+    r[0x2F] = rnd() & 0x1F;
+    r[0x16] = rnd() % 3; r[0x17] = 0;
+    r[0x18] = rnd() % 4; r[0x19] = 0;
+    v = rnd() % 4; r[0x28] = v; r[0x29] = 0;
+    r[0x20] = rnd() % 12; r[0x21] = 0;
+    if (s_fuzz_x != 0x1000) {
+        static const uint16_t body[] = { 0xB549, 0xB76D, 0xB7E9, 0xB940 };
+        uint8_t *c = s->wram + 0x1000;
+        v = body[rnd() % 4]; c[0] = v; c[1] = v >> 8; c[2] = 0xCC;
+        v = (rnd() & 1) ? 0 : 0x10; c[0x3C] = v; c[0x3D] = v >> 8;
+        c[0x26] = (rnd() % 3 == 0) ? 1 + rnd() % 8 : 0; c[0x27] = 0;
+        v = eye[rnd() % 10]; r[0x32] = v; r[0x33] = v >> 8;
+        v = 0x18 + rnd() % 0xB0; r[0x14] = v; r[0x15] = v >> 8;
+        if (!strncmp(h->name, "BouncerShot", 11)) { v = (rnd() & 1) ? 0xFFF8 + rnd() % 0x10 : 0x10 + rnd() % 0xE0; r[0x11] = v; r[0x12] = v >> 8; }
+    }
+}
+
+/* The 5-8 final boss: as the 2-8 boss, with its hit points over the whole range (form 1 has 28), the
+ * picture animation inside its 6-record lists, timers round the volley window and either facing. */
+static void fuzz_profile_final(Snes *s, const Hook *h)
+{
+    fuzz_profile_drop(s, h);
+    uint8_t *r = s->wram + s_fuzz_x;
+    static const uint16_t window[] = { 0, 1, 2, 0x10, 0x11, 0x12, 0x50, 0xD0, 0xD1, 0xE0 };
+    r[0x20] = rnd() % 0x1E; r[0x21] = 0;
+    r[0x16] = rnd() % 6; r[0x17] = 0;
+    r[0x18] = rnd() % 4; r[0x19] = 0;
+    uint16_t v = window[rnd() % 10]; r[0x3C] = v; r[0x3D] = v >> 8;
+    r[0x0F] = (rnd() & 1) ? 0x80 : 0;
+    if (strstr(h->name, "Reform") || strstr(h->name, "Fly")) r[0x16] &= 3;   /* form 2's picture list has 4 records */
+    r[0x2E] = (rnd() % 4 == 0) ? 2 : 0; r[0x2F] = rnd() & 0x1F;
+    r[0x3E] = (rnd() % 4 == 0) ? 1 : 4; r[0x3F] = 0;
+    if (s_fuzz_x != 0x1000) {
+        /* a part: the body's state is one the parts look at, its volley at times they act on */
+        static const uint16_t body[] = { 0xC8D6, 0xCB56, 0xCC4B, 0xCF14, 0xCF52, 0xCF82, 0xD0B8 };
+        uint8_t *c = s->wram + 0x1000;
+        v = body[rnd() % 7]; c[0] = v; c[1] = v >> 8; c[2] = 0xCC;
+        v = window[rnd() % 10] + ((rnd() & 1) ? 0x20 : 0); c[0x3C] = v; c[0x3D] = v >> 8;
+        /* a ball's blink, or (the record that takes a ball over) the ball it copies */
+        v = !strcmp(h->name, "FinalBall_TakeOver") ? 0x1000 : window[rnd() % 4];
+        r[0x30] = v; r[0x31] = v >> 8;
+        /* a ball looks at the map ahead of it: keep it on the screen (a point far off the map makes
+         * the original's tile read run past bank $7F, into the I/O registers) */
+        if (!strncmp(h->name, "FinalBall", 9)) { v = 0x18 + rnd() % 0xB0; r[0x14] = v; r[0x15] = v >> 8; }
+    }
+}
+
 static void fuzz_profile(Snes *s, const Hook *h)
 {
     uint8_t *w = s->wram;
     s_fuzz_x = -1;
     if (!strncmp(h->name, "Sun", 3)) { fuzz_profile_boss(s, h); return; }
+    if (!strncmp(h->name, "Final", 5)) { fuzz_profile_final(s, h); return; }
+    if (!strncmp(h->name, "Bouncer", 7)) { fuzz_profile_bouncer(s, h); return; }
     if (is_drop_hook(h->name)) { fuzz_profile_drop(s, h); return; }
     if (is_boss_callee(h->name)) { fuzz_profile_boss_callee(s, h); return; }
     if (!strcmp(h->name, "AnimDrawFrame") || !strncmp(h->name, "StageSelect", 11) || !strncmp(h->name, "Arrow", 5) ||
-        !strncmp(h->name, "Intro", 5) || !strncmp(h->name, "Title", 5)) {
+        !strncmp(h->name, "Intro", 5) || !strncmp(h->name, "Title", 5) || is_scene_task(h->name)) {
         /* (also the stage-select tasks, which draw their record's animation) an animation record whose frame table and piece lists are in RAM (a random pointer would
          * land in unmapped space, where the interpreter reads open bus) */
         uint16_t rec = (uint16_t)(0x1000 + 0x40 * (rnd() % 8));
@@ -485,6 +567,26 @@ static void fuzz_profile(Snes *s, const Hook *h)
         r[0x0B] = frames; r[0x0C] = rnd() % frames; r[0x0D] = rnd() % 3;
         r[0x0E] = rnd(); r[0x0F] = rnd();
         w[0x14000] = 0x00; w[0x14001] = 0x30; w[0x14002] = 0x7E;
+        if (!strcmp(h->name, "TrophiesDraw")) {
+            /* [$6A]: how many trophies (a player's count: 0-4; a random word would draw up to 65535) */
+            w[0x16600] = rnd() % 5; w[0x16601] = 0;
+            w[0x6A] = 0x00; w[0x6B] = 0x66; w[0x6C] = 0x7F;
+        }
+        if (!strcmp(h->name, "BackdropScriptStep") || !strcmp(h->name, "ChampionPlay")) {
+            /* the champion backdrop's script (CC:556B) at [+$10] + [+$30], in RAM: 3-byte entries (a wait, back to
+             * the start, or a copy whose entry, at $7F6500, gives a ROM source and a VRAM word) */
+            uint8_t *sc = w + 0x16400, *e = w + 0x16500;
+            for (unsigned k = 0; k < 4; k++) {
+                unsigned kind = k == 0 ? 2 * (rnd() & 1) : rnd() % 3;   /* entry 0 not "back to the start" */
+                uint16_t word = kind == 2 ? 0x6500 : (uint16_t)(rnd() % 4);
+                sc[3 * k] = word; sc[3 * k + 1] = word >> 8; sc[3 * k + 2] = kind == 2 ? 0x7F : kind;
+            }
+            uint16_t src = 0x8000 | rnd(), vram = rnd() & 0x7FFF;
+            e[0] = src; e[1] = src >> 8; e[2] = 0xC0 + rnd() % 8; e[3] = vram; e[4] = vram >> 8;
+            r[0x10] = 0x00; r[0x11] = 0x64; r[0x12] = 0x7F;
+            r[0x30] = 3 * (rnd() % 4); r[0x31] = 0;
+            r[0x32] = rnd() % 3; r[0x33] = 0;
+        }
         s_fuzz_x = rec;
         return;
     }
@@ -592,7 +694,7 @@ static void fuzz_profile(Snes *s, const Hook *h)
         p1[0x52] = st; p1[0x53] = st >> 8;
     } else if (!strncmp(h->name, "Enemy", 5) || !strcmp(h->name, "NearCellCentre") ||
                !strncmp(h->name, "SightScan", 9) || !strncmp(h->name, "SeesP1", 6) ||
-               !strncmp(h->name, "Chase", 5)) {
+               !strncmp(h->name, "Chase", 5) || !strncmp(h->name, "Charge", 6)) {
         /* the walker types that turn into chasers (C1:8A8F, 8B35) get the chase state, and the
          * one that looks for the player the player in its band */
         int chaser_type = !strcmp(h->name, "Enemy85") || !strcmp(h->name, "Enemy82") || !strcmp(h->name, "Enemy93") ||
@@ -607,14 +709,15 @@ static void fuzz_profile(Snes *s, const Hook *h)
         int switcher = !strcmp(h->name, "Enemy8A") || !strcmp(h->name, "Enemy97") ||
                        !strcmp(h->name, "Enemy8ASwitchMode") || !strcmp(h->name, "Enemy97SwitchMode");
         int dasher = !strncmp(h->name, "Enemy86", 7), lurker = !strncmp(h->name, "Enemy8B", 7);
-        int passer = !strncmp(h->name, "Enemy8E", 7);
+        int passer = !strncmp(h->name, "Enemy8E", 7), lunger = !strncmp(h->name, "Enemy92", 7);
+        int charger = !strncmp(h->name, "Charge", 6) || !strcmp(h->name, "EnemyType1");
         int chase = !strncmp(h->name, "Chase", 5) || chaser_type || blaster || puller || switcher || dasher || lurker ||
-                    passer;
+                    passer || lunger || charger;
         int sight = !strncmp(h->name, "SightScan", 9) || !strncmp(h->name, "SeesP1", 6) || !strcmp(h->name, "Enemy85") ||
                     !strcmp(h->name, "Enemy86") || !strcmp(h->name, "Enemy86PickDir") ||
                     !strcmp(h->name, "Enemy8E") || !strcmp(h->name, "Enemy8EPickDir") ||
                     puller || !strcmp(h->name, "Enemy8A") || !strcmp(h->name, "Enemy97") ||
-                    !strcmp(h->name, "Enemy93");
+                    !strcmp(h->name, "Enemy93") || charger;
         /* an enemy standing inside the map: its cell, the cell it heads for and the step to the
          * next one are real cells (rows $80 apart, columns 2 apart), its speed one of the table's */
         uint16_t pl = w[0x6A] | w[0x6B] << 8;
@@ -750,6 +853,43 @@ static void fuzz_profile(Snes *s, const Hook *h)
             static const uint16_t waits[] = { 0, 1, 2, 0x1F, 0x20, 0x21, 0x500 };
             uint16_t wt = waits[rnd() % 7];
             o[0x4E] = wt; o[0x4F] = wt >> 8;
+        }
+        if (charger) {
+            /* hurt or not, walking, watching or charging (the wait about to run out, the charge's
+             * speed noted); the step the look left ($40) back or on; the direction bits of State */
+            static const uint16_t moves[] = { 0, 0x8000, 0x8080, 0x80C0, 0x1000, 0x1800, 0x9080, 0xC000 };
+            uint16_t m = moves[rnd() % 8];
+            o[0xC0] = m; o[0xC1] = m >> 8;
+            o[0xCA] = rnd() % 3; o[0xCB] = 0;
+            for (int i = 0xCC; i <= 0xDF; i++) o[i] = rnd();
+            o[0x4E] = rnd() % 3; o[0x4F] = 0;
+            o[0] = (uint8_t)((o[0] & 0xFC) | (rnd() & 3));
+            uint16_t s40 = steps[rnd() % 4];
+            w[0x40] = s40; w[0x41] = s40 >> 8;
+        }
+        if (lunger) {
+            /* hurt or not, moving or not; lunging or not, struck or not; the lunge's frame count
+             * near the strike's window, the animation over or not; the count near 192; the player
+             * 1-3 cells ahead or elsewhere; a struck cell (its floor the kept tile or not) or none */
+            static const uint16_t moves[] = { 0, 0x8000, 0x1000, 0x1800, 0x9000, 0xC000 };
+            uint16_t m = moves[rnd() % 6];
+            o[0xC0] = m; o[0xC1] = m >> 8;
+            o[0xD0] = rnd() % 4; o[0xD1] = 0;
+            static const uint8_t frames[] = { 0x3C, 0x3D, 0x3E, 0x3F, 0x50, 0x53, 0x54, 0x55, 0x56 };
+            o[0xDA] = (rnd() % 4) ? frames[rnd() % 9] : (uint8_t)(rnd() % 0x80); o[0xDB] = 0;
+            uint16_t timer = (rnd() & 1) ? 0x0FFF : (uint16_t)(rnd() & 0x0FFF);
+            o[0x0C] = timer; o[0x0D] = timer >> 8;
+            o[0xBC] = (rnd() & 1) ? (uint8_t)(0xBE + rnd() % 4) : (uint8_t)(rnd() % 0xC4); o[0xBD] = 0;
+            uint16_t ls = steps[rnd() % 4];
+            o[0xBE] = ls; o[0xBF] = ls >> 8;
+            uint16_t pc = (rnd() % 4) ? (uint16_t)(cell + ls * (1 + rnd() % 4)) : (uint16_t)(0x80 * (1 + rnd() % 30) + 2 * (1 + rnd() % 30));
+            w[0x80A8] = pc; w[0x80A9] = pc >> 8;
+            uint16_t sc = (rnd() % 3) ? (uint16_t)(0x80 * (1 + rnd() % 30) + 2 * (1 + rnd() % 30)) : 0;
+            o[0xDE] = sc; o[0xDF] = sc >> 8;
+            static const uint8_t kept[] = { 0, 0x01, 0xC2, 0x44 };
+            uint8_t k = kept[rnd() % 4];
+            o[0xDC] = k; o[0xDD] = 0;
+            if (sc) { w[0x1D000 + sc] = (rnd() & 1) ? k : kept[rnd() % 4]; w[0x1D001 + sc] = 0; }
         }
         if (!strncmp(h->name, "Enemy93", 7)) {
             /* the hits it got over so far (it speeds up after the first three) */

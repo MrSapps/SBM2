@@ -1097,6 +1097,8 @@ std::optional<TypeRun> Enemy::dispatch() const {
     case Routine::BlockLayer: return TypeRun{Routine::BlockLayer, update_block_layer()};
     case Routine::BlockPasser: return TypeRun{Routine::BlockPasser, update_block_passer()};
     case Routine::JumpPad: return TypeRun{Routine::JumpPad, update_jump_pad()};
+    case Routine::Lunger: return TypeRun{Routine::Lunger, update_lunger()};
+    case Routine::Charger: return TypeRun{Routine::Charger, update_charger()};
     }
     bridge::run_enemy_ai(ptr(), routine, offset, uint8_t(routine >> 16));
     return std::nullopt;
@@ -1127,21 +1129,21 @@ LineOfSight Enemy::look_along(Axis axis, Note note, uint16_t range, bool through
     }
 }
 
-Sighting Enemy::look_for_player(uint16_t range, bool through_walls) const {
+Sighting Enemy::look_for_player(uint16_t range, bool through_walls, Note note) const {
     Object player(kPlayer1);
     Sighting seen{false, false, 0, 0, {LineEnd::OutOfRange, std::nullopt, 0, 0, 0, 0}};
     seen.band = player.u16(Y) & kBand;
     seen.own_band = u16(Y) & kBand;
     if (seen.band == seen.own_band) {
         seen.aligned_row = true;
-        seen.line = look_along(Axis::Row, Note::Heading, range, through_walls);
+        seen.line = look_along(Axis::Row, note, range, through_walls);
         return seen;
     }
     seen.band = player.u16(X) & kBand;
     seen.own_band = u16(X) & kBand;
     if (seen.band != seen.own_band) return seen;
     seen.aligned_column = true;
-    seen.line = look_along(Axis::Column, Note::Heading, range, through_walls);
+    seen.line = look_along(Axis::Column, note, range, through_walls);
     return seen;
 }
 
@@ -2028,6 +2030,242 @@ JumpPadTick Enemy::update_jump_pad() const {
     u16(AnimNumber) = kPadSpringAnim;
     u16(Timer) = 0;
     u16(AnimFlags) &= uint16_t(~kRestartAnim);
+    return tick;
+}
+
+namespace {
+// $81: the charge.
+constexpr Move kKeepAllButMoving = Move(0x7FFF);    // what stays of the move flags when a watch stops
+constexpr uint16_t kChargeRange = 6;                // cells it looks along
+constexpr uint16_t kChargeWait = 0xCA;              // frames it stands before the charge ...
+constexpr uint16_t kChargeWaitFrames = 0x20;        // ... 32
+constexpr uint16_t kChargeXSpeed = 0xCC, kChargeXSpeedFrac = 0xCE;   // the charge's speed, along x ...
+constexpr uint16_t kChargeYSpeed = 0xDC, kChargeYSpeedFrac = 0xDE;   // ... and y
+constexpr uint16_t kChargeSpeed = 1, kChargeSpeedFrac = 0x8000;      // 1.5 px a frame
+constexpr uint16_t kChargeAction = 1;
+uint16_t heading_anim(const HeadingAnims &anims, Heading h) {
+    switch (h) {
+    case Heading::Right: return anims.right;
+    case Heading::Left: return anims.left;
+    case Heading::Down: return anims.down;
+    case Heading::Up: return anims.up;
+    }
+    return anims.up;
+}
+}  // namespace
+
+void Enemy::set_off_charge(Axis axis, uint16_t step) const {
+    stop_y();
+    stop_x();
+    u16(XFrac) = 0;
+    u16(YFrac) = 0;
+    bool row = axis == Axis::Row;
+    u16(row ? kChargeXSpeed : kChargeYSpeed) = kChargeSpeed;
+    u16(row ? kChargeXSpeedFrac : kChargeYSpeedFrac) = kChargeSpeedFrac;
+    u16(row ? kChargeYSpeed : kChargeXSpeed) = 0;
+    u16(row ? kChargeYSpeedFrac : kChargeXSpeedFrac) = 0;
+    u16(kChargeWait) = kChargeWaitFrames;
+    set_move_flags(move_flags() | Move::Charging);
+    u16(AnimFlags) &= uint16_t(~kRestartAnim);
+    u16(off_action) = kChargeAction;
+    u16(off_step) = step;
+    u16(State) &= uint16_t(~(RunsLeft | RunsUp));
+    // Right / down, or (a step back) left / up with the sign of that axis in State.
+    bool back = step & 0x8000;
+    Heading h = row ? (back ? Heading::Left : Heading::Right) : (back ? Heading::Up : Heading::Down);
+    if (back) u16(State) |= row ? RunsLeft : RunsUp;
+    u16(AnimNumber) = heading_anim(kChaseAnims, h);
+    u16(off_heading) = uint16_t(h);
+}
+
+Sighting Enemy::look_to_charge() const {
+    Sighting seen = look_for_player(wram::u16(kSightRangeWord), wram::u16(kSightFlagsWord) & kSightThroughWalls,
+                                    Note::Target);
+    if (seen.in_sight()) set_off_charge(seen.aligned_row ? Axis::Row : Axis::Column, seen.line.step);
+    return seen;
+}
+
+WatchStep Enemy::watch_step() const {
+    WatchStep s{reach(), std::nullopt, std::nullopt, StepResult::Walking};
+    if (s.reach == Reach::NotThere || s.reach == Reach::NotCentred) return s;
+    if (s.reach == Reach::Centred) {
+        s.sighting = look_to_charge();
+        if (s.charged()) return s;
+        s.cont = try_continue();
+        if (*s.cont) return s;
+    }
+    stop_for_a_while(kKeepAllButMoving, kFrozenWait);
+    s.result = StepResult::Stopped;
+    return s;
+}
+
+ChargeStep Enemy::charge_step() const {
+    ChargeStep s{ChargeStep::How::Rushing, 0, {}};
+    if (!has(Move::Rushing)) {
+        uint16_t wait = u16(kChargeWait);
+        // (A wait that runs out is not written back: it stays 1.)
+        if (wait && --wait) {
+            u16(kChargeWait) = wait;
+            return {ChargeStep::How::Waiting, wait, {}};
+        }
+        s.how = ChargeStep::How::SetOff;
+        u16(XSpeed) = u16(kChargeXSpeed);
+        u16(XSpeedFrac) = u16(kChargeXSpeedFrac);
+        u16(YSpeed) = u16(kChargeYSpeed);
+        u16(YSpeedFrac) = u16(kChargeYSpeedFrac);
+        set_move_flags(move_flags() | Move::Rushing);
+    }
+    s.step = move_step();
+    return s;
+}
+
+ChargerTick Enemy::update_charger() const {
+    ChargerTick tick{};
+    tick.head = flame_and_tick();
+    tick.resume = resume_after_hurt();
+    if (tick.resume == Resume::Frozen) return tick;
+    if (moving() && has(Move::Charging)) {
+        tick.how = ChargerTick::How::Charging;
+        tick.charge = charge_step();
+        return tick;
+    }
+    if (moving()) {
+        tick.how = ChargerTick::How::Watching;
+        wram::u16(kSightRangeWord) = kChargeRange;
+        wram::u16(kSightFlagsWord) = 0;
+        tick.watch = watch_step();
+        return tick;
+    }
+    tick.how = ChargerTick::How::Walking;
+    tick.walk = walk();
+    return tick;
+}
+
+namespace {
+// $92: the lunge.
+constexpr uint16_t kLungeCount = 0xBC;            // counts the frames up to the next lunge ...
+constexpr uint16_t kLungePeriod = 0xC0;           // ... 192
+constexpr uint16_t kLungeStep = 0xBE;             // the cell offset of one cell ahead
+constexpr uint16_t kLungeState = 0xD0;            // kLunging, kStruck
+constexpr uint16_t kLunging = 0x0001;             // it lunges
+constexpr uint16_t kStruck = 0x0002;              // ... and struck the player
+constexpr uint16_t kLungeFrames = 0xDA;           // the frames of the lunge so far
+constexpr uint16_t kStrikeFirst = 0x3E, kStrikeEnd = 0x55;   // the frames it strikes in
+constexpr uint16_t kStrikeReach = 3;              // cells ahead
+constexpr uint16_t kStruckCell = 0xDE;            // the cell it struck (0: none) ...
+constexpr uint16_t kStruckTile = 0xDC;            // ... and the tile that was there
+constexpr uint16_t kSavedHitPoints = 0xBB;        // byte: the hit points, kept while it lunges
+constexpr uint8_t kLungeImmune = 0xFF;
+constexpr uint16_t kLungeWalkAnim = 0x08;
+// The lunge animation and the cell step of each heading.
+struct LungeHeading { uint16_t anim, step; };
+LungeHeading lunge_heading(uint16_t heading) {
+    if (heading & uint16_t(Heading::Right)) return {0x14, 0x0002};
+    if (heading & uint16_t(Heading::Left)) return {0x18, 0xFFFE};
+    if (heading & uint16_t(Heading::Down)) return {0x16, 0x0080};
+    return {0x12, 0xFF80};
+}
+}  // namespace
+
+void Enemy::start_lunge() const {
+    LungeHeading h = lunge_heading(u16(off_heading));
+    u16(AnimNumber) = h.anim;
+    u16(kLungeStep) = h.step;
+    stop_on_cell_centre();
+    u16(off_action) = 0;
+    u16(Timer) = 0;
+    u16(AnimFlags) = 0;
+    u8(kSavedHitPoints) = u8(kHitPoints);
+    u8(kHitPoints) = kLungeImmune;
+    u16(kLungeCount) = 0;
+    u16(kLungeFrames) = 0;
+}
+
+LungeStrike Enemy::strike() const {
+    LungeStrike s{Strike::AlreadyStruck, u16(kLungeState), 0, Object(kPlayer1).u16(Cell)};
+    if (s.tested & kStruck) return s;
+    s.tested = u16(kLungeFrames);
+    s.how = Strike::TooEarly;
+    if (s.tested < kStrikeFirst) return s;
+    s.how = Strike::TooLate;
+    if (s.tested >= kStrikeEnd) return s;
+    uint16_t step = u16(kLungeStep);
+    s.cell = u16(Cell);
+    for (uint16_t n = kStrikeReach; n; --n) {
+        s.cell = uint16_t(s.cell + step);
+        if (s.cell == s.player_cell) {
+            u16(kStruckCell) = s.cell;
+            u16(kStruckTile) = wram::tile(s.cell);
+            wram::tile(s.cell) = tile::Flame;
+            u16(kLungeState) = uint16_t(u16(kLungeState) | kStruck);
+            s.how = Strike::Hit;
+            return s;
+        }
+    }
+    u16(kStruckCell) = 0;
+    s.how = Strike::Missed;
+    return s;
+}
+
+LungeFrame Enemy::lunge_frame() const {
+    LungeFrame f{};
+    if (u16(Timer) != kAnimTimerOver) {
+        f.strike = strike();
+        return f;
+    }
+    f.over = true;
+    u16(off_move) = 0;
+    u16(kLungeState) = 0;
+    u16(kLungeCount) = 0;
+    u16(off_target) = u16(Cell);
+    u8(kHitPoints) = u8(kSavedHitPoints);
+    u16(off_action) = 0;
+    u16(Timer) = 0;
+    u16(AnimFlags) = 0;
+    u16(AnimNumber) = kLungeWalkAnim;
+    f.struck = u16(kStruckCell);
+    if (!f.struck) return f;
+    // The cell gets back the tile it had, or (when that changed meanwhile) its floor.
+    f.saved = u16(kStruckTile);
+    f.floor = wram::cell_item(f.struck);
+    wram::tile(f.struck) = f.saved == f.floor ? f.saved : f.floor;
+    return f;
+}
+
+LungeTick Enemy::lunge_tick() const {
+    LungeTick t{};
+    t.moves = u16(off_move);
+    t.how = Lunge::Hurt;
+    if (has(Move::Hurt)) return t;
+    t.state = u16(kLungeState);
+    if (t.state & kLunging) {
+        t.how = Lunge::Lunging;
+        u16(kLungeFrames) = uint16_t(u16(kLungeFrames) + 1);
+        t.frame = lunge_frame();
+        return t;
+    }
+    t.count = u16(kLungeCount);
+    if (t.count < kLungePeriod) {
+        t.how = Lunge::Counting;
+        u16(kLungeCount) = ++t.count;
+        return t;
+    }
+    t.tolerance = rom::enemy_centre_tolerance(u16(off_speed));
+    t.how = Lunge::OffCentre;
+    if (!near_cell_centre(t.tolerance)) return t;
+    t.how = Lunge::Started;
+    start_lunge();
+    u16(kLungeState) = uint16_t(u16(kLungeState) | kLunging);
+    return t;
+}
+
+LungerTick Enemy::update_lunger() const {
+    LungerTick tick{};
+    tick.head = flame_and_tick();
+    tick.lunge = lunge_tick();
+    if (tick.lunge.busy()) return tick;
+    tick.resume = resume_after_hurt();
+    if (tick.resume != Resume::Frozen) tick.walk = walk();
     return tick;
 }
 
@@ -3819,6 +4057,184 @@ void jump_pad_regs(const Enemy &e, const JumpPadTick &tick) {
     load_a(e.u16(Object::AnimFlags));
 }
 
+using enemy::ChargerTick;
+using enemy::ChargeStep;
+using enemy::WatchStep;
+constexpr uint16_t kChargeWaitField = 0xCA;
+
+// C1:929E / 9217: X, C and V stay (the look's); it ends on `lda $40` of a step on (Y = the
+// heading's field), or the `lda #` of the heading back.
+void set_off_regs(const Enemy &e, uint16_t step) {
+    g_cpu->y = kHeadingField;
+    load_a(step & 0x8000 ? e.u16(kHeadingField) : step);
+}
+
+// C1:91D3: the band compare when neither band matched, else the scan's (noting the target); in
+// sight, the set-off and `sec`.
+void charge_look_regs(const Enemy &e, const enemy::Sighting &seen) {
+    Cpu *c = g_cpu;
+    if (!seen.aligned_row && !seen.aligned_column) {
+        wram::u16(0x40) = seen.band;
+        c->a = seen.own_band;
+        c->y = Object::X;
+        compare(seen.own_band, seen.band);
+        SetFlag(FC, 0);
+        return;
+    }
+    auto line = seen.line;
+    if (line.end == enemy::LineEnd::OutOfRange && !(wram::u16(kSightFlags) & 0x8000))
+        line.tile = wram::tile(line.cell);
+    leave_scan(line, e.u16(Object::Cell), true, wram::u16(kSightFlags) & 0x8000);
+    if (!seen.in_sight()) return;
+    set_off_regs(e, seen.line.step);
+    SetFlag(FC, 1);
+}
+
+// C1:9178: C1:6366's, with the near-centre test and the look before the try to go on.
+void watch_step_regs(const Enemy &e, const WatchStep &s) {
+    if (s.reach != Reach::Centred) {
+        move_step_regs(e, enemy::MoveStep{s.reach, s.cont, s.result});
+        return;
+    }
+    uint16_t speed = e.u16(kSpeedField);
+    g_cpu->x = uint16_t(speed << 1);
+    leave_near_centre_registers(e, rom::enemy_centre_tolerance(speed));
+    charge_look_regs(e, *s.sighting);
+    if (s.charged()) return;
+    continuation_regs(e, *s.cont);
+    if (!*s.cont) step_stop_regs(e, g_cpu->x);
+}
+
+// C1:9128: the wait's `dec`, or C1:6366's.
+void charge_step_regs(const Enemy &e, const ChargeStep &s) {
+    if (s.how == ChargeStep::How::Waiting) {
+        g_cpu->y = kChargeWaitField;
+        load_a(s.wait);
+        return;
+    }
+    move_step_regs(e, s.step);
+}
+
+// C1:90D2: the head, the hurt check, then the charge, the watch or the look around and the pick.
+void charger_regs(const Enemy &e, const ChargerTick &tick) {
+    resume_regs(e, tick.resume);
+    if (tick.resume == Resume::Frozen) return;
+    switch (tick.how) {
+    case ChargerTick::How::Charging: charge_step_regs(e, tick.charge); return;
+    case ChargerTick::How::Watching: watch_step_regs(e, tick.watch); return;
+    case ChargerTick::How::Walking: walk_regs(e, tick.walk); return;
+    }
+}
+
+using enemy::Lunge;
+using enemy::LungeFrame;
+using enemy::LungerTick;
+using enemy::LungeStrike;
+using enemy::LungeTick;
+using enemy::Strike;
+constexpr uint16_t kLungeStateField = 0xD0, kLungeFramesField = 0xDA, kLungeCountField = 0xBC;
+constexpr uint16_t kStruckCellField = 0xDE, kStruckTileField = 0xDC, kLungeStepField = 0xBE;
+
+// C1:BF59: C and V from the cell centre (C1:C6CE); it ends on `ldy #$DA` (A = 0, X = the animation).
+void start_lunge_regs(const Enemy &e) {
+    centre_regs(e);
+    g_cpu->x = e.u16(Object::AnimNumber);
+    g_cpu->a = 0;
+    load_y(kLungeFramesField);
+}
+
+// C1:BE71: the `bit` of the state, or the compares of the frame count; the look ahead ends on the
+// compare with the player's cell (V from the step's `adc`), then the `ora` of the state (a hit)
+// or `lda #0` of the struck cell (a miss).
+void strike_regs(const Enemy &e, const LungeStrike &s) {
+    Cpu *c = g_cpu;
+    if (s.how == Strike::AlreadyStruck) {
+        c->y = kLungeStateField;
+        load_a(s.tested);
+        SetFlag(FZ, 0);
+        return;
+    }
+    c->y = kLungeFramesField;
+    c->a = s.tested;
+    compare(s.tested, enemy::kStrikeFirst);
+    if (s.how == Strike::TooEarly) return;
+    compare(s.tested, enemy::kStrikeEnd);
+    if (s.how == Strike::TooLate) return;
+    uint16_t step = e.u16(kLungeStepField);
+    SetFlag(FV, add_overflows(uint16_t(s.cell - step), step));
+    compare(s.cell, s.player_cell);
+    if (s.how == Strike::Hit) {
+        c->x = s.cell;
+        c->y = kLungeStateField;
+        load_a(e.u16(kLungeStateField));
+    } else {
+        c->y = kStruckCellField;
+        load_a(0);
+    }
+}
+
+// C1:BEDF: the strike and `sec`; the end of the lunge ends on the struck cell's `lda` (or the
+// compare of the tile it kept with the floor, and the floor's `lda`) and `clc`.
+void lunge_frame_regs(const Enemy &e, const LungeFrame &f) {
+    Cpu *c = g_cpu;
+    if (!f.over) {
+        strike_regs(e, f.strike);
+        SetFlag(FC, 1);
+        return;
+    }
+    if (!f.struck) {
+        c->y = kStruckCellField;
+        load_a(0);
+    } else {
+        c->x = f.struck;
+        c->y = kStruckTileField;
+        c->a = f.saved;
+        compare(f.saved, f.floor);
+        if (f.saved != f.floor) load_a(f.floor);
+    }
+    SetFlag(FC, 0);
+}
+
+// C1:BE1E: the `bit` of the move flags (hurt), the lunge's frame, the count's `inc`, or the near
+// centre test and the start (which ends on the `ora` of the state and `sec`).
+void lunge_tick_regs(const Enemy &e, const LungeTick &t) {
+    Cpu *c = g_cpu;
+    switch (t.how) {
+    case Lunge::Hurt:
+        c->y = kMoveField;
+        load_a(t.moves);
+        SetFlag(FZ, 0);
+        SetFlag(FC, 0);
+        return;
+    case Lunge::Lunging:
+        lunge_frame_regs(e, t.frame);
+        return;
+    case Lunge::Counting:
+        c->y = kLungeCountField;
+        load_a(t.count);
+        SetFlag(FC, 0);
+        return;
+    case Lunge::OffCentre:
+    case Lunge::Started:
+        break;
+    }
+    c->x = uint16_t(e.u16(kSpeedField) << 1);
+    leave_near_centre_registers(e, t.tolerance);
+    if (t.how == Lunge::OffCentre) return;
+    start_lunge_regs(e);
+    c->y = kLungeStateField;
+    load_a(e.u16(kLungeStateField));
+    SetFlag(FC, 1);
+}
+
+// C1:BDD9: the head, the lunge; not busy with it, the generic walker's hurt check and walk.
+void lunger_regs(const Enemy &e, const LungerTick &tick) {
+    lunge_tick_regs(e, tick.lunge);
+    if (tick.lunge.busy()) return;
+    resume_regs(e, tick.resume);
+    if (tick.resume != Resume::Frozen) walk_regs(e, tick.walk);
+}
+
 // What the type routines wrote of the scratch: the tick's tile ($5E), then the walk's (or the
 // chase's: its tolerance and cells).
 struct Written {
@@ -3913,6 +4329,42 @@ Written written_by(const DasherTick &tick) {
     w.looked = tick.pick.sighting.has_value();
     return w;
 }
+// A charger's steps write the tolerance once in the target cell; its watch looks for the player.
+Written written_by(const ChargerTick &tick) {
+    Written w;
+    if (tick.resume == Resume::Frozen) return w;
+    w.walked = true;
+    switch (tick.how) {
+    case ChargerTick::How::Charging:
+        if (tick.charge.how != ChargeStep::How::Waiting) w.words = w.words | step_scratch(tick.charge.step.reach);
+        break;
+    case ChargerTick::How::Watching:
+        w.words = w.words | step_scratch(tick.watch.reach);
+        w.looked = tick.watch.sighting.has_value();
+        break;
+    case ChargerTick::How::Walking:
+        w.words = w.words | walk_scratch(tick.walk);
+        break;
+    }
+    return w;
+}
+// A lunger's look for its lunge writes the tolerance and the centre; its strike, $40-$45.
+Written written_by(const LungerTick &tick) {
+    Written w;
+    const LungeTick &l = tick.lunge;
+    if (l.how == Lunge::OffCentre || l.how == Lunge::Started) {
+        w.words = w.words | Scratch::Tolerance;
+        w.crouched = true;
+    }
+    if (l.how == Lunge::Lunging && !l.frame.over &&
+        (l.frame.strike.how == Strike::Hit || l.frame.strike.how == Strike::Missed))
+        w.crouched = true;
+    if (l.busy()) return w;
+    Written walk = written_by(GenericTick{tick.head, tick.resume, tick.walk});
+    w.walked = walk.walked;
+    w.words = w.words | walk.words;
+    return w;
+}
 Written written_by(const BlasterTick &tick) {
     if (!tick.attacked) return written_by(tick.rest);
     Written w;                      // ($5E: the cell it stands on)
@@ -3970,6 +4422,18 @@ struct TypeEntry {
                 else if (!dasher->pick.sighting) wram::u16(0x40) = e.u16(Object::Cell);
             }
             leave_scratch(e, written_by(*dasher), nullptr);
+        } else if (auto *charger = std::get_if<ChargerTick>(&run.tick)) {
+            watch.finish(e, charger->head);
+            charger_regs(e, *charger);
+            bool walking = charger->how == ChargerTick::How::Walking;
+            if (charger->resume != Resume::Frozen && !walking &&
+                !(charger->how == ChargerTick::How::Charging && charger->charge.how == ChargeStep::How::Waiting))
+                leave_cell_centre(e);
+            leave_scratch(e, written_by(*charger), walking ? &charger->walk : nullptr);
+        } else if (auto *lunger = std::get_if<LungerTick>(&run.tick)) {
+            watch.finish(e, lunger->head);
+            lunger_regs(e, *lunger);
+            leave_scratch(e, written_by(*lunger), &lunger->walk);
         } else if (auto *puller = std::get_if<PullerTick>(&run.tick)) {
             watch.finish(e, puller->head);
             puller_regs(e, *puller);
@@ -4015,6 +4479,8 @@ void run_type(Routine routine) {
     case Routine::JumpPad: run.tick = e.update_jump_pad(); break;
     case Routine::BlockPasser: run.tick = e.update_block_passer(); break;
     case Routine::BlockLayer: run.tick = e.update_block_layer(); break;
+    case Routine::Lunger: run.tick = e.update_lunger(); break;
+    case Routine::Charger: run.tick = e.update_charger(); break;
     }
     entry.finish(e, run);
     Ret_RTL();
@@ -4044,6 +4510,8 @@ static void poison_type_scratch(const enemy::TypeRun &run) {
     else if (auto *pad = std::get_if<JumpPadTick>(&run.tick)) w = written_by(*pad);
     else if (auto *passer = std::get_if<PasserTick>(&run.tick)) w = written_by(*passer);
     else if (auto *layer = std::get_if<BlockLayerTick>(&run.tick)) w = written_by(layer->walker);
+    else if (auto *lunger = std::get_if<LungerTick>(&run.tick)) w = written_by(*lunger);
+    else if (auto *charger = std::get_if<ChargerTick>(&run.tick)) w = written_by(*charger);
     if (w.walked || w.looked || w.crouched) dead_scratch_poison(DEAD_WALK);
     if (w.looked || w.blasted) dead_scratch_poison(DEAD_SIGHT);
     if (w.chased) dead_scratch_poison(DEAD_CHASE);
@@ -4063,6 +4531,73 @@ extern "C" void Enemy_UpdateOddSwitchChaser(void) { run_type(Routine::OddSwitchC
 extern "C" void Enemy_UpdateDasher(void) { run_type(Routine::Dasher); }
 extern "C" void Enemy_UpdateLurker(void) { run_type(Routine::Lurker); }
 extern "C" void Enemy_UpdateJumpPad(void) { run_type(Routine::JumpPad); }
+extern "C" void Enemy_UpdateLunger(void) { run_type(Routine::Lunger); }
+extern "C" void Enemy_UpdateCharger(void) { run_type(Routine::Charger); }
+namespace {
+void set_off_adapter(Axis axis) {
+    Enemy e = current();
+    uint16_t step = wram::u16(0x40);
+    e.set_off_charge(axis, step);
+    set_off_regs(e, step);
+    Ret_RTL();
+}
+}  // namespace
+extern "C" void Enemy_SetOffRow(void) { set_off_adapter(Axis::Row); }
+extern "C" void Enemy_SetOffColumn(void) { set_off_adapter(Axis::Column); }
+extern "C" void Enemy_LookToCharge(void) {
+    Enemy e = current();
+    charge_look_regs(e, e.look_to_charge());
+    leave();
+}
+extern "C" void Enemy_WatchStep(void) {
+    Enemy e = current();
+    WatchStep s = e.watch_step();
+    watch_step_regs(e, s);
+    leave_cell_centre(e);
+    leave(step_scratch(s.reach));
+}
+extern "C" void Enemy_ChargeStep(void) {
+    Enemy e = current();
+    ChargeStep s = e.charge_step();
+    charge_step_regs(e, s);
+    if (s.how == ChargeStep::How::Waiting) {
+        leave();
+        return;
+    }
+    leave_cell_centre(e);
+    leave(step_scratch(s.step.reach));
+}
+extern "C" void Enemy_StartLunge(void) {
+    Enemy e = current();
+    e.start_lunge();
+    start_lunge_regs(e);
+    dead_scratch_poison(DEAD_WALK);
+    Ret_RTL();
+}
+extern "C" void Enemy_Strike(void) {
+    Enemy e = current();
+    LungeStrike s = e.strike();
+    strike_regs(e, s);
+    if (s.how == Strike::Hit || s.how == Strike::Missed) dead_scratch_poison(DEAD_WALK);
+    Ret_RTL();
+}
+extern "C" void Enemy_LungeFrame(void) {
+    Enemy e = current();
+    LungeFrame f = e.lunge_frame();
+    lunge_frame_regs(e, f);
+    if (!f.over && (f.strike.how == Strike::Hit || f.strike.how == Strike::Missed)) dead_scratch_poison(DEAD_WALK);
+    Ret_RTL();
+}
+extern "C" void Enemy_LungeTick(void) {
+    Enemy e = current();
+    LungeTick t = e.lunge_tick();
+    lunge_tick_regs(e, t);
+    bool looked = t.how == Lunge::OffCentre || t.how == Lunge::Started;
+    bool struck = t.how == Lunge::Lunging && !t.frame.over &&
+                  (t.frame.strike.how == Strike::Hit || t.frame.strike.how == Strike::Missed);
+    if (looked || struck) dead_scratch_poison(DEAD_WALK);
+    leave(looked ? Scratch::Tolerance : Scratch::None);
+}
 extern "C" void Enemy_CatchPlayer(void) {
     catch_regs(current().catch_player());
     Ret_RTL();

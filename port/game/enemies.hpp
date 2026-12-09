@@ -46,6 +46,8 @@ enum class EnemyType : uint8_t {
     BlockPasser = 0x8E,     // walks through soft blocks and walls but $C5 / $C6; heads for a player in sight
     BlockLayer = 0x87,      // the generic walker; every third move it starts leaves a soft block behind
     Lurker = 0x8B,          // a walker that rests $500 frames wherever it stops, crouching at the end
+    Charger = 0x81,         // a walker that charges (1.5 px a frame) at a player it sees in line within 6 cells
+    Lunger = 0x92,          // a walker that lunges every 192 frames: a player 1-3 cells ahead gets a flame
 };
 
 // The per-type routines that run natively (the table C1:623E gives the routine of a type; the
@@ -65,6 +67,8 @@ enum class Routine : uint32_t {
     BlockLayer = 0xC1CD70,
     BlockPasser = 0xC1CBE7,
     JumpPad = 0xC1A4FE,
+    Lunger = 0xC1BDD9,
+    Charger = 0xC190D2,
 };
 
 // The direction an enemy moves in (+$6C, bits): Left and Right are the horizontal ones.
@@ -85,6 +89,9 @@ enum class Move : uint16_t {
     // A puller's hold on the player (the low bits too).
     Pulling = 0x0001,       // it holds the player in its pull
     LetGo = 0x0008,         // a hit made it let go (once)
+    // A charger's charge (the low bits too).
+    Charging = 0x0080,      // it saw the player: it stands, then charges
+    Rushing = 0x0040,       // ... the wait is over: it charges
 };
 constexpr Move operator|(Move a, Move b) { return Move(uint16_t(a) | uint16_t(b)); }
 constexpr Move operator&(Move a, Move b) { return Move(uint16_t(a) & uint16_t(b)); }
@@ -498,11 +505,85 @@ struct JumpPadTick {
     Throw thrown;
 };
 
+// C1:BE71: what the strike of a lunge ($92) found.
+enum class Strike {
+    AlreadyStruck,          // it struck the player before (+$D0 bit 1)
+    TooEarly,               // the lunge's frame count (+$DA) is below $3E ...
+    TooLate,                // ... or $55 and up: no strike
+    Hit,                    // the player stands 1-3 cells ahead: a flame on its cell
+    Missed,                 // it does not
+};
+struct LungeStrike {
+    Strike how;
+    uint16_t tested;                    // the state (AlreadyStruck), else the frame count it compared
+    uint16_t cell;                      // Hit: the player's cell; Missed: the last cell it looked at
+    uint16_t player_cell;
+};
+// C1:BEDF: a frame of the lunge.
+struct LungeFrame {
+    bool over;                          // the animation is over: the lunge ends (else: the strike)
+    LungeStrike strike;
+    uint16_t struck;                    // over: the cell it struck (0: none) ...
+    uint16_t saved, floor;              // ... the tile it kept of it and the cell's floor (CellItems)
+};
+// C1:BE1E: the lunge's part of the frame.
+enum class Lunge {
+    Hurt,                   // it is hurt: no lunge
+    Lunging,                // it lunges (a frame of it)
+    Counting,               // it counts towards the next lunge
+    OffCentre,              // the count is out but it is not near the centre of its cell
+    Started,                // ... it is: the lunge starts
+};
+struct LungeTick {
+    Lunge how;
+    uint16_t moves;                     // the move flags it tested
+    uint16_t state;                     // from Lunging on: the lunge state (+$D0) it tested
+    uint16_t count;                     // Counting: the count after it; OffCentre / Started: the count
+    uint16_t tolerance;                 // OffCentre / Started: how near the centre counts
+    LungeFrame frame;                   // Lunging
+    bool busy() const { return (how == Lunge::Lunging && !frame.over) || how == Lunge::Started; }
+};
+// C1:BDD9: the frame of a lunger.
+struct LungerTick {
+    Head head;
+    LungeTick lunge;
+    Resume resume;                      // not busy with the lunge: the generic walker's
+    Walk walk;                          // ... unless Frozen
+};
+
+// C1:9178: a step of a charger's walk: as C1:6366, but at a cell's centre it looks for the player.
+struct WatchStep {
+    Reach reach;
+    std::optional<Sighting> sighting;   // centred: the look (C1:91D3)
+    std::optional<Continuation> cont;   // ... it did not see the player: the try to go on
+    StepResult result;
+    bool charged() const { return sighting && sighting->in_sight(); }
+};
+// C1:9128: a step of the charge.
+struct ChargeStep {
+    enum class How {
+        Rushing,                        // it charges: a move step (C1:6366)
+        Waiting,                        // it stands before the charge (+$CA counts down)
+        SetOff,                         // ... the wait is over: the charge's speed, then the step
+    } how;
+    uint16_t wait;                      // Waiting: the wait left
+    MoveStep step;                      // Rushing / SetOff
+};
+// C1:90D2: the frame of a charger.
+struct ChargerTick {
+    Head head;
+    Resume resume;
+    enum class How { Walking, Charging, Watching } how;   // (unless Frozen)
+    ChargeStep charge;
+    WatchStep watch;
+    Walk walk;                          // Walking: it stood: the look around and the pick
+};
+
 // What the native routine of a type did (Enemy::dispatch).
 struct TypeRun {
     Routine routine;
     std::variant<GenericTick, ChaserTick, BlasterTick, PullerTick, SwitchChaserTick, DasherTick, LurkerTick,
-                 BlockLayerTick, PasserTick, JumpPadTick> tick;
+                 BlockLayerTick, PasserTick, JumpPadTick, LungerTick, ChargerTick> tick;
 };
 
 // The animation a chaser shows for each heading.
@@ -629,8 +710,9 @@ public:
     // a row or column, up to `range` steps; solid tiles and bombs stop it unless `through_walls`.
     // Note::Target: a sighting makes the next cell towards the player the target.
     LineOfSight look_along(Axis axis, Note note, uint16_t range, bool through_walls) const;
-    // C1:8AF9  The player is in the same 8-pixel row or column band: look along it.
-    Sighting look_for_player(uint16_t range, bool through_walls) const;
+    // C1:8AF9  The player is in the same 8-pixel row or column band: look along it (C1:91D3 notes
+    // the target).
+    Sighting look_for_player(uint16_t range, bool through_walls, Note note = Note::Heading) const;
     // C1:8AEB  Look 8 cells through walls and bombs (it sets the stage's sight words so first).
     Sighting look_through_walls() const;
 
@@ -794,6 +876,35 @@ public:
     // C1:A4FE  Type $A0 / $E0.
     JumpPadTick update_jump_pad() const;
 
+    // The charger ($81).
+    // C1:929E / 9217  Set off along the row / column the player was seen on (`step` the cell
+    // offset towards it): stopped, the charge's speed noted (1.5 px a frame), a wait of 32 frames,
+    // the heading, its animation and the sign of the speed.
+    void set_off_charge(Axis axis, uint16_t step) const;
+    // C1:91D3  Look for the player (the stage's sight words; the target noted) and set off.
+    Sighting look_to_charge() const;
+    // C1:9178  A step of the walk: at a cell's centre it looks for the player first.
+    WatchStep watch_step() const;
+    // C1:9128  A step of the charge: the wait, then the speed, then move steps.
+    ChargeStep charge_step() const;
+    // C1:90D2  Type $81: the generic walker that watches for the player in line (6 cells).
+    ChargerTick update_charger() const;
+
+    // The lunger ($92).
+    // C1:BF59  Start the lunge: the animation and the cell step of its heading, stopped on the
+    // cell's centre, immune (its hit points kept in +$BB), the counts cleared.
+    void start_lunge() const;
+    // C1:BE71  In frames $3E-$54 of the lunge, a player 1-3 cells ahead gets a flame on its cell
+    // (the tile there kept in +$DC, the cell in +$DE; once).
+    LungeStrike strike() const;
+    // C1:BEDF  A frame of the lunge: the strike until the animation is over, then the lunge ends
+    // (the hit points back, the walking animation) and the struck cell gets its tile back.
+    LungeFrame lunge_frame() const;
+    // C1:BE1E  Count 192 frames, then lunge from the centre of a cell.
+    LungeTick lunge_tick() const;
+    // C1:BDD9  Type $92: the head, the lunge; when it is not busy with it, the generic walker.
+    LungerTick update_lunger() const;
+
     // C1:77AD  Put the coordinate across the direction of movement on the middle of the cell.
     void keep_to_lane() const;
 
@@ -937,3 +1048,14 @@ extern "C" void Enemy_CatchPlayer(void);
 extern "C" void Enemy_LandPlayer(void);
 extern "C" void Enemy_ThrowPlayer(void);
 extern "C" void Enemy_UpdateJumpPad(void);
+extern "C" void Enemy_SetOffRow(void);
+extern "C" void Enemy_SetOffColumn(void);
+extern "C" void Enemy_LookToCharge(void);
+extern "C" void Enemy_WatchStep(void);
+extern "C" void Enemy_ChargeStep(void);
+extern "C" void Enemy_UpdateCharger(void);
+extern "C" void Enemy_StartLunge(void);
+extern "C" void Enemy_Strike(void);
+extern "C" void Enemy_LungeFrame(void);
+extern "C" void Enemy_LungeTick(void);
+extern "C" void Enemy_UpdateLunger(void);

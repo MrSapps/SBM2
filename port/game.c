@@ -25,6 +25,22 @@ void DropMarker_Appear(void), DropMarker_Blink(void), LaunchPuff_Appear(void), L
 void DropperFace_Appear(void), DropperFace_Follow(void), DropperFlash_Appear(void), DropperFlash_First(void), DropperFlash_Second(void);
 void Robot_Setup(void), Robot_Idle(void), Robot_Arrive(void), Robot_Enter(void), Robot_Walk(void), Robot_Dying(void), Robot_Fading(void);
 void RobotFlash_Appear(void), RobotFlash_First(void), RobotFlash_Second(void), RobotBomb_Arm(void), RobotBomb_Fuse(void);
+void BossEngine_SpawnBouncer(void), BossEngine_SpawnRobot(void), BossEngine_SpawnFinal(void);
+void Bouncer_Setup(void), Bouncer_Descend(void), Bouncer_Bounce(void), Bouncer_Seeker(void), Bouncer_Ring(void), Bouncer_Hold(void),
+    Bouncer_Chase(void), Bouncer_Hurt(void), Bouncer_Dying(void), Bouncer_Fading(void);
+void BouncerFlash_Appear(void), BouncerFlash_First(void), BouncerFlash_Second(void);
+void BouncerShot_Appear(void), BouncerShot_Fly(void), BouncerSeeker_Appear(void), BouncerSeeker_Seek(void), BouncerSeeker_Burst(void);
+void BouncerEye_Appear(void), BouncerEye_Open(void), BouncerEye_Watch(void);
+void FinalBoss_Setup(void), FinalBoss_Appear(void), FinalBoss_Patrol(void), FinalBoss_Slam(void), FinalBoss_Volley(void);
+void FinalBoss_Collapse(void), FinalBoss_Pose(void), FinalBoss_Brighten(void), FinalBoss_Hold(void), FinalBoss_Descend(void),
+    FinalBoss_Burst(void), FinalBoss_Vanish(void);
+void FinalBoss_Reform(void), FinalBoss_Fly(void), FinalBoss_Hurt(void), FinalBoss_Dying(void), FinalBoss_Silence(void),
+    FinalBoss_Escape(void), FinalBoss_Over(void);
+void FinalBossArm_Appear(void), FinalBossArm_Hang(void), FinalBossArm_Drop(void), FinalBossArm_Hold(void), FinalBossArm_Lift(void),
+    FinalBossArm_Sink(void), FinalBossArm_Fall(void), FinalBossArm_Gone(void);
+void FinalBall_Drop(void), FinalBall_Blink(void), FinalBall_HandOver(void), FinalBall_TakeOver(void), FinalBall_Roll(void);
+void FinalBossHead_Appear(void), FinalBossHead_Watch(void), FinalBossHead_Fallen(void), FinalBossHead_Rise(void),
+    FinalBossHead_Rest(void), FinalBossHead_Flash(void), FinalBossHead_Fade(void), FinalBossBeam_Appear(void), FinalBossBeam_Fall(void);
 void Sun_Setup(void), Sun_Intro(void), Sun_Walk(void), Sun_TurnPause(void), Sun_Strike(void), Sun_Hurt(void), Sun_Dying(void), Sun_Fading(void);
 void SunSpark_Appear(void), SunSpark_Burn(void);
 void SunGlow_Appear(void), SunGlow_Follow(void), SunGlow_Fade(void), SunFlare_Appear(void), SunFlare_Charge(void),
@@ -40,6 +56,14 @@ void Sound_Cmd(void), Sound_CmdRaw(void), Sound_CmdVolume(void), Sound_CmdFade(v
     Scenes_StageSelectArrows(void), Scenes_DrawAnimFrame(void), Scenes_Return(void),
     Scenes_IntroBannerHold(void), Scenes_IntroBannerOpen(void), Scenes_IntroBannerZoom(void), Scenes_IntroEmblemOpen(void), Scenes_IntroEmblemRun(void), Scenes_IntroEmblemSecond(void), Scenes_IntroFade(void), Scenes_IntroOpen(void), Scenes_IntroSecondFade(void), Scenes_IntroSecondOpen(void), Scenes_IntroSecondRun(void), Scenes_IntroSecondSprite1(void), Scenes_IntroSecondSprite2(void), Scenes_IntroSecondSprite3(void), Scenes_IntroSecondSprite4(void), Scenes_IntroSecondSprite5(void), Scenes_IntroSkip(void), Scenes_IntroSkipHold(void), Scenes_IntroSprite1(void), Scenes_IntroSprite2(void), Scenes_IntroSprite3(void), Scenes_IntroSprite4(void), Scenes_IntroSprite5(void), Scenes_IntroSpriteDrift(void), Scenes_IntroSpriteShow(void), Scenes_IntroSpriteWait(void), Scenes_IntroWait(void),
     Scenes_TitleBackRun(void), Scenes_TitleBackSprite1(void), Scenes_TitleBackSprite2(void), Scenes_TitleCursor(void), Scenes_TitleCursorMove(void), Scenes_TitleCursorMoving(void), Scenes_TitleCursorOpen(void), Scenes_TitleDemo(void), Scenes_TitleHold(void), Scenes_TitleHoldWaited(void), Scenes_TitleLeave(void), Scenes_TitleLogo1(void), Scenes_TitleLogo2(void), Scenes_TitleLogo3(void), Scenes_TitleLogo4(void), Scenes_TitleLogo5(void), Scenes_TitleLogoRun(void), Scenes_TitleMenu(void), Scenes_TitleOpen(void), Scenes_TitleOpenWaited(void), Scenes_TitleReady(void), Scenes_TitleReopen(void), Scenes_TitleRestart(void), Scenes_TitleSecretCode(void), Scenes_TitleSettle(void),
+    Scenes_StageStart(void), Scenes_StageRestart(void), Scenes_StageRestartSetup(void),
+    Scenes_StoryOpenEarly(void), Scenes_StorySetUp(void), Scenes_StoryRun(void), Scenes_StoryLeave(void),
+    Scenes_PreviewChange(void), Scenes_PreviewBlur(void), Scenes_PreviewUpload(void), Scenes_PreviewPalette(void), Scenes_PreviewScroll(void), Scenes_PreviewSharpen(void),
+    Scenes_LotteryOpen(void), Scenes_LotterySpin(void), Scenes_LotteryStop(void), Scenes_LotteryWait(void), Scenes_LotteryRoll(void), Scenes_LotteryRolled(void), Scenes_LotteryBlink(void), Scenes_LotteryLeave(void), Scenes_LotteryArrow(void), Scenes_LotteryButtonsOpen(void), Scenes_LotteryButtons(void), Scenes_PrizeOpen(void), Scenes_PrizeLit(void),
+    Scenes_ChampionOpen(void), Scenes_ChampionPlay(void), Scenes_ChampionShow(void), Scenes_ChampionLeave(void), Scenes_BannerStep(void), Scenes_BackdropScriptStep(void), Scenes_CopyTileRows(void), Scenes_ChampionCheer(void), Scenes_ChampionBomber1(void), Scenes_ChampionBomber2(void), Scenes_ChampionBomber3(void), Scenes_ChampionBomber4(void), Scenes_ConfettiOpen(void), Scenes_ConfettiFall(void),
+    Scenes_ResultsOpenTeam(void), Scenes_ResultsOpen(void), Scenes_ResultsTally(void), Scenes_TallyPair(void), Scenes_CountAllTrophies(void), Scenes_ResultsWait(void), Scenes_ResultsLeave(void), Scenes_WinnerOpen(void), Scenes_WinnerRise(void), Scenes_WinnerFall(void), Scenes_TrophiesOpen(void), Scenes_TrophiesTeam(void), Scenes_TrophiesSingle(void), Scenes_TrophiesDraw(void), Scenes_SparkOpen(void), Scenes_SparkRun1(void), Scenes_SparkRun2(void), Scenes_SparkLast(void), Scenes_Panel1(void), Scenes_Panel2(void), Scenes_Panel3(void), Scenes_Panel4(void), Scenes_Accelerate(void),
+    Scenes_TieOpen(void), Scenes_TieWait(void), Scenes_TieLeave(void), Scenes_TieBomber1(void), Scenes_TieBomber2(void), Scenes_TieBomber3(void), Scenes_TieBomber4(void), Scenes_TieBomberTurn(void), Scenes_TieBomberFly(void),
+    Scenes_ContinueOpen(void), Scenes_ContinueChoose(void), Scenes_ContinueFade(void), Scenes_ContinueLeave(void), Scenes_ChoiceDraw(void), Scenes_ContinueTitle(void), Scenes_ContinueTitleWait(void), Scenes_ContinueAnswer(void), Scenes_ContinueRise(void),
     Scenes_ArrowAStart(void), Scenes_ArrowAShown(void), Scenes_ArrowBStart(void), Scenes_ArrowBShown(void), Scenes_PasswordDigitStep(void), Scenes_PasswordRedrawMove(void), Scenes_DrawPasswordDigits(void), Scenes_DrawDigitRow(void), Scenes_DrawPasswordCursor(void);
 /* port/game/enemies.cpp, objects.cpp */
 void Enemy_CellTaken(void), Enemy_UpdateGeneric(void), Enemy_ReadNeighbours(void), Enemy_PickRandomMove(void);
@@ -60,6 +84,8 @@ void Enemy_WarmUp(void), Enemy_DashStep(void), Enemy_PickDashDirection(void), En
 void Enemy_LurkPose(void), Enemy_LurkStep(void), Enemy_UpdateLurker(void); void Enemy_LayBlock(void), Enemy_UpdateBlockLayer(void);
 void Enemy_TryPassOn(void), Enemy_PassStep(void), Enemy_PickPassDirection(void), Enemy_UpdateBlockPasser(void);
 void Enemy_CatchPlayer(void), Enemy_LandPlayer(void), Enemy_ThrowPlayer(void), Enemy_UpdateJumpPad(void);
+void Enemy_SetOffRow(void), Enemy_SetOffColumn(void), Enemy_LookToCharge(void), Enemy_WatchStep(void), Enemy_ChargeStep(void), Enemy_UpdateCharger(void);
+void Enemy_StartLunge(void), Enemy_Strike(void), Enemy_LungeFrame(void), Enemy_LungeTick(void), Enemy_UpdateLunger(void);
 void Enemy_SightRow(void), Enemy_SightColumn(void), Enemy_SightRowTarget(void), Enemy_SightColumnTarget(void), Enemy_SeesPlayer(void), Enemy_SeesPlayerXRay(void);
 void Enemy_DropCarried(void), Enemy_CarriedTiles(void), Enemy_NoteCells(void), Enemy_HarmlessType(void), Enemy_OnPlayerCell(void), Enemy_PlayerContact(void), Enemy_Dispatch(void), Enemy_ObjectsUpdate(void);
 /* port/game/player.cpp */
@@ -2474,6 +2500,33 @@ const Hook g_hooks[] = {
     { 0xCCAFA3, "DropperFlash_Appear", DropperFlash_Appear, FM | FX, 0, BOSS_STATE },
     { 0xCCAFD6, "DropperFlash_First", DropperFlash_First, FM | FX, 0, BOSS_STATE },
     { 0xCCB003, "DropperFlash_Second", DropperFlash_Second, FM | FX, 0, BOSS_STATE },
+    { 0xCCB33F, "BouncerSetup", Bouncer_Setup, 0, 0, NO_SHADOW },
+    { 0xCCB442, "BouncerSetup@CCB442", Bouncer_Setup, FX, FM, NO_SHADOW },
+    { 0xCCB45A, "BouncerSetup@CCB45A", Bouncer_Setup, FX, FM, NO_SHADOW },
+    { 0xCCB472, "BouncerSetup@CCB472", Bouncer_Setup, FX, FM, NO_SHADOW },
+    { 0xCCB48A, "BouncerSetup@CCB48A", Bouncer_Setup, FX, FM, NO_SHADOW },
+    { 0xCCB4A2, "BouncerSetup@CCB4A2", Bouncer_Setup, FX, FM, NO_SHADOW },
+    { 0xCCB4BA, "BouncerSetup@CCB4BA", Bouncer_Setup, FX, FM, NO_SHADOW },
+    { 0xCCB4E9, "Bouncer_Descend", Bouncer_Descend, FM | FX, 0, BOSS_STATE },
+    { 0xCCB549, "Bouncer_Bounce", Bouncer_Bounce, FM | FX, 0, BOSS_STATE },
+    { 0xCCB6A4, "Bouncer_Seeker", Bouncer_Seeker, FM | FX, 0, BOSS_STATE },
+    { 0xCCB6EF, "Bouncer_Ring", Bouncer_Ring, FM | FX, 0, BOSS_STATE },
+    { 0xCCB76D, "Bouncer_Hold", Bouncer_Hold, FM | FX, 0, BOSS_STATE },
+    { 0xCCB7E9, "Bouncer_Chase", Bouncer_Chase, FM | FX, 0, BOSS_STATE },
+    { 0xCCB940, "Bouncer_Hurt", Bouncer_Hurt, FM | FX, 0, BOSS_STATE },
+    { 0xCCBA1C, "Bouncer_Dying", Bouncer_Dying, FM | FX, 0, BOSS_STATE },
+    { 0xCCBA83, "Bouncer_Fading", Bouncer_Fading, FM | FX, 0, BOSS_STATE },
+    { 0xCCBA9D, "BouncerFlash_Appear", BouncerFlash_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCCBAD0, "BouncerFlash_First", BouncerFlash_First, FM | FX, 0, BOSS_STATE },
+    { 0xCCBAFD, "BouncerFlash_Second", BouncerFlash_Second, FM | FX, 0, BOSS_STATE },
+    { 0xCCBB15, "BouncerSeeker_Appear", BouncerSeeker_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCCBB56, "BouncerSeeker_Seek", BouncerSeeker_Seek, FM | FX, 0, BOSS_STATE },
+    { 0xCCBC03, "BouncerSeeker_Burst", BouncerSeeker_Burst, FM | FX, 0, BOSS_STATE },
+    { 0xCCBC29, "BouncerShot_Appear", BouncerShot_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCCBC5C, "BouncerShot_Fly", BouncerShot_Fly, FM | FX, 0, BOSS_STATE },
+    { 0xCCBCB6, "BouncerEye_Appear", BouncerEye_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCCBCEC, "BouncerEye_Open", BouncerEye_Open, FM | FX, 0, BOSS_STATE },
+    { 0xCCBD41, "BouncerEye_Watch", BouncerEye_Watch, FM | FX, 0, BOSS_STATE },
     { 0xCCBE05, "RobotSetup", Robot_Setup, 0, 0, NO_SHADOW },
     { 0xCCBEC0, "RobotSetup@CCBEC0", Robot_Setup, FX, FM, NO_SHADOW },
     { 0xCCBED8, "RobotSetup@CCBED8", Robot_Setup, FX, FM, NO_SHADOW },
@@ -2497,6 +2550,59 @@ const Hook g_hooks[] = {
     { 0xCCC467, "RobotFlash_Second", RobotFlash_Second, FM | FX, 0, BOSS_STATE },
     { 0xCCC554, "RobotBomb_Arm", RobotBomb_Arm, FM | FX, 0, BOSS_STATE },
     { 0xCCC596, "RobotBomb_Fuse", RobotBomb_Fuse, FM | FX, 0, BOSS_STATE },
+    /* The spawner types $AC-$AE (from the enemy dispatch, interpreted: exact registers). */
+    { 0xCCEA4F, "BossEngineSpawnBouncer", BossEngine_SpawnBouncer, 0, 0, 0 },
+    { 0xCCEA76, "BossEngineSpawnRobot", BossEngine_SpawnRobot, 0, 0, 0 },
+    { 0xCCEA9D, "BossEngineSpawnFinal", BossEngine_SpawnFinal, 0, 0, 0 },
+    { 0xCCC63D, "FinalBossSetup", FinalBoss_Setup, 0, 0, NO_SHADOW },
+    { 0xCCC77C, "FinalBossSetup@CCC77C", FinalBoss_Setup, FX, FM, NO_SHADOW },
+    { 0xCCC794, "FinalBossSetup@CCC794", FinalBoss_Setup, FX, FM, NO_SHADOW },
+    { 0xCCC7AC, "FinalBossSetup@CCC7AC", FinalBoss_Setup, FX, FM, NO_SHADOW },
+    { 0xCCC7C4, "FinalBossSetup@CCC7C4", FinalBoss_Setup, FX, FM, NO_SHADOW },
+    { 0xCCC7DC, "FinalBossSetup@CCC7DC", FinalBoss_Setup, FX, FM, NO_SHADOW },
+    { 0xCCC7F4, "FinalBossSetup@CCC7F4", FinalBoss_Setup, FX, FM, NO_SHADOW },
+    { 0xCCC80C, "FinalBossSetup@CCC80C", FinalBoss_Setup, FX, FM, NO_SHADOW },
+    { 0xCCC824, "FinalBossSetup@CCC824", FinalBoss_Setup, FX, FM, NO_SHADOW },
+    { 0xCCC884, "FinalBoss_Appear", FinalBoss_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCCC8D6, "FinalBoss_Patrol", FinalBoss_Patrol, FM | FX, 0, BOSS_STATE },
+    { 0xCCCAC4, "FinalBoss_Slam", FinalBoss_Slam, FM | FX, 0, BOSS_STATE },
+    { 0xCCCB56, "FinalBoss_Volley", FinalBoss_Volley, FM | FX, 0, BOSS_STATE },
+    { 0xCCCC4B, "FinalBoss_Collapse", FinalBoss_Collapse, FM | FX, 0, BOSS_STATE },
+    { 0xCCCEEA, "FinalBoss_Pose", FinalBoss_Pose, FM | FX, 0, BOSS_STATE },
+    { 0xCCCF14, "FinalBoss_Brighten", FinalBoss_Brighten, FM | FX, 0, BOSS_STATE },
+    { 0xCCCF52, "FinalBoss_Hold", FinalBoss_Hold, FM | FX, 0, BOSS_STATE },
+    { 0xCCCF82, "FinalBoss_Descend", FinalBoss_Descend, FM | FX, 0, BOSS_STATE },
+    { 0xCCCFB6, "FinalBoss_Burst", FinalBoss_Burst, FM | FX, 0, BOSS_STATE },
+    { 0xCCD03A, "FinalBoss_Vanish", FinalBoss_Vanish, FM | FX, 0, BOSS_STATE },
+    { 0xCCD0B8, "FinalBoss_Reform", FinalBoss_Reform, FM | FX, 0, BOSS_STATE },
+    { 0xCCD139, "FinalBoss_Fly", FinalBoss_Fly, FM | FX, 0, BOSS_STATE },
+    { 0xCCD2E7, "FinalBoss_Hurt", FinalBoss_Hurt, FM | FX, 0, BOSS_STATE },
+    { 0xCCD382, "FinalBoss_Dying", FinalBoss_Dying, FM | FX, 0, BOSS_STATE },
+    { 0xCCD3DD, "FinalBoss_Silence", FinalBoss_Silence, FM | FX, 0, BOSS_STATE },
+    { 0xCCD416, "FinalBoss_Escape", FinalBoss_Escape, FM | FX, 0, BOSS_STATE },
+    { 0xCCD59A, "FinalBoss_Over", FinalBoss_Over, FM | FX, 0, BOSS_STATE },
+    { 0xCCD5A3, "FinalBossArm_Appear", FinalBossArm_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCCD5CE, "FinalBossArm_Hang", FinalBossArm_Hang, FM | FX, 0, BOSS_STATE },
+    { 0xCCD5FC, "FinalBossArm_Drop", FinalBossArm_Drop, FM | FX, 0, BOSS_STATE },
+    { 0xCCD647, "FinalBossArm_Hold", FinalBossArm_Hold, FM | FX, 0, BOSS_STATE },
+    { 0xCCD6CA, "FinalBossArm_Lift", FinalBossArm_Lift, FM | FX, 0, BOSS_STATE },
+    { 0xCCD733, "FinalBossArm_Sink", FinalBossArm_Sink, FM | FX, 0, BOSS_STATE },
+    { 0xCCD770, "FinalBossArm_Fall", FinalBossArm_Fall, FM | FX, 0, BOSS_STATE },
+    { 0xCCD7A4, "FinalBossArm_Gone", FinalBossArm_Gone, FM | FX, 0, BOSS_STATE },
+    { 0xCCD7C6, "FinalBall_Drop", FinalBall_Drop, FM | FX, 0, BOSS_STATE },
+    { 0xCCD813, "FinalBall_Blink", FinalBall_Blink, FM | FX, 0, BOSS_STATE },
+    { 0xCCD849, "FinalBall_HandOver", FinalBall_HandOver, FM | FX, 0, BOSS_STATE },
+    { 0xCCDA58, "FinalBall_TakeOver", FinalBall_TakeOver, FM | FX, 0, BOSS_STATE },
+    { 0xCCDAA8, "FinalBall_Roll", FinalBall_Roll, FM | FX, 0, BOSS_STATE },
+    { 0xCCDCF6, "FinalBossHead_Appear", FinalBossHead_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCCDD21, "FinalBossHead_Watch", FinalBossHead_Watch, FM | FX, 0, BOSS_STATE },
+    { 0xCCDD70, "FinalBossHead_Fallen", FinalBossHead_Fallen, FM | FX, 0, BOSS_STATE },
+    { 0xCCDDA6, "FinalBossHead_Rise", FinalBossHead_Rise, FM | FX, 0, BOSS_STATE },
+    { 0xCCDDE2, "FinalBossHead_Rest", FinalBossHead_Rest, FM | FX, 0, BOSS_STATE },
+    { 0xCCDE13, "FinalBossHead_Flash", FinalBossHead_Flash, FM | FX, 0, BOSS_STATE },
+    { 0xCCDE67, "FinalBossHead_Fade", FinalBossHead_Fade, FM | FX, 0, BOSS_STATE },
+    { 0xCCDE83, "FinalBossBeam_Appear", FinalBossBeam_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCCDEBD, "FinalBossBeam_Fall", FinalBossBeam_Fall, FM | FX, 0, BOSS_STATE },
     { 0xCC97F0, "SunSetup",     Sun_Setup,     0, 0, NO_SHADOW },
     { 0xCC98F3, "SunSetup@CC98F3", Sun_Setup, FX, FM, NO_SHADOW },
     { 0xCC990B, "SunSetup@CC990B", Sun_Setup, FX, FM, NO_SHADOW },

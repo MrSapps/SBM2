@@ -321,4 +321,5 @@ native C120D3
 native C120E6
 native C120F9
 native CC03F4 CC0C0B   # scenes.cpp: the intro (CC:03F4-0C0B)
+native CC0C0C CC15F4   # scenes.cpp: the title screen (CC:0C0C-15F4)
 native CC2399 CC26E8   # scenes.cpp: the stage select screen (CC:2399-26E8)

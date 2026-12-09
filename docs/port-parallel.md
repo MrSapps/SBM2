@@ -38,6 +38,8 @@ the macro `HOOKS_<TAG>`), so several people can work at once without merge confl
 | M2 | `bot/test/menus/menus2.txt` | 3,027 | the password screen: digits held up/down, cursor left/right, a wrong code, then 1111 |
 | M3 | `bot/test/menus/menus3.txt` | 2,550 | the intro left alone: both scenes, the banner zoom and its fade, then Start at the title |
 | M4 | `bot/test/menus/menus4.txt` | 1,670 | Start pressed while the banner zooms (the skip path) |
+| M5 | `bot/test/menus/menus5.txt` | 4,050 | Start while the title settles (restart), then idle: the demo starts |
+| M6 | `bot/test/menus/menus6.txt` | 2,192 | the title's secret code (X every 8 frames), then the second menu row (continue) |
 
 Also `/home/snake/dev/SBM2/build/scen_agent_*/run.inputs` (hundreds of single-stage runs) and
 `port/input_hybrid.txt`. Use at most 2 hybrid processes at a time per work item

@@ -609,6 +609,34 @@ static void DrawCreditsBlock(void)
     { 0xCC0BE1, "IntroEmblemRun", Scenes_IntroEmblemRun, 0, 0, 0 }, \
     { 0xCC0BF6, "IntroEmblemSecond", Scenes_IntroEmblemSecond, 0, 0, 0 }, \
     { 0xCC0C0B, "IntroReturnC", Scenes_Return, 0, 0, 0 }, \
+    { 0xCC0C0C, "TitleOpen", Scenes_TitleOpen, 0, 0, NO_SHADOW }, \
+    { 0xCC0D17, "TitleOpenWaited", Scenes_TitleOpenWaited, FM|FX, 0, 0 }, \
+    { 0xCC0D3A, "TitleRestart", Scenes_TitleRestart, 0, 0, NO_SHADOW }, \
+    { 0xCC0D63, "TitleReopen", Scenes_TitleReopen, 0, 0, 0 }, \
+    { 0xCC0E61, "TitleSettle", Scenes_TitleSettle, 0, 0, NO_SHADOW }, \
+    { 0xCC0EF9, "TitleHold", Scenes_TitleHold, 0, 0, NO_SHADOW }, \
+    { 0xCC0F1D, "TitleHoldWaited", Scenes_TitleHoldWaited, FM|FX, 0, 0 }, \
+    { 0xCC0F25, "TitleReady", Scenes_TitleReady, 0, 0, 0 }, \
+    { 0xCC1005, "TitleBackSprite1", Scenes_TitleBackSprite1, 0, 0, 0 }, \
+    { 0xCC1055, "TitleBackSprite2", Scenes_TitleBackSprite2, 0, 0, 0 }, \
+    { 0xCC10A5, "TitleBackRun", Scenes_TitleBackRun, 0, 0, 0 }, \
+    { 0xCC1109, "TitleLogo1", Scenes_TitleLogo1, 0, 0, 0 }, \
+    { 0xCC1152, "TitleLogo2", Scenes_TitleLogo2, 0, 0, 0 }, \
+    { 0xCC119B, "TitleLogo3", Scenes_TitleLogo3, 0, 0, 0 }, \
+    { 0xCC11E4, "TitleLogo4", Scenes_TitleLogo4, 0, 0, 0 }, \
+    { 0xCC122D, "TitleLogo5", Scenes_TitleLogo5, 0, 0, 0 }, \
+    { 0xCC1276, "TitleLogoRun", Scenes_TitleLogoRun, 0, 0, 0 }, \
+    { 0xCC12D5, "TitleMenu", Scenes_TitleMenu, 0, 0, 0 }, \
+    { 0xCC131D, "TitleDemo", Scenes_TitleDemo, 0, 0, 0 }, \
+    { 0xCC135C, "TitleReturnA", Scenes_Return, 0, 0, 0 }, \
+    { 0xCC1409, "TitleLeave", Scenes_TitleLeave, 0, 0, 0 }, \
+    { 0xCC14C0, "TitleSecretCode", Scenes_TitleSecretCode, 0, 0, 0 }, \
+    { 0xCC151E, "TitleReturnB", Scenes_Return, 0, 0, 0 }, \
+    { 0xCC151F, "TitleCursorOpen", Scenes_TitleCursorOpen, 0, 0, 0 }, \
+    { 0xCC154A, "TitleCursor", Scenes_TitleCursor, 0, 0, 0 }, \
+    { 0xCC156A, "TitleReturnC", Scenes_Return, 0, 0, 0 }, \
+    { 0xCC1577, "TitleCursorMove", Scenes_TitleCursorMove, 0, 0, NO_SHADOW }, \
+    { 0xCC15CB, "TitleCursorMoving", Scenes_TitleCursorMoving, 0, 0, NO_SHADOW }, \
     { 0xCC2399, "StageSelectOpen", Scenes_StageSelectOpen, 0, 0, 0 }, \
     { 0xCC242A, "StageSelectChoose", Scenes_StageSelectChoose, 0, 0, 0 }, \
     { 0xCC247D, "StageSelectConfirm", Scenes_StageSelectConfirm, 0, 0, 0 }, \

@@ -824,13 +824,14 @@ constexpr uint32_t kLoadVramBanks = 0xCC7C4B, kLoadPalettes = 0xCC7C1A, kDrawBlo
                    kSongPackUpload = 0xC3A385, kSoundCmdRaw = 0xCC814E, kFixAddY = 0xCC7ED3;
 
 // A task and the fields the intro keeps in it.
-class IntroTask {
+class SceneTask {
 public:
-    explicit IntroTask(uint16_t x) : task_(x), x_(x) {}
+    explicit SceneTask(uint16_t x) : task_(x), x_(x) {}
     const Task &task() const { return task_; }
     wram::Ref<uint16_t> speed() const { return wram::u16(kTaskBase + x_ + 0x20); }
     wram::Ref<uint16_t> timer() const { return wram::u16(kTaskBase + x_ + 0x22); }
     wram::Ref<uint8_t> flips() const { return wram::u8(kTaskBase + x_ + 0x24); }
+    wram::Ref<uint16_t> aux() const { return wram::u16(kTaskBase + x_ + 0x24); }   // a delay / a scroll value
     wram::Ref<uint16_t> zoom() const { return wram::u16(kTaskBase + x_ + 0x30); }
     void set_code(uint16_t address) const { task_.set_code(address); }
 
@@ -889,7 +890,7 @@ void load_scene_graphics(const uint32_t (&g)[3]) {
 }
 
 void intro_open() {
-    const IntroTask t(g_cpu->x);
+    const SceneTask t(g_cpu->x);
     pass_pointer(kIntroSongPack, 0x70);
     CallLong(kSongPackUpload);
     SetM8(1);
@@ -907,7 +908,7 @@ void intro_open() {
 }
 
 // Start or A skips the rest of the intro: the music fades and a fade task runs.
-void intro_skip(const IntroTask &t) {
+void intro_skip(const SceneTask &t) {
     SetM8(0);
     t.speed() = kSceneFallSpeed;
     t.timer() = kFadeFrames;
@@ -918,7 +919,7 @@ void intro_skip(const IntroTask &t) {
 }
 
 void intro_wait() {
-    const IntroTask t(g_cpu->x);
+    const SceneTask t(g_cpu->x);
     if (fading()) return;
     if (skip_pressed()) return intro_skip(t);
     SetM8(0);
@@ -931,7 +932,7 @@ void intro_wait() {
 }
 
 void intro_fade() {
-    const IntroTask t(g_cpu->x);
+    const SceneTask t(g_cpu->x);
     SetM8(0);
     t.speed() = kSceneFallSpeed;
     g_cpu->a = kSceneFallSpeed;
@@ -941,7 +942,7 @@ void intro_fade() {
 }
 
 void intro_second_open() {
-    const IntroTask t(g_cpu->x);
+    const SceneTask t(g_cpu->x);
     CallLong(kScreenOff);
     load_scene_graphics(kSecondGraphics);
     for (const uint16_t code : { 0x0A2F, 0x0A71, 0x0AB3, 0x0AF5, 0x0B37 }) insert_task(0xCC0000u | code);
@@ -952,7 +953,7 @@ void intro_second_open() {
 }
 
 void intro_second_run() {
-    const IntroTask t(g_cpu->x);
+    const SceneTask t(g_cpu->x);
     SetM8(0);
     const uint16_t phase = wram::u16(kFrame) & kPaletteFadePeriodMask;
     g_cpu->a = phase;
@@ -981,14 +982,14 @@ void intro_second_run() {
 }
 
 void intro_second_fade() {
-    const IntroTask t(g_cpu->x);
+    const SceneTask t(g_cpu->x);
     if (!ticked_out(t.timer())) return;
     CallLong(kClearRecords);
     t.set_code(kBannerOpen);
 }
 
 void intro_banner_open() {
-    const IntroTask t(g_cpu->x);
+    const SceneTask t(g_cpu->x);
     CallLong(kScreenOff);
     SetM8(1);
     WriteLong8(kObjectSelectReg, kBannerObjects);
@@ -1028,7 +1029,7 @@ void banner_show_zoom(uint16_t zoom) {
 }
 
 void intro_banner_zoom() {
-    const IntroTask t(g_cpu->x);
+    const SceneTask t(g_cpu->x);
     SetM8(0);
     uint16_t zoom = t.zoom();
     banner_show_zoom(zoom);
@@ -1051,7 +1052,7 @@ void intro_banner_zoom() {
 }
 
 // The banner and the skipped intro end alike: the zoom shrinks by 1 while the timer runs.
-void banner_end(const IntroTask &t, uint16_t next) {
+void banner_end(const SceneTask &t, uint16_t next) {
     SetM8(0);
     uint16_t zoom = t.zoom();
     banner_show_zoom(zoom);
@@ -1065,7 +1066,7 @@ void banner_end(const IntroTask &t, uint16_t next) {
     t.set_code(next);
 }
 
-void place(const IntroTask &t, uint16_t x, uint16_t y) {
+void place(const SceneTask &t, uint16_t x, uint16_t y) {
     SetM8(0);
     t.task().sprite_x() = x;
     t.task().sprite_y() = y;
@@ -1073,7 +1074,7 @@ void place(const IntroTask &t, uint16_t x, uint16_t y) {
 
 // A bomber of the first scene: (a shadow task), its place, its look and its script.
 void first_scene_sprite(uint16_t shadow, uint16_t x, uint16_t y, uint32_t script) {
-    const IntroTask t(g_cpu->x);
+    const SceneTask t(g_cpu->x);
     if (shadow) insert_task(0xCC0000u | shadow);
     place(t, x, y);
     SetM8(1);
@@ -1084,7 +1085,7 @@ void first_scene_sprite(uint16_t shadow, uint16_t x, uint16_t y, uint32_t script
 }
 
 void second_scene_sprite(uint16_t x, uint16_t y, uint16_t delay, uint8_t look, uint32_t script) {
-    const IntroTask t(g_cpu->x);
+    const SceneTask t(g_cpu->x);
     place(t, x, y);
     t.timer() = delay;
     SetM8(1);
@@ -1105,7 +1106,7 @@ void intro_sprite_drift() {
 }
 
 void intro_sprite_wait() {
-    const IntroTask t(g_cpu->x);
+    const SceneTask t(g_cpu->x);
     SetM8(0);
     const uint16_t scene = wram::u16(kSceneTimer), mine = t.timer();
     g_cpu->a = scene;
@@ -1117,7 +1118,7 @@ void intro_sprite_wait() {
 }
 
 void intro_sprite_show() {
-    const IntroTask t(g_cpu->x);
+    const SceneTask t(g_cpu->x);
     SetM8(0);
     uint16_t left = t.timer();
     g_cpu->a = left;
@@ -1134,7 +1135,7 @@ void intro_sprite_show() {
 }
 
 void intro_emblem_open() {
-    const IntroTask t(g_cpu->x);
+    const SceneTask t(g_cpu->x);
     place(t, kEmblemX, kEmblemY);
     SetM8(1);
     t.task().sprite_flags() = kEmblemLook;
@@ -1159,9 +1160,9 @@ extern "C" void Scenes_IntroSecondRun(void) { scenes::intro_second_run(); Ret_RT
 extern "C" void Scenes_IntroSecondFade(void) { scenes::intro_second_fade(); Ret_RTL(); }
 extern "C" void Scenes_IntroBannerOpen(void) { scenes::intro_banner_open(); Ret_RTL(); }
 extern "C" void Scenes_IntroBannerZoom(void) { scenes::intro_banner_zoom(); Ret_RTL(); }
-extern "C" void Scenes_IntroBannerHold(void) { scenes::banner_end(scenes::IntroTask(g_cpu->x), scenes::kTitleAfterBanner); Ret_RTL(); }
-extern "C" void Scenes_IntroSkip(void) { scenes::intro_skip(scenes::IntroTask(g_cpu->x)); Ret_RTL(); }
-extern "C" void Scenes_IntroSkipHold(void) { scenes::banner_end(scenes::IntroTask(g_cpu->x), scenes::kTitleSetup); Ret_RTL(); }
+extern "C" void Scenes_IntroBannerHold(void) { scenes::banner_end(scenes::SceneTask(g_cpu->x), scenes::kTitleAfterBanner); Ret_RTL(); }
+extern "C" void Scenes_IntroSkip(void) { scenes::intro_skip(scenes::SceneTask(g_cpu->x)); Ret_RTL(); }
+extern "C" void Scenes_IntroSkipHold(void) { scenes::banner_end(scenes::SceneTask(g_cpu->x), scenes::kTitleSetup); Ret_RTL(); }
 extern "C" void Scenes_IntroSprite1(void) { scenes::first_scene_sprite(0x3473, 0x80, 0xFFE0, 0xC7FEEE); Ret_RTL(); }
 extern "C" void Scenes_IntroSprite2(void) { scenes::first_scene_sprite(0x34DB, 0xB4, 0xFFB0, 0xC7FEF3); Ret_RTL(); }
 extern "C" void Scenes_IntroSprite3(void) { scenes::first_scene_sprite(0, 0x80, 0xFF80, 0xC7FEF8); Ret_RTL(); }
@@ -1182,3 +1183,607 @@ extern "C" void Scenes_IntroEmblemRun(void) {          // CC:0BE1: both layers
     Ret_RTL();
 }
 extern "C" void Scenes_IntroEmblemSecond(void) { scenes::emblem_layer(scenes::kEmblemScriptB); Ret_RTL(); }   // CC:0BF6
+
+// --- the title screen (CC:0C0C-15F0) ---------------------------------------------------------------
+//
+// The title screen is the scene task (record 0) plus sprite tasks (the background pieces, the logo's
+// pieces, the menu cursor). The scene task opens (graphics, music, the credits block), settles, then
+// waits for a choice on the menu ($7F0030 = the selected row, stepped by MenuCursorStep) or, after 1280
+// idle frames, hands over to the demo (CC:0204). Names, from the asm:
+//   CC:0C0C TitleOpen            music pack 1, the graphics, the logo tasks; fade in
+//   CC:0D3A TitleRestart         the same, after Start was pressed while the title settled
+//   CC:0D63 TitleReopen          the graphics and tasks without the fade (the banner leads here)
+//   CC:0E61 TitleSettle          the scroll settles; the music is restarted when its volume has fallen
+//   CC:0EF9 TitleHold            64 frames, then the fade in and the credits block
+//   CC:0F25 TitleReady           menu limits, the logo task's code, 4 lives: the menu runs from here
+//   CC:12D5 TitleMenu            fade, the secret-code counter, the idle timer, the menu cursor
+//   CC:131D TitleDemo            after the idle timeout: fade, then the demo (next code CC:0204)
+//   CC:1409 TitleLeave           the choice's fade: battle game (CC:2D5F), normal game (CC:1D6E), password (CC:165C)
+//   CC:14C0 TitleSecretCode      Up held 7-9 frames, 48 times in a row, unlocks the extra stages
+//   CC:1005 1055 / 10A5          the two background sprites / their run
+//   CC:1109 1152 119B 11E4 122D / 1276   the logo's five pieces / their run
+//   CC:151F 154A / 1577 15CB     the menu cursor: placed on its row, then moving between rows with a palette flash
+//   CC:151E 156A 135C            nothing (tasks that only return)
+// The one-frame waits (CC:0D0C, 0F12) stay with the interpreter: the routines before them end by jumping
+// into the wait loop, and the code after it is a routine of its own (TitleOpenWaited, TitleHoldWaited).
+namespace scenes {
+namespace {
+
+constexpr uint32_t kTitleSongPack = 0xC3A25B;          // the pack the title plays
+constexpr uint32_t kTitleGraphics[3] = { 0xCC6DAB, 0xCC6D7B, 0xCC6DBD };
+constexpr uint8_t kTitleMusic = 1;
+constexpr uint32_t kLoadedSongPack = 0x000001;         // the pack C3:A385 last uploaded
+constexpr uint32_t kSceneScrollX = 0x7F4022;
+constexpr uint32_t kSecretHeld = 0x7F4032;
+constexpr uint16_t kSecretButton = 0x0040;
+constexpr uint32_t kSecretCount = 0x001CCF, kSecretHits = 0x001CD1, kExtraStagesFlag = 0x001CB5;
+constexpr uint16_t kSecretWindow = 0x20, kSecretLow = 7, kSecretHigh = 10, kSecretHitsNeeded = 0x30;
+constexpr uint8_t kSecretSound = 0x0D;
+constexpr uint32_t kMenuSelection = 0x7F0030;          // the scene task's selected row (+0x30)
+constexpr uint32_t kMenuLast = 0x7F401E, kMenuFirst = 0x7F4020;
+constexpr uint32_t kIdleCounter = 0x001FFE, kPadHeldNew = 0x7F404A, kPasswordFlag = 0x001C6E;
+constexpr uint16_t kIdleCounterLimit = 0xE0;
+constexpr uint32_t kSlotWords = 0x7E5C4C;              // four words
+constexpr uint32_t kSavedMatch = 0x7E5C54, kSavedWorld = 0x7E5C58, kSavedStage = 0x7E5C5A, kSavedFlag = 0x7E5C5C;
+constexpr uint32_t kSetupFlag = 0x001CC7, kSetupWords = 0x001CC9;   // 1CC7 = 1, then 1CC9 / 1CCB / 1CCD = 0
+constexpr uint32_t kKeptPicks[4] = { 0x7E5C3C, 0x001CAF, 0x7E5C42, 0x001CB1 };   // cleared with FFFF
+
+constexpr uint16_t kTitleSettleCode = 0x0E61, kTitleHoldCode = 0x0EF9, kTitleReadyCode = 0x0F25,
+                   kTitleMenuCode = 0x12D5, kTitleDemoCode = 0x131D, kTitleIdleCode = 0x135C,
+                   kTitleLeaveCode = 0x1409, kLogoRunCode = 0x1276, kBackRunCode = 0x10A5,
+                   kCursorShownCode = 0x154A, kCursorMoveCode = 0x1577, kCursorMovingCode = 0x15CB,
+                   kCursorOpenCode = 0x151F, kBattleMenuCode = 0x2D5F, kNormalGameCode = 0x1D6E,
+                   kPasswordCode = 0x165C, kDemoCode = 0x0204;
+constexpr uint16_t kTitleFirstTimer = 0x0148, kTitleIdleFrames = 0x0500, kTitleHoldFrames = 0x40,
+                   kSettleScroll = 0x0100, kSettleStep = 0x10, kSettleSteps = 0x11, kVolumeAt = 0x60,
+                   kMusicAt = 0x24, kTitleDemoFrames = 0x20, kLeaveFrames = 0x40, kTitleLives = 4;
+constexpr uint16_t kDemoStage = 0x0001, kBattleStage = 0x0010, kLogoShowCode = 0x0F25;
+constexpr uint32_t kCursorScripts = 0xCC156B;          // per row: a palette script pointer (3 bytes)
+constexpr uint32_t kLogoLogicCode = 0xCC151E, kLogoTaskCode = 0xCC154A, kCursorShowScript = 0xC7769C, kCursorMoveScript = 0xC776D5;
+constexpr uint16_t kCursorX = 0x3E, kCursorY0 = 0x98, kRowMask = 3;
+constexpr uint16_t kLogoWaveScript = 0x76CC, kLogoWaveNext = 0x76D0;
+constexpr uint8_t kBackLook = 0x20, kBackLook2 = 0x30, kCursorLook = 0x30, kLogoLook = 0x20;
+constexpr uint32_t kDrawCredits = 0xCC0F9F, kSoundCmd = 0xCC815D, kMenuCursorStep = 0xCC15F5,
+                   kFindRecord2 = 0xCC78F0, kSoundChosen = 0xCC8193, kAnimWrapped = 0xCC78B5,
+                   kScreenApplyFade = 0xCC7241;
+constexpr uint32_t kSecretCodeRoutine = 0xCC14C0;
+
+void load_a16(uint16_t v) { SetM8(0); g_cpu->a = v; SetNZ16(v); }
+
+void cmp16(uint16_t a, uint16_t b) {
+    SetNZ16(uint16_t(a - b));
+    SetFlag(FC, a >= b);
+}
+
+void push16(uint16_t v) { Push8(uint8_t(v >> 8)); Push8(uint8_t(v)); }
+uint16_t pull16() { const uint8_t lo = Pull8(); return uint16_t(lo | Pull8() << 8); }
+
+void rep30() { SetM8(0); SetX8(0); }
+
+// `phx; pha; ldx #1; lda NmiCount`: then the interpreter runs the wait loop that follows (at `loop`).
+void begin_frame_wait(uint32_t loop) {
+    rep30();
+    push16(g_cpu->x);
+    push16(g_cpu->a);
+    g_cpu->x = 1;
+    SetNZ16(1);
+    const uint16_t frames = wram::u16(wram::addr::NmiCount);
+    g_cpu->a = frames;
+    SetNZ16(frames);
+    JumpLong(loop);
+}
+
+// After the wait: `pla; plx; rep #$30; jsl DrawCreditsBlock`.
+void end_frame_wait() {
+    g_cpu->a = pull16();
+    SetNZ16(g_cpu->a);
+    g_cpu->x = pull16();
+    SetNZ16(g_cpu->x);
+    rep30();
+    CallLong(kDrawCredits);
+}
+
+void load_title_graphics() {
+    pass_pointer(kTitleGraphics[0], 0x70);
+    CallLong(kLoadVramBanks);
+    pass_pointer(kTitleGraphics[1], 0x70);
+    CallLong(kLoadPalettes);
+    pass_pointer(kTitleGraphics[2], 0x70);
+    CallLong(kDrawBlockList);
+    SetM8(1);
+    g_cpu->a &= 0xFF00;
+    WriteLong8(kColourMathReg, 0);
+    CallLong(kClearScroll);
+}
+
+void insert_title_tasks() {
+    for (const uint16_t code : { 0x151E, 0x1109, 0x1152, 0x11E4, 0x122D, 0x119B, 0x1005, 0x1055 })
+        insert_task(0xCC0000u | code);
+    insert_task(kFadeTask);
+}
+
+// The tail CC:0D01: fade, one frame's wait (the code after it is title_open_waited).
+void title_fade_in() {
+    CallLong(kScreenApplyFade);
+    begin_frame_wait(0xCC0D0F);
+}
+
+void title_open() {
+    CallLong(kScreenOff);
+    pass_pointer(kTitleSongPack, 0x70);
+    CallLong(kSongPackUpload);
+    SetM8(1);
+    g_cpu->a = (g_cpu->a & 0xFF00) | kTitleMusic;
+    CallLong(kSoundCmdRaw);
+    load_title_graphics();
+    insert_title_tasks();
+    title_fade_in();
+}
+
+void title_open_waited() {
+    end_frame_wait();
+    SetM8(0);
+    wram::u16(kSceneScrollX) = kSettleScroll;
+    SceneTask(g_cpu->x).set_code(kTitleReadyCode);
+}
+
+// The music is started again unless its pack is still the loaded one.
+void title_restart() {
+    CallLong(kScreenApplyFade);
+    pass_pointer(kTitleSongPack, 0x70);
+    SetM8(0);
+    const uint16_t pack = wram::u16(0x70);
+    g_cpu->a = pack;
+    cmp16(pack, wram::u16(kLoadedSongPack));
+    if (pack != wram::u16(kLoadedSongPack)) {
+        CallLong(kSongPackUpload);
+        SetM8(1);
+        g_cpu->a = (g_cpu->a & 0xFF00) | kTitleMusic;
+        CallLong(kSoundCmdRaw);
+    }
+    title_fade_in();
+}
+
+void title_reopen() {
+    const SceneTask t(g_cpu->x);
+    CallLong(kScreenOff);
+    load_title_graphics();
+    SetM8(0);
+    t.timer() = kTitleFirstTimer;
+    t.aux() = 0;
+    insert_title_tasks();
+    t.set_code(kTitleSettleCode);
+}
+
+// True when the routine ended with a jump (into the interpreter) instead of an rtl.
+bool title_settle() {
+    const SceneTask t(g_cpu->x);
+    if (fading()) return false;
+    if (skip_pressed()) { title_restart(); return true; }
+    SetM8(0);
+    uint16_t timer = t.timer();
+    g_cpu->a = timer;
+    cmp16(timer, kVolumeAt);
+    if (timer == kVolumeAt) CallLong(kMusicVolume);
+    SetM8(0);
+    timer = t.timer();
+    g_cpu->a = timer;
+    cmp16(timer, kMusicAt);
+    if (timer == kMusicAt) {
+        CallLong(kScreenApplyFade);
+        pass_pointer(kTitleSongPack, 0x70);
+        CallLong(kSongPackUpload);
+        SetM8(1);
+        g_cpu->a = (g_cpu->a & 0xFF00) | kTitleMusic;
+        CallLong(kSoundCmdRaw);
+    }
+    SetM8(0);
+    timer = t.timer();
+    g_cpu->a = timer;
+    cmp16(timer, kSettleSteps);
+    if (timer < kSettleSteps) {
+        // the last frames scroll the backdrop in
+        const uint16_t scroll = uint16_t(t.aux() + kSettleStep);
+        t.aux() = scroll;
+        wram::u16(kSceneScrollX) = scroll;
+        g_cpu->a = scroll;
+        SetNZ16(scroll);
+        SetFlag(FC, 0);
+        SetFlag(FV, 0);
+    }
+    if (!ticked_out(t.timer())) return false;
+    wram::u16(kSceneScrollX) = kSettleScroll;
+    t.timer() = kTitleHoldFrames;
+    t.set_code(kTitleHoldCode);
+    return false;
+}
+
+bool title_hold() {
+    const SceneTask t(g_cpu->x);
+    if (!ticked_out(t.timer())) return false;
+    CallLong(kScreenApplyFade);
+    begin_frame_wait(0xCC0F15);
+    return true;
+}
+
+void title_ready() {
+    const SceneTask t(g_cpu->x);
+    SetM8(0);
+    wram::u16(kMenuLast) = 2;
+    wram::u16(kMenuFirst) = 0;
+    wram::u16(kMenuSelection + g_cpu->x) = 0;
+    t.timer() = kTitleIdleFrames;
+    pass_pointer(kLogoLogicCode);
+    CallLong(kFindRecord2);
+    SetM8(0);
+    WriteLong16(wram::ptr24(0x70), kCursorOpenCode);
+    SetM8(1);
+    WriteLong8(wram::ptr24(0x70) + 2, kCodeBank);
+    g_cpu->a = (g_cpu->a & 0xFF00) | kCodeBank;
+    g_cpu->y = 2;
+    SetM8(0);
+    wram::u16(wram::addr::Lives) = kTitleLives;
+    for (const uint32_t pick : kKeptPicks) wram::u16(pick) = 0xFFFF;
+    wram::u16(kSecretCount) = 0;
+    wram::u16(kSecretHits) = 0;
+    g_cpu->a = 0;
+    t.set_code(kTitleMenuCode);
+}
+
+void title_hold_waited() {
+    end_frame_wait();
+    title_ready();
+}
+
+// The secret code: a count of frames, and of presses that lasted 7-9 frames; enough of them unlock the
+// extra stages (the counters restart when the code fails or has worked).
+void title_secret_code() {
+    SetM8(0);
+    uint16_t count = uint16_t(wram::u16(kSecretCount) + 1);
+    wram::u16(kSecretCount) = count;
+    g_cpu->a = count;
+    cmp16(count, kSecretWindow);
+    bool reset = count >= kSecretWindow;
+    if (!reset) {
+        const uint16_t held = wram::u16(kSecretHeld);
+        g_cpu->a = held;
+        SetNZ16(held);
+        SetFlag(FZ, !(held & kSecretButton));
+        if (!(held & kSecretButton)) return;
+        wram::u16(kSecretCount) = 0;
+        g_cpu->a = count;
+        cmp16(count, kSecretLow);
+        reset = count < kSecretLow;
+        if (!reset) {
+            cmp16(count, kSecretHigh);
+            reset = count >= kSecretHigh;
+        }
+        if (!reset) {
+            const uint16_t hits = uint16_t(wram::u16(kSecretHits) + 1);
+            wram::u16(kSecretHits) = hits;
+            g_cpu->a = hits;
+            cmp16(hits, kSecretHitsNeeded);
+            if (hits < kSecretHitsNeeded) return;
+            const uint16_t flag = 0xFFFF;
+            g_cpu->a = flag;
+            SetNZ16(flag);
+            wram::u16(kExtraStagesFlag) = flag;
+            load_a16(kSecretSound);
+            CallLong(kSoundCmd);
+            SetM8(0);
+        }
+    }
+    wram::u16(kSecretCount) = 0;
+    wram::u16(kSecretHits) = 0;
+    load_a16(0);
+}
+
+void title_menu() {
+    const SceneTask t(g_cpu->x);
+    if (fading()) return;
+    CallLong(kSecretCodeRoutine);
+    if (ticked_out(t.timer())) {
+        // idle too long: the demo
+        t.timer() = kTitleDemoFrames;
+        CallLong(kMusicVolume);
+        insert_fade_task();
+        t.set_code(kTitleDemoCode);
+        return;
+    }
+    SetM8(1);
+    wram::u8(0x72) = 0x7F;
+    SetM8(0);
+    wram::u16(0x70) = uint16_t(g_cpu->x + 0x30);
+    wram::u16(0x46) = 0;
+    g_cpu->a = 0;
+    SetNZ16(0);
+    SetFlag(FC, 0);
+    SetFlag(FV, 0);
+    CallLong(kMenuCursorStep);
+    SetM8(0);
+    uint16_t idle = wram::u16(kIdleCounter);
+    g_cpu->a = idle;
+    cmp16(idle, kIdleCounterLimit);
+    if (idle < kIdleCounterLimit) {
+        idle = uint16_t(idle + 1);
+        wram::u16(kIdleCounter) = idle;
+        g_cpu->a = idle;
+        SetNZ16(idle);
+        return;
+    }
+    uint16_t pressed = wram::u16(kPadNew);
+    g_cpu->a = pressed;
+    SetNZ16(pressed);
+    if (!pressed) return;
+    t.timer() = kTitleIdleFrames;
+    pressed = wram::u16(kPadNew);
+    g_cpu->a = pressed;
+    SetNZ16(pressed);
+    SetFlag(FZ, !(pressed & kSkipButtons));
+    if (!(pressed & kSkipButtons)) return;
+    const uint16_t fresh = wram::u16(kPadHeldNew);
+    g_cpu->a = fresh;
+    SetNZ16(fresh);
+    SetFlag(FZ, !(fresh & kSkipButtons));
+    if (fresh & kSkipButtons) {
+        g_cpu->a = 0xFFFF;
+        wram::u16(kPasswordFlag) = 0xFFFF;
+    }
+    SetM8(0);
+    pass_pointer(kLogoTaskCode);
+    CallLong(kFindRecord2);
+    SetM8(0);
+    WriteLong16(wram::ptr24(0x70), kCursorMoveCode);
+    SetM8(1);
+    WriteLong8(wram::ptr24(0x70) + 2, kCodeBank);
+    g_cpu->y = 2;
+    SetM8(0);
+    t.speed() = kLeaveFrames;
+    CallLong(kSoundChosen);
+    insert_fade_task();
+    CallLong(kMusicVolume);
+    t.set_code(kTitleLeaveCode);
+}
+
+void title_demo() {
+    const SceneTask t(g_cpu->x);
+    if (!ticked_out(t.timer())) return;
+    CallLong(kWriteRegTable);
+    CallLong(kClearRecords);
+    load_a16(kDemoStage);
+    wram::u16(wram::addr::CurrentStage) = kDemoStage;
+    t.task().next_code() = kDemoCode;
+    SetM8(1);
+    t.task().next_code_bank() = kCodeBank;
+    t.set_code(kTitleIdleCode);
+}
+
+// The title's choice, once its fade has run.
+void title_leave() {
+    const SceneTask t(g_cpu->x);
+    SetM8(0);
+    uint16_t left = uint16_t(t.speed() - 1);
+    t.speed() = left;
+    g_cpu->a = left;
+    SetNZ16(left);
+    if (left) return;
+    const uint16_t row = wram::u16(kMenuSelection + g_cpu->x);
+    g_cpu->a = row;
+    SetNZ16(row);
+    CallLong(kWriteRegTable);
+    CallLong(kClearRecords);
+    if (row == 0) {
+        load_a16(kBattleStage);
+        wram::u16(wram::addr::CurrentStage) = kBattleStage;
+        t.set_code(kBattleMenuCode);
+    } else if (row == 1) {
+        load_a16(1);
+        wram::u16(kSavedMatch) = 1;
+        wram::u16(kSavedWorld) = 4;
+        wram::u16(kSavedStage) = 3;
+        wram::u16(kSavedFlag) = 1;
+        for (unsigned k = 0; k < 4; k++) wram::u16(kSlotWords + 2 * k) = 0;
+        wram::u16(kSetupFlag) = 1;
+        for (unsigned k = 0; k < 3; k++) wram::u16(kSetupWords + 2 * k) = 0;
+        g_cpu->a = 0;
+        t.set_code(kNormalGameCode);
+    } else {
+        t.set_code(kPasswordCode);
+    }
+}
+
+// The five logo pieces and the two background pieces: where, how fast, and which script.
+void title_sprite(uint16_t x, uint16_t y, uint16_t speed, uint16_t timer, uint8_t look, uint32_t script,
+                  uint16_t code, uint16_t extra = 0, bool has_extra = false) {
+    const SceneTask t(g_cpu->x);
+    SetM8(0);
+    t.task().sprite_x() = x;
+    t.task().sprite_y() = y;
+    t.speed() = speed;
+    t.timer() = timer;
+    if (has_extra) t.aux() = extra;
+    SetM8(1);
+    t.task().sprite_flags() = look;
+    pass_pointer(script);
+    CallLong(kAnimStart);
+    t.set_code(code);
+}
+
+// FixAddY with the task's own speed.
+void fall(const SceneTask &t) {
+    SetM8(0);
+    const uint16_t speed = t.speed();
+    g_cpu->a = speed;
+    wram::u16(0x40) = speed;
+    CallLong(kFixAddY);
+}
+
+bool scene_in_menu() {
+    SetM8(0);
+    const uint16_t code = wram::u16(kScreenTaskCode);
+    g_cpu->a = code;
+    cmp16(code, kTitleMenuCode);
+    return code == kTitleMenuCode;
+}
+
+// Run the remaining timer frames at once (the menu has appeared).
+void fall_rest(const SceneTask &t) {
+    for (;;) {
+        SetM8(0);
+        const uint16_t left = t.timer();
+        g_cpu->a = left;
+        SetNZ16(left);
+        if (!left) return;
+        t.timer() = uint16_t(left - 1);
+        g_cpu->a = uint16_t(left - 1);
+        fall(t);
+    }
+}
+
+void title_back_run() {
+    const SceneTask t(g_cpu->x);
+    SetM8(0);
+    uint16_t wait = t.aux();
+    g_cpu->a = wait;
+    SetNZ16(wait);
+    if (wait) {
+        wait = uint16_t(wait - 1);
+        t.aux() = wait;
+        g_cpu->a = wait;
+        const uint16_t code = wram::u16(kScreenTaskCode);
+        g_cpu->a = code;
+        cmp16(code, kTitleMenuCode);
+        if (code == kTitleMenuCode) {
+            t.aux() = 0;
+            load_a16(0);
+        }
+        return;
+    }
+    uint16_t left = t.timer();
+    g_cpu->a = left;
+    SetNZ16(left);
+    if (left) {
+        left = uint16_t(left - 1);
+        t.timer() = left;
+        g_cpu->a = left;
+        fall(t);
+    }
+    draw_frame();
+    if (!scene_in_menu()) return;
+    fall_rest(t);
+}
+
+void title_logo_run() {
+    const SceneTask t(g_cpu->x);
+    SetM8(0);
+    uint16_t left = t.timer();
+    g_cpu->a = left;
+    SetNZ16(left);
+    if (left) {
+        left = uint16_t(left - 1);
+        t.timer() = left;
+        g_cpu->a = left;
+        fall(t);
+    }
+    draw_frame();
+    SetM8(0);
+    const uint16_t script = wram::u16(kTaskBase + g_cpu->x + 0x08);
+    g_cpu->a = script;
+    cmp16(script, kLogoWaveScript);
+    if (script == kLogoWaveScript) {
+        pass_pointer(0xC70000u | kLogoWaveNext);
+        CallLong(kAnimStart);
+    }
+    if (!scene_in_menu()) return;
+    fall_rest(t);
+}
+
+void title_cursor_open() {
+    const SceneTask t(g_cpu->x);
+    SetM8(1);
+    t.task().sprite_flags() = kCursorLook;
+    pass_pointer(kCursorShowScript);
+    CallLong(kAnimStart);
+    t.set_code(kCursorShownCode);
+}
+
+uint16_t cursor_row_y(uint16_t extra) {
+    return uint16_t((wram::u16(kMenuSelection) & kRowMask) * 16 + extra + kCursorY0);
+}
+
+void title_cursor() {
+    const SceneTask t(g_cpu->x);
+    SetM8(0);
+    t.task().sprite_x() = kCursorX;
+    const uint16_t y = cursor_row_y(0);
+    t.task().sprite_y() = y;
+    g_cpu->a = y;
+    SetNZ16(y);
+    SetFlag(FC, 0);
+    SetFlag(FV, 0);
+    draw_frame();
+}
+
+bool title_cursor_moving();
+
+// CC:1577 goes on into CC:15CB in the same frame.
+bool title_cursor_move() {
+    const SceneTask t(g_cpu->x);
+    pass_pointer(kCursorMoveScript);
+    CallLong(kAnimStart);
+    SetM8(0);
+    const uint16_t row = wram::u16(kMenuSelection) & kRowMask;
+    wram::u16(0x40) = row;
+    const uint16_t index = uint16_t(row * 3);
+    g_cpu->y = index;
+    pass_pointer(kCursorScripts, 0x6D);
+    SetM8(0);
+    wram::u16(0x6A) = PeekLong16(kCursorScripts + index);
+    wram::u16(0x6B) = PeekLong16(kCursorScripts + index + 1);
+    g_cpu->a = 2;
+    g_cpu->y = 0;
+    SetNZ16(0);
+    CallLong(kFadeSlotSetup);
+    t.set_code(kCursorMovingCode);
+    return title_cursor_moving();
+}
+
+bool title_cursor_moving() {
+    const SceneTask t(g_cpu->x);
+    SetM8(0);
+    t.task().sprite_x() = kCursorX;
+    t.task().sprite_y() = cursor_row_y(wram::u16(0x40));
+    draw_frame();
+    if (!GetFlag(FC)) return false;
+    JumpLong(kAnimWrapped);
+    return true;
+}
+
+}  // namespace
+}  // namespace scenes
+
+extern "C" void Scenes_TitleOpen(void) { scenes::title_open(); }
+extern "C" void Scenes_TitleOpenWaited(void) { scenes::title_open_waited(); Ret_RTL(); }
+extern "C" void Scenes_TitleRestart(void) { scenes::title_restart(); }
+extern "C" void Scenes_TitleReopen(void) { scenes::title_reopen(); Ret_RTL(); }
+extern "C" void Scenes_TitleSettle(void) { if (!scenes::title_settle()) Ret_RTL(); }
+extern "C" void Scenes_TitleHold(void) { if (!scenes::title_hold()) Ret_RTL(); }
+extern "C" void Scenes_TitleHoldWaited(void) { scenes::title_hold_waited(); Ret_RTL(); }
+extern "C" void Scenes_TitleReady(void) { scenes::title_ready(); Ret_RTL(); }
+extern "C" void Scenes_TitleMenu(void) { scenes::title_menu(); Ret_RTL(); }
+extern "C" void Scenes_TitleDemo(void) { scenes::title_demo(); Ret_RTL(); }
+extern "C" void Scenes_TitleLeave(void) { scenes::title_leave(); Ret_RTL(); }
+extern "C" void Scenes_TitleSecretCode(void) { scenes::title_secret_code(); Ret_RTL(); }
+extern "C" void Scenes_TitleBackSprite1(void) { scenes::title_sprite(0xC8, 0x0130, 0xF800, 0x11, 0x20, 0xC776AD, 0x10A5, 0x0120, true); Ret_RTL(); }
+extern "C" void Scenes_TitleBackSprite2(void) { scenes::title_sprite(0x20, 0xFFC0, 0x0800, 0x17, 0x30, 0xC776B2, 0x10A5, 0x0120, true); Ret_RTL(); }
+extern "C" void Scenes_TitleBackRun(void) { scenes::title_back_run(); Ret_RTL(); }
+extern "C" void Scenes_TitleLogo1(void) { scenes::title_sprite(0x80, 0xFF80, 0x00C0, 0x100, 0x20, 0xC776B7, 0x1276); Ret_RTL(); }
+extern "C" void Scenes_TitleLogo2(void) { scenes::title_sprite(0xA8, 0xFFB0, 0x00A0, 0x100, 0x20, 0xC776BC, 0x1276); Ret_RTL(); }
+extern "C" void Scenes_TitleLogo3(void) { scenes::title_sprite(0x80, 0xFFD0, 0x0090, 0x100, 0x20, 0xC776CB, 0x1276); Ret_RTL(); }
+extern "C" void Scenes_TitleLogo4(void) { scenes::title_sprite(0x5C, 0xFFAA, 0x00A0, 0x100, 0x20, 0xC776C1, 0x1276); Ret_RTL(); }
+extern "C" void Scenes_TitleLogo5(void) { scenes::title_sprite(0x80, 0xFFB0, 0x00A0, 0x100, 0x20, 0xC776C6, 0x1276); Ret_RTL(); }
+extern "C" void Scenes_TitleLogoRun(void) { scenes::title_logo_run(); Ret_RTL(); }
+extern "C" void Scenes_TitleCursorOpen(void) { scenes::title_cursor_open(); Ret_RTL(); }
+extern "C" void Scenes_TitleCursor(void) { scenes::title_cursor(); Ret_RTL(); }
+extern "C" void Scenes_TitleCursorMove(void) { if (!scenes::title_cursor_move()) Ret_RTL(); }
+extern "C" void Scenes_TitleCursorMoving(void) { if (!scenes::title_cursor_moving()) Ret_RTL(); }

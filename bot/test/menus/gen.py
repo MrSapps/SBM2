@@ -10,8 +10,10 @@ nothing-held paths:
 
   menus3.txt  the intro left alone until its banner has played, then Start at the title
   menus4.txt  Start pressed while the banner zooms
+  menus5.txt  Start while the title settles, then idle: the demo
+  menus6.txt  the title's secret code (X every 8 frames), then the second menu row
 
-usage: gen.py DIR   (writes DIR/menus1.txt .. menus4.txt)
+usage: gen.py DIR   (writes DIR/menus1.txt .. menus6.txt)
 """
 import sys
 
@@ -112,9 +114,37 @@ def menus4():
     return s
 
 
+def menus5():
+    """Start while the title settles (the title restarts), then no input at all: the title's idle
+    timeout starts the demo."""
+    s = Script()
+    s.t = 1900
+    s.press('start')
+    s.idle(2600)
+    return s
+
+
+def menus6():
+    """Start at once (the intro is skipped), then X pressed every 8 frames, 50 times: the title's secret
+    code unlocks the extra stages (the sound plays); then Down, Start: the second row of the menu."""
+    s = Script()
+    s.t = 1000
+    s.press('start')
+    s.t = 1700
+    for _ in range(50):
+        s.press('x', hold=2, gap=6)
+    s.idle(60)
+    s.press('down')
+    s.press('start')
+    s.idle(300)
+    return s
+
+
 if __name__ == '__main__':
     d = sys.argv[1] if len(sys.argv) > 1 else '.'
     menus1().write(d + '/menus1.txt')
     menus2().write(d + '/menus2.txt')
     menus3().write(d + '/menus3.txt')
     menus4().write(d + '/menus4.txt')
+    menus5().write(d + '/menus5.txt')
+    menus6().write(d + '/menus6.txt')

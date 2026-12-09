@@ -548,6 +548,21 @@ static void fuzz_profile(Snes *s, const Hook *h)
     if (!strncmp(h->name, "Bouncer", 7)) { fuzz_profile_bouncer(s, h); return; }
     if (is_drop_hook(h->name)) { fuzz_profile_drop(s, h); return; }
     if (is_boss_callee(h->name)) { fuzz_profile_boss_callee(s, h); return; }
+    if (!strncmp(h->name, "Vram", 4)) {
+        /* core.cpp's VRAM uploads: the sprite tiles flagged or not, the game mode (normal, battle,
+         * team battle; bit 11 holds the map rows), a copy request of up to 8 KiB from WRAM or ROM,
+         * and the data bank the register writes go through ($00 or $80) */
+        static const uint16_t modes[] = { 0, 0x0001, 0x8000, 0xA000, 0x0800, 0x8800, 0x9000, 0x4000 };
+        uint16_t mode = modes[rnd() % 8];
+        w[0xB9] = mode; w[0xBA] = mode >> 8;
+        w[0xBB] = (rnd() & 1) ? 0 : 1 + rnd() % 0xFF;
+        static const uint8_t banks[] = { 0x7E, 0x7F, 0xC5, 0xC9 };
+        w[0x6A] = rnd(); w[0x6B] = rnd() & 0x7F;
+        w[0x6D] = rnd(); w[0x6E] = rnd(); w[0x6F] = banks[rnd() % 4];
+        w[0x40] = rnd(); w[0x41] = rnd() & 0x1F;
+        s->cpu.db = (rnd() & 1) ? 0x80 : 0x00;
+        return;
+    }
     if (!strcmp(h->name, "AnimDrawFrame") || !strncmp(h->name, "StageSelect", 11) || !strncmp(h->name, "Arrow", 5) ||
         !strncmp(h->name, "Intro", 5) || !strncmp(h->name, "Title", 5) || is_scene_task(h->name)) {
         /* (also the stage-select tasks, which draw their record's animation) an animation record whose frame table and piece lists are in RAM (a random pointer would
@@ -973,6 +988,243 @@ static void fuzz_profile(Snes *s, const Hook *h)
             e[0xBE] = m; e[0xBF] = m >> 8;
             e[0xD0] = (rnd() & 1) ? 0 : rnd() & 0x1F;
             if (rnd() & 1) { e[0x50] = 0; e[0x51] = 0; }
+        }
+        /* the mini-bosses' frame takes the profiles of what it runs: the intro (now and then),
+         * the bombs, the linger mark, the border, the hunt; then its move flags */
+        int lifter = !strcmp(h->name, "EnemyLifter"), juggler = !strcmp(h->name, "EnemyJuggler");
+        int boss = lifter || juggler;
+        int intro = !strcmp(h->name, "EnemyIntroTick") || (boss && rnd() % 6 == 0);
+        if (!strcmp(h->name, "EnemyWalkIn") || intro) {
+            /* the intro's walk: started or not, each leg over or not, posed or not; the quarter
+             * (0-4); the gate's cell solid or open; the enemy near the middle column, the cell
+             * towards the middle open, solid or tile $C2; its own tile of code 9 or not */
+            static const uint16_t legs[] = { 0, 1, 3, 7, 0x401, 0x603, 0xE07, 0x0001 | 0x0400 };
+            uint16_t st = legs[rnd() % 8];
+            w[0x5E4A] = st; w[0x5E4B] = st >> 8;
+            w[0x5E4C] = rnd() % 5; w[0x5E4D] = 0;
+            w[0x5E48] = 1; w[0x5E49] = 0;
+            uint16_t gc = (uint16_t)(0x80 * (1 + rnd() % 30) + 2 * (1 + rnd() % 30));
+            w[0x84A8] = gc; w[0x84A9] = gc >> 8;
+            w[0x1C000 + gc] = (rnd() % 3) ? 0x00 : 0x80; w[0x1C001 + gc] = 0;
+            uint16_t x = (uint16_t)(0x7E + rnd() % 8), y = (uint16_t)(0x80 + rnd() % 16);
+            if (rnd() & 1) { o[0x10] = x; o[0x11] = x >> 8; o[0x18] = y; o[0x19] = y >> 8; }
+            static const uint8_t side[] = { 0x00, 0x80, 0xC2, 0x81, 0x43 };
+            w[0x1C000 + (uint16_t)(cell + 2)] = side[rnd() % 5]; w[0x1C001 + (uint16_t)(cell + 2)] = 0;
+            w[0x1C000 + (uint16_t)(cell - 2)] = side[rnd() % 5]; w[0x1C001 + (uint16_t)(cell - 2)] = 0;
+            static const uint8_t own[] = { 0x09, 0x49, 0x00, 0x0A };
+            w[0x1C000 + cell] = own[rnd() % 4]; w[0x1C001 + cell] = 0;
+            if (!strcmp(h->name, "EnemyIntroTick") && rnd() % 4 == 0) { w[0x5E48] = 0; w[0x5E49] = 0; }
+        }
+        if (boss && !intro) { w[0x5E48] = 0; w[0x5E49] = 0; }
+        if (!strcmp(h->name, "EnemyThrowTick")) {
+            /* throwing or not; the animation over or not; the player in the same row or column (or
+             * on its cell) or elsewhere; the stage's border marked on the four lines; the object
+             * slots all taken now and then; a y position near the sign change */
+            static const uint16_t moves[] = { 0, 1, 0x8001, 0x0012, 0x8000, 0x1003 };
+            uint16_t m = moves[rnd() % 6];
+            o[0xC0] = m; o[0xC1] = m >> 8;
+            uint16_t timer = (rnd() & 1) ? 0x0FFF : (uint16_t)(rnd() & 0x0FFF);
+            o[0x0C] = timer; o[0x0D] = timer >> 8;
+            o[0x66] = rnd() & 0x1E; o[0x67] = 0;
+            o[0xBC] = rnd(); o[0xBD] = rnd();
+            uint8_t *p1 = w + 0x8000;
+            uint16_t pc;
+            switch (rnd() % 4) {
+            case 0: pc = cell; break;
+            case 1: pc = (uint16_t)((cell & 0xFF80) | 2 * (1 + rnd() % 30)); break;
+            case 2: pc = (uint16_t)((cell & 0x7E) | 0x80 * (1 + rnd() % 30)); break;
+            default: pc = (uint16_t)(0x80 * (1 + rnd() % 30) + 2 * (1 + rnd() % 30)); break;
+            }
+            p1[0xA8] = pc; p1[0xA9] = pc >> 8;
+            uint16_t ends[4] = { (uint16_t)(cell & 0x7E), (uint16_t)((cell & 0x7E) | 0xF80),
+                                 (uint16_t)(cell & 0xFF80), (uint16_t)((cell & 0xFF80) | 0x3E) };
+            for (int k = 0; k < 4; k++) { w[0x1D000 + ends[k]] = 0xC6; w[0x1D001 + ends[k]] = 0; }
+            if (rnd() % 4 == 0)
+                for (int k = 0; k < 27; k++) w[0x8500 + 0x100 * k + 1] |= 0x80;
+            static const uint16_t ys[] = { 0x8008, 0x800F, 0x8010, 0x8011, 0x0040, 0x0090 };
+            if (rnd() & 1) { uint16_t yy = ys[rnd() % 6]; o[0x18] = yy; o[0x19] = yy >> 8; }
+        }
+        if (!strcmp(h->name, "EnemyPickUp")) {
+            /* a bomb slot in [$97] (bank $7F): its cell and graphics index somewhere in the map */
+            uint16_t b = (uint16_t)(0x2000 + 0x100 * (rnd() % 40));
+            w[0x97] = b; w[0x98] = b >> 8; w[0x99] = 0x7F;
+            uint8_t *bm = w + 0x10000 + b;
+            uint16_t bc = (rnd() & 1) ? cell : (uint16_t)(0x80 * (1 + rnd() % 30) + 2 * (1 + rnd() % 30));
+            bm[0x0A] = bc; bm[0x0B] = bc >> 8;
+            uint16_t gi = (uint16_t)(rnd() & 0x7FE);
+            bm[0x02] = gi; bm[0x03] = gi >> 8;
+            /* its four flame lists (+$10/$4C/$88/$C4, 6-byte entries, cell at +2): cells in the map */
+            bm[0x07] = rnd() % 4;
+            static const uint16_t lists[] = { 0x10, 0x4C, 0x88, 0xC4 };
+            for (int l = 0; l < 4; l++) {
+                int n = rnd() % 4;
+                for (int k = 0; k < n; k++) {
+                    uint8_t *en = bm + lists[l] + 6 * k;
+                    uint16_t fc = (uint16_t)((bc + 2 * k) & 0x1FFE);
+                    en[0] = 0; en[1] = 0; en[2] = fc; en[3] = fc >> 8;
+                }
+                bm[lists[l] + 6 * n] = 0xFF; bm[lists[l] + 6 * n + 1] = 0xFF;
+            }
+        }
+        if (!strcmp(h->name, "EnemyPlayBombs") || juggler) {
+            /* the worlds with a trick (and one without); the first player there or not; a few
+             * bombs in the list, of the special thrower or not, held or going off now and then,
+             * near the enemy and in line with the player, the first spawned object or neither;
+             * fuses around 3, reaches of every length; the cell next to a bomb free or not */
+            static const uint8_t worlds[] = { 0x10, 0x30, 0x40, 0x20, 0x10, 0x40 };
+            w[0x1A] = (uint8_t)((w[0x1A] & 0x0F) | worlds[rnd() % 6]);
+            uint8_t *p1 = w + 0x8000;
+            if (rnd() % 4 == 0) p1[1] |= 0x08; else p1[1] &= (uint8_t)~0x08;
+            unsigned n = rnd() % 5;
+            for (unsigned k = 0; k < n; k++) {
+                uint16_t b = (uint16_t)(0x2000 + 0x100 * (rnd() % 40));
+                w[0x2960 + 2 * k] = b; w[0x2961 + 2 * k] = b >> 8;
+                uint8_t *bm = w + 0x10000 + b;
+                static const uint16_t states[] = { 0x8800, 0x8800, 0x8800, 0x8000, 0xC800, 0x9800, 0x8900 };
+                uint16_t s = states[rnd() % 7];
+                bm[0] = s; bm[1] = s >> 8;
+                bm[4] = (uint8_t)(rnd() % 6);
+                bm[7] = (uint8_t)((rnd() & 1) ? rnd() % 6 : rnd());
+                uint16_t steps4[] = { 2, 0xFFFE, 0x80, 0xFF80 };
+                uint16_t bc;
+                switch (rnd() % 4) {
+                case 0: bc = cell; break;
+                case 1: bc = (uint16_t)(cell + steps4[rnd() % 4] * (1 + rnd() % 3)); break;
+                default: bc = (uint16_t)(0x80 * (1 + rnd() % 30) + 2 * (1 + rnd() % 30)); break;
+                }
+                bm[0x0A] = bc; bm[0x0B] = bc >> 8;
+                uint16_t gi = (uint16_t)(rnd() & 0x7FE);
+                bm[0x02] = gi; bm[0x03] = gi >> 8;
+                /* its four flame lists (+$10/$4C/$88/$C4, 6-byte entries, cell at +2): cells in the map */
+                bm[0x07] = rnd() % 4;
+                static const uint16_t lists[] = { 0x10, 0x4C, 0x88, 0xC4 };
+                for (int l = 0; l < 4; l++) {
+                    int n = rnd() % 4;
+                    for (int k = 0; k < n; k++) {
+                        uint8_t *en = bm + lists[l] + 6 * k;
+                        uint16_t fc = (uint16_t)((bc + 2 * k) & 0x1FFE);
+                        en[0] = 0; en[1] = 0; en[2] = fc; en[3] = fc >> 8;
+                    }
+                    bm[lists[l] + 6 * n] = 0xFF; bm[lists[l] + 6 * n + 1] = 0xFF;
+                }
+                uint16_t other = (uint16_t)(bc + steps4[rnd() % 4] * (1 + rnd() % 5));
+                if (rnd() & 1) { p1[0xA8] = other; p1[0xA9] = other >> 8; }
+                else { w[0x85A8] = other; w[0x85A9] = other >> 8; }
+                uint16_t nx = (uint16_t)((bc + steps4[rnd() % 4]) & 0x1FFE);
+                static const uint8_t near[] = { 0x00, 0x00, 0x80, 0x43, 0x01 };
+                w[0x1C000 + nx] = near[rnd() % 5]; w[0x1C001 + nx] = 0;
+            }
+            w[0x2960 + 2 * n] = 0xFF; w[0x2961 + 2 * n] = 0xFF;
+            if (rnd() % 4 == 0)
+                for (int k = 0; k < 27; k++) w[0x8500 + 0x100 * k + 1] |= 0x80;
+        }
+        if (!strcmp(h->name, "EnemyLinger") || boss) {
+            /* the cell it lingers on: the same as noted or not, the count near the limit, a mark
+             * or none; hurt now and then */
+            uint16_t lc = (rnd() % 3) ? cell : (uint16_t)((cell + 2) & 0x1FFE);
+            w[0x5E24] = lc; w[0x5E25] = lc >> 8;
+            static const uint16_t counts[] = { 0, 5, 0xBE, 0xBF, 0xC0, 0xC5, 0xFFFF };
+            uint16_t n = counts[rnd() % 7];
+            w[0x5E22] = n; w[0x5E23] = n >> 8;
+            uint16_t m = (rnd() & 1) ? 0 : (uint16_t)(0x80 * (1 + rnd() % 30) + 2 * (1 + rnd() % 30));
+            w[0x5E26] = m; w[0x5E27] = m >> 8;
+            if (rnd() % 4 == 0) o[0xC1] |= 0x10; else o[0xC1] &= ~0x10;
+        }
+        if (!strcmp(h->name, "EnemyLookForBorder") || boss) {
+            /* border tiles around it, its position off the cell's centre by up to 7 px; [$97] a
+             * bomb slot */
+            unsigned ox = w[0x5F01] | w[0x5F02] << 8, oy = w[0x5EFB] | w[0x5EFC] << 8;
+            uint16_t cx = (uint16_t)((((cell & 0x7F) << 3) - ox + 8 + (int)(rnd() % 15) - 7) & 0x1FF);
+            uint16_t cy = (uint16_t)((((cell & 0xF80) >> 3) - oy + 7 + (int)(rnd() % 15) - 7) & 0x1FF);
+            o[0x10] = cx; o[0x11] = cx >> 8; o[0x18] = cy; o[0x19] = cy >> 8;
+            static const int16_t around[] = { 0, 2, -2, 0x80, -0x80 };
+            for (int k = 0; k < 5; k++) {
+                uint16_t c2 = (uint16_t)((cell + around[k]) & 0x1FFE);
+                if (rnd() % 3 == 0) { w[0x1C000 + c2] = 0xC6; w[0x1C001 + c2] = 0; }
+            }
+            uint16_t b = (uint16_t)(0x2000 + 0x100 * (rnd() % 40));
+            w[0x97] = b; w[0x98] = b >> 8; w[0x99] = 0x7F;
+        }
+        if (!strcmp(h->name, "EnemyLiftContact") || lifter) {
+            /* carrying (+$50 1) or busy now and then; a bomb tile on its cell; bombs of the list on
+             * its cell or not, with low fuses, exploding / frozen or not liftable */
+            static const uint8_t actions[] = { 0, 0, 0, 0, 1, 2 };
+            o[0x50] = actions[rnd() % 6]; o[0x51] = 0;
+            if (rnd() % 4 == 0) o[0xC1] |= 0x10; else o[0xC1] &= ~0x10;
+            if (rnd() % 4) { w[0x1C000 + cell] = 0x43; w[0x1C001 + cell] = 0; }
+            unsigned n = rnd() % 4;
+            for (unsigned k = 0; k < n; k++) {
+                uint16_t b = (uint16_t)(0x2000 + 0x100 * (rnd() % 40));
+                w[0x2960 + 2 * k] = b; w[0x2961 + 2 * k] = b >> 8;
+                uint8_t *bm = w + 0x10000 + b;
+                uint16_t bc = (rnd() % 3) ? cell : (uint16_t)((cell + 2) & 0x1FFE);
+                bm[0x0A] = bc; bm[0x0B] = bc >> 8;
+                static const uint16_t states[] = { 0x8800, 0x8800, 0x8000, 0x9800, 0xC800, 0x8900 };
+                uint16_t st = states[rnd() % 6];
+                bm[0x00] = st; bm[0x01] = st >> 8;
+                bm[0x04] = rnd() % 5;
+                uint16_t gi = (uint16_t)(rnd() & 0x7FE);
+                bm[0x02] = gi; bm[0x03] = gi >> 8;
+                bm[0x07] = rnd() % 4;
+                static const uint16_t lists[] = { 0x10, 0x4C, 0x88, 0xC4 };
+                for (int l = 0; l < 4; l++) {
+                    int m = rnd() % 4;
+                    for (int j = 0; j < m; j++) {
+                        uint8_t *en = bm + lists[l] + 6 * j;
+                        uint16_t fc = (uint16_t)((bc + 2 * j) & 0x1FFE);
+                        en[0] = 0; en[1] = 0; en[2] = fc; en[3] = fc >> 8;
+                    }
+                    bm[lists[l] + 6 * m] = 0xFF; bm[lists[l] + 6 * m + 1] = 0xFF;
+                }
+            }
+            w[0x2960 + 2 * n] = 0xFF; w[0x2961 + 2 * n] = 0xFF;
+        }
+        if (!strcmp(h->name, "EnemyHuntStep") || boss) {
+            /* the hunt: on its target cell or not, near the centre or not; the hunt's state
+             * (cornered, fleeing, in a corridor) and the corridor's flags; the bomb countdown near 0
+             * or to reload; bombs left or not, carrying or not; walls, bombs, flames and blast
+             * marks around it; an item on its cell now and then */
+            unsigned ox = w[0x5F01] | w[0x5F02] << 8, oy = w[0x5EFB] | w[0x5EFC] << 8;
+            uint16_t cx = (uint16_t)((((cell & 0x7F) << 3) - ox + 8) & 0x1FF);
+            uint16_t cy = (uint16_t)((((cell & 0xF80) >> 3) - oy + 7) & 0x1FF);
+            if (rnd() % 3) { cx = (uint16_t)(cx + (int)(rnd() % 5) - 2); cy = (uint16_t)(cy + (int)(rnd() % 5) - 2); }
+            o[0x10] = cx; o[0x11] = cx >> 8; o[0x18] = cy; o[0x19] = cy >> 8;
+            static const uint16_t states[] = { 0, 0, 0x4000, 0x8000, 0xA000, 0x2000, 0x0123 };
+            uint16_t st = states[rnd() % 7];
+            w[0x5DAC] = st; w[0x5DAD] = st >> 8;
+            w[0x5DCA] = rnd() % 4; w[0x5DCB] = (rnd() & 1) ? 0x80 : 0;
+            w[0x5DC8] = 1 << (rnd() % 4); w[0x5DC9] = 0;
+            static const uint16_t counts[] = { 0, 1, 2, 5, 0xFFFF, 0x8000 };
+            uint16_t ec = counts[rnd() % 6];
+            o[0xEC] = ec; o[0xED] = ec >> 8;
+            o[0xEA] = (rnd() & 1) ? 1 : (uint8_t)(rnd() % 0x40); o[0xEB] = 0;
+            o[0xF1] = rnd() % 3; o[0xF2] = rnd() % 6; o[0xF8] = rnd() % 3;
+            if (rnd() % 4 == 0) { o[0x50] = 1; o[0x51] = 0; } else { o[0x50] = 0; o[0x51] = 0; }
+            o[0x6C] = 1 << (rnd() % 4); o[0x6D] = 0;
+            static const uint16_t around[] = { 0, 0, 0, 0x80, 0x43, 0x01, 0x0E, 0x40 };
+            for (int dy = -3; dy <= 3; dy++)
+                for (int dx = -3; dx <= 3; dx++) {
+                    uint16_t c2 = (uint16_t)(cell + dy * 0x80 + dx * 2);
+                    if (c2 >= 0x2000) continue;
+                    if (rnd() % 3 == 0) { uint16_t t = around[rnd() % 8]; w[0x1C000 + c2] = t; w[0x1C001 + c2] = 0; }
+                    if (rnd() % 3 == 0) { uint16_t b = (rnd() & 1) ? 0xFFFF : 0; w[0x18000 + c2] = b; w[0x18001 + c2] = b >> 8; }
+                }
+            for (unsigned k = 5; k < 16; k++) {
+                uint16_t q = w[0x2620 + 2 * k] | w[0x2621 + 2 * k] << 8;
+                if (q < 0x8000 || q >= 0xFE00) break;
+                if (rnd() % 4) continue;
+                uint8_t *e = w + q;
+                e[0xA8] = cell; e[0xA9] = cell >> 8;
+                e[0x7E] = (rnd() & 1) ? 0x29 : 0x00; e[0x7F] = (rnd() & 1) ? 1 : 0;
+            }
+            if (rnd() % 4 == 0)
+                for (int k = 0; k < 40; k++) w[0x12001 + 0x100 * k] |= 0x80;
+        }
+        if (boss) {
+            /* hurt (and over) or not, hunting or not */
+            static const uint8_t moves[] = { 0x00, 0x80, 0x80, 0x10, 0x18, 0x90, 0x98 };
+            o[0xC1] = moves[rnd() % 7];
+            if (rnd() % 3) { o[0x50] = 0; o[0x51] = 0; }
         }
         if (sight) {
             /* the first player somewhere in the map: in the enemy's row or column band half the time */

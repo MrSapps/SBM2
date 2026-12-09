@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <variant>
+#include <array>
 
 #include "objects.hpp"
 #include "player.hpp"
@@ -73,6 +74,8 @@ enum class Routine : uint32_t {
     Charger = 0xC190D2,
     Exit = 0xC1947F,
     Shot = 0xC1BFD5,
+    Lifter = 0xC16B90,      // the mini-bosses $A4 / $A6
+    Juggler = 0xC16D3C,     // ... $A5 / $A7 / $A8
 };
 
 // The direction an enemy moves in (+$6C, bits): Left and Right are the horizontal ones.
@@ -96,6 +99,8 @@ enum class Move : uint16_t {
     // A charger's charge (the low bits too).
     Charging = 0x0080,      // it saw the player: it stands, then charges
     Rushing = 0x0040,       // ... the wait is over: it charges
+    // A carrier's throw (the low bits too).
+    Throwing = 0x0001,      // it threw what it carried: the throw's animation runs
 };
 constexpr Move operator|(Move a, Move b) { return Move(uint16_t(a) | uint16_t(b)); }
 constexpr Move operator&(Move a, Move b) { return Move(uint16_t(a) & uint16_t(b)); }
@@ -550,6 +555,184 @@ struct ShotTick {
     Blow blow;                          // Struck
 };
 
+// The mini-bosses ($A4-$A8). While the stage's intro runs ($7E5E48 on) the boss walks out of the
+// gate; a carrier ($A4 / $A6) picks up a bomb it stands on and throws it at the player.
+// C1:6813: a frame of the walk out of the gate.
+enum class WalkInLeg {
+    Aside,                  // along the gate's column until the cell towards the middle is open
+    Across,                 // along the row to the middle column
+    Up,                     // up until it stands on a tile of code 9: the intro is over
+};
+struct WalkIn {
+    bool started;           // its first frame (C1:6AEC)
+    bool gate_shut;         // the gate's cell is solid: it waits
+    WalkInLeg leg;
+    bool leg_over;          // Aside / Across: the leg ended, it stopped on its cell's centre
+    bool posed;             // the leg's animation was set (its first frame)
+    uint16_t probe;         // Aside: the cell towards the middle it looked at
+    uint16_t tile;          // ... its tile; Up: the tile it stands on
+    bool arrived;           // Up: the intro is over
+};
+// C1:6E72: where a carrier throws what it carries.
+struct ThrowAim {
+    std::optional<Heading> seen;        // the way it saw the player (none: the way it faces, 3 cells)
+    uint16_t distance;                  // the cells to the player ($56)
+    std::optional<uint16_t> cell;       // the last cell a look stepped on
+    Heading stepped_along;              // ... the look it was
+    bool thrown;                        // a free object slot: the throw went off
+};
+// C1:6E46: the frame's part of a carrier with a bomb in its hands.
+struct ThrowTick {
+    enum class How {
+        Lifting,                        // the lift's animation runs
+        Thrown,                         // it is over: it threw
+        Throwing,                       // the throw's animation runs; `over`: it ended
+    } how;
+    bool over;
+    ThrowAim aim;
+};
+
+// C1:722A: what a mini-boss did with one of its bombs (by the world).
+enum class BombTrick { None, Kick, Walk, Detonate };    // the worlds 1, 3 and 4; the others none
+struct BombPlay {
+    BombTrick trick;
+    enum class How {
+        Ignored,            // not a world with a trick
+        PlayerAbsent,       // Kick / Detonate: the first player is not on the stage
+        OnBoss,             // Detonate: the bomb lies on the boss's own cell
+        Unseen,             // Kick: no line to the player within 10 cells whose first cell is free;
+                            // Detonate: nobody in its reach
+        Spared,             // Detonate: the first spawned object is in its reach
+        FuseLow,            // Kick / Walk: under 3 fuse ticks left: left alone
+        NoSlot,             // ... no free object slot
+        Kicked,             // it slides towards the player (a type $EF object)
+        Walking,            // it walks (a type $B0 object)
+        Detonated,          // the player is in its reach: it goes off at once
+    } how;
+    std::optional<bool> overflow;       // the overflow of the last cell sum of the looks
+};
+// C1:71FA: the frame's tricks with the bombs of the special thrower.
+struct BombsPlay {
+    static constexpr size_t kMaxPlays = 40;    // the bomb slots (C1:278C)
+    std::array<BombPlay, kMaxPlays> plays;
+    size_t count;                       // the plays filled in
+    uint16_t end;                       // the list position of the end mark
+    std::optional<uint16_t> last;       // the last bomb of the list
+};
+
+// C1:8098: whether the next two cells ahead are free (no bomb, flame, solid tile or blast).
+struct WayAhead {
+    bool blocked;
+    enum class By { Bomb, Flame, Solid, Blast } by;     // blocked: what stopped it
+    uint16_t cell;                      // the last cell it looked at
+    uint16_t tile, blast;               // ... what lies there
+    bool overflow;                      // the overflow of its step
+};
+// C1:80F1: a mini-boss lays a bomb on its cell.
+enum class Lay {
+    Busy,                               // it carries something (+$50)
+    NoBombs,                            // its bombs are all out (+$F1)
+    Barred,                             // its cell's tile has bit 6
+    Occupied,                           // an item or a type $29 object lies on its cell (C1:813D)
+    NoSlot,                             // no free bomb slot (its counts went all the same)
+    Laid,
+};
+struct BombLay {
+    Lay how;
+    uint16_t tile;                      // Barred: its cell's tile
+    uint16_t position;                  // the object list position C1:813D stopped at ($68)
+    std::optional<uint16_t> looked_at;  // ... the last object of $8400 on it looked at ($A6)
+    bool matched;                       // ... one of them was an item or $29 (it noted its cell in $66)
+    uint16_t found_cell;                // Occupied: the cell
+    bool flame_c, flame_v;              // Laid: the flags the flame sides left
+};
+// C1:80D0: after the decision, with the way ahead free, the count to the next bomb.
+struct HuntAfter {
+    WayAhead way;
+    enum class How { Blocked, Counting, Laying } how;
+    uint16_t count;                     // Counting: what is left
+    BombLay lay;
+};
+// C1:7755: a frame of a mini-boss's hunt.
+struct HuntStep {
+    enum class How {
+        Blocked,                        // a bomb or solid tile on its target cell: it stopped and decided
+        Walking,                        // not on its target cell yet
+        OffCentre,                      // on it, not near its centre yet
+        Decided,                        // near the centre: it decided
+    } how;
+    uint16_t tolerance;                 // OffCentre / Decided: the centre box
+    std::optional<BombLay> corner;      // Blocked / Decided: cornered, it laid a bomb (C1:7973)
+    HuntAfter after;
+};
+
+// C1:6CDE: a mini-boss that stays on one cell too long gets a blast mark there (it flees it).
+struct Linger {
+    enum class How {
+        Hurt,                           // hurt: nothing
+        Moved,                          // on another cell: the count starts again (the old mark goes)
+        Counting,                       // on the same cell, the count still below the limit
+        Marked,                         // the limit passed, the mark already set
+        Marking,                        // the limit passed: it marks its cell
+    } how;
+    uint16_t count;                     // Counting: the frames on the cell
+    uint16_t mark;                      // Moved / Marked: the mark there was (0: none)
+    uint16_t left;                      // Moved: the cell it was on
+};
+// C1:6BF4: the four looks 6 px around it for the stage's border tile.
+struct BorderLook {
+    uint16_t x, y;                      // the pixel of the last look
+    uint16_t tile, index;               // ... the tile there, and C0:BFE2's cell index ($4E)
+    uint8_t looks;                      // looks made (1-4)
+    bool touched;                       // the last one saw the border: it stopped, its hunt reset
+};
+// C1:6D96: the lifter's (types $A4/$A6) contact with a bomb on its cell.
+struct BombContact {
+    enum class How {
+        Carrying,                       // it carries (+$50 = 1): the throw goes on
+        Busy,                           // +$50 something else: nothing
+        Hurt,                           // hurt: nothing
+        NoBomb,                         // no bomb tile on its cell
+        NotFound,                       // no bomb of the list fit: it ran to the end mark
+        Lifted,                         // it picked up the bomb on its cell
+    } how;
+    ThrowTick throwing;                 // Carrying
+    uint16_t tile;                      // NoBomb: its cell's tile
+    uint16_t position;                  // NotFound: the list position of the end mark
+    // NotFound: why the last bomb looked at did not fit (None: the list was empty)
+    enum class Miss { None, Fuse, Busy, NotLive, Elsewhere } miss;
+};
+
+// C1:67FD: while the stage's intro runs, a mini-boss only walks in.
+struct IntroTick {
+    bool running;
+    WalkIn walk;                        // running
+};
+// C1:6B90 / 6D3C: the frame of a mini-boss.
+enum class MiniBoss {
+    Lifter,                             // $A4 / $A6 (C1:6B90): lifts the bombs on its cell and throws them
+    Juggler,                            // $A5 / $A7 / $A8 (C1:6D3C): plays with the bombs of the list
+};
+struct MiniBossTick {
+    MiniBoss kind;
+    IntroTick intro;                    // running: nothing more
+    Head head;
+    BombContact contact;                // Lifter
+    BombsPlay plays;                    // Juggler
+    Linger linger;
+    BorderLook border;
+    enum class How {
+        Intro,
+        Busy,                           // the lifter carries (+$50): nothing more
+        Hurt,                           // hurt, the animation not over yet
+        Hunting,                        // its hunt runs (+$C0 bit 15)
+        Wandering,                      // it walks about at random
+    } how;
+    bool recovered;                     // the hurt animation was over: stopped, its hunt reset
+    HuntStep hunt;                      // Hunting
+    Walk walk;                          // Wandering
+};
+
 // C1:947F: the frame of the exit ($80).
 struct ExitTick {
     uint16_t cell_before;               // the cell before the tile update
@@ -662,7 +845,7 @@ struct ChargerTick {
 struct TypeRun {
     Routine routine;
     std::variant<GenericTick, ChaserTick, BlasterTick, PullerTick, SwitchChaserTick, DasherTick, LurkerTick,
-                 BlockLayerTick, PasserTick, JumpPadTick, LungerTick, ChargerTick, ExitTick, ShotTick> tick;
+                 BlockLayerTick, PasserTick, JumpPadTick, LungerTick, ChargerTick, ExitTick, ShotTick, MiniBossTick> tick;
 };
 
 // The animation a chaser shows for each heading.
@@ -745,6 +928,11 @@ public:
     bool drop_carried() const;
     // C1:525E  The dropped object takes the carrier's heading and the graphics rows of that heading.
     void copy_carried_tiles(const Object &dropped) const;
+    // C1:51BE / 7011  What it carries becomes a free object (type $F1) one row up, heading
+    // `heading`, with the graphics rows of `tiles` for that heading. False: no free object slot.
+    bool release_carried(uint16_t heading, uint32_t tiles) const;
+    // C1:525E / 70E6  The released object's heading and its graphics rows from `tiles`.
+    void copy_tiles(const Object &released, uint16_t heading, uint32_t tiles) const;
     // C1:4F25  The hurt animation is over: the walking animation again.
     void recover() const;
     // C1:50EE  The last hit point is gone: flashing, then the timer ends it.
@@ -1013,6 +1201,114 @@ public:
     // C1:9518 (after the hold)  An enemy that counts is alive: the opening starts over; a flame on
     // the exit (not on a boss stage) makes the gate flash and lets out the first hidden enemy.
     ExitRelease release_hidden() const;
+    // The mini-bosses ($A4-$A8).
+    // C1:6813  The intro's walk out of the gate, once the gate's cell is open: along the gate's
+    // column until the cell towards the middle is open, along the row to the middle, then up to
+    // a tile of code 9, where the intro ends.
+    WalkIn walk_in() const;
+    // C1:6AEC  Its first frame: it and the first player stop flashing, it stands on its cell's
+    // centre and notes the quarter of the screen it starts in.
+    void start_walk_in() const;
+    // C1:6E46  A carrier with a bomb in its hands: once the lift's animation is over it throws;
+    // once the throw's is over it walks again, empty-handed.
+    ThrowTick throw_tick() const;
+    // C1:6E0E  The throw's animation is over: the walking animation, nothing carried (true).
+    bool finish_throw() const;
+    // C1:6E72  Look for the player along the row and the column (right, left, up, down; the
+    // stage's border stops a look) and throw that way; none: the way it faces, 3 cells.
+    ThrowAim aim_throw() const;
+    // C1:7011  Throw what it carries `distance` cells towards `heading`: a new object (type $F1)
+    // one row up, on the path of the throw. False: no free object slot.
+    bool throw_carried(uint16_t heading, uint16_t distance) const;
+    // C1:715A  Pick up the bomb it stands on: on its cell's centre, the lift's animation by its
+    // heading; the bomb is held (frozen) and its cell and blast marks cleared.
+    void pick_up(uint16_t bomb) const;
+    // C1:71FA  Each bomb of the special thrower that is not going off or held: play_bomb().
+    BombsPlay play_bombs() const;
+    // C1:722A  By the world: kick it (world 1), make it walk (world 3, C1:724E) or set it off
+    // (world 4).
+    BombPlay play_bomb(uint16_t bomb) const;
+    // C1:7372  World 1: with the player in line within 10 cells and the bomb's next cell that way
+    // free, it slides that way (C1:7473).
+    BombPlay kick_bomb(uint16_t bomb) const;
+    // C1:75E3  World 4: unless the bomb lies on the boss's cell, the first spawned object in the
+    // bomb's reach spares it; the player in its reach sets it off.
+    BombPlay detonate_bomb(uint16_t bomb) const;
+    // C1:724E / 7473 (the head)  A bomb with 3 fuse ticks or more becomes a new object on its
+    // cell's centre; the bomb is held, its cell restored. None: FuseLow or NoSlot in `how`.
+    std::optional<Object> bomb_object(uint16_t bomb, BombPlay::How &how) const;
+    // C1:755F  The object slides `heading` at 2 px a frame.
+    static void slide(const Object &o, Heading heading);
+    // C1:724E / 7473 (the tail)  The object takes the boss's palette, frame count and per-frame
+    // code, and the kind `kind`; the bomb's blast marks are cleared.
+    void finish_bomb_object(const Object &o, uint16_t bomb, uint16_t kind) const;
+    // The hunt (C1:7755-833F).
+    // C1:7755  Keep to the lane; at the centre of its target cell (or with a bomb or solid tile on
+    // it) decide where to go, then count down to the next bomb while the way ahead is free.
+    HuntStep hunt_step() const;
+    // C1:77D0  Unless cornered or fleeing, aim at the player; then escape (cornered), flee, go on
+    // (the same heading) or turn to the heading it picked. A cornered one may lay a bomb first.
+    std::optional<BombLay> decide_hunt() const;
+    // C1:7850  The headings towards the player along x and y; the one of the further axis (ties: y).
+    void aim_hunt() const;
+    // C1:78A4  Towards the player on the further axis when that cell is free, else on the other;
+    // neither: cornered (it stands), or fleeing when its cell is a bomb or in a blast.
+    void pick_hunt_way() const;
+    // C1:7FA0  The free run (cells to a blast or a solid tile) up, down, right and left of `cell`.
+    static void measure_runs(uint16_t cell);
+    // C1:79E2  Stop on the cell's centre in the standing animation of its heading.
+    void stand_still() const;
+    // C1:8290 / 82E1 / 8310 / 833F  Head one cell on: its animation, step and target, on its
+    // cell's centre (C1:82BF), the speed along the heading (C1:640A).
+    void head(Heading heading) const;
+    // The heading of a set of heading bits (right, left, down, then up) and its cell step.
+    static Heading way_of(uint16_t bits);
+    static uint16_t step_of(uint16_t bits);
+    // C1:7973  Walled in on three sides (solid tiles, bombs): it lays a bomb.
+    std::optional<BombLay> corner_check() const;
+    // C1:7A1F  Cornered: in a blast or on a bomb it flees; else it heads for the player along x,
+    // or y, when that cell is free (its bomb count set to 1).
+    std::optional<BombLay> escape() const;
+    // C1:7B0D  Fleeing: find a corridor out, or at the end of the one it walked take its side exit.
+    void flee() const;
+    // C1:7B67  The corridors right, left, up and down; it walks the first that leads out (right,
+    // left, down, up), else it stands, cornered.
+    void find_corridor() const;
+    // C1:7CA9 / 7D5B / 7E08 / 7EB5  From its cell along `step` (while the cells are in a blast): its
+    // length, and whether it leads out (a cell out of the blast, or an open side cell).
+    void scan_corridor(uint32_t flags, uint32_t length, uint16_t step, uint16_t side1, uint16_t side2,
+                       bool bounded) const;
+    // C1:7BC9 / 7C01 / 7C39 / 7C71  Walk it to its end.
+    void walk_corridor(Heading heading, uint32_t flags, uint32_t length, uint16_t step) const;
+    // C1:7B34  Turn into the side exit at the corridor's end.
+    void take_side_exit() const;
+    // C1:8098  The two cells ahead.
+    WayAhead way_ahead() const;
+    // C1:80D0  With the way ahead free, count down to the next bomb (+$EC; reloaded from +$EA).
+    HuntAfter after_hunt_step() const;
+    // C1:80F1  Lay a bomb on its cell (C1:8184): not while it carries, with no bombs left, on a
+    // tile with bit 6 or with an item or a type $29 object on the cell (C1:813D).
+    BombLay lay_bomb() const;
+    // The frame around the hunt.
+    // C1:6B4D  Forget the move and the hunt: +$4A-$4E, +$6C/$6E, +$AC/$AE, +$BA-$BE, +$C0-$DF.
+    void reset_hunt() const;
+    // C1:6CDE  Count the frames on one cell; after $C0 the cell is marked as in a blast (one mark
+    // at a time, gone when it moves on).
+    Linger linger() const;
+    // C1:6BF4  Look 6 px right, left, up and down for the border tile $C6 (C1:6CBE / 6C9E / 6C5E /
+    // 6C7E); on it: stop on the cell's centre, its hunt fields and the 19 words at [$97]+$BA cleared.
+    BorderLook look_for_border() const;
+    // C1:6D96  The lifter: carrying, the throw goes on; else on a bomb tile it lifts the first
+    // bomb of the list on its cell (with 2 fuse ticks or more, liftable, not exploding or frozen).
+    BombContact lift_contact() const;
+    // C1:67FD  While the stage's intro runs: the tile update, the flash tick and the walk in.
+    IntroTick intro_tick() const;
+    // C1:6B90 / 6D3C  The frame of a mini-boss: the intro, else the flame check and the tick, the
+    // bombs (lifted or played with), the linger mark, the border look; then (not carrying, not
+    // hurt) the hunt while it runs, else the random walk.
+    MiniBossTick update_mini_boss(MiniBoss kind) const;
+    // C1:6571 / 6466 / 63F6  Read the neighbours, pick a random direction and start the move.
+    Walk wander() const;
 
     // C1:77AD  Put the coordinate across the direction of movement on the middle of the cell.
     void keep_to_lane() const;
@@ -1171,3 +1467,15 @@ extern "C" void Enemy_LungeTick(void);
 extern "C" void Enemy_UpdateLunger(void);
 extern "C" void Enemy_UpdateExit(void);
 extern "C" void Enemy_UpdateShot(void);
+extern "C" void Enemy_WalkIn(void);
+extern "C" void Enemy_ThrowTick(void);
+extern "C" void Enemy_PickUp(void);         // the bomb in [$97]
+extern "C" void Enemy_PlayBombs(void);
+extern "C" void Enemy_HuntStep(void);
+extern "C" void Enemy_ResetHunt(void);
+extern "C" void Enemy_Linger(void);
+extern "C" void Enemy_LookForBorder(void);
+extern "C" void Enemy_LiftContact(void);
+extern "C" void Enemy_IntroTick(void);
+extern "C" void Enemy_UpdateLifter(void);
+extern "C" void Enemy_UpdateJuggler(void);

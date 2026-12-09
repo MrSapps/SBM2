@@ -87,9 +87,15 @@ void Enemy_CatchPlayer(void), Enemy_LandPlayer(void), Enemy_ThrowPlayer(void), E
 void Enemy_SetOffRow(void), Enemy_SetOffColumn(void), Enemy_LookToCharge(void), Enemy_WatchStep(void), Enemy_ChargeStep(void), Enemy_UpdateCharger(void);
 void Enemy_StartLunge(void), Enemy_Strike(void), Enemy_LungeFrame(void), Enemy_LungeTick(void), Enemy_UpdateLunger(void);
 void Enemy_SightRow(void), Enemy_SightColumn(void), Enemy_SightRowTarget(void), Enemy_SightColumnTarget(void), Enemy_SeesPlayer(void), Enemy_SeesPlayerXRay(void);
-void Enemy_Struck(void), Enemy_UpdateExit(void), Enemy_UpdateShot(void); void Enemy_DropCarried(void), Enemy_CarriedTiles(void), Enemy_NoteCells(void), Enemy_HarmlessType(void), Enemy_OnPlayerCell(void), Enemy_PlayerContact(void), Enemy_Dispatch(void), Enemy_ObjectsUpdate(void);
+void Enemy_Struck(void), Enemy_UpdateExit(void), Enemy_UpdateShot(void), Enemy_WalkIn(void), Enemy_ThrowTick(void), Enemy_PickUp(void), Enemy_PlayBombs(void), Enemy_HuntStep(void), Enemy_ResetHunt(void), Enemy_Linger(void),
+    Enemy_LookForBorder(void), Enemy_LiftContact(void),
+    Enemy_IntroTick(void), Enemy_UpdateLifter(void), Enemy_UpdateJuggler(void); void Enemy_DropCarried(void), Enemy_CarriedTiles(void), Enemy_NoteCells(void), Enemy_HarmlessType(void), Enemy_OnPlayerCell(void), Enemy_PlayerContact(void), Enemy_Dispatch(void), Enemy_ObjectsUpdate(void);
 /* port/game/player.cpp */
 void Stage_TileAt(void), Stage_GfxIndexAt(void), Stage_CellCentre(void), Stage_FindTile(void), Stage_FindItem(void);
+/* port/game/core.cpp */
+void Core_VramCopy(void), Core_VramCopyBlanked(void), Core_VramClearAll(void), Core_VramClearLayer3Map(void),
+    Core_VramSpriteTiles(void), Core_VramMapRows(void), Core_VramObjectTiles(void), Core_VramStageTiles(void),
+    Core_VramLayer3Tiles(void), Core_VramStageMap(void), Core_VramStatusBar(void);
 void Stage_FindGoldPanels(void), Stage_CheckGoldPanels(void), Stage_FindExitGate(void);
 void Stage_TileLayersInit(void), Stage_ListC2Tiles(void), Stage_BuildCellMaps(void), Stage_DecodeCellRuns(void), Stage_DecodeRunsAt7C(void), Stage_UnpackRuns(void);
 void Stage_CellBitmapsA(void), Stage_CellBitmapsB(void), Stage_ArenaShrinkGate(void), Stage_ArenaShrinkStep(void), Stage_RespawnAnimStep(void), Stage_RespawnPick(void), Stage_RespawnTick(void), Stage_CellNearObject(void), Stage_BlockDestroyTick(void), Stage_BlockGone(void), Stage_BlockReplaceQueue(void), Stage_ClearCellList(void), Stage_BuildRespawnList(void);
@@ -2313,6 +2319,18 @@ const Hook g_hooks[] = {
     { 0xC0A0B8, "SpriteHighBits",    SpriteHighBits,    FM | FX, 0, 0 },
     { 0xC14E1E, "DrawObjectSprite",  DrawObjectSprite,  FM | FX, 0, 0 },
     { 0xC0A515, "TileGfxIndexAtXY",  Stage_GfxIndexAt,  FM | FX, 0, 0 },
+    /* core.cpp: VRAM uploads (exact registers) */
+    { 0xC01514, "VramCopy",          Core_VramCopy,          0,       0, 0 },
+    { 0xC0150B, "VramCopyBlanked",   Core_VramCopyBlanked,   0,       0, 0 },
+    { 0xC0154B, "VramClearAll",      Core_VramClearAll,      0,       0, 0 },
+    { 0xC0F354, "VramClearLayer3Map", Core_VramClearLayer3Map, FX,    0, 0 },
+    { 0xC0211A, "VramSpriteTiles",   Core_VramSpriteTiles,   0,       0, 0 },
+    { 0xC0F60E, "VramMapRows",       Core_VramMapRows,       FM | FX, 0, 0 },
+    { 0xC0207C, "VramObjectTiles",   Core_VramObjectTiles,   0,       0, 0 },
+    { 0xC0F2F5, "VramStageTiles",    Core_VramStageTiles,    FM | FX, 0, 0 },
+    { 0xC0F314, "VramLayer3Tiles",   Core_VramLayer3Tiles,   FM | FX, 0, 0 },
+    { 0xC0F64D, "VramStageMap",      Core_VramStageMap,      FM | FX, 0, 0 },
+    { 0xC0F8B3, "VramStatusBar",     Core_VramStatusBar,     FM | FX, 0, 0 },
     { 0xC037E2, "FindTileInMap",     Stage_FindTile,     FM | FX, 0, 0 },
     { 0xC03778, "FindItemInMap",     Stage_FindItem,     FM | FX, 0, 0 },
     { 0xC12558, "FindGoldPanels",    Stage_FindGoldPanels, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },

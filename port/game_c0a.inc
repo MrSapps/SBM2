@@ -1145,23 +1145,6 @@ static void C0A_Sub9615(void)
     Ret_RTL();
 }
 
-/* C0:211A  If $BB is set: DMA channel 3 copies $0400 bytes from $7E7800 to VRAM $6000, then $BB = 0. */
-static void C0A_Sub211A(void)
-{
-    c0a_lda8(ram8(0xBB));
-    if (ram8(0xBB)) {
-        c0a_lda8(0x08);
-        ppu_w(0x4330, 0x01); ppu_w(0x4331, 0x18);
-        ppu_w(0x2116, 0x00); ppu_w(0x2117, 0x60);
-        ppu_w(0x4332, 0x00); ppu_w(0x4333, 0x78); ppu_w(0x4334, 0x7E);
-        ppu_w(0x4335, 0x00); ppu_w(0x4336, 0x04);
-        ppu_w(0x420B, 0x08);
-        ram8_set(0xBB, 0);
-    }
-    SetM8(0);
-    Ret_RTL();
-}
-
 /* C0:0AC8  Battle mode: players 1+2 or players 3+4 all dead (bit 11)? then the match ends ($B9 bit 14, $BE = $100). */
 static void C0A_Sub0AC8(void)
 {
@@ -1235,33 +1218,6 @@ static void C0A_Sub0A38(void)
     SetFlag(FZ, n == 3);
     SetFlag(FN, ((uint16_t)(n - 3)) & 0x8000);
     if (n >= 3) c0a_0A38_end(m, 0x0100);
-    Ret_RTL();
-}
-
-/* C0:1514 / C0:150B  DMA channel 7 ($2116 = $6A/$6B, source $6D-$6F, $40/$41 bytes) to VRAM;
- * C0:150B first blanks the screen ($2100 = $80). */
-static void c0a_1514_core(void)
-{
-    ppu_w(0x2116, ram8(0x6A)); ppu_w(0x2117, ram8(0x6B));
-    ppu_w(0x4370, 0x01); ppu_w(0x4371, 0x18);
-    ppu_w(0x4372, ram8(0x6D)); ppu_w(0x4373, ram8(0x6E)); ppu_w(0x4374, ram8(0x6F));
-    ppu_w(0x4375, ram8(0x40)); ppu_w(0x4376, ram8(0x41));
-    ppu_w(0x420B, 0x80);
-    /* lda #$80 / sta $420B / rep #$20: A low byte $80 (B kept), N set */
-    g_cpu->a = (g_cpu->a & 0xFF00) | 0x80;
-    SetNZ8(0x80);
-    SetM8(0);
-}
-static void C0A_Sub1514(void) { c0a_1514_core(); Ret_RTL(); }
-static void C0A_Sub150B(void) { SetM8(1); ppu_w(0x2100, 0x80); c0a_1514_core(); Ret_RTL(); }
-
-/* C0:207C  Uploads $4000 bytes from $7F6000 to VRAM $6000 (via C0:150B). */
-static void C0A_Sub207C(void)
-{
-    ram8_set(0x6A, 0x00); ram8_set(0x6B, 0x60);
-    ram8_set(0x6D, 0x00); ram8_set(0x6E, 0x60); ram8_set(0x6F, 0x7F);
-    ram8_set(0x40, 0x00); ram8_set(0x41, 0x40);
-    SetM8(1); ppu_w(0x2100, 0x80); c0a_1514_core();
     Ret_RTL();
 }
 
@@ -2455,24 +2411,6 @@ static void C0A_Sub8282(void)
     Ret_RTL();
 }
 
-/* C0:F354  Fills the VRAM word range at $5800 (2048 words) with 0. */
-static void C0A_SubF354(void)
-{
-    Cpu *c = g_cpu;
-    SetM8(1);
-    WriteLong8(0x002116, 0);
-    WriteLong8(0x002117, 0x58);
-    for (int i = 0; i < 0x800; i++) {
-        WriteLong8(0x002118, 0);
-        WriteLong8(0x002119, 0);
-    }
-    c->y = 0;
-    c->a &= 0xFF00;
-    SetNZ16(0);
-    SetM8(0);
-    Ret_RTL();
-}
-
 /* C0:F52B  Scatters random cell restores over the tiles of type 2 along the blast list. */
 static void C0A_SubF52B(void)
 {
@@ -3376,30 +3314,6 @@ static void C0A_SubDDF7(void)
     c0a_ldx(ram16(0x44));
     a = ram16(TileGfxMap2 + c->x); c0a_lda(a);
     ram16_set(TileGfxMap + c->x, a);
-    Ret_RTL();
-}
-
-/* C0:F60E  (unless mode bit 11) DMAs $340 bytes from 7F:A0C0 to VRAM $4060. */
-static void C0A_SubF60E(void)
-{
-    Cpu *c = g_cpu;
-    const uint32_t bank = (uint32_t)c->db << 16;
-    uint16_t a = ram16(0xB9);
-    c0a_lda(a); c0a_bitz(0x800);
-    if (a & 0x800) { Ret_RTL(); return; }
-    SetM8(1);
-    WriteLong8(bank | 0x2116, 0x60);
-    WriteLong8(bank | 0x2117, 0x40);
-    WriteLong8(bank | 0x4320, 0x01);
-    WriteLong8(bank | 0x4321, 0x18);
-    WriteLong8(bank | 0x4322, 0xC0);
-    WriteLong8(bank | 0x4323, 0xA0);
-    WriteLong8(bank | 0x4324, 0x7F);
-    WriteLong8(bank | 0x4325, 0x40);
-    WriteLong8(bank | 0x4326, 0x03);
-    WriteLong8(bank | 0x420B, 0x04);
-    c0a_lda8(0x04);
-    SetM8(0);
     Ret_RTL();
 }
 
@@ -5269,12 +5183,8 @@ static void C0A_Nmi(void)
     { 0xC065F1, "C0A_Sub65F1", C0A_Sub65F1, FM | FX, 0, 0 }, \
     { 0xC036E6, "C0A_Sub36E6", C0A_Sub36E6, FM | FX, 0, 0 }, \
     { 0xC09615, "C0A_Sub9615", C0A_Sub9615, FM | FX, 0, 0 }, \
-    { 0xC0211A, "C0A_Sub211A", C0A_Sub211A, 0, 0, 0 }, \
     { 0xC00A38, "C0A_Sub0A38", C0A_Sub0A38, FM | FX, 0, 0 }, \
     { 0xC00AC8, "C0A_Sub0AC8", C0A_Sub0AC8, FM | FX, 0, 0 }, \
-    { 0xC01514, "C0A_Sub1514", C0A_Sub1514, 0, 0, 0 }, \
-    { 0xC0150B, "C0A_Sub150B", C0A_Sub150B, 0, 0, 0 }, \
-    { 0xC0207C, "C0A_Sub207C", C0A_Sub207C, 0, 0, 0 }, \
     { 0xC02401, "C0A_Sub2401", C0A_Sub2401, FM | FX, 0, 0 }, \
     { 0xC02196, "C0A_Sub2196", C0A_Sub2196, FM | FX, 0, 0 }, \
     { 0xC02153, "C0A_Sub2153", C0A_Sub2153, FM | FX, 0, 0 }, \
@@ -5313,7 +5223,6 @@ static void C0A_Nmi(void)
     { 0xC0C990, "C0A_SubC990", C0A_SubC990, FM | FX, 0, 0 }, \
     { 0xC0AE25, "C0A_SubAE25", C0A_SubAE25, FX, 0, 0 }, \
     { 0xC08282, "C0A_Sub8282", C0A_Sub8282, FM | FX, 0, 0 }, \
-    { 0xC0F354, "C0A_SubF354", C0A_SubF354, FX, 0, 0 }, \
     { 0xC0F52B, "C0A_SubF52B", C0A_SubF52B, FM | FX, 0, 0 }, \
     { 0xC0A6FD, "C0A_SubA6FD", C0A_SubA6FD, FM | FX, 0, 0 }, \
     { 0xC0FDEF, "C0A_SubFDEF", C0A_SubFDEF, FM | FX, 0, 0 }, \
@@ -5355,7 +5264,6 @@ static void C0A_Nmi(void)
     { 0xC0F4A1, "C0A_SubF4A1", C0A_SubF4A1, FM | FX, 0, 0 }, \
     { 0xC0DD9B, "C0A_SubDD9B", C0A_SubDD9B, FX, 0, 0 }, \
     { 0xC0DDF7, "C0A_SubDDF7", C0A_SubDDF7, FM | FX, 0, 0 }, \
-    { 0xC0F60E, "C0A_SubF60E", C0A_SubF60E, FM | FX, 0, 0 }, \
     { 0xC0CBF2, "C0A_SubCBF2", C0A_SubCBF2, FM | FX, 0, 0 }, \
     { 0xC02631, "C0A_Sub2631", C0A_Sub2631, FM | FX, 0, 0 }, \
     { 0xC02675, "C0A_Sub2675", C0A_Sub2675, FX, 0, 0 }, \

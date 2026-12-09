@@ -1,0 +1,63 @@
+// The core of the game: the machinery under the gameplay modules (docs/restructure-plan.md,
+// "Core module plan"). Components are converted one at a time; this header holds the ones done.
+//
+// Vram: the copies into video memory. The game moves graphics and maps into VRAM with DMA (a
+// channel set to "two registers, word" writing the data port $2118/$2119 from the word address
+// in $2116/$2117), or clears it. The uploads of the stage come in during forced blank (stage
+// setup); the sprite tiles and the visible map rows go up in every NMI of the play screens.
+//
+// Replaces C0:1514 / C0:150B (the general copy and its blanking entry), C0:154B (clear all),
+// C0:F354 (clear the third layer's map), C0:211A (the sprite tile buffer), C0:207C, C0:F2F5,
+// C0:F314, C0:F64D, C0:F8B3 (the stage's uploads) and C0:F60E (the map rows of a frame).
+#pragma once
+#include <cstdint>
+
+namespace core {
+
+// The DMA channels the uploads use (each routine has its own).
+enum class DmaChannel : uint8_t {
+    Map = 2,        // the map rows of a frame (C0:F60E)
+    Sprites = 3,    // the sprite tile buffer, and the clear of all VRAM (C0:211A, C0:154B)
+    Upload = 7,     // the general copy (C0:1514)
+};
+
+// A copy into VRAM: `bytes` from the 24-bit `source` to the VRAM word address `vram`.
+struct VramCopy {
+    uint16_t vram;
+    uint32_t source;
+    uint16_t bytes;
+};
+
+class Vram {
+public:
+    // C0:1514  The general copy (channel 7). The screen is left as it is.
+    static void copy(const VramCopy &c);
+    // C0:150B  Turns the screen off (forced blank), then the general copy.
+    static void copy_blanked(const VramCopy &c);
+    // The copy asm callers ask C0:1514 for: the word address in $6A, the source in $6D-$6F and
+    // the length in $40 (direct page; the stage's uploads fill the same words as they go).
+    static VramCopy requested();
+    static void request(const VramCopy &c);
+
+    // C0:154B  Clears all of VRAM: a fixed-source DMA of the zero byte left in $40.
+    static void clear_all();
+    // C0:F354  Clears the third layer's map ($5800, 2048 words) through the data port.
+    static void clear_layer3_map();
+    // C0:211A  When the sprite tiles were rebuilt (SpriteTilesDirty), sends the buffer up and
+    // clears the flag. Returns whether it did.
+    static bool upload_sprite_tiles();
+    // C0:F60E  The map rows of the screen, each frame, unless the game mode holds the map
+    // (GameModeFlags bit 11). Returns whether it sent them.
+    static bool upload_map_rows();
+
+    // The stage's uploads, each a blanked general copy of a fixed block.
+    static void upload_object_tiles();   // C0:207C  $7F6000 -> the sprite tiles at $6000
+    static void upload_stage_tiles();    // C0:F2F5  $7F6000 -> the background tiles at $0000
+    static void upload_layer3_tiles();   // C0:F314  C9:0000 -> the third layer's tiles at $5000
+    static void upload_stage_map();      // C0:F64D  the graphics map $7FA000 -> $4000
+    // C0:F8B3  Clears the third layer's map, then puts the status bar rows of the mode in (the
+    // normal game, a battle or a team battle).
+    static void upload_status_bar();
+};
+
+}  // namespace core

@@ -95,5 +95,10 @@ inline uint16_t exit_keeps_kind(uint16_t position) { return wram::rom16(0xC5D554
 // What a carrier carries is dropped with the graphics rows of its heading: C5:C0BA holds the
 // pointer to a table of 4 bytes a heading (the first 3 are used).
 inline uint32_t carried_tile_table() { return wram::rom24(0xC5C0BAu); }
+// ... and what a mini-boss throws, with those of the distance (3-5 cells; any other: 3).
+inline uint32_t thrown_tile_table(uint16_t distance) {
+    uint16_t entry = distance >= 3 && distance < 6 ? distance : 3;
+    return wram::rom24(0xC5C0B6u + entry * 4u);
+}
 
 }  // namespace rom

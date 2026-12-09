@@ -22,8 +22,8 @@ game (or the bot) calls are plain functions in the header; everything else is fi
 | `hud` | score/timer digits, hearts, stage banner | |
 | `scenes` | title, menus, password, stage select, results (the CC bank) | in progress: `scenes.{hpp,cpp}` has `MenuCursor` (CC:15F5/1B5A), the battle character picker (CC:223A), the intro (CC:03F4-0C0B), the title (CC:0C0C-15F4), the stage select (CC:2399-26E8), starting the stage (CC:26E9-2721), the story screens (CC:356E, 36AA-37B4; the world 3-5 variants CC:35D8/362F/3675 stay interpreted: no replay reaches them), and CC:41D5-6489 (the continue screen, a battle without a winner, the battle results, the champion, the lottery, the stage preview change); the CC bank's sound calls (CC:814E-81DB) are `sound::send_*`/`Effect`. Not done: the ending (CC:37CB-41D4), no replay reaches it |
 | `sound` | sound command queue and the SPC upload (C3:A303-A657) | done: `sound.{hpp,cpp}` |
-| `video` | NMI body, OAM/VRAM/CGRAM uploads, scroll/HDMA tables, object drawing | |
-| `frame` | the frame driver: `StageFrame`, `MainLoopFrame`, boot (`ResetBoot`), wait points | |
+| `video` | NMI body, OAM/VRAM/CGRAM uploads, scroll/HDMA tables, object drawing | in progress as `core` (see "Core module plan"): `core.{hpp,cpp}` has `Vram` (the VRAM uploads) |
+| `frame` | the frame driver: `StageFrame`, `MainLoopFrame`, boot (`ResetBoot`), wait points | part of `core` (`FrameLoop`, last in its order) |
 
 Order: callees before callers (`items`, then `bombs`, then `player`, `hud`, `stage`), `scenes` last.
 
@@ -254,9 +254,140 @@ and its type index is below $1A or $24-$28); `ShotTick`. It leaves $5C and $82-$
 Still through `bridge::run_enemy_ai`: $90 (C091), $91 (BA6B), $95 (B347),
 $96 (CA78, interpreted), $98 (C473), $99 (96FA, interpreted), $9A/$9B (989E), $9C (9C66,
 interpreted), $9D (A1ED, interpreted), $9E (A43F, interpreted), $9F (A8CE),
-$A2 (A6F3), $A3 (AAC0), $A4/$A6 (6B90), $A5/$A7/$A8 (6D3C), $A9 (AB52), $AA/$AB (CC:EA01/EA28,
+$A2 (A6F3), $A3 (AAC0), $A9 (AB52), $AA/$AB (CC:EA01/EA28,
 generated), $AC-$AE (CC:EA4F/EA76/EA9D: bosses.cpp `BossEngine`), $AF (B0E0), $B0 (B07D, interpreted),
 $B1 (B1AE); $B3-$BF read past the table (no routine).
+Step 15 (the callees of the mini-bosses $A4-$A8): `walk_in` (C1:6813, the walk in from the gate
+$8400 while $7E5E48 is set: `start_walk_in`, the legs aside / across / up, `WalkIn`), `throw_tick`
+(6E46: lift, aim along the heading with `aim_throw` (C5:C0B6, `rom::thrown_tile_table`),
+`throw_carried`, `finish_throw`; `ThrowTick`, `ThrowAim`), `pick_up` (715A, the bomb in [$97]:
+frozen, its cell restored, `bridge::clear_bomb_blast` = C0:E303), `play_bombs` (71FA: per bomb of
+the list, world 1 kicks it as a sliding $EF object, world 3 makes it a walking $B0, world 4 sets
+its fuse to 1 with the player in reach; `BombsPlay`, `BombPlay`) and the hunt `hunt_step` (7755
+and all under it to 833F: `decide_hunt`, `aim_hunt`, `pick_hunt_way`, `measure_runs`, `escape`,
+`corner_check`, `flee`, `find_corridor` / `scan_corridor` / `walk_corridor` / `take_side_exit`,
+`head`, `stand_still`, `way_ahead` (8098), `after_hunt_step` (80D0, the bomb countdown +$EC/$EA)
+and `lay_bomb` (80F1-81BB: a bomb from `bombs::Bomb::allocate`, its flame sides extended); its
+state is the stage's $7E5D9E-$7E5DCA). Hooks EnemyWalkIn, EnemyThrowTick, EnemyPickUp,
+EnemyPlayBombs, EnemyHuntStep; `native C16813 C16B4C`, `C16E0E C16FFF`, `C17011 C171F9`,
+`C171FA C17754`, `C17755 C1836D`. `lay_bomb` leaves $66, $68 and $A6-$A8 (not dead) as the
+original. (Fuzz note: C0:E303 with flame-list cells past the map indexes BlastMap into bank $80,
+where the interpreter mirrors WRAM and the native code does not; the profiles keep the cells in
+the map, as the game does.)
+Step 16 (the mini-bosses' frame helpers): `reset_hunt` (C1:6B4D), `linger` (6CDE: after $C0 frames
+on one cell it marks the cell in BlastMap, $7E5E22-$7E5E26; `Linger`), `look_for_border` (6BF4
+with the looks 6C5E-6CDD: tile $C6 6 px around stops it, resets the hunt and clears [$97]+$BA;
+`BorderLook`, it leaves C0:BFE2's $4A-$4E) and `lift_contact` (6D96: the lifter's throw, or the
+lift of the first fitting bomb on its cell; `BombContact`). Hooks EnemyResetHunt, EnemyLinger,
+EnemyLookForBorder, EnemyLiftContact.
+Step 17 (the mini-bosses $A4-$A8): `intro_tick` (C1:67FD: tile update, flash tick, walk in while
+$7E5E48 is set; `IntroTick`), `update_mini_boss(MiniBoss)` (6B90 = `Routine::Lifter` for $A4/$A6,
+6D3C = `Routine::Juggler` for $A5/$A7/$A8: intro, head, lift contact or bomb play, linger, border;
+then busy / hurt / recovered (stop, `reset_hunt`) and the hunt or `wander` (6571/6466/63F6, the
+non-moving half of `walk_with`); `MiniBossTick`, in `TypeRun`). The border look leaves all the
+registers, so `mini_boss_regs` starts from it; `leave_mini_boss_scratch` serves both the hooks and
+the native update loop (`poison_type_scratch` now takes the enemy). `play_bombs` writes [$97]
+itself, as the original (the border look in the same frame clears [$97]+$BA). Hooks
+EnemyIntroTick, EnemyLifter, EnemyJuggler; game_enemies_a.inc keeps no mini-boss code.
 Step 4 (carriers): `Enemy::drop_carried` (C1:51BE), `copy_carried_tiles` (C1:525E), `drops_carried`;
 the `carried_drop` bridge is gone. Dead scratch DEAD_ALLOC ($20, $7F-$81, $85-$87) and DEAD_DROP
 ($40-$42, $58).
+
+## Core module plan (survey, 2026-12-09)
+
+What is left of bank C0 lives in three files: `port/game_c0a.inc` (5.4k lines, hand-written C with
+`C0A_Sub*` names), `port/game_c0b.inc` (7.7k lines: readable C in its first 1.9k lines, then 69
+`L_C0xxxx` routines lifted instruction by instruction), and the generated `port/game_c0a_gen.inc`
+(196 `G_` entries from `tools/sbm2/hookgen_c0a_entries.txt`, 8.8k lines). The survey grouped every
+hook row of `HOOKS_C0A`, `HOOKS_C0B`, `HOOKS_C0B_OFF` and every generated entry (567 entry
+addresses, continuation entries `name@addr` included) into the components below. Despite the
+files' place in "the core", most of their code is gameplay that belongs to modules that already
+exist; the I/O core proper is the first eight rows.
+
+Columns: entry addresses (hand rows + generated entries), hand-written lines (function bodies,
+first-winning row), generated lines, and how many of the entries each replay reaches
+(`hybrid` hook call counts; m1/m2 = menus1/2, b1-b3 = battle1-3, R4/R3/R1 = the whole-game runs
+`scen_agent_game_7t5p2s4u` / `o3w9617t` / `917nj722`). Counts are of hook dispatches: a routine
+the C reaches by a direct call (not `CallLong`) shows as 0.
+
+| component (class) | routines | hand | gen | replays reaching it (entries reached) | goes to |
+|---|---|---|---|---|---|
+| `Vram` (VRAM uploads) | C0:1514/150B, 154B, 207C, 211A, F2F5, F314, F354, F60E, F64D, F8B3 (11) | 209 | 29 | all 8 (8-10 of 11; C0:1514 alone is fuzz-only) | core.cpp, **done (slice 1)** |
+| `Nmi` | 00:FD83 (IRQ/COP/BRK rti), 00:FD84 (NMI), C0:FE20 / FDEF (the stage / battle NMI bodies) (4) | 354 | 0 | all 8 | core |
+| `FrameLoop` (boot, stage loops) | 00:FA00-FA44 (reset, RAM clears), C0:FA33-FD7C (the mode loops and StageFrame / StageFrameB with their jsl-list continuations), StageWaitA/B C0:FC95/FB11; C3:A5CE (SPC upload loop, see below) (72) | 1040 | 56 | all 8 (4-17 of 72) | core (`FrameLoop`, `Boot`) |
+| `Fade` | C0:0BD6 fade-out (with 0BE5/0C04/0C2A continuations and the wait tops 0BDD/0BFC/0C22), C0:0C36 fade-up (8) | 84 | 0 | all 8 | core (`Screen`) |
+| `Palette` | C0:1582 (CGRAM clear), C0:14F4 / 14DD (16-word colour row copies), C0:139E, and the generated palette loaders C0:0745, 07F7, 08A9, 0F5E, 0FB0, 101C-12BE, 131C, 13D8, 140D, 1446, 1498 (26) | 119 | 742 | all 8 (12-23 of 26) | core |
+| `ScreenRegs` | C0:0940, 096C (window / colour math), 0E88 (C5:FD75 -> $7E3730), F02A (PPU registers from a table), F5D3 (scroll defaults) (5) | 58 | 65 | all 8 | core (`Screen`) |
+| `Pad` | C0:167C / 16D3 / 172A (players 2-4 pad filter); with game.c's C0:1602, 1625, 1797, 1862 (3 here) | 5 | 0 | m1, b1-b3, R1 | core |
+| `ObjectList` | C0:1D63, 1D7A, 1DCB, 1E1D, 1EB1, 2153, 2196, 21B0, 21DC, 2401, 2821, 2869, 28F6, 2BB9/2C03/2C59, 2F0A, 2F1B, gen 5182 (19) | 325 | 31 | all 8 | objects (`Object`, the lists) |
+| `ObjectScript` | C0:2460, 1D91 (stage script), script ops 24FB, 2526, 2532, 2631, 2675, FD80 (`jml [$7F]`) (8) | 148 | 0 | all 8 | objects |
+| `Match` (battle rules) | C0:02AB/0445/055A/05EA (player vs player), 0617 (blink), 0A27, 0A38, 0AC8, gen 0B05, 0B52, 0B8A (11) | 131 | 114 | all 8 | scenes / player (`Match`) |
+| `StageSetup` | C0:F05B-F815 (decoders, header, cell lists: F05B, F1E0, F23B, F36F, F3C2, F3E4, F415, F428, F4A1, F50D, F52B, F601, F708, F7EE, F815), 9615, 963E, 96B9, 9712, 97A0, 9787, 1CEA, 1F79, 1FB5, 1EE8, 2007, 0D34, 0D55, 190D-1B9B, 01EE (34) | 1111 | 814 | all 8 | stage (`Setup`) |
+| `Blocks` | C0:D843, DA42/DA60 (animated blocks), DB1D, DBA0, DCB4/DCDA (destroy), DD76, DD9B, DDF7, DE13, E076, E303-E3E7 (blast list clears), E42E/E432/E651 (21) | 1032 | 0 | all 8 (2-17) | stage (`BlockDestroy`) / bombs |
+| `ObjectMotion` | C0:A228-BFA9: accel, reach target, freeze/thaw, update A474, timers A6FD, wish/spawn ACD4, stop/drop AF76-AFAF, B155/B1F8, the probes, scans, slides and snaps B252-BFA9; C0:5A59 (46) | 1971 | 0 | all 8 (3-35) | objects (`Object` motion) |
+| `Walkers` | C0:C54B-D7F3: the chasing / pushed walkers (tick, near-player, blast escape CA11-CB8A, exits CBCC/CBF2, routes CD53, senses and rays D0E7-D403, targets CF7C-D04E, wander lists D441-D7F3) (68) | 3303 | 0 | m1, b1-b3, R1 | enemies |
+| `BombHandling` | C0:2945, 2975, 2994, 29C0, 29FD, 2A7A, 2AB5, 2B25 (remote bombs, fuse order) (8) | 240 | 0 | all 8 (entry 2945) | bombs / player |
+| `StageTiles` | C0:362B, 3686, 36E6, 3748/3761, 3A89-3E8A (falling-block effects), 4337 (battle tile handler) and gen 426E-52E4 (springs, conveyors, levers), 5741, 6301-6533, 65F1, 6615 (53) | 355 | 1070 | all 8 (2-32) | items / stage |
+| `Pushers` | C0:5A73-5F45 (cell-by-cell movers), 6616-68B6 (push) (18) | 453 | 22 | b1, b3, R3, R1 (1-14) | items |
+| `Stage2` | C0:69D8 and gen C0:6A45-7DD6 (CurrentStage 2's players and objects) (68) | 35 | 2980 | m1, b2 | player / items |
+| `ObjectKinds` | C0:7EAE-8007 (player pairs), 804C, 80EC-821B (player input), 8230, 8282, 8302, 83C2, 843E, 8974, 93F6, 986A, gen 8537-9C5B (item pick-ups: C0:98C2-9C5B restore the cell and play a sound) (84) | 590 | 2852 | all 8 | player / items / enemies |
+
+Outside these files but part of the same core (game.c / game_objects.inc, already C): the sprite
+builder `Oam` (C0:9C7B-A0B8 pieces, C0:209F DmaOamCh4, C0:20FA ClearOamBuffer, C0:28A7 SortObjList,
+C0:A146 ObjScreenWrap), `Palette`'s C0:0F2C DmaPalette, `ScreenRegs`' C0:0000/0072/0104 and C0:159E,
+`Pad`'s C0:1602/1625/1797/1862, `Random` C0:0CDF/0CAA. They join their component when it is converted.
+
+### Conversion order (callees first)
+
+1. **`Vram`** (done, slice 1): no callees, every replay, fixed register writes.
+2. **`Palette`** (C0:14F4/14DD are the callees of 22 generated loaders; C0:1582, 0F2C DmaPalette).
+3. **`ScreenRegs`** and **`Fade`** (`Screen`): PPU register tables, brightness; the fade-out waits
+   for frames (continuation hooks, rule 8).
+4. **`Pad`** (with game.c's readers): the frame loop and the players read it.
+5. **`ObjectList`** + **`ObjectScript`** + **`Oam`**: callees of nearly every object routine; they
+   merge into objects.cpp (`Object::spawn_from` already replaces copies of C0:2196-21DC).
+6. **`Match`**, then the gameplay groups into their modules: `Blocks` and `StageSetup` (stage),
+   `StageTiles` and `Pushers` (items), `BombHandling` (bombs), `ObjectMotion` (objects),
+   `Walkers` (enemies), `ObjectKinds` and `Stage2` (player / items / enemies).
+7. **`Nmi`**: after its callees (Vram, Palette's DmaPalette, Oam's DmaOamCh4, sound's queue pump,
+   the scroll registers, the C1 NMI tasks C1:581C/5888/348D/1D94/1AAE/07F1 and CC:E2AF).
+8. **`FrameLoop`** last: boot, the mode loops, StageFrame's jsl list.
+
+### Hard to convert exactly
+
+* **Interrupt timing** (`Nmi`, `FrameLoop`, `Fade`). The NMI hook at 00:FD84 runs between any two
+  instructions of the interrupted code (timed mode) and rebuilds the interrupt frame by hand
+  (`sp -= 7`, pulls P/PC/PB like `rti`); it reads $4210 (RDNMI: the NMI flag, open-bus bits 4-6).
+  The frame waits spin on NmiCount ($36): `C0A_FadeWaitTop` enters mid-loop at C0:0BDD/0BFC/0C22
+  and jumps to pc+3, StageWaitA/B are the loops' prologues, and L_C0FBFA (StageFrame) has 23
+  continuation entries, one per jsl of its list (NO_SHADOW rows). Each must stay a continuation
+  hook; a plain `CallLong` across a frame is the bug hybrid reports.
+* **M=8 BRK decode** (`Blocks`, C0:DCB4 BlocksDestroyTick): entered with M=8, `bit #$01` is two
+  bytes, so the next two decode as `BRK #$D0`; its vector is the RTI at 00:FD83 (pushes below SP),
+  then `ORA ($6B,X)` folds a byte read through a direct-page pointer into A. Exact conversion keeps
+  both widths' paths and the stack bytes. Other routines are entered at either width (rows with
+  `p_clear` 0: C0:0C36, 0A27, the Vram copies): a `stz` / `lda #` writes one byte or two.
+* **Open bus**: the lifted `L_` routines read through direct-page pointers and DB (`dp_ptr`,
+  `ReadLong8`), and the motion probes / walker rays read map cells off the map (a cell carried
+  into the bank reads unmapped space). A native version must read through the bus
+  (`ReadLong8`), not WRAM, wherever the pointer can leave RAM, and its fuzz profile must keep
+  pointers in RAM (as `fuzz_profile` does for the scenes).
+* **Duplicates**: 19 addresses have rows in both `HOOKS_C0A` and `HOOKS_C0B` (the first wins:
+  C0:AF76/7F/97, C9A8, CD53, E318/E355/E394/E3D3/E3E7, F354, F415, FA48-FA78), and `HOOKS_C0B_OFF`
+  holds 74 disabled alternates. Each component deletes all copies of its routines.
+* **C3:A5CE** (the SPC upload's block loop with continuations at C3:A602/A624, in game_c0a.inc):
+  sound.cpp's `Upload` already does this work; the rows go to the `sound` module (or are deleted)
+  once a replay shows nothing enters it by its address.
+
+### Slice 1: `core::Vram` (done)
+
+`port/game/core.{hpp,cpp}`: `Vram::copy` / `copy_blanked` (C0:1514 / 150B, the copy asm callers
+request in $6A / $6D-$6F / $40), `clear_all` (154B), `clear_layer3_map` (F354),
+`upload_sprite_tiles` (211A), `upload_map_rows` (F60E), and the stage's uploads
+`upload_object_tiles` (207C), `upload_stage_tiles` (F2F5), `upload_layer3_tiles` (F314),
+`upload_stage_map` (F64D), `upload_status_bar` (F8B3). The stage's uploads still fill the request
+words ($6A, $6D-$6F, $40) as the original does. Exact-register adapters `Core_Vram*` (hook names
+`Vram*`), fuzz profile `Vram*` in hook.c, names in tools/fuzz_modules.sh. Deleted:
+`C0A_Sub1514/150B/207C/211A/F354/F60E`, c0b's `DmaStageGfx`, `VramClear5800`,
+`DmaSetupF64D/F314/F2F5/F8B3`, `L_C0F8B3`; C0:154B left the generated entries. C0:F815 (stage
+setup: decode, then a copy through C0:150B) stays in game_c0b.inc until `StageSetup`.

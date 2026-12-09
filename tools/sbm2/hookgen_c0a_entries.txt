@@ -5,7 +5,7 @@
 # (commits 2583558 round 5, eb6b226 round 5b, 2b0ee8f round 6 iterated to closure in
 # sub-rounds 6..6e).  With these rounds the output equals the block that was in
 # port/game_c0a.inc up to blank lines.  Entries replaced by native modules are left out
-# (C03055 C03163 C03185 C0319A C031EB C03583).
+# (C03055 C03163 C03185 C0319A C031EB C03583; C0154B: core.cpp).
 round 5
 C01EE8
 C0131C
@@ -20,7 +20,6 @@ C08D6A
 C042D9
 C013D8
 C011B7
-C0154B
 C0456D
 C0426E
 C0427B

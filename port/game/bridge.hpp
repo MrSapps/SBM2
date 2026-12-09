@@ -82,6 +82,12 @@ inline void run_enemy_ai(uint16_t p, uint32_t routine, uint16_t table_offset, ui
     CallLong(routine);
 }
 
+// TODO(bombs): C0:E303  A bomb that is picked up stops showing its blast (the bomb in [$82]).
+inline void clear_bomb_blast(uint16_t bomb) {
+    wram::u16(0x82) = bomb;
+    wram::u8(0x84) = 0x7F;
+    CallLong(0xC0E303);
+}
 // TODO(enemies, with the player module): C1:29E0 + C1:2A3F  A rider that is touched by an enemy
 // is thrown off.
 inline void dismount_player(uint16_t p) {

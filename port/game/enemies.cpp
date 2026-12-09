@@ -264,6 +264,11 @@ Walk Enemy::walk_with(MoveStep (Enemy::*step)() const) const {
         w.step = (this->*step)();
         return w;
     }
+    return wander();
+}
+
+Walk Enemy::wander() const {
+    Walk w{};
     w.top_row = uint16_t(u16(Cell) - kTopRowEnd) >= kMapSize;
     read_neighbours();
     w.pick = try_pick_direction();
@@ -365,7 +370,9 @@ void Enemy::let_go() const {
 
 bool Enemy::drops_carried() const { return u16(off_action) && !has(Move::Dropped); }
 
-bool Enemy::drop_carried() const {
+bool Enemy::drop_carried() const { return release_carried(u16(off_heading), rom::carried_tile_table()); }
+
+bool Enemy::release_carried(uint16_t heading, uint32_t tiles) const {
     auto dropped = Object::allocate();
     if (!dropped) return false;
     dropped->clear();
@@ -374,7 +381,7 @@ bool Enemy::drop_carried() const {
     dropped->u16(Flags) = kDroppedFlags;
     dropped->u16(X) = u16(X);
     dropped->u16(Y) = uint16_t(uint16_t(u16(Y) - kRowHeight) & wram::u16(kCoordinateMask));
-    copy_carried_tiles(*dropped);
+    copy_tiles(*dropped, heading, tiles);
     dropped->u16(kNormalPalette) = u16(kNormalPalette);
     dropped->u16(kPalette) = u16(kNormalPalette);
     dropped->u16(Kind) = kDroppedKind;
@@ -386,15 +393,17 @@ bool Enemy::drop_carried() const {
 }
 
 void Enemy::copy_carried_tiles(const Object &dropped) const {
-    uint16_t heading = u16(off_heading);
-    dropped.u16(off_heading) = heading;
-    dropped.u16(kCarriedWord) = u16(kCarriedWord);
-    uint32_t table = rom::carried_tile_table();
+    copy_tiles(dropped, u16(off_heading), rom::carried_tile_table());
+}
+
+void Enemy::copy_tiles(const Object &released, uint16_t heading, uint32_t tiles) const {
+    released.u16(off_heading) = heading;
+    released.u16(kCarriedWord) = u16(kCarriedWord);
     uint16_t row = uint16_t(heading << 2);
     for (uint16_t i = 0; i < 3; i++) {
-        uint8_t b = wram::rom8(table + row + i);
+        uint8_t b = wram::rom8(tiles + row + i);
         wram::u8(kDropTiles + 2 * i) = b;
-        dropped.u8(kCarriedTiles + i) = b;
+        released.u8(kCarriedTiles + i) = b;
     }
 }
 
@@ -919,7 +928,7 @@ extern "C" void Enemy_CommonTick(void) {
 
 // SBM2_POISON: the scratch a native type routine did not write; the exit's scratch (defined with
 // the adapters).
-static void poison_type_scratch(const enemy::TypeRun &run);
+static void poison_type_scratch(const enemy::Enemy &e, const enemy::TypeRun &run);
 
 namespace enemy {
 namespace {
@@ -1205,6 +1214,8 @@ std::optional<TypeRun> Enemy::dispatch() const {
     case Routine::Charger: return TypeRun{Routine::Charger, update_charger()};
     case Routine::Exit: return TypeRun{Routine::Exit, update_exit()};
     case Routine::Shot: return TypeRun{Routine::Shot, update_shot()};
+    case Routine::Lifter: return TypeRun{Routine::Lifter, update_mini_boss(MiniBoss::Lifter)};
+    case Routine::Juggler: return TypeRun{Routine::Juggler, update_mini_boss(MiniBoss::Juggler)};
     }
     bridge::run_enemy_ai(ptr(), routine, offset, uint8_t(routine >> 16));
     return std::nullopt;
@@ -2731,12 +2742,944 @@ bool update_objects() {
                 sleeping = true;
                 continue;
             }
-            if (auto run = e.dispatch()) poison_type_scratch(*run);
+            if (auto run = e.dispatch()) poison_type_scratch(e, *run);
             e.note_cells();
         }
         bridge::animate_object(p);
     }
 }
+// ---------------------------------------------------------------------------------------------
+// The mini-bosses ($A4-$A8): the walk out of the gate while the intro runs; a carrier's lift and
+// throw.
+namespace {
+constexpr uint32_t kIntroRunning = 0x7E5E48;    // the stage's intro runs (the mini-bosses wait)
+constexpr uint32_t kWalkInState = 0x7E5E4A;     // the walk's progress (the bits below)
+constexpr uint32_t kWalkInQuarter = 0x7E5E4C;   // the quarter of the screen it started in
+constexpr uint16_t kWalkInStarted = 0x0001;
+constexpr uint16_t kAsideOver = 0x0002;
+constexpr uint16_t kAcrossOver = 0x0004;
+constexpr uint16_t kAcrossPosed = 0x0200;       // the animation of a leg was set
+constexpr uint16_t kAsidePosed = 0x0400;
+constexpr uint16_t kUpPosed = 0x0800;
+constexpr uint16_t kRightQuarter = 1, kBottomQuarter = 2;
+constexpr uint16_t kRightHalfX = 0x90, kBottomHalfY = 0x88;
+constexpr uint16_t kMiddleX = 0x82;             // the column it walks across to
+constexpr uint16_t kIntroGate = 0x8400;         // the gate object: its cell solid, the boss waits
+constexpr uint16_t kFirstSpawned = 0x8500;      // the first spawned object (the intro ends it)
+constexpr uint16_t kGateSideOpen = 0xC2;        // a cell beside the column of this tile is open
+constexpr uint16_t kSolid = 0x0080;
+constexpr uint16_t kTileCode = 0x003F, kArrivalCode = 0x09;
+// A carrier: what it carries, the animations of the lift and the throw, the looks for the player.
+constexpr uint16_t kCarries = 1;                // +$50: a bomb in its hands
+constexpr uint16_t kLiftedAnim = 0xBA;          // the walking animation it lifted the bomb with
+constexpr uint16_t kThrowKeep = 0xFFF0;         // the move flags a throw keeps (bit 0 set)
+constexpr HeadingAnims kLiftAnims{0x12, 0x16, 0x14, 0x10};
+constexpr HeadingAnims kThrowAnims{0x1A, 0x1E, 0x1C, 0x18};
+constexpr uint16_t kThrowDistance = 0x56;      // (direct page) the cells to the player, as counted
+constexpr uint16_t kBorderItem = 0xC6;          // CellItems: the stage's border stops a look
+constexpr uint16_t kBlindThrow = 3;             // cells it throws when it does not see the player
+constexpr Heading kThrowLooks[] = {Heading::Right, Heading::Left, Heading::Up, Heading::Down};
+uint16_t throw_step(Heading h) {
+    switch (h) {
+    case Heading::Right: return 2;
+    case Heading::Left: return 0xFFFE;
+    case Heading::Down: return 0x80;
+    case Heading::Up: return 0xFF80;
+    }
+    return 0xFF80;
+}
+}  // namespace
+
+WalkIn Enemy::walk_in() const {
+    WalkIn w{};
+    if (!(wram::u16(kWalkInState) & kWalkInStarted)) {
+        start_walk_in();
+        w.started = true;
+    }
+    w.tile = wram::tile(Object(kIntroGate).u16(Cell));
+    if (w.tile & kSolid) {
+        w.gate_shut = true;
+        return w;
+    }
+    // The quarters: 0 top left, 1 top right, 2 bottom left, any other bottom right.
+    uint16_t quarter = wram::u16(kWalkInQuarter);
+    bool right = quarter != 0 && quarter != kBottomQuarter;
+    bool bottom = quarter >= kBottomQuarter;
+    wram::Ref<uint16_t> state = wram::u16(kWalkInState);
+    if (!(state & kAsideOver)) {
+        w.leg = WalkInLeg::Aside;
+        w.probe = uint16_t(u16(Cell) + (right ? 0xFFFE : 2));
+        w.tile = wram::tile(w.probe);
+        if (w.tile == kGateSideOpen || !(w.tile & kSolid)) {
+            state = state | kAsideOver;
+            stop_on_cell_centre();
+            w.leg_over = true;
+            return w;
+        }
+        if (!(state & kAsidePosed)) {
+            state = state | kAsidePosed;
+            u16(AnimFlags) = 0;
+            u16(AnimNumber) = bottom ? kChaseAnims.up : kChaseAnims.down;
+            w.posed = true;
+        }
+        u16(Y) = uint16_t(u16(Y) + (bottom ? 0xFFFF : 1));
+        return w;
+    }
+    if (!(state & kAcrossOver)) {
+        w.leg = WalkInLeg::Across;
+        bool there = right ? u16(X) <= kMiddleX : u16(X) >= kMiddleX;
+        if (there) {
+            state = state | kAcrossOver;
+            stop_on_cell_centre();
+            w.leg_over = true;
+            return w;
+        }
+        if (!(state & kAcrossPosed)) {
+            state = state | kAcrossPosed;
+            u16(AnimFlags) = 0;
+            u16(AnimNumber) = right ? kChaseAnims.left : kChaseAnims.right;
+            w.posed = true;
+        }
+        u16(X) = uint16_t(u16(X) + (right ? 0xFFFF : 1));
+        return w;
+    }
+    w.leg = WalkInLeg::Up;
+    if (!(state & kUpPosed)) {
+        state = state | kUpPosed;
+        u16(AnimFlags) = 0;
+        u16(AnimNumber) = kChaseAnims.up;
+        w.posed = true;
+    }
+    u16(Y) = uint16_t(u16(Y) - 1);
+    w.tile = wram::tile(u16(Cell));
+    if ((w.tile & kTileCode) == kArrivalCode) {
+        Object(kFirstSpawned).u16(State) = 0;
+        wram::u16(kIntroRunning) = 0;
+        w.arrived = true;
+    }
+    return w;
+}
+
+void Enemy::start_walk_in() const {
+    wram::u16(kWalkInState) = wram::u16(kWalkInState) | kWalkInStarted;
+    for (const Object &o : {Object(ptr()), Object(kPlayer1)}) {
+        o.u16(Flags) = uint16_t(o.u16(Flags) & ~kFlashing);
+        o.u16(kPalette) = o.u16(kNormalPalette);
+    }
+    stop_on_cell_centre();
+    uint16_t quarter = u16(X) >= kRightHalfX ? kRightQuarter : 0;
+    if (u16(Y) >= kBottomHalfY) quarter |= kBottomQuarter;
+    wram::u16(kWalkInQuarter) = quarter;
+}
+
+ThrowTick Enemy::throw_tick() const {
+    ThrowTick t{};
+    if (has(Move::Throwing)) {
+        t.how = ThrowTick::How::Throwing;
+        t.over = finish_throw();
+        return t;
+    }
+    if (u16(Timer) != kAnimOver) {
+        t.how = ThrowTick::How::Lifting;
+        return t;
+    }
+    set_move_flags(Move(uint16_t(u16(off_move) & kThrowKeep)) | Move::Throwing);
+    t.how = ThrowTick::How::Thrown;
+    t.aim = aim_throw();
+    return t;
+}
+
+bool Enemy::finish_throw() const {
+    if (u16(Timer) != kAnimOver) return false;
+    u16(AnimNumber) = u16(kSavedAnim);
+    u16(Timer) = 0;
+    u16(AnimFlags) &= uint16_t(~kRestartAnim);
+    u16(off_action) = 0;
+    u16(off_move) = 0;
+    return true;
+}
+
+ThrowAim Enemy::aim_throw() const {
+    ThrowAim aim{};
+    const uint16_t player_cell = Object(kPlayer1).u16(Cell);
+    for (Heading h : kThrowLooks) {
+        uint16_t step = throw_step(h), at = u16(Cell);
+        aim.distance = 0;
+        bool seen = true;
+        while (at != player_cell) {
+            aim.distance++;
+            at = uint16_t(at + step);
+            aim.cell = at;
+            aim.stepped_along = h;
+            if (wram::cell_item(at) == kBorderItem) {
+                seen = false;
+                break;
+            }
+        }
+        wram::u16(kThrowDistance) = aim.distance;
+        if (!seen) continue;
+        u16(Timer) = 0;
+        u16(AnimFlags) &= uint16_t(~kRestartAnim);
+        u16(AnimNumber) = heading_anim(kThrowAnims, h);
+        aim.seen = h;
+        aim.thrown = throw_carried(uint16_t(h), aim.distance);
+        return aim;
+    }
+    u16(AnimNumber) = heads(Heading::Right) ? kThrowAnims.right
+                    : heads(Heading::Left)  ? kThrowAnims.left
+                    : heads(Heading::Down)  ? kThrowAnims.down
+                                            : kThrowAnims.up;
+    u16(Timer) = 0;
+    u16(AnimFlags) &= uint16_t(~kRestartAnim);
+    aim.distance = kBlindThrow;
+    wram::u16(kThrowDistance) = kBlindThrow;
+    aim.thrown = throw_carried(u16(off_heading), kBlindThrow);
+    return aim;
+}
+
+bool Enemy::throw_carried(uint16_t heading, uint16_t distance) const {
+    return release_carried(heading, rom::thrown_tile_table(distance));
+}
+
+void Enemy::pick_up(uint16_t bomb) const {
+    stop_on_cell_centre();
+    u16(off_action) = kCarries;
+    u16(kLiftedAnim) = u16(AnimNumber);
+    u16(kSavedAnim) = u16(AnimNumber);
+    u16(AnimNumber) = heads(Heading::Up)    ? kLiftAnims.up
+                    : heads(Heading::Right) ? kLiftAnims.right
+                    : heads(Heading::Down)  ? kLiftAnims.down
+                                            : kLiftAnims.left;
+    u16(Timer) = 0;
+    u16(AnimFlags) &= uint16_t(~kRestartAnim);
+    for (uint16_t f : {XSpeed, XSpeedFrac, YSpeed, YSpeedFrac}) u16(f) = 0;
+    bombs::Bomb b(bomb);
+    b.state() = uint16_t(b.state() | bombs::state::Frozen);
+    stage::Map::restore(b.cell(), b.gfx());
+    u16(kCarriedWord) = bomb;
+    bridge::clear_bomb_blast(bomb);
+}
+
+// The bombs of the special thrower: by the world, a mini-boss kicks them at the player (world 1),
+// makes them walk (world 3) or sets them off when the player is in their reach (world 4).
+namespace {
+constexpr uint16_t kNotPlayable = 0x5100;       // bomb state: going off, held, or bit 8
+constexpr uint16_t kWorldOf = 0x00F0;           // CurrentStage: the world
+constexpr uint16_t kKickWorld = 0x10, kWalkWorld = 0x30, kDetonateWorld = 0x40;
+constexpr uint8_t kLatestFuse = 3;              // a bomb with fewer fuse ticks left is left alone
+constexpr uint16_t kKickRange = 10;             // cells a kick looks along
+constexpr uint16_t kSlidingBomb = 0xEF, kWalkingBomb = 0xB0;
+constexpr uint16_t kBombObjectAnim = 0x14;
+constexpr uint16_t kSlideSpeed = 2;             // px a frame
+constexpr uint16_t kWalkSpeed = 1;
+constexpr uint16_t kReachMask = 0x000F;         // the reach of a bomb: its range + 1, 4 bits
+struct BombLine { Heading heading; uint16_t step; };
+constexpr BombLine kBombLines[] = {
+    {Heading::Right, 2}, {Heading::Left, 0xFFFE}, {Heading::Down, 0x80}, {Heading::Up, 0xFF80}};
+bool sum_overflows(uint16_t a, uint16_t b) {
+    uint16_t sum = uint16_t(a + b);
+    return ((a ^ sum) & (b ^ sum) & 0x8000) != 0;
+}
+bool player_absent() { return Object(kPlayer1).u16(Object::State) & kPlayerAbsent; }
+}  // namespace
+
+BombsPlay Enemy::play_bombs() const {
+    BombsPlay all{};
+    wram::u8(0x99) = 0x7F;                      // [$97]: each bomb of the list in turn (bank $7F)
+    for (uint16_t i = 0;; i += 2) {
+        all.end = i;
+        uint16_t bomb = wram::u16(wram::addr::BombList + i);
+        if (bomb == kListEnd) return all;
+        all.last = bomb;
+        wram::u16(0x97) = bomb;
+        uint16_t state = bombs::Bomb(bomb).state();
+        if ((state & kNotPlayable) || !(state & bombs::state::AltAnim)) continue;
+        BombPlay play = play_bomb(bomb);
+        if (all.count < all.plays.size()) all.plays[all.count++] = play;
+    }
+}
+
+BombPlay Enemy::play_bomb(uint16_t bomb) const {
+    switch (wram::u16(wram::addr::CurrentStage) & kWorldOf) {
+    case kKickWorld:
+        return kick_bomb(bomb);
+    case kWalkWorld: {
+        BombPlay p{BombTrick::Walk, BombPlay::How::Walking, std::nullopt};
+        if (auto o = bomb_object(bomb, p.how)) {
+            o->u16(off_speed) = kWalkSpeed;
+            finish_bomb_object(*o, bomb, kWalkingBomb);
+        }
+        return p;
+    }
+    case kDetonateWorld:
+        return detonate_bomb(bomb);
+    }
+    return BombPlay{BombTrick::None, BombPlay::How::Ignored, std::nullopt};
+}
+
+BombPlay Enemy::kick_bomb(uint16_t bomb) const {
+    BombPlay p{BombTrick::Kick, BombPlay::How::Unseen, std::nullopt};
+    if (player_absent()) {
+        p.how = BombPlay::How::PlayerAbsent;
+        return p;
+    }
+    const uint16_t from = bombs::Bomb(bomb).cell(), player_cell = Object(kPlayer1).u16(Cell);
+    for (const BombLine &line : kBombLines) {
+        uint16_t at = from;
+        for (uint16_t n = kKickRange; n; n--) {
+            p.overflow = sum_overflows(at, line.step);
+            at = uint16_t(at + line.step);
+            if (at != player_cell) continue;
+            // The player is in line: the bomb slides if the cell next to it is free.
+            uint16_t next = uint16_t(from + line.step);
+            p.overflow = sum_overflows(line.step, from);
+            uint16_t tile = wram::tile(next);
+            if ((tile & kSolid) || tile == kBombTile || next == player_cell) break;
+            p.how = BombPlay::How::Kicked;
+            if (auto o = bomb_object(bomb, p.how)) {
+                slide(*o, line.heading);
+                finish_bomb_object(*o, bomb, kSlidingBomb);
+            }
+            return p;
+        }
+    }
+    return p;
+}
+
+BombPlay Enemy::detonate_bomb(uint16_t bomb) const {
+    BombPlay p{BombTrick::Detonate, BombPlay::How::Unseen, std::nullopt};
+    if (player_absent()) {
+        p.how = BombPlay::How::PlayerAbsent;
+        return p;
+    }
+    bombs::Bomb b(bomb);
+    const uint16_t from = b.cell();
+    if (from == u16(Cell)) {
+        p.how = BombPlay::How::OnBoss;
+        return p;
+    }
+    const uint16_t reach = uint8_t(b.range() + 1) & kReachMask;    // (0: 65536 cells)
+    // The first spawned object in its reach spares it; then the player sets it off.
+    for (bool player : {false, true}) {
+        const uint16_t target = Object(player ? kPlayer1 : kFirstSpawned).u16(Cell);
+        for (const BombLine &line : kBombLines) {
+            uint16_t at = from, n = reach;
+            do {
+                p.overflow = sum_overflows(at, line.step);
+                at = uint16_t(at + line.step);
+                if (at != target) continue;
+                if (!player) {
+                    p.how = BombPlay::How::Spared;
+                    return p;
+                }
+                b.fuse() = 1;
+                p.how = BombPlay::How::Detonated;
+                return p;
+            } while (--n);
+        }
+    }
+    return p;
+}
+
+std::optional<Object> Enemy::bomb_object(uint16_t bomb, BombPlay::How &how) const {
+    bombs::Bomb b(bomb);
+    if (b.fuse() < kLatestFuse) {
+        how = BombPlay::How::FuseLow;
+        return std::nullopt;
+    }
+    auto o = Object::allocate();
+    if (!o) {
+        how = BombPlay::How::NoSlot;
+        return std::nullopt;
+    }
+    o->clear();
+    b.state() = uint16_t(b.state() | bombs::state::Frozen);
+    const uint16_t cell = b.cell();
+    stage::Map::restore(cell, b.gfx());
+    o->u16(State) = kLiveState;
+    o->u16(Flags) = kDroppedFlags;
+    o->u16(Cell) = cell;
+    o->u16(off_target) = cell;
+    stage::CellCentre at = stage::Map::centre(cell);
+    o->u16(X) = at.x;
+    o->u16(Y) = at.y;
+    return o;
+}
+
+void Enemy::slide(const Object &o, Heading heading) {
+    o.u16(off_step) = throw_step(heading);
+    bool across = heading == Heading::Right || heading == Heading::Left;
+    o.u16(across ? XSpeed : YSpeed) = kSlideSpeed;
+    uint16_t state = uint16_t(o.u16(State) & ~(RunsLeft | RunsUp));
+    if (heading == Heading::Left) state |= RunsLeft;
+    if (heading == Heading::Up) state |= RunsUp;
+    o.u16(State) = state;
+}
+
+void Enemy::finish_bomb_object(const Object &o, uint16_t bomb, uint16_t kind) const {
+    o.u16(kNormalPalette) = u16(kNormalPalette);
+    o.u16(kPalette) = u16(kNormalPalette);
+    o.u16(Kind) = kind;
+    o.u16(kFrameCount) = u16(kFrameCount);
+    o.u16(AnimNumber) = kBombObjectAnim;
+    for (uint16_t i = 0; i < 3; i++) o.u8(AiRoutine + i) = u8(AiRoutine + i);
+    o.u16(kCarriedWord) = bomb;
+    bridge::clear_bomb_blast(bomb);
+}
+
+// The hunt of a mini-boss (C1:7755 and under it): from the centre of each cell it heads for the
+// player along the axis it is further away on, flees along a corridor out of blasts, and lays its
+// bombs on the way. The state of the hunt is the stage's (one mini-boss at a time).
+namespace {
+constexpr uint32_t kHuntCleared = 0x7E5D9E;     // a word every decision clears
+constexpr uint32_t kHuntWay = 0x7E5DAA;         // the heading it decided on
+constexpr uint32_t kHuntState = 0x7E5DAC;       // the bits below
+constexpr uint16_t kCornered = 0x4000;          // no way on: it stands (or tries the player's other side)
+constexpr uint16_t kFleeing = 0x8000;           // in a blast or on a bomb: it looks for a corridor out
+constexpr uint16_t kInCorridor = 0x2000;        // ... it walks one
+constexpr uint16_t kHuntKeep = 0x0FFF;          // what a corridor walk keeps when it ends
+constexpr uint32_t kTowardsPlayer = 0x7E5DB0;   // the heading towards the player on the further axis
+constexpr uint32_t kTowardsPlayerX = 0x7E5DB2;  // ... along x
+constexpr uint32_t kTowardsPlayerY = 0x7E5DB4;  // ... along y
+constexpr uint32_t kRunRight = 0x7E5DA0, kRunLeft = 0x7E5DA2, kRunUp = 0x7E5DA4, kRunDown = 0x7E5DA6;
+// The corridors out (C1:7CA9-7EB5): a word of flags (bit 15: it leads out; bit 1: a side exit,
+// bit 0: on the second side) and the cells to its end.
+struct Corridor { Heading heading; uint32_t flags, length; uint16_t step, side1, side2; bool bounded; };
+constexpr Corridor kRightCorridor{Heading::Right, 0x7E5DB8, 0x7E5DBA, 0x0002, 0xFF80, 0x0080, false};
+constexpr Corridor kLeftCorridor{Heading::Left, 0x7E5DBC, 0x7E5DBE, 0xFFFE, 0xFF80, 0x0080, false};
+constexpr Corridor kUpCorridor{Heading::Up, 0x7E5DC0, 0x7E5DC2, 0xFF80, 0xFFFE, 0x0002, true};
+constexpr Corridor kDownCorridor{Heading::Down, 0x7E5DC4, 0x7E5DC6, 0x0080, 0xFFFE, 0x0002, false};
+constexpr uint16_t kLeadsOut = 0x8000, kSideExit = 0x0002, kSecondSide = 0x0001;
+constexpr uint32_t kCorridorWay = 0x7E5DC8;     // the corridor it walks
+constexpr uint32_t kCorridorFlags = 0x7E5DCA;   // ... its flags
+constexpr uint16_t kWallTile = 0x0E, kBarsBombs = 0x0040;
+constexpr uint16_t kBombCountdown = 0xEC;       // frames of free way to its next bomb ($FFFF: reload)
+constexpr uint16_t kBombInterval = 0xEA;
+constexpr uint16_t kBombsLeft = 0xF1;           // byte
+constexpr uint16_t kBombRange = 0xF2;           // byte
+constexpr uint16_t kBombsOut = 0xF8;            // byte
+constexpr HeadingAnims kStandAnims{0x02, 0x06, 0x04, 0x00};
+constexpr uint16_t kOccupyingKind = 0x0100, kOccupyingType = 0x29;
+constexpr uint16_t kFirstObject = 0x8400;       // objects from here on can occupy a cell
+// A bomb a mini-boss lays (C1:81BB).
+constexpr uint16_t kLaidState = 0x8800, kLaidFuse = 0x48, kLaidOwner = 1, kLaidTimer = 1, kLaidAttr = 0x10;
+bool free_cell(uint16_t cell) {
+    uint16_t tile = wram::tile(cell);
+    return !(tile & kSolid) && tile != kBombTile && !wram::blast_map(cell);
+}
+// The side cells of a corridor: also tile 1 stops it.
+bool side_open(uint16_t cell) {
+    uint16_t tile = wram::tile(cell);
+    return tile != kBombTile && tile != kFlameTile && !(tile & kSolid) && !wram::blast_map(cell);
+}
+}  // namespace
+
+HuntStep Enemy::hunt_step() const {
+    HuntStep step{};
+    keep_to_lane();
+    uint16_t tile = wram::tile(u16(off_target));
+    if (tile == kBombTile || (tile & kSolid)) {
+        stop_at_cell_centre();
+        u16(off_target) = u16(Cell);
+        step.how = HuntStep::How::Blocked;
+    } else if (u16(Cell) != u16(off_target)) {
+        step.how = HuntStep::How::Walking;
+        return step;
+    } else {
+        step.tolerance = rom::enemy_centre_tolerance(u16(off_speed));
+        if (!near_cell_centre(step.tolerance)) {
+            step.how = HuntStep::How::OffCentre;
+            return step;
+        }
+        step.how = HuntStep::How::Decided;
+    }
+    step.corner = decide_hunt();
+    step.after = after_hunt_step();
+    return step;
+}
+
+std::optional<BombLay> Enemy::decide_hunt() const {
+    wram::u16(kHuntCleared) = 0;
+    if (!(wram::u16(kHuntState) & (kCornered | kFleeing))) {
+        aim_hunt();
+        pick_hunt_way();
+    }
+    uint16_t state = wram::u16(kHuntState);
+    if (state & kCornered) return escape();
+    if (state & kFleeing) {
+        flee();
+        return std::nullopt;
+    }
+    if (u16(off_heading) == wram::u16(kHuntWay)) {
+        u16(off_target) = uint16_t(u16(Cell) + u16(off_step));
+        return std::nullopt;
+    }
+    stop_at_cell_centre();
+    head(way_of(wram::u16(kHuntWay)));
+    return std::nullopt;
+}
+
+void Enemy::aim_hunt() const {
+    uint16_t dx = uint16_t(u16(X) - Object(kPlayer1).u16(X));
+    uint16_t towards_x = uint16_t(Heading::Left);
+    if (dx & 0x8000) {
+        dx = uint16_t(-dx);
+        towards_x = uint16_t(Heading::Right);
+    }
+    wram::u16(kTowardsPlayerX) = towards_x;
+    uint16_t dy = uint16_t(u16(Y) - Object(kPlayer1).u16(Y));
+    uint16_t towards_y = uint16_t(Heading::Up);
+    if (dy & 0x8000) {
+        dy = uint16_t(-dy);
+        towards_y = uint16_t(Heading::Down);
+    }
+    wram::u16(kTowardsPlayerY) = towards_y;
+    uint16_t way = dy >= dx ? towards_y : towards_x;
+    wram::u16(kTowardsPlayer) = way;
+    wram::u16(kHuntWay) = way;
+}
+
+void Enemy::pick_hunt_way() const {
+    wram::u16(kHuntState) = 0;
+    const uint16_t cell = u16(Cell);
+    measure_runs(cell);
+    if (free_cell(uint16_t(cell + step_of(wram::u16(kTowardsPlayer))))) return;
+    uint16_t other = wram::u16(kTowardsPlayerX);
+    if (other == wram::u16(kTowardsPlayer)) other = wram::u16(kTowardsPlayerY);
+    if (free_cell(uint16_t(cell + step_of(other)))) {
+        wram::u16(kHuntWay) = other;
+        return;
+    }
+    if (!wram::blast_map(cell) && wram::tile(cell) != kBombTile) {
+        stand_still();
+        wram::u16(kHuntState) = kCornered;
+        u16(kBombCountdown) = 0xFFFF;
+        return;
+    }
+    wram::u16(kHuntState) = kFleeing;
+}
+
+uint16_t Enemy::step_of(uint16_t heading) {
+    return (heading & uint16_t(Heading::Right)) ? 0x0002
+         : (heading & uint16_t(Heading::Left))  ? 0xFFFE
+         : (heading & uint16_t(Heading::Down))  ? 0x0080
+                                                : 0xFF80;
+}
+
+void Enemy::measure_runs(uint16_t cell) {
+    struct Run { uint32_t count; uint16_t step; };
+    for (Run r : {Run{kRunUp, 0xFF80}, Run{kRunDown, 0x0080}, Run{kRunRight, 0x0002}, Run{kRunLeft, 0xFFFE}}) {
+        wram::u16(r.count) = 0;
+        for (uint16_t at = uint16_t(cell + r.step); !wram::blast_map(at) && !(wram::tile(at) & kSolid);
+             at = uint16_t(at + r.step))
+            wram::u16(r.count) = uint16_t(wram::u16(r.count) + 1);
+    }
+}
+
+void Enemy::stand_still() const {
+    stop_at_cell_centre();
+    u16(AnimNumber) = heads(Heading::Right) ? kStandAnims.right
+                    : heads(Heading::Left)  ? kStandAnims.left
+                    : heads(Heading::Down)  ? kStandAnims.down
+                                            : kStandAnims.up;
+    u16(Timer) = 0;
+    u16(AnimFlags) &= uint16_t(~kRestartAnim);
+}
+
+Heading Enemy::way_of(uint16_t bits) {
+    return (bits & uint16_t(Heading::Right)) ? Heading::Right
+         : (bits & uint16_t(Heading::Left))  ? Heading::Left
+         : (bits & uint16_t(Heading::Down))  ? Heading::Down
+                                             : Heading::Up;
+}
+
+void Enemy::head(Heading heading) const {
+    u16(off_heading) = uint16_t(heading);
+    u16(AnimNumber) = heading_anim(kChaseAnims, heading);
+    uint16_t step = step_of(uint16_t(heading));
+    u16(off_step) = step;
+    u16(off_target) = uint16_t(u16(Cell) + step);
+    stage::CellCentre at = stage::Map::centre(u16(Cell));
+    u16(X) = at.x;
+    u16(Y) = at.y;
+    u16(AnimFlags) &= uint16_t(~kRestartAnim);
+    set_velocity();
+}
+
+std::optional<BombLay> Enemy::corner_check() const {
+    const uint16_t cell = u16(Cell);
+    uint16_t walls = 0;
+    for (uint16_t step : {uint16_t(0x0002), uint16_t(0xFFFE), uint16_t(0x0080), uint16_t(0xFF80)}) {
+        uint16_t tile = wram::tile(uint16_t(cell + step));
+        if ((tile & kSolid) || tile == kBombTile) walls++;
+    }
+    if (walls == 3) return lay_bomb();
+    return std::nullopt;
+}
+
+std::optional<BombLay> Enemy::escape() const {
+    std::optional<BombLay> corner = corner_check();
+    const uint16_t cell = u16(Cell);
+    if (wram::tile(cell) == kBombTile || wram::blast_map(cell)) {
+        wram::u16(kHuntState) = kFleeing;
+        flee();
+        return corner;
+    }
+    uint16_t way = wram::u16(kTowardsPlayerX);
+    if (!free_cell(uint16_t(cell + step_of(way)))) {
+        way = wram::u16(kTowardsPlayerY);
+        if (!free_cell(uint16_t(cell + step_of(way)))) return corner;
+    }
+    wram::u16(kHuntWay) = way;
+    wram::u16(kHuntState) = wram::u16(kHuntState) & uint16_t(~kCornered);
+    stop_at_cell_centre();
+    u16(kBombCountdown) = 1;
+    head(way_of(way));
+    return corner;
+}
+
+void Enemy::flee() const {
+    uint16_t state = wram::u16(kHuntState);
+    if (!(state & kInCorridor)) {
+        find_corridor();
+        return;
+    }
+    if (wram::u16(kCorridorFlags) & kSideExit) take_side_exit();
+    wram::u16(kHuntState) = wram::u16(kHuntState) & kHuntKeep;
+}
+
+void Enemy::find_corridor() const {
+    const Corridor *order[] = {&kRightCorridor, &kLeftCorridor, &kUpCorridor, &kDownCorridor};
+    for (const Corridor *c : order) scan_corridor(c->flags, c->length, c->step, c->side1, c->side2, c->bounded);
+    const Corridor *ways[] = {&kRightCorridor, &kLeftCorridor, &kDownCorridor, &kUpCorridor};
+    for (const Corridor *c : ways) {
+        if (!(wram::u16(c->flags) & kLeadsOut)) continue;
+        wram::u16(kHuntState) = wram::u16(kHuntState) | kInCorridor;
+        walk_corridor(c->heading, c->flags, c->length, c->step);
+        return;
+    }
+    stand_still();
+    wram::u16(kHuntState) = kCornered;
+}
+
+void Enemy::scan_corridor(uint32_t flags, uint32_t length, uint16_t step, uint16_t side1, uint16_t side2,
+                          bool bounded) const {
+    wram::u16(flags) = 0;
+    wram::u16(length) = 0;
+    for (uint16_t at = u16(Cell);;) {
+        at = uint16_t(at + step);
+        if (bounded && at >= kMapSize) return;
+        uint16_t tile = wram::tile(at);
+        if (tile == kWallTile || tile == kBombTile || tile == kFlameTile || (tile & kSolid)) return;
+        wram::u16(length) = uint16_t(wram::u16(length) + 1);
+        if (!wram::blast_map(at)) {
+            wram::u16(flags) = uint16_t(wram::u16(flags) | kLeadsOut);
+            return;
+        }
+        if (side_open(uint16_t(at + side1))) {
+            wram::u16(flags) = uint16_t((wram::u16(flags) | kLeadsOut | kSideExit) & ~kSecondSide);
+            return;
+        }
+        if (side_open(uint16_t(at + side2))) {
+            wram::u16(flags) = uint16_t(wram::u16(flags) | kLeadsOut | kSideExit | kSecondSide);
+            return;
+        }
+    }
+}
+
+void Enemy::walk_corridor(Heading heading, uint32_t flags, uint32_t length, uint16_t step) const {
+    if (u16(off_heading) != uint16_t(heading)) stop_at_cell_centre();
+    head(heading);
+    u16(off_target) = uint16_t(u16(Cell) + wram::u16(length) * step);    // (a length of 0: 65536 steps)
+    wram::u16(kCorridorWay) = uint16_t(heading);
+    wram::u16(kCorridorFlags) = wram::u16(flags);
+}
+
+void Enemy::take_side_exit() const {
+    stop_at_cell_centre();
+    bool second = wram::u16(kCorridorFlags) & kSecondSide;
+    if (wram::u16(kCorridorWay) < uint16_t(Heading::Down))
+        head(second ? Heading::Down : Heading::Up);
+    else
+        head(second ? Heading::Right : Heading::Left);
+}
+
+WayAhead Enemy::way_ahead() const {
+    WayAhead way{};
+    uint16_t at = u16(Cell);
+    for (int n = 0; n < 2; n++) {
+        way.overflow = sum_overflows(u16(off_step), at);
+        at = uint16_t(at + u16(off_step));
+        way.cell = at;
+        way.tile = wram::tile(at);
+        way.blocked = true;
+        if (way.tile == kBombTile) way.by = WayAhead::By::Bomb;
+        else if (way.tile == kFlameTile) way.by = WayAhead::By::Flame;
+        else if (way.tile & kSolid) way.by = WayAhead::By::Solid;
+        else if ((way.blast = wram::blast_map(at))) way.by = WayAhead::By::Blast;
+        else way.blocked = false;
+        if (way.blocked) return way;
+    }
+    return way;
+}
+
+HuntAfter Enemy::after_hunt_step() const {
+    HuntAfter after{};
+    after.way = way_ahead();
+    if (after.way.blocked) {
+        after.how = HuntAfter::How::Blocked;
+        return after;
+    }
+    uint16_t count = u16(kBombCountdown);
+    if (count) {
+        if (count & 0x8000) {
+            count = u16(kBombInterval);
+            u16(kBombCountdown) = count;
+        }
+        count--;
+        if (count) {
+            u16(kBombCountdown) = count;
+            after.how = HuntAfter::How::Counting;
+            after.count = count;
+            return after;
+        }
+    }
+    after.how = HuntAfter::How::Laying;
+    after.lay = lay_bomb();
+    return after;
+}
+
+BombLay Enemy::lay_bomb() const {
+    BombLay lay{};
+    if (u16(off_action)) {
+        lay.how = Lay::Busy;
+        return lay;
+    }
+    if (!u8(kBombsLeft)) {
+        lay.how = Lay::NoBombs;
+        return lay;
+    }
+    const uint16_t cell = u16(Cell);
+    lay.tile = wram::tile(cell);
+    if (lay.tile & kBarsBombs) {
+        lay.how = Lay::Barred;
+        return lay;
+    }
+    for (lay.position = 0;; lay.position += 2) {
+        uint16_t o = wram::u16(wram::addr::ObjectList + lay.position);
+        if (o == kListEnd) break;
+        if (o < kFirstObject) continue;
+        lay.looked_at = o;
+        uint16_t kind = Object(o).u16(Kind);
+        if (!(kind & kOccupyingKind) && (kind & 0x3F) != kOccupyingType) continue;
+        lay.matched = true;
+        if (Object(o).u16(Cell) == cell) {
+            lay.how = Lay::Occupied;
+            lay.found_cell = cell;
+            return lay;
+        }
+    }
+    u16(kBombCountdown) = u16(kBombInterval);
+    u8(kBombsLeft) = uint8_t(u8(kBombsLeft) - 1);
+    u8(kBombsOut) = uint8_t(u8(kBombsOut) + 1);
+    uint16_t gfx = note_gfx_cell();
+    auto bomb = bombs::Bomb::allocate();
+    if (!bomb) {
+        lay.how = Lay::NoSlot;
+        return lay;
+    }
+    uint32_t base = bomb->base();
+    bomb->state() = kLaidState;
+    bomb->gfx() = gfx;
+    bomb->cell() = cell;
+    wram::u16(base + bombs::off::Fuse) = kLaidFuse;
+    wram::u16(base + bombs::off::Timer) = kLaidTimer;
+    bomb->range() = u8(kBombRange);
+    bomb->owner() = kLaidOwner;
+    wram::u16(base + bombs::off::Attr) = kLaidAttr;
+    bombs::AsmFlags flags{false, false};
+    for (bombs::Side side : {bombs::Side::Up, bombs::Side::Down, bombs::Side::Left, bombs::Side::Right})
+        bomb->extend(side, &flags);
+    wram::tile(cell) = kBombTile;
+    lay.how = Lay::Laid;
+    lay.flame_c = flags.c;
+    lay.flame_v = flags.v;
+    return lay;
+}
+
+// The frame of the mini-bosses around their hunt (C1:6B4D, 6BF4, 6CDE, 6D96).
+namespace {
+constexpr uint32_t kLingerCount = 0x7E5E22;     // frames on one cell
+constexpr uint32_t kLingerCell = 0x7E5E24;      // ... that cell
+constexpr uint32_t kLingerMark = 0x7E5E26;      // the cell it marked (0: none)
+constexpr uint16_t kLingerLimit = 0xC0;
+constexpr uint16_t kMarked = 0xFFFF;            // BlastMap: a blast reaches it
+constexpr int16_t kBorderReach = 6;             // px the border looks reach
+constexpr uint16_t kBorderTile = 0xC6;
+constexpr uint16_t kHuntFields[] = {0x4A, 0x4C, 0x4E, 0x6C, 0x6E, 0xAC, 0xAE, 0xBA, 0xBC, 0xBE};
+constexpr uint16_t kMoveBlock = 0xC0, kMoveBlockEnd = 0xE0;     // +$C0..$DF
+constexpr uint16_t kNotLiftable = 0x5100;       // bomb state: exploding, frozen, ...
+constexpr uint16_t kLiftable = 0x0800;          // bomb state: it may be lifted
+constexpr uint8_t kLiftFuse = 2;                // a bomb with fewer fuse ticks is left alone
+constexpr uint16_t kTouchCleared[] = {0xD0, 0xC0, 0x68, 0xDA};
+constexpr uint16_t kHeldFields = 0xBA, kHeldWords = 0x13;      // [$97]+$BA.. (19 words)
+}  // namespace
+
+void Enemy::reset_hunt() const {
+    for (uint16_t f : kHuntFields) u16(f) = 0;
+    for (uint16_t f = kMoveBlock; f < kMoveBlockEnd; f += 2) u16(f) = 0;
+}
+
+Linger Enemy::linger() const {
+    Linger l{};
+    if (has(Move::Hurt)) {
+        l.how = Linger::How::Hurt;
+        return l;
+    }
+    const uint16_t cell = u16(Cell);
+    if (cell != wram::u16(kLingerCell)) {
+        l.left = wram::u16(kLingerCell);
+        wram::u16(kLingerCell) = cell;
+        wram::u16(kLingerCount) = 0;
+        l.how = Linger::How::Moved;
+        l.mark = wram::u16(kLingerMark);
+        if (l.mark) wram::blast_map(l.mark) = 0;
+        return l;
+    }
+    l.count = uint16_t(wram::u16(kLingerCount) + 1);
+    wram::u16(kLingerCount) = l.count;
+    if (l.count < kLingerLimit) {
+        wram::u16(kLingerMark) = 0;
+        l.how = Linger::How::Counting;
+        return l;
+    }
+    l.mark = wram::u16(kLingerMark);
+    if (l.mark) {
+        l.how = Linger::How::Marked;
+        return l;
+    }
+    wram::u16(kLingerMark) = cell;
+    wram::blast_map(cell) = kMarked;
+    l.how = Linger::How::Marking;
+    return l;
+}
+
+BorderLook Enemy::look_for_border() const {
+    struct Look { int16_t dx, dy; };
+    BorderLook look{};
+    for (Look l : {Look{kBorderReach, 0}, Look{int16_t(-kBorderReach), 0}, Look{0, int16_t(-kBorderReach)},
+                   Look{0, kBorderReach}}) {
+        look.x = uint16_t(u16(X) + l.dx);
+        look.y = uint16_t(u16(Y) + l.dy);
+        stage::TileUnder under = stage::Map::tile_under(look.x, look.y);
+        look.tile = under.tile;
+        look.index = under.index;
+        look.looks++;
+        if (look.tile == kBorderTile) {
+            look.touched = true;
+            break;
+        }
+    }
+    if (!look.touched) return look;
+    stop_on_cell_centre();
+    for (uint16_t f : kTouchCleared) u16(f) = 0;
+    u16(off_target) = u16(Cell);
+    const uint32_t held = wram::u16(0x97) | uint32_t(wram::u8(0x99)) << 16;    // (what [$97] points at)
+    for (uint16_t i = 0; i < kHeldWords; i++) wram::u16(held + kHeldFields + 2 * i) = 0;
+    return look;
+}
+
+BombContact Enemy::lift_contact() const {
+    BombContact c{};
+    uint16_t action = u16(off_action);
+    if (action) {
+        if (action == kCarries) {
+            c.how = BombContact::How::Carrying;
+            c.throwing = throw_tick();
+        } else {
+            c.how = BombContact::How::Busy;
+        }
+        return c;
+    }
+    if (has(Move::Hurt)) {
+        c.how = BombContact::How::Hurt;
+        return c;
+    }
+    const uint16_t cell = u16(Cell);
+    c.tile = wram::tile(cell);
+    if (c.tile != kBombTile) {
+        c.how = BombContact::How::NoBomb;
+        return c;
+    }
+    wram::u8(0x99) = 0x7F;
+    c.miss = BombContact::Miss::None;
+    for (c.position = 0;; c.position += 2) {
+        wram::u16(0x50) = c.position;
+        uint16_t bomb = wram::u16(wram::addr::BombList + c.position);
+        if (bomb == kListEnd) break;
+        wram::u16(0x97) = bomb;
+        bombs::Bomb b(bomb);
+        if (b.fuse() < kLiftFuse) c.miss = BombContact::Miss::Fuse;
+        else if (b.state() & kNotLiftable) c.miss = BombContact::Miss::Busy;
+        else if (!(b.state() & kLiftable)) c.miss = BombContact::Miss::NotLive;
+        else if (b.cell() != cell) c.miss = BombContact::Miss::Elsewhere;
+        else {
+            pick_up(bomb);
+            c.how = BombContact::How::Lifted;
+            return c;
+        }
+    }
+    c.how = BombContact::How::NotFound;
+    return c;
+}
+
+IntroTick Enemy::intro_tick() const {
+    IntroTick t{};
+    if (!wram::u16(kIntroRunning)) return t;
+    t.running = true;
+    update_tile();
+    bridge::object_flash_tick(ptr());
+    t.walk = walk_in();
+    return t;
+}
+
+MiniBossTick Enemy::update_mini_boss(MiniBoss kind) const {
+    MiniBossTick t{};
+    t.kind = kind;
+    t.intro = intro_tick();
+    if (t.intro.running) {
+        t.how = MiniBossTick::How::Intro;
+        return t;
+    }
+    t.head = flame_and_tick();
+    if (kind == MiniBoss::Lifter) t.contact = lift_contact();
+    else t.plays = play_bombs();
+    t.linger = linger();
+    t.border = look_for_border();
+    if (kind == MiniBoss::Lifter && u16(off_action)) {
+        t.how = MiniBossTick::How::Busy;
+        return t;
+    }
+    if (has(Move::Hurt)) {
+        if (!has(Move::Recovered)) {
+            t.how = MiniBossTick::How::Hurt;
+            return t;
+        }
+        set_move_flags(Move::None);         // (the original keeps bits 14-15 first, then clears all)
+        stop_on_cell_centre();
+        reset_hunt();
+        t.recovered = true;
+    }
+    if (has(Move::Moving)) {
+        t.how = MiniBossTick::How::Hunting;
+        t.hunt = hunt_step();
+        return t;
+    }
+    t.how = MiniBossTick::How::Wandering;
+    t.walk = wander();
+    return t;
+}
+
 }  // namespace enemy
 
 // ---------------------------------------------------------------------------------------------
@@ -4868,6 +5811,11 @@ Written written_by(const BlasterTick &tick) {
     return w;
 }
 
+}  // namespace
+void mini_boss_regs(const Enemy &e, const enemy::MiniBossTick &t, const AttackEntry &entry);
+void leave_mini_boss_scratch(const Enemy &e, const enemy::MiniBossTick &t);
+namespace {
+
 // The head's registers and dropped scratch need the enemy as it was before the routine ran.
 struct TypeEntry {
     HeadWatch watch;
@@ -4898,6 +5846,10 @@ struct TypeEntry {
             passer_regs(e, *passer);
             if (passer->resume != Resume::Frozen && passer->stepped) leave_cell_centre(e);
             leave_scratch(e, written_by(*passer), nullptr);
+        } else if (auto *boss = std::get_if<enemy::MiniBossTick>(&run.tick)) {
+            if (boss->how != enemy::MiniBossTick::How::Intro) watch.finish(e, boss->head);
+            mini_boss_regs(e, *boss, attack);
+            leave_mini_boss_scratch(e, *boss);
         } else if (auto *shot = std::get_if<ShotTick>(&run.tick)) {
             shot_regs(e, *shot);
             leave_shot_scratch(*shot);
@@ -4984,6 +5936,8 @@ void run_type(Routine routine) {
     case Routine::Charger: run.tick = e.update_charger(); break;
     case Routine::Exit: run.tick = e.update_exit(); break;
     case Routine::Shot: run.tick = e.update_shot(); break;
+    case Routine::Lifter: run.tick = e.update_mini_boss(enemy::MiniBoss::Lifter); break;
+    case Routine::Juggler: run.tick = e.update_mini_boss(enemy::MiniBoss::Juggler); break;
     }
     entry.finish(e, run);
     Ret_RTL();
@@ -5002,7 +5956,11 @@ void attack_adapter(BlastKind kind) {
 // The native routines of the update loop leave nothing for asm: only the scratch they did not
 // write is poisoned (SBM2_POISON), the cell words and the look's direction included. (The exit
 // leaves its scratch as the original: it is not all dead.)
-static void poison_type_scratch(const enemy::TypeRun &run) {
+static void poison_type_scratch(const enemy::Enemy &e, const enemy::TypeRun &run) {
+    if (auto *boss = std::get_if<enemy::MiniBossTick>(&run.tick)) {
+        leave_mini_boss_scratch(e, *boss);
+        return;
+    }
     Written w;
     if (auto *tick = std::get_if<GenericTick>(&run.tick)) w = written_by(*tick);
     else if (auto *chaser = std::get_if<ChaserTick>(&run.tick)) w = written_by(*chaser);
@@ -5339,3 +6297,639 @@ extern "C" void Enemy_Dispatch(void) {
     Ret_RTL();
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// The mini-bosses' routines as asm calls them.
+namespace {
+using enemy::ThrowAim;
+using enemy::ThrowTick;
+using enemy::WalkIn;
+using enemy::WalkInLeg;
+constexpr uint16_t kWalkInGate = 0x8400;        // the gate object C1:6813 looks at
+constexpr uint32_t kWalkInSide = 0x7E5E4C;      // the quarter the walk started in
+constexpr uint16_t kStartedBottom = 0x0002;
+
+// C1:C6CE at the end of a routine: C0:EE1C's centre and flags, Y = the y field; X stays.
+void snap_regs(const Enemy &e) {
+    centre_regs(e);
+    g_cpu->y = Object::Y;
+}
+
+// C1:6813: C1:6AEC's carry (the bottom half) and overflow (the cell centre) when it started; the
+// gate's tile; then the leg's exit.
+void walk_in_regs(const Enemy &e, const WalkIn &w) {
+    Cpu *c = g_cpu;
+    if (w.started) {
+        SetFlag(FC, wram::u16(kWalkInSide) & kStartedBottom);
+        SetFlag(FV, stage::Map::centre(e.u16(Object::Cell)).overflow);
+    }
+    uint16_t gate = Object(kWalkInGate).u16(Object::Cell);
+    c->x = gate;
+    c->y = Object::Cell;
+    if (w.gate_shut) {                              // lda TileMap,x; bit #$80 (Z only)
+        c->a = w.tile;
+        SetFlag(FN, w.tile & 0x8000);
+        SetFlag(FZ, 0);
+        return;
+    }
+    switch (w.leg) {
+    case WalkInLeg::Aside: {
+        c->x = w.probe;
+        if (w.leg_over) {
+            snap_regs(e);
+            return;
+        }
+        uint16_t step = uint16_t(w.probe - e.u16(Object::Cell));
+        SetFlag(FV, add_overflows(e.u16(Object::Cell), step));
+        SetFlag(FC, w.tile >= 0xC2);
+        load_a(e.u16(Object::Y));
+        c->y = Object::Y;
+        return;
+    }
+    case WalkInLeg::Across:
+        if (w.leg_over) {
+            snap_regs(e);
+            return;
+        }
+        {                                           // from the left it walks while x < $82, from the right while x >= $83
+            uint16_t quarter = wram::u16(kWalkInSide);
+            SetFlag(FC, quarter != 0 && quarter != 2);
+        }
+        load_a(e.u16(Object::X));
+        c->y = Object::X;
+        return;
+    case WalkInLeg::Up: {
+        c->x = e.u16(Object::Cell);
+        uint16_t code = w.tile & 0x3F;
+        compare(code, 9);
+        c->a = code;
+        if (w.arrived) load_a(0);
+        return;
+    }
+    }
+}
+
+// C1:7011: a throw that went off ends on the copy of +$BC (X from the tile table's index, C from
+// the heading's `asl`, V from the row-up `sbc`); one that found no slot on C1:2EC4's `sec`.
+void release_regs(const Enemy &e, uint16_t heading, uint16_t distance, bool thrown) {
+    Cpu *c = g_cpu;
+    if (!thrown) {
+        c->a = 0xA000;                              // the search pointer past the last slot
+        SetFlag(FN, 0);
+        SetFlag(FZ, 1);
+        SetFlag(FC, 1);
+        SetFlag(FV, 0);
+        return;
+    }
+    uint16_t entry = distance >= 3 && distance < 6 ? distance : 3;
+    c->x = uint16_t(entry * 4 + 2);
+    SetFlag(FC, heading & 0x4000);
+    uint16_t y = e.u16(Object::Y);
+    SetFlag(FV, ((y ^ 0x10) & (y ^ uint16_t(y - 0x10)) & 0x8000) != 0);
+    load_a(e.u16(0xBC));
+    c->y = 0xBC;
+}
+
+uint16_t throw_look_step(enemy::Heading h) {
+    switch (h) {
+    case enemy::Heading::Right: return 2;
+    case enemy::Heading::Left: return 0xFFFE;
+    case enemy::Heading::Down: return 0x80;
+    case enemy::Heading::Up: return 0xFF80;
+    }
+    return 0;
+}
+
+// C1:6E72: the looks (Y = the cell field, X and V from the last step), then the throw.
+void aim_regs(const Enemy &e, const ThrowAim &a) {
+    Cpu *c = g_cpu;
+    c->y = Object::Cell;
+    if (a.cell) {
+        c->x = *a.cell;
+        uint16_t step = throw_look_step(a.stepped_along);
+        SetFlag(FV, add_overflows(uint16_t(*a.cell - step), step));
+    }
+    if (a.seen) {
+        c->y = Object::AnimNumber;
+        release_regs(e, uint16_t(*a.seen), a.distance, a.thrown);
+        SetFlag(FC, 1);
+        return;
+    }
+    c->x = e.u16(Object::AnimNumber);               // C1:6E9F
+    c->y = 0x6C;
+    release_regs(e, e.u16(0x6C), a.distance, a.thrown);
+}
+
+// C1:6E46: the compare of the animation timer (A = 0 once the throw is over), or the throw.
+void throw_tick_regs(const Enemy &e, const ThrowTick &t) {
+    Cpu *c = g_cpu;
+    if (t.how == ThrowTick::How::Thrown) {
+        aim_regs(e, t.aim);
+        return;
+    }
+    if (t.over) {
+        load_a(0);
+        c->y = kMoveField;
+        SetFlag(FC, 1);
+        return;
+    }
+    uint16_t timer = e.u16(Object::Timer);
+    c->a = timer;
+    c->y = Object::Timer;
+    compare(timer, 0x0FFF);
+}
+}  // namespace
+
+extern "C" void Enemy_WalkIn(void) {
+    Enemy e = current();
+    WalkIn w = e.walk_in();
+    walk_in_regs(e, w);
+    if (w.started || w.leg_over) dead_scratch_poison(DEAD_WALK);
+    Ret_RTL();
+}
+extern "C" void Enemy_ThrowTick(void) {
+    Enemy e = current();
+    ThrowTick t = e.throw_tick();
+    throw_tick_regs(e, t);
+    if (t.how == ThrowTick::How::Thrown) {
+        dead_scratch_poison(DEAD_WALK);
+        dead_scratch_poison(DEAD_DROP);
+        dead_scratch_poison(DEAD_ALLOC);
+    }
+    Ret_RTL();
+}
+// The bomb is in [$97] (bank $7F in $99); C0:E303's registers are the routine's.
+extern "C" void Enemy_PickUp(void) {
+    current().pick_up(wram::u16(0x97));
+    dead_scratch_poison(DEAD_WALK);
+    Ret_RTL();
+}
+
+// C1:71FA: each play's Y and V (C0:E303 leaves all the registers once a bomb became an object),
+// then the compare with the list's end mark (X its position).
+namespace {
+using enemy::BombPlay;
+using enemy::BombsPlay;
+using enemy::BombTrick;
+bool made_object(BombPlay::How how) { return how == BombPlay::How::Kicked || how == BombPlay::How::Walking; }
+void plays_regs(const BombsPlay &all) {
+    Cpu *c = g_cpu;
+    size_t from = 0;
+    for (size_t i = 0; i < all.count; i++)
+        if (made_object(all.plays[i].how)) from = i + 1;
+    for (size_t i = from; i < all.count; i++) {
+        const BombPlay &p = all.plays[i];
+        if (p.overflow) SetFlag(FV, *p.overflow);
+        switch (p.how) {
+        case BombPlay::How::Ignored:
+        case BombPlay::How::PlayerAbsent:
+        case BombPlay::How::Kicked:
+        case BombPlay::How::Walking:
+            break;
+        case BombPlay::How::OnBoss:
+            c->y = Object::Cell;
+            break;
+        case BombPlay::How::Unseen:                 // the look's `ldy` of the bomb's cell / range
+            c->y = p.trick == BombTrick::Kick ? 0x0A : 0x07;
+            break;
+        case BombPlay::How::Spared:
+            c->y = 0x07;
+            break;
+        case BombPlay::How::NoSlot:                 // C1:2EC4's last `adc`
+            SetFlag(FV, 0);
+            c->y = 0x04;
+            break;
+        case BombPlay::How::FuseLow:                // the fuse byte's offset
+        case BombPlay::How::Detonated:
+            c->y = 0x04;
+            break;
+        }
+    }
+    c->x = all.end;
+    c->a = 0xFFFF;
+    SetFlag(FN, 0);
+    SetFlag(FZ, 1);
+    SetFlag(FC, 1);
+    SetM8(0);
+}
+}  // namespace
+
+// The last bomb of the list stays in [$97] (bank $7F in $99): the type routine's tile check
+// (C1:6BF4) writes through it.
+extern "C" void Enemy_PlayBombs(void) {
+    BombsPlay all = current().play_bombs();
+    plays_regs(all);
+    dead_scratch_poison(DEAD_SIGHT);
+    for (size_t i = 0; i < all.count; i++)
+        if (const BombPlay &p = all.plays[i]; made_object(p.how) || p.how == BombPlay::How::NoSlot) {     // the allocation, the cell restored
+            dead_scratch_poison(DEAD_WALK);
+            dead_scratch_poison(DEAD_ALLOC);
+            break;
+        }
+    Ret_RTL();
+}
+
+// C1:7755: the hunt's registers: the compare with the target cell, the near-centre test, or the
+// exit of C1:80D0 (the look ahead of C1:8098, the countdown, the bomb laying of C1:80F1).
+namespace {
+using enemy::BombLay;
+using enemy::HuntAfter;
+using enemy::HuntStep;
+using enemy::Lay;
+using enemy::WayAhead;
+void way_regs(const WayAhead &w) {
+    Cpu *c = g_cpu;
+    c->y = 0x4A;
+    c->x = w.cell;
+    SetFlag(FV, w.overflow);
+    SetFlag(FC, w.blocked);
+    if (!w.blocked) {                               // the blast word of the second cell, `dec $42`
+        c->a = 0;
+        SetNZ16(0);
+        return;
+    }
+    switch (w.by) {
+    case WayAhead::By::Bomb:
+    case WayAhead::By::Flame:                       // its compare
+        c->a = w.tile;
+        SetNZ16(0);
+        break;
+    case WayAhead::By::Solid:                       // `cmp #1`, then `bit #$80` (Z only)
+        c->a = w.tile;
+        SetNZ16(uint16_t(w.tile - 1));
+        SetFlag(FZ, 0);
+        break;
+    case WayAhead::By::Blast:
+        load_a(w.blast);
+        break;
+    }
+}
+void lay_regs(const Enemy &e, const BombLay &lay) {
+    Cpu *c = g_cpu;
+    switch (lay.how) {
+    case Lay::Busy:
+        load_a(e.u16(0x50));
+        c->y = 0x50;
+        break;
+    case Lay::NoBombs:                              // the byte, with +$50's high byte (0)
+        load_a(0);
+        c->y = 0xF1;
+        break;
+    case Lay::Barred:                               // `bit #$40` (Z only)
+        c->a = lay.tile;
+        c->x = e.u16(Object::Cell);
+        c->y = Object::Cell;
+        SetFlag(FN, lay.tile & 0x8000);
+        SetFlag(FZ, 0);
+        break;
+    case Lay::Occupied:                             // `cmp $66`, sec
+        c->a = lay.found_cell;
+        c->x = lay.position;
+        c->y = Object::Cell;
+        SetNZ16(0);
+        SetFlag(FC, 1);
+        break;
+    case Lay::NoSlot:                               // C1:278C ran its 40 slots out
+        c->a = kLastSlotEnd;
+        c->x = 0;
+        c->y = kGfxCellField;
+        SetNZ16(0);
+        SetFlag(FC, 1);
+        SetFlag(FV, 0);
+        break;
+    case Lay::Laid:
+        load_a(0x43);
+        c->x = e.u16(Object::Cell);
+        c->y = Object::Cell;
+        SetFlag(FC, lay.flame_c);
+        SetFlag(FV, lay.flame_v);
+        break;
+    }
+    SetM8(0);
+}
+void after_regs(const Enemy &e, const HuntAfter &a) {
+    way_regs(a.way);
+    switch (a.how) {
+    case HuntAfter::How::Blocked:
+        return;
+    case HuntAfter::How::Counting:
+        load_a(a.count);
+        g_cpu->y = 0xEC;
+        SetM8(0);
+        return;
+    case HuntAfter::How::Laying:
+        lay_regs(e, a.lay);
+        return;
+    }
+}
+void hunt_regs(const Enemy &e, const HuntStep &s) {
+    Cpu *c = g_cpu;
+    switch (s.how) {
+    case HuntStep::How::Walking: {
+        uint16_t cell = e.u16(Object::Cell), target = e.u16(kTargetField);
+        SetFlag(FV, stage::Map::centre(cell).overflow);    // C1:77AD's C0:EE1C
+        c->a = cell;
+        c->x = target;
+        c->y = kTargetField;
+        compare(cell, target);
+        return;
+    }
+    case HuntStep::How::OffCentre:
+        c->x = uint16_t(e.u16(kSpeedField) << 1);
+        leave_near_centre_registers(e, s.tolerance);
+        return;
+    case HuntStep::How::Blocked:
+    case HuntStep::How::Decided:
+        after_regs(e, s.after);
+        return;
+    }
+}
+// C1:813D's direct page: the list position ($68), the last object of $8400 on it looked at
+// ($A6, bank $7E in $A8) and the cell it compared with ($66). Not dead: written as the original.
+void leave_lay_scratch(const Enemy &e, const BombLay &lay) {
+    if (lay.how != Lay::Occupied && lay.how != Lay::NoSlot && lay.how != Lay::Laid) return;
+    wram::u8(0xA8) = 0x7E;
+    wram::u16(0x68) = lay.position;
+    if (lay.looked_at) wram::u16(0xA6) = *lay.looked_at;
+    if (lay.matched) wram::u16(0x66) = e.u16(Object::Cell);
+}
+void leave_hunt_scratch(const Enemy &e, const HuntStep &s) {
+    if (s.how == HuntStep::How::Walking || s.how == HuntStep::How::OffCentre) return;
+    if (s.corner) leave_lay_scratch(e, *s.corner);
+    if (s.after.how == HuntAfter::How::Laying) leave_lay_scratch(e, s.after.lay);
+}
+}  // namespace
+
+extern "C" void Enemy_HuntStep(void) {
+    Enemy e = current();
+    HuntStep s = e.hunt_step();
+    hunt_regs(e, s);
+    leave_hunt_scratch(e, s);
+    dead_scratch_poison(DEAD_WALK);
+    if (s.how != HuntStep::How::Walking) poison(Scratch::Tolerance);
+    if (s.how == HuntStep::How::Blocked || s.how == HuntStep::How::Decided) {
+        dead_scratch_poison(DEAD_SIGHT);
+        dead_scratch_poison(DEAD_ENEMY_CELL);
+        dead_scratch_poison(DEAD_EXTEND);
+    }
+    Ret_RTL();
+}
+
+// C1:6B4D / 6CDE / 6BF4 / 6D96: the registers of the mini-bosses' frame helpers.
+namespace {
+using enemy::BombContact;
+using enemy::BorderLook;
+using enemy::Linger;
+void reset_hunt_regs() {
+    g_cpu->a = 0;
+    g_cpu->x = 0;
+    g_cpu->y = 0xE0;
+    SetNZ16(0);
+}
+void linger_regs(const Enemy &e, const Linger &l) {
+    Cpu *c = g_cpu;
+    switch (l.how) {
+    case Linger::How::Hurt:                         // bit #$1000 (Z only)
+        c->a = e.u16(kMoveField);
+        c->y = kMoveField;
+        SetFlag(FN, c->a & 0x8000);
+        SetFlag(FZ, 0);
+        return;
+    case Linger::How::Moved: {                      // the compare with the old cell, then the mark
+        c->y = Object::Cell;
+        SetFlag(FC, e.u16(Object::Cell) >= l.left);
+        if (l.mark) c->x = l.mark;
+        c->a = 0;
+        SetNZ16(0);
+        return;
+    }
+    case Linger::How::Counting:
+        c->y = Object::Cell;
+        SetFlag(FC, 0);
+        c->a = 0;
+        SetNZ16(0);
+        return;
+    case Linger::How::Marked:
+        c->y = Object::Cell;
+        SetFlag(FC, 1);
+        load_a(l.mark);
+        return;
+    case Linger::How::Marking:
+        c->y = Object::Cell;
+        SetFlag(FC, 1);
+        c->x = e.u16(Object::Cell);
+        load_a(0xFFFF);             // the mark
+        return;
+    }
+}
+// C1:6BF4: the last look's tile (tax, cmp #$C6, sec / clc) or, touched, the stop and the clears.
+void border_regs(const Enemy &e, const BorderLook &b) {
+    Cpu *c = g_cpu;
+    if (b.touched) {
+        snap_regs(e);
+        c->a = 0;
+        c->x = 0;
+        c->y = 0xE0;
+        SetNZ16(0);
+        return;
+    }
+    c->a = b.tile;
+    c->x = b.tile;
+    c->y = Object::X;                               // (the up / down looks read x last)
+    compare(b.tile, 0xC6);
+    SetFlag(FC, 0);
+    SetFlag(FV, 0);
+}
+// C0:BFE2's look: the pixel ($4A / $4C) and the cell index ($4E); $40, the cell.
+void leave_border_scratch(const Enemy &e, const BorderLook &b) {
+    wram::u16(0x4A) = b.x;
+    wram::u16(0x4C) = b.y;
+    wram::u16(0x4E) = b.index;
+    wram::u16(0x40) = e.u16(Object::Cell);
+}
+void contact_regs(const Enemy &e, const BombContact &k) {
+    Cpu *c = g_cpu;
+    switch (k.how) {
+    case BombContact::How::Carrying:
+        throw_tick_regs(e, k.throwing);
+        return;
+    case BombContact::How::Busy:
+        c->a = e.u16(0x50);
+        c->y = 0x50;
+        compare(c->a, 1);
+        return;
+    case BombContact::How::Hurt:
+        c->a = e.u16(kMoveField);
+        c->y = kMoveField;
+        SetFlag(FN, c->a & 0x8000);
+        SetFlag(FZ, 0);
+        return;
+    case BombContact::How::NoBomb:
+        c->a = k.tile;
+        c->x = e.u16(Object::Cell);
+        c->y = Object::Cell;
+        compare(k.tile, 0x43);
+        return;
+    case BombContact::How::NotFound:
+        c->a = 0xFFFF;                              // the end mark
+        c->x = k.position;
+        c->y = k.miss == BombContact::Miss::None      ? Object::Cell
+             : k.miss == BombContact::Miss::Elsewhere ? 0x0A
+                                                      : 0x04;
+        compare(0xFFFF, 0xFFFF);
+        SetM8(0);
+        return;
+    case BombContact::How::Lifted:                  // C0:E303's (the bridge ran last)
+        return;
+    }
+}
+}  // namespace
+
+extern "C" void Enemy_ResetHunt(void) {
+    Enemy e = current();
+    e.reset_hunt();
+    reset_hunt_regs();
+    Ret_RTL();
+}
+extern "C" void Enemy_Linger(void) {
+    Enemy e = current();
+    Linger l = e.linger();
+    linger_regs(e, l);
+    Ret_RTL();
+}
+extern "C" void Enemy_LookForBorder(void) {
+    Enemy e = current();
+    BorderLook b = e.look_for_border();
+    border_regs(e, b);
+    leave_border_scratch(e, b);
+    if (b.touched) dead_scratch_poison(DEAD_WALK);
+    Ret_RTL();
+}
+extern "C" void Enemy_LiftContact(void) {
+    Enemy e = current();
+    BombContact k = e.lift_contact();
+    contact_regs(e, k);
+    if (k.how == BombContact::How::Carrying && k.throwing.how == enemy::ThrowTick::How::Thrown) {
+        dead_scratch_poison(DEAD_WALK);
+        dead_scratch_poison(DEAD_DROP);
+        dead_scratch_poison(DEAD_ALLOC);
+    }
+    if (k.how == BombContact::How::Lifted) dead_scratch_poison(DEAD_WALK);
+    Ret_RTL();
+}
+
+// C1:67FD / 6B90 / 6D3C: the mini-bosses' registers. The look for the border (C1:6BF4) leaves all
+// of them; what runs after it writes over them in order.
+namespace {
+using enemy::IntroTick;
+using enemy::MiniBoss;
+using enemy::MiniBossTick;
+// C1:67FD: `clc` with $7E5E48 clear; else the flash tick's carry, then C1:6813's, then `sec`.
+void intro_regs(const Enemy &e, const IntroTick &t, const AttackEntry &entry) {
+    if (!t.running) {
+        g_cpu->a = 0;
+        SetNZ16(0);
+        SetFlag(FC, 0);
+        return;
+    }
+    SetFlag(FC, entry.flash_carry(e));
+    SetFlag(FV, 0);
+    walk_in_regs(e, t.walk);
+    SetFlag(FC, 1);
+}
+void leave_intro_scratch(const IntroTick &t) {
+    if (t.running && (t.walk.started || t.walk.leg_over)) dead_scratch_poison(DEAD_WALK);
+}
+void leave_plays_scratch(const enemy::BombsPlay &all) {
+    dead_scratch_poison(DEAD_SIGHT);
+    for (size_t i = 0; i < all.count; i++)
+        if (const BombPlay &p = all.plays[i]; made_object(p.how) || p.how == BombPlay::How::NoSlot) {
+            dead_scratch_poison(DEAD_WALK);     // the allocation, the cell restored
+            dead_scratch_poison(DEAD_ALLOC);
+            break;
+        }
+}
+void leave_contact_scratch(const enemy::BombContact &k) {
+    if (k.how == enemy::BombContact::How::Carrying && k.throwing.how == enemy::ThrowTick::How::Thrown) {
+        dead_scratch_poison(DEAD_WALK);
+        dead_scratch_poison(DEAD_DROP);
+        dead_scratch_poison(DEAD_ALLOC);
+    }
+    if (k.how == enemy::BombContact::How::Lifted) dead_scratch_poison(DEAD_WALK);
+}
+void leave_step_scratch(const Enemy &e, const HuntStep &s) {
+    leave_hunt_scratch(e, s);
+    dead_scratch_poison(DEAD_WALK);
+    if (s.how != HuntStep::How::Walking) poison(Scratch::Tolerance);
+    if (s.how == HuntStep::How::Blocked || s.how == HuntStep::How::Decided) {
+        dead_scratch_poison(DEAD_SIGHT);
+        dead_scratch_poison(DEAD_ENEMY_CELL);
+        dead_scratch_poison(DEAD_EXTEND);
+    }
+}
+}  // namespace
+
+void mini_boss_regs(const Enemy &e, const MiniBossTick &t, const AttackEntry &entry) {
+    Cpu *c = g_cpu;
+    if (t.how == MiniBossTick::How::Intro) {
+        intro_regs(e, t.intro, entry);
+        return;
+    }
+    border_regs(e, t.border);
+    switch (t.how) {
+    case MiniBossTick::How::Intro:
+        return;
+    case MiniBossTick::How::Busy:
+        load_a(e.u16(0x50));
+        c->y = 0x50;
+        return;
+    case MiniBossTick::How::Hurt:                   // bit #$1000, then bit #$0800 (Z only)
+        load_a(e.u16(kMoveField));
+        c->y = kMoveField;
+        SetFlag(FZ, 1);
+        return;
+    case MiniBossTick::How::Hunting:
+    case MiniBossTick::How::Wandering:
+        if (t.recovered) {
+            snap_regs(e);
+            reset_hunt_regs();
+        }
+        load_a(e.u16(kMoveField));
+        c->y = kMoveField;
+        if (t.how == MiniBossTick::How::Hunting) {
+            hunt_regs(e, t.hunt);
+        } else {
+            SetFlag(FZ, 1);                         // bit #$8000
+            walk_regs(e, t.walk);
+        }
+        return;
+    }
+}
+
+// The scratch the frame leaves (the dead scratch poisoned, the rest as the original's).
+void leave_mini_boss_scratch(const Enemy &e, const MiniBossTick &t) {
+    if (t.how == MiniBossTick::How::Intro) {
+        leave_intro_scratch(t.intro);
+        return;
+    }
+    if (t.kind == MiniBoss::Lifter) leave_contact_scratch(t.contact);
+    else leave_plays_scratch(t.plays);
+    if (t.border.touched || t.recovered) dead_scratch_poison(DEAD_WALK);
+    leave_border_scratch(e, t.border);
+    if (t.how == MiniBossTick::How::Hunting) leave_step_scratch(e, t.hunt);
+    if (t.how == MiniBossTick::How::Wandering) {
+        walk_scratch_words(e, t.walk);
+        poison(walk_scratch(t.walk));
+    }
+}
+
+extern "C" void Enemy_IntroTick(void) {
+    Enemy e = current();
+    AttackEntry entry(e);
+    IntroTick t = e.intro_tick();
+    intro_regs(e, t, entry);
+    leave_intro_scratch(t);
+    Ret_RTL();
+}
+extern "C" void Enemy_UpdateLifter(void) { run_type(Routine::Lifter); }
+extern "C" void Enemy_UpdateJuggler(void) { run_type(Routine::Juggler); }

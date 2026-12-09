@@ -539,32 +539,6 @@ static void ObjUpdate(void)
 
 /* ===== round 3 ===== */
 
-/* C0:F60E  DMA 640 bytes from $7FA0C0 to VRAM $4060 (skipped with mode bit 11). */
-static void DmaStageGfx(void)
-{
-    if (!(ram16(0xB9) & 0x800)) {
-        ppu_w(0x2116, 0x60); ppu_w(0x2117, 0x40);
-        ppu_w(0x4320, 1); ppu_w(0x4321, 0x18);
-        ppu_w(0x4322, 0xC0); ppu_w(0x4323, 0xA0); ppu_w(0x4324, 0x7F);
-        ppu_w(0x4325, 0x40); ppu_w(0x4326, 3);
-        ppu_w(0x420B, 4);
-        g_cpu->a = (g_cpu->a & 0xFF00) | 4;
-    }
-    Ret_RTL();
-}
-
-/* C0:F354  Clears 2048 words of VRAM from $5800. */
-static void VramClear5800(void)
-{
-    ppu_w(0x2116, 0);
-    ppu_w(0x2117, 0x58);
-    for (int i = 0; i < 0x800; i++) { ppu_w(0x2118, 0); ppu_w(0x2119, 0); }
-    g_cpu->a &= 0xFF00;
-    g_cpu->y = 0;
-    SetNZ16(0);
-    Ret_RTL();
-}
-
 /* The four BlastMap clearers: for the up-to-(+7 byte of [$82]) + 1 cell records
  * (6 bytes each) of the list at [$82]+off, clear BlastMap at their cell (+2).
  * kind 0: stop at $FFFF first word (E318: off $C4, E355: $88, E394: $4C; the
@@ -1278,7 +1252,7 @@ static void SetupRunPtrs(void)
     JumpLong(0xC0F708);
 }
 
-/* DMA-setup helpers: $6A/$6B source, $6D-$6F, $40/$41 length, then C0:150B (called with 8-bit A). */
+/* C0:F815 asks C0:150B (core.cpp) for its copy: $6A/$6B VRAM, $6D-$6F source, $40/$41 length (8-bit A). */
 static void dma150b(uint8_t a6, uint8_t b6, uint8_t d6, uint8_t e6, uint8_t f6, uint8_t l0, uint8_t l1)
 {
     SetM8(1);
@@ -1289,9 +1263,6 @@ static void dma150b(uint8_t a6, uint8_t b6, uint8_t d6, uint8_t e6, uint8_t f6, 
     CallLong(0xC0150B);
     SetM8(0);
 }
-static void DmaSetupF64D(void) { dma150b(0, 0x40, 0, 0xA0, 0x7F, 0x40, 0x1F); Ret_RTL(); }
-static void DmaSetupF314(void) { dma150b(0, 0x50, 0, 0, 0xC9, 0, 0x10); Ret_RTL(); }
-static void DmaSetupF2F5(void) { ram16_set(0x6A, 0); dma150b(0, 0, 0, 0x60, 0x7F, 0, 0x80); Ret_RTL(); }
 static void DmaSetupF815(void)
 {
     CallLong(0xC0F840);
@@ -1299,19 +1270,6 @@ static void DmaSetupF815(void)
     dma150b(0, 0x58, 0, 0xA0, 0x7F, 0, 8);
     Ret_RTL();
 }
-/* C0:F8B3  Clears VRAM $5800.., then selects the layer pointer (stage / battle) and DMAs. */
-static void DmaSetupF8B3(void)
-{
-    CallLong(0xC0F354);
-    uint16_t m = ram16(0xB9);
-    uint8_t d, e;
-    if (!(m & 0x8000)) { d = 0x99; e = 0x3C; }
-    else if (m & 0x2000) { d = 0x19; e = 0x3E; }
-    else { d = 0x59; e = 0x3D; }
-    dma150b(0, 0x5C, d, e, 0xC3, 0xC0, 0);
-    Ret_RTL();
-}
-
 static void seq_run(const uint32_t *s, int n) { for (int i = 0; i < n; i++) CallLong(s[i]); Ret_RTL(); }
 /* C0:F601, F1E0, E303, F3E4: plain call sequences of stage setup. */
 static void SetupMaps76(void) { static const uint32_t s[] = { 0xC0F672, 0xC0F6E5, 0xC0F64D }; seq_run(s, 3); }
@@ -3461,99 +3419,6 @@ static void L_C0F7EE(void)
     /* C0F811 jml */
     JumpLong(0xC0F708); return;
 }
-
-static void L_C0F8B3(void)
-{
-    Cpu *c = g_cpu;
-    (void)c;
-    /* C0F8B3 jsl */
-    CallLong(0xC0F354);
-    /* C0F8B7 rep */
-    L_rep(0x20);
-    /* C0F8B9 lda */
-    L_lda(16, ram16(0x00B9));
-    /* C0F8BB bmi */
-    if ((c->p & FN)) goto LF8CD;
-    /* C0F8BD sep */
-    L_sep(0x20);
-    /* C0F8BF lda */
-    L_lda(8, 0x99);
-    /* C0F8C1 sta */
-    ram8_set(0x006D, L_a(8));
-    /* C0F8C3 lda */
-    L_lda(8, 0x3C);
-    /* C0F8C5 sta */
-    ram8_set(0x006E, L_a(8));
-    /* C0F8C7 lda */
-    L_lda(8, 0xC3);
-    /* C0F8C9 sta */
-    ram8_set(0x006F, L_a(8));
-    /* C0F8CB bra */
-    goto LF8F2;
-LF8CD:;
-    /* C0F8CD rep */
-    L_rep(0x20);
-    /* C0F8CF bit */
-    L_bit_imm(16, 0x2000);
-    /* C0F8D2 beq */
-    if ((c->p & FZ)) goto LF8E4;
-    /* C0F8D4 sep */
-    L_sep(0x20);
-    /* C0F8D6 lda */
-    L_lda(8, 0x19);
-    /* C0F8D8 sta */
-    ram8_set(0x006D, L_a(8));
-    /* C0F8DA lda */
-    L_lda(8, 0x3E);
-    /* C0F8DC sta */
-    ram8_set(0x006E, L_a(8));
-    /* C0F8DE lda */
-    L_lda(8, 0xC3);
-    /* C0F8E0 sta */
-    ram8_set(0x006F, L_a(8));
-    /* C0F8E2 bra */
-    goto LF8F2;
-LF8E4:;
-    /* C0F8E4 sep */
-    L_sep(0x20);
-    /* C0F8E6 lda */
-    L_lda(8, 0x59);
-    /* C0F8E8 sta */
-    ram8_set(0x006D, L_a(8));
-    /* C0F8EA lda */
-    L_lda(8, 0x3D);
-    /* C0F8EC sta */
-    ram8_set(0x006E, L_a(8));
-    /* C0F8EE lda */
-    L_lda(8, 0xC3);
-    /* C0F8F0 sta */
-    ram8_set(0x006F, L_a(8));
-LF8F2:;
-    /* C0F8F2 lda */
-    L_lda(8, 0x0);
-    /* C0F8F4 sta */
-    ram8_set(0x006A, L_a(8));
-    /* C0F8F6 lda */
-    L_lda(8, 0x5C);
-    /* C0F8F8 sta */
-    ram8_set(0x006B, L_a(8));
-    /* C0F8FA lda */
-    L_lda(8, 0xC0);
-    /* C0F8FC sta */
-    ram8_set(0x0040, L_a(8));
-    /* C0F8FE lda */
-    L_lda(8, 0x0);
-    /* C0F900 sta */
-    ram8_set(0x0041, L_a(8));
-    /* C0F902 jsl */
-    CallLong(0xC0150B);
-    /* C0F906 rep */
-    L_rep(0x20);
-    /* C0F908 rtl */
-    Ret_RTL(); return;
-}
-
-
 
 static void L_C0FBD1(void)
 {
@@ -7314,7 +7179,6 @@ LFBC6:;
     { 0xC0F3C2, "L_C0F3C2", L_C0F3C2, FX, 0, 0 }, \
     { 0xC0F50D, "L_C0F50D", L_C0F50D, FM | FX, 0, 0 }, \
     { 0xC0F7EE, "L_C0F7EE", L_C0F7EE, FM | FX, 0, 0 }, \
-    { 0xC0F8B3, "L_C0F8B3", L_C0F8B3, FM | FX, 0, 0 }, \
     { 0xC0FBD1, "L_C0FBD1", L_C0FBD1, FX, 0, 0 }, \
     { 0xC0FD7C, "L_C0FD7C", L_C0FD7C, FM | FX, 0, 0 }, \
     { 0xC0AF76, "ObjStopAll", ObjStopAll, FM | FX, 0, 0 }, \
@@ -7322,9 +7186,6 @@ LFBC6:;
     { 0xC0B964, "StopSnapY", StopSnapY, FM | FX, 0, 0 }, \
     { 0xC0F02A, "PpuRegsFromTable", PpuRegsFromTable, FM | FX, 0, 0 }, \
     { 0xC0CD53, "ObjFollowRoute", ObjFollowRoute, FM | FX, 0, 0 }, \
-    { 0xC0F64D, "DmaSetupF64D", DmaSetupF64D, FM | FX, 0, 0 }, \
-    { 0xC0F314, "DmaSetupF314", DmaSetupF314, FM | FX, 0, 0 }, \
-    { 0xC0F2F5, "DmaSetupF2F5", DmaSetupF2F5, FM | FX, 0, 0 }, \
     { 0xC0F815, "DmaSetupF815", DmaSetupF815, FM | FX, 0, 0 }, \
     { 0xC0F601, "SetupMaps76", SetupMaps76, FM | FX, 0, 0 }, \
     { 0xC0F1E0, "SetupCellBitmaps", SetupCellBitmaps, FM | FX, 0, 0 }, \
@@ -7332,7 +7193,6 @@ LFBC6:;
     { 0xC0F3E4, "StageSetupAll", StageSetupAll, FM | FX, 0, 0 }, \
     { 0xC0E3D3, "BlastClearCellA", BlastClearCellA, FM | FX, 0, 0 }, \
     { 0xC0F5D3, "ScrollDefaults", ScrollDefaults, FM | FX, 0, 0 }, \
-    { 0xC0F354, "VramClear5800",   VramClear5800,   FM | FX, 0, 0 }, \
     { 0xC0E318, "BlastClearC4",    BlastClearC4,    FM | FX, 0, 0 }, \
     { 0xC0E355, "BlastClear88",    BlastClear88,    FM | FX, 0, 0 }, \
     { 0xC0E394, "BlastClear4C",    BlastClear4C,    FM | FX, 0, 0 }, \
@@ -7367,9 +7227,7 @@ LFBC6:;
 /* Hooks that are written but not yet exact in A/X/Y/flags at every exit (forced check
  * shows a difference): kept out of the table so the interpreter runs them. */
 #define HOOKS_C0B_OFF \
-    { 0xC0F8B3, "DmaSetupF8B3", DmaSetupF8B3, FM | FX, 0, 0 }, \
     { 0xC0F50D, "BattleCellRestoreRandom", BattleCellRestoreRandom, FM | FX, 0, 0 }, \
-    { 0xC0F60E, "DmaStageGfx",     DmaStageGfx,     FM | FX, 0, 0 }, \
     { 0xC0CD2C, "ObjDirStep",      ObjDirStep,      FM | FX, 0, 0 }, \
     { 0xC0FDEF, "NmiBattleUploads", NmiBattleUploads, FM | FX, 0, 0 }, \
     { 0xC0C628, "ObjMarkStop",     ObjMarkStop,     FM | FX, 0, 0 }, \

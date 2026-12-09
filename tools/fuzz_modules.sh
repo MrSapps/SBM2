@@ -47,6 +47,7 @@ HOOKS=(
   EnemyStruck                                                      # enemies (a blast hits an enemy)
   EnemyType0                                                       # enemies (the exit $80)
   EnemyShotB2                                                      # enemies (the shot $B2)
+  EnemyWalkIn,EnemyThrowTick,EnemyPickUp,EnemyPlayBombs,EnemyHuntStep,EnemyResetHunt,EnemyLinger,EnemyLookForBorder,EnemyLiftContact,EnemyIntroTick,EnemyLifter,EnemyJuggler                          # enemies (the mini-bosses $A4-$A8)
   EnemyType1,ChargeStep,ChargeCheck,ChargeSight,ChargeHoriz,ChargeVert   # enemies ($81)
   Enemy8C,ChaseTick,ChaseKeep,ChaseLook,ChaseClaim,ChaseStart,ChaseTrackWords,ChaseRelease,ChaseGiveUp,EnemyFaceDir   # enemies ($8C)
   SunIntro,SunWalk,SunTurnPause,SunStrike,SunHurt,SunDying,SunFading   # bosses (the sun)
@@ -70,6 +71,8 @@ HOOKS=(
   TileLayersInit,BuildCellMaps,DecodeCellRuns,UnpackRuns                 # stage (setup decoders; not DecodeRunsAt7C: a row count of 0 runs 65536 rows)
   FindGoldPanels,CheckGoldPanels,FindExitGate                      # stage (the exit)
   SoundQueuePush,SoundCmd,SoundCmdRaw,SoundCmdVol,SoundCmdFade     # sound
+  VramCopy,VramCopyBlanked,VramClearAll,VramClearLayer3Map,VramSpriteTiles,VramMapRows   # core (VRAM uploads)
+  VramObjectTiles,VramStageTiles,VramLayer3Tiles,VramStageMap,VramStatusBar   # core (the stage's uploads)
   Sound11,Sound12,Sound1B,Sound1C,Sound1D,Sound0C,Sound2F,Sound13,Sound30
   CheckPassword,PasswordDigitStep,PasswordRedrawMove,DrawPasswordDigits,DrawDigitRow   # scenes
   ListCursorStepHorizontal,ListCursorStepVertical,OptionRowStep,OptionRowStepFloor,OptionRowStepFloorB,RecordCountStep   # scenes

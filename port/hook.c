@@ -588,6 +588,9 @@ static void fuzz_profile(Snes *s, const Hook *h)
             o[0xBC] = rnd() % 3; o[0xBD] = 0;
             if (rnd() & 1) o[0xD0] = (uint8_t)(o[0xD0] | 0xC0);   /* chasing already */
             else o[0xD0] = (uint8_t)(o[0xD0] & 0x3F);
+            /* its callers leave the cell the frame's tile update noted in $5E (dead scratch, so
+             * poisoned between frames): the blast is centred there */
+            if (!strcmp(h->name, "EnemySpawnBlast")) { w[0x5E] = o[0xA8]; w[0x5F] = o[0xA9]; }
         }
         if (puller) {
             /* a puller resting or not ($EC near $40), holding the player or not (the hold bits,

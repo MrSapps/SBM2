@@ -53,6 +53,8 @@ const DeadRange g_dead_scratch[] = {
     { 0x46, 0x49, DEAD_STAGE_SETUP, "row and word counters of the run decoders (C0:F2A0, 2024, CC:7D95); $4A and $4E are the callers'" },
     { 0x79, 0x7B, DEAD_STAGE_SETUP, "the tileset's graphics table pointer (C0:F6E5)" },
     { 0x58, 0x5F, DEAD_STAGE, "its row / column counters" },
+    /* the tile lookup the C callers take as a value (stage.cpp: Stage_TileUnder) */
+    { 0x4E, 0x4F, DEAD_TILE_LOOKUP,   "the map index C0:BFE2 leaves; its callers use the returned cell and tile" },
     /* player (player.cpp: bomb button) */
     { 0x1E, 0x1F, DEAD_PLAYER, "bomb list index of the check for a bomb under the player ($1C is the caller's object loop: not ours)" },
     { 0x5A, 0x5F, DEAD_PLAYER, "special cell list index, object list index, the player's cell" },

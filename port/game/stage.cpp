@@ -49,8 +49,17 @@ uint16_t Map::gfx_index_at(uint16_t x, uint16_t y) {
 
 CellCentre Map::centre(uint16_t cell) {
     uint16_t x = uint16_t(((cell & kCellColumns) << 3) - wram::u16(addr::StageOriginX) + kCentreX) & kScreenMask;
-    uint16_t y = uint16_t(((cell & kCellRows) >> 3) - wram::u16(addr::StageOriginY) + kCentreY) & kScreenMask;
-    return {x, y};
+    uint16_t before = uint16_t(((cell & kCellRows) >> 3) - wram::u16(addr::StageOriginY));
+    uint16_t y = uint16_t(before + kCentreY) & kScreenMask;
+    // the carry and overflow of the last add (the y position before masking, plus 7)
+    uint32_t sum = uint32_t(before) + kCentreY;
+    return {x, y, sum > 0xFFFF, (~(before ^ kCentreY) & (before ^ sum) & 0x8000) != 0};
+}
+
+TileUnder Map::tile_under(uint16_t x, uint16_t y) {
+    uint16_t index = cell_index(x, y);
+    uint16_t cell = cell_at(x, y);
+    return {index, cell, wram::tile(cell), (index & kCellColumns) >= kColumnsPerHalf};
 }
 
 void Map::restore(uint16_t cell, uint16_t gfx_index) {
@@ -395,22 +404,22 @@ void flags_c_v(bool c, bool v) { SetFlag(FC, c); SetFlag(FV, v); }
 
 }  // namespace
 
+static void Stage_TileAtCore(void);
+static void Stage_CellCentreCore(void);
+
 extern "C" void Stage_TileAt(void) {
     Stage_TileAtCore();
     Ret_RTL();
 }
 
-extern "C" void Stage_TileAtCore(void) {
-    using namespace stage;
+static void Stage_TileAtCore(void) {
     uint16_t x = wram::u16(kPixelX), y = wram::u16(kPixelY);
-    uint16_t folded = Map::cell_at(x, y);
-    uint16_t index = cell_index(x, y);
-    wram::u16(kCellOut) = index;
-    uint16_t tile = wram::tile(folded);
-    g_cpu->x = folded;
-    g_cpu->a = tile;
-    SetNZ16(tile);
-    flags_c_v((index & 0x7F) >= 0x40, false);
+    stage::TileUnder t = stage::Map::tile_under(x, y);
+    wram::u16(kCellOut) = t.index;
+    g_cpu->x = t.cell;
+    g_cpu->a = t.tile;
+    SetNZ16(t.tile);
+    flags_c_v(t.right_half, false);
 }
 
 extern "C" void Stage_GfxIndexAt(void) {
@@ -426,19 +435,20 @@ extern "C" void Stage_GfxIndexAt(void) {
     Ret_RTL();
 }
 
-extern "C" void Stage_CellCentreCore(void) {
-    using namespace stage;
+static void Stage_CellCentreCore(void) {
     uint16_t cell = g_cpu->a;
-    CellCentre c = Map::centre(cell);
+    stage::CellCentre c = stage::Map::centre(cell);
     wram::u16(kCentreCell) = cell;
     wram::u16(kCentreXOut) = c.x;
     wram::u16(kCentreYOut) = c.y;
-    // the carry and overflow of the last add (the y position before masking, plus 7)
-    uint16_t before = uint16_t(((cell & 0x0F80) >> 3) - wram::u16(wram::addr::StageOriginY));
-    uint32_t sum = uint32_t(before) + 7;
-    flags_c_v(sum > 0xFFFF, (~(before ^ 7u) & (before ^ sum) & 0x8000) != 0);
+    flags_c_v(c.carry, c.overflow);
     g_cpu->a = c.y;
     SetNZ16(c.y);
+}
+
+extern "C" StageTile Stage_TileUnder(uint16_t x, uint16_t y) {
+    stage::TileUnder t = stage::Map::tile_under(x, y);
+    return {t.tile, t.cell, t.right_half};
 }
 
 extern "C" void Stage_CellCentre(void) {

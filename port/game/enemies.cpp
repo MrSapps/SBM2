@@ -2061,16 +2061,13 @@ inline void load_a(uint16_t v) { g_cpu->a = v; SetNZ16(v); }
 inline void load_y(uint16_t v) { g_cpu->y = v; SetNZ16(v); }
 inline void compare(uint16_t a, uint16_t b) { SetNZ16(uint16_t(a - b)); SetFlag(FC, a >= b); }
 
-// C0:EE1C: A = the y centre of the enemy's cell, C and V from its last add: the cell's row top on
-// screen plus 7, before the mask to the screen. (The cell and centre it leaves in $40-$44 are
-// dead: DEAD_CHASE.)
+// C0:EE1C: A = the y centre of the enemy's cell, C and V from its last add (Map::centre). (The cell
+// and centre it leaves in $40-$44 are dead: DEAD_CHASE.)
 inline void centre_regs(const Enemy &e) {
-    constexpr uint16_t kRowMask = 0x0F80, kHalfCell = 7;
-    uint16_t cell = e.u16(Object::Cell);
-    uint16_t row_top = uint16_t(((cell & kRowMask) >> 3) - wram::u16(wram::addr::StageOriginY));
-    load_a(stage::Map::centre(cell).y);
-    SetFlag(FC, uint32_t(row_top) + kHalfCell > 0xFFFF);
-    SetFlag(FV, add_overflows(row_top, kHalfCell));
+    stage::CellCentre at = stage::Map::centre(e.u16(Object::Cell));
+    load_a(at.y);
+    SetFlag(FC, at.carry);
+    SetFlag(FV, at.overflow);
 }
 
 // C1:8074 (stop on the cell centre): A = 0, Y = the last field it cleared, C and V from the cell

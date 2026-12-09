@@ -5,6 +5,7 @@
  * written in asm may read them; where that takes bookkeeping (carry and
  * overflow of the original's arithmetic) it is kept apart from the logic. */
 #include "hook.h"
+#include "dead_scratch.h"
 
 /* port/game/bombs.cpp */
 void Bombs_BombsUpdate(void);
@@ -54,7 +55,9 @@ void Stage_TileAt(void), Stage_GfxIndexAt(void), Stage_CellCentre(void), Stage_F
 void Stage_FindGoldPanels(void), Stage_CheckGoldPanels(void), Stage_FindExitGate(void);
 void Stage_TileLayersInit(void), Stage_ListC2Tiles(void), Stage_BuildCellMaps(void), Stage_DecodeCellRuns(void), Stage_DecodeRunsAt7C(void), Stage_UnpackRuns(void);
 void Stage_CellBitmapsA(void), Stage_CellBitmapsB(void);
-void Stage_TileAtCore(void), Stage_CellCentreCore(void), Stage_FindCore(int);
+/* The stage lookup as a value (port/game/stage.cpp): no scratch word left behind. */
+typedef struct { uint16_t tile, cell; int carry; } StageTile;
+StageTile Stage_TileUnder(uint16_t x, uint16_t y);
 void Thrown_Scatter(void), Thrown_Debris(void);
 void Player_BombButton(void), Player_HitCheck(void), Player_Die(void);
 void Object_TileUpdate(void), Object_StopX(void), Object_StopY(void);
@@ -435,18 +438,6 @@ static void DrawObjectSprite(void)
 }
 
 /* --- map scans (stage setup) --- */
-
-/* The stage module's register contracts, for the routines below that run the same work inline and
- * keep their carry / overflow in `fc` / `fv`: the CPU's own C and V are left as they were. */
-static void stage_call(void (*f)(void))
-{
-    int c = GetFlag(FC), v = GetFlag(FV);
-    f();
-    fc = GetFlag(FC); fv = GetFlag(FV);
-    SetFlag(FC, c); SetFlag(FV, v);
-}
-static uint16_t MapTileAtXY_core(void) { stage_call(Stage_TileAtCore); return g_cpu->a; }
-static void CellCentreXY_core(uint16_t cell) { g_cpu->a = cell; stage_call(Stage_CellCentreCore); }
 
 /* --- enemies --- */
 
@@ -2236,8 +2227,6 @@ static void ObjClearFracXY(void)
     SetNZ16(0x1A);
     Ret_RTL();
 }
-
-
 
 
 

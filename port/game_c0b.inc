@@ -262,7 +262,10 @@ static void tile_probe(uint16_t y4c, uint16_t x4a, int save, uint16_t outoff)
     ram16_set(dp_TileX, x4a);
     if (save == 1) ram16_set(W_SCAN, y4c);
     if (save == 2) ram16_set(W_SCAN, x4a);
-    uint16_t t = MapTileAtXY_core();
+    StageTile found = Stage_TileUnder(x4a, y4c);
+    dead_scratch_poison(DEAD_TILE_LOOKUP);
+    fc = found.carry; fv = 0;
+    uint16_t t = found.tile;
     cmp16(t, 0xC2);
     uint16_t x = t;
     if (t == 0xC2 && ind8(0x6A, 0xFB)) x = 0x40;
@@ -316,7 +319,11 @@ static void tile_scan(int axis_x, uint16_t first, int dir, uint16_t off)
     for (;;) {
         ram16_set(dp_TileY, axis_x ? ram16(W_Y) : ram16(W_SCAN));
         ram16_set(dp_TileX, axis_x ? ram16(W_SCAN) : ram16(W_X));
-        uint16_t t = MapTileAtXY_core();
+        StageTile found = Stage_TileUnder(ram16(dp_TileX), ram16(dp_TileY));
+        dead_scratch_poison(DEAD_TILE_LOOKUP);
+        fc = found.carry; fv = 0;
+        g_cpu->a = found.tile; g_cpu->x = found.cell; SetNZ16(found.tile);   /* what C0:BFE2 leaves */
+        uint16_t t = found.tile;
         if (!(t & 0x80)) break;
         cmp16(t, 0xC2);
         if (t == 0xC2 && ind8(0x6A, 0xFB)) break;
@@ -863,8 +870,11 @@ static void BuildRespawnList(void)
     for (;;) {
         ram16_set(dp_TileY, ram16(0x5C));
         ram16_set(dp_TileX, ram16(0x5A));
-        MapTileAtXY_core();
-        uint16_t x = g_cpu->x;
+        StageTile found = Stage_TileUnder(ram16(dp_TileX), ram16(dp_TileY));
+        dead_scratch_poison(DEAD_TILE_LOOKUP);
+        fc = found.carry; fv = 0;
+        g_cpu->a = found.tile; g_cpu->x = found.cell; SetNZ16(found.tile);   /* what C0:BFE2 leaves */
+        uint16_t x = found.cell;
         ram16_set(0x48, x);
         uint16_t t = ram16(TileMap + x);
         cmp16(t, 0xC2);
@@ -1333,8 +1343,11 @@ static void RecordBattleCells(void)
     for (;;) {
         ram16_set(dp_TileY, ram16(0x5C));
         ram16_set(dp_TileX, ram16(0x5A));
-        MapTileAtXY_core();
-        ram16_set(0x48, g_cpu->x);
+        StageTile found = Stage_TileUnder(ram16(dp_TileX), ram16(dp_TileY));
+        dead_scratch_poison(DEAD_TILE_LOOKUP);
+        fc = found.carry; fv = 0;
+        g_cpu->a = found.tile; g_cpu->x = found.cell; SetNZ16(found.tile);   /* what C0:BFE2 leaves */
+        ram16_set(0x48, found.cell);
         uint16_t o = ram16(0x50);
         ram16_set(0x7F0B10 + o, ram16(0x48));
         ram16_set(dp_TileY, ram16(0x5C));
@@ -1709,9 +1722,13 @@ static void BattleCellRestoreRandom(void)
         ram16_set(dp_TileX, ram16(0x7E5BEE));
         ram16_set(dp_TileY, ram16(0x7E5BF0));
         load_cv();
-        uint16_t t = MapTileAtXY_core();
+        StageTile found = Stage_TileUnder(ram16(dp_TileX), ram16(dp_TileY));
+        dead_scratch_poison(DEAD_TILE_LOOKUP);
+        fc = found.carry; fv = 0;
+        g_cpu->a = found.tile; g_cpu->x = found.cell; SetNZ16(found.tile);   /* what C0:BFE2 leaves */
+        uint16_t t = found.tile;
         store_cv();
-        ram16_set(0x7E5BFC, g_cpu->x);
+        ram16_set(0x7E5BFC, found.cell);
         int pick = 0;
         if ((t & 0x3F) == 2) {
             ram16_set(dp_TileX, ram16(0x7E5BEE));

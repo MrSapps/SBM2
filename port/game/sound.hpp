@@ -24,6 +24,8 @@ enum class Effect : uint8_t {
     BombPlaced = 0x48,
     BombLifted = 0x48,   // the same chime as placing
     Stage5Note = 0x6A,
+    ExitUnlocked = 0x4B,   // the last enemy that counts is gone and the panels are done: the exit opens
+    ExitOpened = 0x71,     // ... its count ran out (not worlds 1 and 3)
     JumpPadLaunch = 0x6D,  // a jump pad throws the player   // the chime of a flame crossing a note cell in stage 5
     // The scenes' sounds (CC:8193-81DB add $40 to their id; where each is played is noted).
     MenuMove = 0x51,         // the cursor stepped

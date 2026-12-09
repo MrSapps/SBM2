@@ -136,6 +136,22 @@ public:
     // C0:D9F0  Whether the cell in $52 is the cell of an object of the list $7E2620 or beside it
     // (one cell left, right, up or down); $54 is the last object's cell looked at.
     static bool near_object();
+    // C0:F415  Empties the table of cells that may respawn.
+    static void clear_list();
+    // C0:F428  Fills it (and the graphics indices) from the empty-ground cells of the map; stages
+    // without a respawn table leave it alone.
+    static void build_list();
+};
+
+// A soft block that was hit dissolving (the object [$6A] of the list $7E2860).
+class BlockDestroy {
+public:
+    // C0:DCDA  One frame of the dissolve.
+    static void tick();
+    // C0:DD76  The block is gone: battle may replace it from the queue, else it is freed.
+    static void gone();
+    // C0:DE13  Battle: the next queued graphics word replaces the block; returns whether it did.
+    static bool replace_from_queue();
 };
 
 }  // namespace stage
@@ -148,6 +164,11 @@ extern "C" void Stage_RespawnAnimStep(void);
 extern "C" void Stage_RespawnPick(void);
 extern "C" void Stage_RespawnTick(void);
 extern "C" void Stage_CellNearObject(void);
+extern "C" void Stage_BlockDestroyTick(void);
+extern "C" void Stage_BlockGone(void);
+extern "C" void Stage_BlockReplaceQueue(void);
+extern "C" void Stage_ClearCellList(void);
+extern "C" void Stage_BuildRespawnList(void);
 extern "C" void Stage_TileAt(void);
 extern "C" void Stage_GfxIndexAt(void);
 extern "C" void Stage_CellCentre(void);

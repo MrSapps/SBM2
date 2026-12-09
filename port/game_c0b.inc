@@ -439,79 +439,6 @@ static void AnimBlocksTick(void)
     Ret_RTL();
 }
 
-/* C0:DCDA  Block that is being destroyed: puts the cell's tile ($C2, or $41
- * for type 4), counts the delay in +7, then steps the frame table at
- * C5:[C5F3ED + type*2] (offsets in +5) into TileGfxMap; at the end (or when
- * the item is $C1) calls DD76. */
-static void BlockDestroyTick(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t r;
-    ram16_set(0x5E, 0xC2);
-    uint16_t ty = ind8(0x6A, 4);
-    c->y = 4; c->a = ty;
-    r = cmp16(ty, 4); SetFlag(FC, fc); SetNZ16(r);
-    uint16_t t5e = 0xC2;
-    if (ty == 4) { t5e = 0x41; ram16_set(0x5E, 0x41); c->a = 0x41; SetNZ16(0x41); }
-    uint16_t cell = obj_r(2);
-    c->y = 2; c->x = cell; c->a = cell; SetNZ16(cell);
-    c->a = t5e; SetNZ16(t5e);
-    ram16_set(TileMap + cell, t5e);
-    uint16_t it = ram16(CellItems + cell);
-    c->a = it; SetNZ16(it);
-    r = cmp16(it, 0xC1); SetFlag(FC, fc); SetNZ16(r);
-    if (it != 0xC1) {
-        uint8_t d = ind8(0x6A, 7);
-        c->a = d; c->y = 7; c0b_nz8(d);
-        if (d) {
-            d--;
-            c->a = d; c0b_nz8(d);
-            if (d) { ind8_set(0x6A, 7, d); Ret_RTL(); return; }
-        }
-        uint8_t b6 = ind8(0x6A, 6);
-        ind8_set(0x6A, 7, b6);
-        ram8_set(0x6F, 0xC5);
-        c->a = 0xC5; c->y = 7; c0b_nz8(0xC5);
-        uint8_t type = ind8(0x6A, 4);
-        uint8_t a8 = (uint8_t)(type << 1);
-        SetFlag(FC, type & 0x80);
-        c->a = a8; c->y = 4; c0b_nz8(a8);
-        uint16_t x = a8;
-        c->x = x; SetNZ16(x);
-        uint16_t w = PeekLong16(0xC5F3ED + x);
-        c->a = w; SetNZ16(w);
-        ram16_set(0x6D, w);
-        uint8_t b5 = ind8(0x6A, 5);
-        c->a = b5; c->y = 5; c0b_nz8(b5);
-        c->x = b5; SetNZ16(b5);
-        uint8_t n5 = (uint8_t)(b5 + 2);
-        ind8_set(0x6A, 5, n5);
-        c->a = n5; c0b_nz8(n5);
-        c->y = b5; SetNZ16(b5);
-        uint16_t v = PeekLong16(0xC50000 + w + b5);
-        c->a = v; SetNZ16(v);
-        r = cmp16(v, 0xFFFF); SetFlag(FC, fc); SetNZ16(r);
-        if (v != 0xFFFF) {
-            ram16_set(0x50, v);
-            uint16_t o8 = obj_r(8);
-            c->y = 8; c->a = o8; SetNZ16(o8);
-            uint16_t sw = (uint16_t)(o8 << 8 | o8 >> 8);
-            c->a = sw; c0b_nz8((uint8_t)sw);
-            uint16_t res = sw | v;
-            c->a = res; SetNZ16(res);
-            ram16_set(0x50, res);
-            uint16_t o0 = obj_r(0);
-            c->a = o0; c->x = o0; SetNZ16(o0);
-            c->a = res; SetNZ16(res);
-            ram16_set(TileGfxMap + o0, res);
-            Ret_RTL();
-            return;
-        }
-    }
-    CallLong(0xC0DD76);
-    Ret_RTL();
-}
-
 /* C0:DCB4  Runs BlockDestroyTick for every object of list $7E2860 (after
  * FreeSlotsB) on odd NmiFrames. */
 static void BlocksDestroyTick(void)
@@ -635,60 +562,6 @@ static void VramClear5800(void)
     g_cpu->a &= 0xFF00;
     g_cpu->y = 0;
     SetNZ16(0);
-    Ret_RTL();
-}
-
-/* C0:F415  Clears the 2 KB table $7F0300. */
-static void ClearCellList(void)
-{
-    for (int i = 0; i < 0x800; i++) ram16_set(0x7F0300 + i * 2, 0);
-    g_cpu->a = 0; g_cpu->x = 0x1000; g_cpu->y = 0;
-    SetNZ16(0);
-    Ret_RTL();
-}
-
-/* C0:F428  On stages with a respawn table, lists every empty (tile $C2, no item)
- * cell of the 32x32 map into $7F0300 (cell) / $7F0700 (graphics index). */
-static void BuildRespawnList(void)
-{
-    uint16_t stage = ram16(0x1A);
-    if (!PeekLong16(0xC5E2A6 + stage * 2)) { SetFlag(FC, 0); Ret_RTL(); return; }
-    CallLong(0xC0F415);
-    ram16_set(0x5E, 0x20); ram16_set(0x58, 0x20);
-    ram16_set(0x5C, 0); ram16_set(0x5A, 0); ram16_set(0x50, 0);
-    load_cv();
-    for (;;) {
-        ram16_set(dp_TileY, ram16(0x5C));
-        ram16_set(dp_TileX, ram16(0x5A));
-        StageTile found = Stage_TileUnder(ram16(dp_TileX), ram16(dp_TileY));
-        dead_scratch_poison(DEAD_TILE_LOOKUP);
-        fc = found.carry; fv = 0;
-        g_cpu->a = found.tile; g_cpu->x = found.cell; SetNZ16(found.tile);   /* what C0:BFE2 leaves */
-        uint16_t x = found.cell;
-        ram16_set(0x48, x);
-        uint16_t t = ram16(TileMap + x);
-        cmp16(t, 0xC2);
-        if (t == 0xC2 && ram16(CellItems + x) == 0) {
-            uint16_t o = ram16(0x50);
-            ram16_set(0x7F0300 + o, ram16(0x48));
-            ram16_set(dp_TileY, ram16(0x5C));
-            ram16_set(dp_TileX, ram16(0x5A));
-            store_cv();
-            CallLong(0xC0A515);   /* TileGfxIndexAtXY */
-            load_cv();
-            ram16_set(0x7F0700 + o, ram16(0x46));
-            ram16_set(0x50, o + 2);
-        }
-        ram16_set(0x5A, adc16(ram16(0x5A), 0x10, 0));
-        ram16_set(0x58, ram16(0x58) - 1);
-        if (ram16(0x58)) continue;
-        ram16_set(0x58, 0x20);
-        ram16_set(0x5C, adc16(ram16(0x5C), 0x10, 0));
-        ram16_set(0x5A, 0);
-        ram16_set(0x5E, ram16(0x5E) - 1);
-        if (!ram16(0x5E)) break;
-    }
-    store_cv();
     Ret_RTL();
 }
 
@@ -1220,22 +1093,6 @@ static void CellRestore_c0b(void)
     Ret_RTL();
 }
 
-/* C0:DD76  Block gone: cell +2 -> $42, +0 -> $44; battle mode asks DE13, else C1:2200. */
-static void BlockGone(void)
-{
-    ram16_set(0x42, obj_r(2));
-    ram16_set(0x44, obj_r(0));
-    if (ram16(0xB9) & 0x8000) {
-        CallLong(0xC0DE13);
-        if (GetFlag(FC)) { Ret_RTL(); return; }
-        CallLong(0xC0DDF7);
-        obj_w(0, 0xFFFF);
-    } else {
-        CallLong(0xC12200);
-    }
-    Ret_RTL();
-}
-
 /* C0:DD9B  Finds the object of list $7E2620 whose +$38 is cell $42 and has +4 bit 14:
  * turns it into the thrown state and puts it at the cell centre. */
 static void FindThrownObj(void)
@@ -1675,28 +1532,6 @@ static void SnapYHook(void) { SnapY(); g_cpu->a = ram16(0x7E5C30); g_cpu->y = 0x
 /* C0:B94D / B964  Stop (x / y) then snap. */
 static void StopSnapX(void) { CallLong(0xC0AF7F); SnapX(); g_cpu->a = ram16(0x7E5C2C); g_cpu->y = 0x10; Ret_RTL(); }
 static void StopSnapY(void) { CallLong(0xC0AF97); SnapY(); g_cpu->a = ram16(0x7E5C30); g_cpu->y = 0x18; Ret_RTL(); }
-
-/* C0:DE13  Battle: takes the next queued graphics word of $7E3C48 for the block at +0:
- * carry set when the block was replaced (tile $44, object freed). */
-static void BlockReplaceQueue(void)
-{
-    uint16_t x = obj_r(0);
-    if ((ram16(TileGfxMap + x) & 0x100) == 0x100) { SetFlag(FC, 0); Ret_RTL(); return; }
-    uint16_t q = 0;
-    for (;;) {
-        uint16_t v = ram16(0x7E3C48 + q);
-        if (v == 0xFFFF) { SetFlag(FC, 0); Ret_RTL(); return; }
-        if (v == 0) { q += 2; continue; }
-        ram16_set(0x7E3C48 + q, 0);
-        if (v & 0x8000) { SetFlag(FC, 0); Ret_RTL(); return; }
-        ram16_set(TileGfxMap + obj_r(0), v);
-        ram16_set(TileMap + obj_r(2), 0x44);
-        obj_w(0, 0xFFFF);
-        SetFlag(FC, 1);
-        Ret_RTL();
-        return;
-    }
-}
 
 /* C0:F02A  A = palette set: writes the PPU registers listed in C5:FC8D from the 16-byte
  * block C5:FC97 + A * 16. */
@@ -3163,127 +2998,6 @@ LD842:;
     Ret_RTL(); return;
 }
 
-static void L_C0DD76(void)
-{
-    Cpu *c = g_cpu;
-    (void)c;
-    /* C0DD76 ldy */
-    L_ldy(16, 0x2);
-    /* C0DD79 lda */
-    L_lda(16, ReadLong16((dp_ptr(0x6A) + c->y)));
-    /* C0DD7B sta */
-    ram16_set(0x0042, L_a(16));
-    /* C0DD7D lda */
-    L_lda(16, ReadLong16(dp_ptr(0x6A)));
-    /* C0DD7F sta */
-    ram16_set(0x0044, L_a(16));
-    /* C0DD81 lda */
-    L_lda(16, ram16(0x00B9));
-    /* C0DD83 bmi */
-    if ((c->p & FN)) goto LDD8A;
-    /* C0DD85 jsl */
-    CallLong(0xC12200);
-    /* C0DD89 rtl */
-    Ret_RTL(); return;
-LDD8A:;
-    /* C0DD8A jsl */
-    CallLong(0xC0DE13);
-    /* C0DD8E bcc */
-    if (!(c->p & FC)) goto LDD91;
-    /* C0DD90 rtl */
-    Ret_RTL(); return;
-LDD91:;
-    /* C0DD91 jsl */
-    CallLong(0xC0DDF7);
-    /* C0DD95 lda */
-    L_lda(16, 0xFFFF);
-    /* C0DD98 sta */
-    WriteLong16(dp_ptr(0x6A), L_a(16));
-    /* C0DD9A rtl */
-    Ret_RTL(); return;
-}
-
-static void L_C0DE13(void)
-{
-    Cpu *c = g_cpu;
-    (void)c;
-    /* C0DE13 lda */
-    L_lda(16, ReadLong16(dp_ptr(0x6A)));
-    /* C0DE15 tax */
-    L_tax(16, 16);
-    /* C0DE16 lda */
-    L_lda(16, ram16((0x7FA000 + c->x)));
-    /* C0DE1A and */
-    L_and(16, 0x100);
-    /* C0DE1D cmp */
-    L_cmp(16, L_a(16), 0x100);
-    /* C0DE20 bne */
-    if (!(c->p & FZ)) goto LDE24;
-LDE22:;
-    /* C0DE22 clc */
-    c->p &= ~FC;
-    /* C0DE23 rtl */
-    Ret_RTL(); return;
-LDE24:;
-    /* C0DE24 ldx */
-    L_ldx(16, 0x0);
-LDE27:;
-    /* C0DE27 lda */
-    L_lda(16, ram16((0x7E3C48 + c->x)));
-    /* C0DE2B cmp */
-    L_cmp(16, L_a(16), 0xFFFF);
-    /* C0DE2E beq */
-    if ((c->p & FZ)) goto LDE22;
-    /* C0DE30 cmp */
-    L_cmp(16, L_a(16), 0x0);
-    /* C0DE33 bne */
-    if (!(c->p & FZ)) goto LDE39;
-    /* C0DE35 inx */
-    L_setx(16, L_in(16, L_x(16)));
-    /* C0DE36 inx */
-    L_setx(16, L_in(16, L_x(16)));
-    /* C0DE37 bra */
-    goto LDE27;
-LDE39:;
-    /* C0DE39 tay */
-    L_tay(16, 16);
-    /* C0DE3A lda */
-    L_lda(16, 0x0);
-    /* C0DE3D sta */
-    ram16_set((0x7E3C48 + c->x), L_a(16));
-    /* C0DE41 tya */
-    L_tya(16, 16);
-    /* C0DE42 bit */
-    L_bit_imm(16, 0x8000);
-    /* C0DE45 bne */
-    if (!(c->p & FZ)) goto LDE22;
-    /* C0DE47 lda */
-    L_lda(16, ReadLong16(dp_ptr(0x6A)));
-    /* C0DE49 tax */
-    L_tax(16, 16);
-    /* C0DE4A tya */
-    L_tya(16, 16);
-    /* C0DE4B sta */
-    ram16_set((0x7FA000 + c->x), L_a(16));
-    /* C0DE4F ldy */
-    L_ldy(16, 0x2);
-    /* C0DE52 lda */
-    L_lda(16, ReadLong16((dp_ptr(0x6A) + c->y)));
-    /* C0DE54 tax */
-    L_tax(16, 16);
-    /* C0DE55 lda */
-    L_lda(16, 0x44);
-    /* C0DE58 sta */
-    ram16_set((0x7FC000 + c->x), L_a(16));
-    /* C0DE5C lda */
-    L_lda(16, 0xFFFF);
-    /* C0DE5F sta */
-    WriteLong16(dp_ptr(0x6A), L_a(16));
-    /* C0DE61 sec */
-    c->p |= FC;
-    /* C0DE62 rtl */
-    Ret_RTL(); return;
-}
 static void L_C0E651(void)
 {
     Cpu *c = g_cpu;
@@ -7593,8 +7307,6 @@ LFBC6:;
     { 0xC0D798, "L_C0D798", L_C0D798, FM | FX, 0, 0 }, \
     { 0xC0D7CC, "L_C0D7CC", L_C0D7CC, FM | FX, 0, 0 }, \
     { 0xC0D7F3, "L_C0D7F3", L_C0D7F3, FM | FX, 0, 0 }, \
-    { 0xC0DD76, "L_C0DD76", L_C0DD76, FM | FX, 0, 0 }, \
-    { 0xC0DE13, "L_C0DE13", L_C0DE13, FM | FX, 0, 0 }, \
     { 0xC0E651, "L_C0E651", L_C0E651, FX, 0, 0 }, \
     { 0xC0F05B, "L_C0F05B", L_C0F05B, FM | FX, 0, 0 }, \
     { 0xC0F23B, "L_C0F23B", L_C0F23B, FM | FX, 0, 0 }, \
@@ -7621,7 +7333,6 @@ LFBC6:;
     { 0xC0E3D3, "BlastClearCellA", BlastClearCellA, FM | FX, 0, 0 }, \
     { 0xC0F5D3, "ScrollDefaults", ScrollDefaults, FM | FX, 0, 0 }, \
     { 0xC0F354, "VramClear5800",   VramClear5800,   FM | FX, 0, 0 }, \
-    { 0xC0F415, "ClearCellList",   ClearCellList,   FM | FX, 0, 0 }, \
     { 0xC0E318, "BlastClearC4",    BlastClearC4,    FM | FX, 0, 0 }, \
     { 0xC0E355, "BlastClear88",    BlastClear88,    FM | FX, 0, 0 }, \
     { 0xC0E394, "BlastClear4C",    BlastClear4C,    FM | FX, 0, 0 }, \
@@ -7633,7 +7344,6 @@ LFBC6:;
     { 0xC0A2B8, "ObjAccel",        ObjAccel,        FM | FX, 0, 0 }, \
     { 0xC0A228, "ObjReachTarget",  ObjReachTarget,  FM | FX, 0, 0 }, \
     { 0xC0DA42, "AnimBlocksTick",  AnimBlocksTick,  FM | FX, 0, 0 }, \
-    { 0xC0DCDA, "BlockDestroyTick", BlockDestroyTick, FM | FX, 0, 0 }, \
     { 0xC0DCB4, "BlocksDestroyTick", BlocksDestroyTick, FX, 0, 0 }, \
     { 0xC0B819, "ProbeUp",         ProbeUp,         FM | FX, 0, 0 }, \
     { 0xC0AE99, "ProbeRight",      ProbeRight,      FM | FX, 0, 0 }, \
@@ -7660,7 +7370,6 @@ LFBC6:;
     { 0xC0F8B3, "DmaSetupF8B3", DmaSetupF8B3, FM | FX, 0, 0 }, \
     { 0xC0F50D, "BattleCellRestoreRandom", BattleCellRestoreRandom, FM | FX, 0, 0 }, \
     { 0xC0F60E, "DmaStageGfx",     DmaStageGfx,     FM | FX, 0, 0 }, \
-    { 0xC0F428, "BuildRespawnList", BuildRespawnList, FM | FX, 0, 0 }, \
     { 0xC0CD2C, "ObjDirStep",      ObjDirStep,      FM | FX, 0, 0 }, \
     { 0xC0FDEF, "NmiBattleUploads", NmiBattleUploads, FM | FX, 0, 0 }, \
     { 0xC0C628, "ObjMarkStop",     ObjMarkStop,     FM | FX, 0, 0 }, \
@@ -7689,7 +7398,6 @@ LFBC6:;
     { 0xC0AFAF, "ObjDropBlock", ObjDropBlock, FM | FX, 0, 0 }, \
     { 0xC0B951, "SnapXHook", SnapXHook, FM | FX, 0, 0 }, \
     { 0xC0B968, "SnapYHook", SnapYHook, FM | FX, 0, 0 }, \
-    { 0xC0DE13, "BlockReplaceQueue", BlockReplaceQueue, FM | FX, 0, 0 }, \
     { 0xC0A6FD, "ObjTimerUpkeep", ObjTimerUpkeep, FM | FX, 0, 0 }, \
     { 0xC0CE91, "ObjChaseTarget", ObjChaseTarget, FM | FX, 0, 0 }, \
     { 0xC0CDF1, "ObjAheadTurn", ObjAheadTurn, FM | FX, 0, 0 }, \
@@ -7709,7 +7417,6 @@ LFBC6:;
     { 0xC0F23B, "DecodeStageRows", DecodeStageRows, FM | FX, 0, 0 }, \
     { 0xC0F36F, "LoadStageHeader", LoadStageHeader, FM | FX, 0, 0 }, \
     { 0xC0DDF7, "CellRestore_c0b", CellRestore_c0b, FM | FX, 0, 0 }, \
-    { 0xC0DD76, "BlockGone", BlockGone, FM | FX, 0, 0 }, \
     { 0xC0DD9B, "FindThrownObj", FindThrownObj, FM | FX, 0, 0 }, \
     { 0xC0D008, "PickTarget1", PickTarget1, FM | FX, 0, 0 }, \
     { 0xC0CF7C, "PickTarget2", PickTarget2, FM | FX, 0, 0 }, \

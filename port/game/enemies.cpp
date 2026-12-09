@@ -51,6 +51,11 @@ constexpr uint16_t kBurstPalette = 0x06;
 constexpr uint16_t kFrameCount = 0x88;        // frame counter of the animation / the one to restart at
 constexpr uint16_t kFrameCountStart = 0x8A;
 constexpr uint16_t kMountFlag = 0xBE;         // word: bit 15 set once a shooter has become a mount
+constexpr uint16_t kMountTurned = 0x8000;     // +$BE bit 15: a Shooter that has become a mount
+constexpr uint16_t kStunned = 0x0001;         // +$BE bit 0: a Shooter or Teleporter is stunned
+constexpr uint16_t kStunGuard = 0xD0;         // word: a count in the low 4 bits keeps the stun off
+constexpr uint16_t kStunGuardCount = 0x000F;
+constexpr uint16_t kStunAnim = 0x04;
 constexpr uint16_t kLetGoKeep = 0xFFF0;       // Move: what stays when a carrier lets go
 constexpr uint16_t kLiveState = 0x9000;        // State of a new object in use
 constexpr uint16_t kDroppedFlags = 0x0C00;
@@ -296,6 +301,48 @@ FlameResult Enemy::flame_check() const {
 
 void Enemy::hurt() const {
     if (u16(Kind) == uint16_t(EnemyType::CarrierA) || u16(Kind) == uint16_t(EnemyType::CarrierB)) let_go();
+    freeze_hurt();
+}
+
+Blow Enemy::struck() const {
+    if (u16(Kind) == uint16_t(EnemyType::Shooter) || u16(Kind) == uint16_t(EnemyType::Teleporter)) return stun();
+    return take_hit();
+}
+
+Blow Enemy::stun() const {
+    uint16_t mount = u16(kMountFlag);
+    if (mount & kMountTurned) return Blow::Mounted;
+    if (mount & kStunned) return Blow::AlreadyStunned;
+    if (u16(kStunGuard) & kStunGuardCount) return Blow::Busy;
+    u16(kMountFlag) = uint16_t(u16(kMountFlag) | kStunned);
+    u16(off_action) = 0;
+    u16(AnimNumber) = kStunAnim;
+    u16(Timer) = 0;
+    u16(AnimFlags) = uint16_t((u16(AnimFlags) & ~uint16_t(AnimFlag::Restart)) | uint16_t(AnimFlag::Hurt));
+    u16(XSpeed) = 0;
+    u16(XSpeedFrac) = 0;
+    u16(YSpeed) = 0;
+    u16(YSpeedFrac) = 0;
+    u16(Flags) = uint16_t(u16(Flags) | kFlashing);
+    u8(kFlashTime) = 0xFF;
+    return Blow::Stunned;
+}
+
+Blow Enemy::take_hit() const {
+    if ((u8(kHitPoints) & kHitPointsMask) == kHitPointsMask) return Blow::Immune;
+    if ((u16(Kind) == uint16_t(EnemyType::CarrierA) || u16(Kind) == uint16_t(EnemyType::CarrierB)) && u16(off_action))
+        return Blow::Shielded;
+    freeze_hurt();
+    uint8_t left = u8(kHitPoints);
+    if (left <= 1) {                                        // that was the last hit point
+        start_dying();
+        return Blow::Dying;
+    }
+    u8(kHitPoints) = uint8_t(left - 1);
+    return Blow::Wounded;
+}
+
+void Enemy::freeze_hurt() const {
     u16(off_action) = 0;
     u16(kSavedAnim) = u16(AnimNumber);
     u16(AnimNumber) = kHurtAnim;
@@ -501,9 +548,15 @@ inline void leave_cell_centre(const enemy::Enemy &e) {
 namespace {
 using enemy::AnimFlag;
 using enemy::Enemy;
+using enemy::Blow;
 using enemy::EnemyType;
 
 constexpr uint16_t kMove = 0xC0;              // Enemy::off_move
+constexpr uint16_t kMountFlag = 0xBE;         // the words C1:1E6F reads (enemy::Enemy::stun)
+constexpr uint16_t kStunGuard = 0xD0;
+constexpr uint16_t kStunGuardCount = 0x000F;
+constexpr uint16_t kHitPoints = 0x43;         // byte (enemy::Enemy::take_hit)
+constexpr uint8_t kHitPointsMask = 0x7F;
 constexpr uint16_t kAction = 0x50;            // Enemy::off_action
 constexpr uint16_t kKind = 0x44;              // Enemy::off_kind
 constexpr uint16_t kBurstWord = 0x41;         // the byte the burst sound is looked up by
@@ -672,6 +725,57 @@ extern "C" void Enemy_Hurt(void) {
     leave();
 }
 
+// C1:1E54 with the enemy in [$82]: the registers of the exit of C1:1E6F or 1EE2 it went through,
+// then `clc`. X and V stay.
+namespace {
+void struck_regs(const Enemy &e, Blow blow) {
+    Cpu *c = g_cpu;
+    switch (blow) {
+    case Blow::Mounted:
+    case Blow::AlreadyStunned:                  // lda +$BE (bmi / bit #1: Z clear either way)
+        c->a = e.u16(kMountFlag);
+        c->y = kMountFlag;
+        SetNZ16(c->a);
+        break;
+    case Blow::Busy:
+        c->a = uint16_t(e.u16(kStunGuard) & kStunGuardCount);
+        c->y = kStunGuard;
+        SetNZ16(c->a);
+        break;
+    case Blow::Stunned:
+    case Blow::Dying:                           // ora #$20 on the flags, then sep / lda #$FF
+        regs_dying(e);
+        break;
+    case Blow::Immune:                          // and #$7F / cmp #$7F
+        c->a = kHitPointsMask;
+        c->y = kHitPoints;
+        SetNZ16(0);
+        break;
+    case Blow::Shielded:
+        c->a = e.u16(kAction);
+        c->y = kAction;
+        SetNZ16(c->a);
+        break;
+    case Blow::Wounded: {                       // C1:1F41 left the move flags in A; sep / lda / dec
+        uint8_t left = e.u8(kHitPoints);
+        c->a = uint16_t((e.u16(kMove) & 0xFF00) | left);
+        c->y = kHitPoints;
+        SetNZ8(left);
+        break;
+    }
+    }
+    SetM8(0);
+    SetFlag(FC, false);
+}
+}  // namespace
+
+extern "C" void Enemy_Struck(void) {
+    Enemy e(wram::u16(0x82));
+    struck_regs(e, e.struck());
+    leave();
+}
+
+
 extern "C" void Enemy_Dying(void) {
     Enemy e = current();
     e.start_dying();
@@ -813,7 +917,8 @@ extern "C" void Enemy_CommonTick(void) {
 // ---------------------------------------------------------------------------------------------
 // Step 3: the dispatch, the cell notes, the contact with the players and the update loop.
 
-// SBM2_POISON: the scratch a native type routine did not write (defined with the adapters).
+// SBM2_POISON: the scratch a native type routine did not write; the exit's scratch (defined with
+// the adapters).
 static void poison_type_scratch(const enemy::TypeRun &run);
 
 namespace enemy {
@@ -827,7 +932,6 @@ constexpr uint16_t kHarmlessByte = 0x41;          // byte: bit 7 = its record sa
 constexpr uint8_t kHarmlessBit = 0x80;
 constexpr uint16_t kRiderArmed = 0x0100;          // the Rider's +$D0 bit 8: it can hurt
 constexpr uint16_t kRiderState = 0xD0;
-constexpr uint16_t kMountTurned = 0x8000;         // +$BE bit 15: a Shooter that has become a mount
 constexpr uint16_t kMountHidden = 0x4000;         // +$BE bit 14: ... a Teleporter that is away
 constexpr uint16_t kHeartsEndless = 0x80;
 constexpr uint8_t kPlayerFlashTime = 0xC0;
@@ -1099,6 +1203,8 @@ std::optional<TypeRun> Enemy::dispatch() const {
     case Routine::JumpPad: return TypeRun{Routine::JumpPad, update_jump_pad()};
     case Routine::Lunger: return TypeRun{Routine::Lunger, update_lunger()};
     case Routine::Charger: return TypeRun{Routine::Charger, update_charger()};
+    case Routine::Exit: return TypeRun{Routine::Exit, update_exit()};
+    case Routine::Shot: return TypeRun{Routine::Shot, update_shot()};
     }
     bridge::run_enemy_ai(ptr(), routine, offset, uint8_t(routine >> 16));
     return std::nullopt;
@@ -2031,6 +2137,211 @@ JumpPadTick Enemy::update_jump_pad() const {
     u16(Timer) = 0;
     u16(AnimFlags) &= uint16_t(~kRestartAnim);
     return tick;
+}
+
+// ---------------------------------------------------------------------------------------------
+// $B2: a Shooter's shot.
+namespace {
+constexpr uint16_t kShotWall = 0x0080;          // a tile with bit 7 stops a shot
+constexpr uint16_t kShotStopTile = 0x43;
+constexpr uint16_t kFirstEnemyPosition = 0x0A;  // the list position a shot's scan starts at
+constexpr uint16_t kHiddenObject = 0x2000;      // Flags
+constexpr uint16_t kSpendsShot = 0x0F00;        // Kind: bits 8-11
+constexpr uint16_t kTypeIndexMask = 0x003F;
+constexpr uint16_t kShotHitsBelow = 0x1A, kShotHitsFrom = 0x24, kShotHitsEnd = 0x29;
+}  // namespace
+
+ShotTick Enemy::update_shot() const {
+    ShotTick tick{};
+    tick.cell_before = u16(Cell);
+    common_tick();
+    uint16_t tile = wram::tile(u16(Cell));
+    if ((tile & kShotWall) || tile == kShotStopTile) {
+        tick.how = ShotTick::How::Stopped;
+        tick.wall = tile & kShotWall;
+        u16(State) = 0;
+        return tick;
+    }
+    tick.last = ShotTick::Look::Cell;
+    for (uint16_t pos = kFirstEnemyPosition;; pos += 2) {
+        tick.position = pos;
+        uint16_t entry = wram::u16(wram::addr::ObjectList + pos);
+        if (entry == kListEnd) {
+            tick.how = ShotTick::How::Missed;
+            return tick;
+        }
+        if (entry == ptr()) continue;
+        tick.target = entry;
+        Enemy e(entry);
+        tick.last = ShotTick::Look::Cell;
+        if (e.u16(Cell) != u16(Cell)) continue;
+        tick.last = ShotTick::Look::Flags;
+        if (e.u16(Flags) & kHiddenObject) continue;
+        tick.last = ShotTick::Look::Kind;
+        uint16_t kind = e.u16(Kind);
+        if (kind & kSpendsShot) {
+            u16(State) = 0;
+            tick.how = ShotTick::How::Spent;
+            return tick;
+        }
+        if (kind & kIsGadget) continue;
+        bool away = (kind == uint16_t(EnemyType::Shooter) || kind == uint16_t(EnemyType::Teleporter)) &&
+                    (e.u16(kMountFlag) & kMountHidden);
+        if (!away) u16(State) = 0;
+        if (e.has(Move::Hurt)) {
+            tick.how = ShotTick::How::AlreadyHurt;
+            return tick;
+        }
+        uint16_t type = kind & kTypeIndexMask;
+        if (type < kShotHitsBelow || (type >= kShotHitsFrom && type < kShotHitsEnd)) {
+            tick.how = ShotTick::How::Struck;
+            tick.blow = e.struck();
+            return tick;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// $80: the exit.
+namespace {
+constexpr uint16_t kExitOpen = 0x8000;          // move flags: it has opened
+constexpr uint8_t kItemCodeMask = 0x7F;         // a cell item's code (bit 7: a mark)
+constexpr uint8_t kExitTile = 0x01;             // the player's / the exit's tile code that matters here
+constexpr uint16_t kAbove = 0xFFF8;             // 8 px up
+constexpr uint32_t kOpenCount = 0x7E5DD8;       // frames counted since the exit started to open
+constexpr uint32_t kOpenSounded = 0x7E5DDA;     // bit 15: the opening's first sound was queued
+constexpr uint16_t kSounded = 0x8000;
+constexpr uint16_t kOpenFrames = 0x40;
+constexpr uint16_t kWorldMaskHigh = 0x00F0, kWorld1 = 0x10, kWorld3 = 0x30;
+constexpr uint16_t kStageInWorld = 0x000F, kBossStage = 6;    // stages x-7 and x-8
+constexpr uint16_t kGateObject = 0x8400;        // the gate's picture
+constexpr uint16_t kGateNextAnim = 2;
+constexpr uint8_t kGateFlash = 0xC0;
+constexpr uint16_t kHiddenEnemy = 0xA000;       // Flags: asleep (bit 15) and hidden (bit 13)
+constexpr uint16_t kWakeKeep = 0x1FFF;
+constexpr uint8_t kReleaseFlash = 0x80;
+constexpr uint16_t kTypeFieldsFirst = 0xBA, kTypeFieldsWords = 0x13;   // +$BA..+$DF
+constexpr uint16_t kHomeCell = 0x38;            // where a hidden enemy comes out
+constexpr uint16_t kHomeSpeed = 0x56, kHomeSpeedFrac = 0x58, kHomeHitPoints = 0x55;
+constexpr uint16_t kEnemyHitPoints = 0x43;
+constexpr uint16_t kListEndMark = 0x8000;       // rom::exit_keeps_kind: the end
+}  // namespace
+
+ExitTick Enemy::update_exit() const {
+    ExitTick tick{};
+    bridge::object_drift(ptr());
+    bridge::object_flash_tick(ptr());
+    tick.cell_before = u16(Cell);
+    update_tile();
+    if (!(wram::u16(wram::addr::Exit_Blocked) & 0x8000)) {
+        if (u16(off_move) & kExitOpen) {
+            tick.how = ExitTick::How::Open;
+            tick.finished = finish_opening();
+        } else if (wram::u16(wram::addr::Exit_PanelState) & 0x8000) {
+            tick.how = ExitTick::How::Opening;
+            tick.opening = open();
+        } else {
+            tick.how = ExitTick::How::Shut;
+            tick.push = hold_player();
+        }
+        return tick;
+    }
+    tick.how = ExitTick::How::Blocked;
+    tick.push = hold_player();
+    tick.release = release_hidden();
+    return tick;
+}
+
+bool Enemy::finish_opening() const {
+    if (u16(Timer) != kAnimOver) return false;
+    uint16_t cell = u16(Cell);
+    uint16_t code = uint16_t(wram::cell_item(cell) & kItemCodeMask);
+    wram::tile(cell) = code;
+    wram::cell_item(cell) = code;
+    return true;
+}
+
+ExitPush Enemy::hold_player() const {
+    Object p(kPlayer1);
+    if (p.u8(Tile) != kExitTile) return {ExitHold::OffTile, 0, 0, 0};
+    if (!(p.u16(player::off::Pad) & kPadUp)) return {ExitHold::NotPushing, 0, 0, 0};
+    uint16_t x = p.u16(X), y = uint16_t(p.u16(Y) + kAbove);
+    uint16_t looked = stage::Map::cell_at(x, y);
+    if (looked != u16(Cell)) return {ExitHold::Elsewhere, looked, x, y};
+    p.u16(Y) = stage::Map::centre(p.u16(Cell)).y;
+    return {ExitHold::Held, looked, x, y};
+}
+
+ExitOpening Enemy::open() const {
+    ExitOpening o{};
+    auto queue = [&o](sound::Effect e) {
+        sound::Command cmd = sound::Command::effect(e);
+        o.sound_carry = uint16_t(sound::Queue::tail() + 4) >= sound::Queue::head();
+        sound::Queue::push(cmd);
+        o.sound = cmd;
+    };
+    if (!(wram::u16(kOpenSounded) & kSounded)) {
+        wram::u16(kOpenSounded) = uint16_t(wram::u16(kOpenSounded) | kSounded);
+        queue(sound::Effect::ExitUnlocked);
+    }
+    uint16_t world = wram::u16(wram::addr::CurrentStage) & kWorldMaskHigh;
+    if (world != kWorld1 && world != kWorld3) {
+        o.count = uint16_t(wram::u16(kOpenCount) + 1);
+        wram::u16(kOpenCount) = o.count;
+        if (o.count < kOpenFrames) return o;
+        queue(sound::Effect::ExitOpened);
+    }
+    o.opened = true;
+    u16(off_move) = uint16_t(u16(off_move) | kExitOpen);
+    Object gate(kGateObject);
+    gate.u16(Timer) = 0;
+    gate.u16(AnimFlags) = 0;
+    gate.u16(AnimNumber) = uint16_t(gate.u16(AnimNumber) + kGateNextAnim);
+    return o;
+}
+
+ExitRelease Enemy::release_hidden() const {
+    ExitRelease r{};
+    wram::u16(kOpenCount) = 0;
+    wram::u16(kOpenSounded) = 0;
+    r.how = Release::BossStage;
+    if ((wram::u16(wram::addr::CurrentStage) & kStageInWorld) >= kBossStage) return r;
+    r.how = Release::NotBurning;
+    if (u8(Tile) != kExitTile) return r;
+    Object gate(kGateObject);
+    gate.u16(Flags) = uint16_t(gate.u16(Flags) | kFlashing);
+    gate.u8(kFlashTime) = kGateFlash;
+    r.how = Release::NoneHidden;
+    r.last = ExitRelease::Last::None;
+    for (uint16_t pos = 0;; pos += 2) {
+        r.position = pos;
+        uint16_t entry = wram::u16(wram::addr::ObjectList + pos);
+        if (entry == kListEnd) return r;
+        r.entry = entry;
+        Enemy e(entry);
+        uint16_t flags = e.u16(Flags);
+        r.last = ExitRelease::Last::Awake;
+        if ((flags & kHiddenEnemy) != kHiddenEnemy) continue;
+        uint16_t i = 0;
+        uint16_t kept;
+        while (!((kept = rom::exit_keeps_kind(i)) & kListEndMark) && kept != e.u16(Kind)) i += 2;
+        r.last = ExitRelease::Last::Kept;
+        if (!(kept & kListEndMark)) continue;
+        e.u16(Flags) = uint16_t((flags & kWakeKeep) | kFlashing);
+        e.u8(kFlashTime) = kReleaseFlash;
+        for (uint16_t k = 0; k < kTypeFieldsWords; k++) e.u16(uint16_t(kTypeFieldsFirst + 2 * k)) = 0;
+        e.u16(off_speed) = e.u16(kHomeSpeed);
+        e.u16(off_speed_frac) = e.u16(kHomeSpeedFrac);
+        e.u8(kEnemyHitPoints) = e.u8(kHomeHitPoints);
+        uint16_t home = e.u16(kHomeCell);
+        e.u16(Cell) = home;
+        e.u16(off_target) = home;
+        stage::CellCentre at = stage::Map::centre(home);
+        e.u16(X) = at.x;
+        e.u16(Y) = at.y;
+        r.how = Release::Released;
+        return r;
+    }
 }
 
 namespace {
@@ -3955,6 +4266,8 @@ void passer_regs(const Enemy &e, const PasserTick &tick) {
 
 using enemy::Catch;
 using enemy::JumpPadTick;
+using enemy::ExitTick;
+using enemy::ShotTick;
 using enemy::Throw;
 constexpr uint16_t kPadLandingField = 0xC2;
 
@@ -4023,6 +4336,178 @@ void leave_throw_command(const Throw &t) {
     wram::u8(0x40) = t.sound.port0;
     wram::u8(0x41) = t.sound.port1;
     wram::u16(0x42) = 0;
+}
+
+// C1:BFD5: the tick's registers, then those of the exit of C1:BFDE / BFFD it went through.
+void shot_regs(const Enemy &e, const enemy::ShotTick &t) {
+    using How = enemy::ShotTick::How;
+    Cpu *c = g_cpu;
+    leave_tile_update_registers(t.cell_before, e.u16(Object::Cell));
+    if (t.how == How::Stopped) {                    // lda #0, sta [$6A]
+        c->y = Object::Cell;
+        load_a(0);
+        if (!t.wall) SetFlag(FC, 1);
+        return;
+    }
+    c->x = t.position;
+    switch (t.how) {
+    case How::Stopped:
+        return;
+    case How::Missed:                               // cmp #$FFFF, then sec
+        c->y = t.last == enemy::ShotTick::Look::Cell ? Object::Cell
+             : t.last == enemy::ShotTick::Look::Flags ? Object::Flags : Object::Kind;
+        load_a(0xFFFF);
+        compare(c->a, 0xFFFF);
+        return;
+    case How::Spent:
+        c->y = Object::Kind;
+        load_a(0);
+        SetFlag(FC, 1);
+        return;
+    case How::AlreadyHurt:                          // bit #$1000, then sec
+        c->y = kMoveField;
+        load_a(Object(t.target).u16(kMoveField));
+        SetFlag(FZ, 0);
+        SetFlag(FC, 1);
+        return;
+    case How::Struck:
+        struck_regs(Enemy(t.target), t.blow);
+        return;
+    }
+}
+// ... and its scratch: the scan's position ($5C) and pointer ($82-$84).
+void leave_shot_scratch(const enemy::ShotTick &t) {
+    if (t.how == enemy::ShotTick::How::Stopped) return;
+    wram::u8(0x84) = 0x7E;
+    wram::u16(0x5C) = t.position;
+    if (t.target) wram::u16(0x82) = t.target;
+}
+
+// C1:947F: the tile update's registers, then those of the exit of the work it went through (C1:94F6
+// and its callees: 9490, 94B1, 9601, the release at 9518).
+constexpr uint16_t kExitGate = 0x8400;   // the gate object C1:9601 starts the next animation of
+constexpr uint16_t kFirstPlayer = 0x8000;
+void exit_push_regs(const Enemy &e, const enemy::ExitPush &push) {
+    Cpu *c = g_cpu;
+    Object p(kFirstPlayer);
+    switch (push.how) {
+    case enemy::ExitHold::OffTile:                  // and #$FF / cmp #1
+        load_a(p.u8(Object::Tile));
+        compare(c->a, 1);
+        return;
+    case enemy::ExitHold::NotPushing:               // lda the pad, bit #$0800 (Z only)
+        load_a(p.u16(player::off::Pad));
+        SetFlag(FZ, 1);
+        SetFlag(FC, 1);
+        return;
+    case enemy::ExitHold::Elsewhere:                // C0:BFE2, txa, ldy #$A8, cmp
+        c->x = push.looked;
+        c->y = Object::Cell;
+        c->a = push.looked;
+        compare(push.looked, e.u16(Object::Cell));
+        SetFlag(FV, 0);
+        return;
+    case enemy::ExitHold::Held: {                   // C0:EE1C, lda $44
+        stage::CellCentre at = stage::Map::centre(p.u16(Object::Cell));
+        c->x = push.looked;
+        c->y = Object::Cell;
+        load_a(at.y);
+        SetFlag(FC, at.carry);
+        SetFlag(FV, at.overflow);
+        return;
+    }
+    }
+}
+void exit_regs(const Enemy &e, const enemy::ExitTick &t) {
+    using How = enemy::ExitTick::How;
+    Cpu *c = g_cpu;
+    leave_tile_update_registers(t.cell_before, e.u16(Object::Cell));
+    switch (t.how) {
+    case How::Open:
+        if (!t.finished) {
+            c->y = Object::Timer;
+            load_a(e.u16(Object::Timer));
+            compare(c->a, 0x0FFF);
+            return;
+        }
+        c->x = e.u16(Object::Cell);
+        c->y = Object::Cell;
+        load_a(wram::tile(e.u16(Object::Cell)));
+        SetFlag(FC, 1);
+        return;
+    case How::Shut:
+        c->y = kMoveField;
+        exit_push_regs(e, t.push);
+        return;
+    case How::Opening:
+        c->y = kMoveField;
+        if (!t.opening.opened) {
+            load_a(t.opening.count);
+            compare(c->a, 0x40);
+            return;
+        }
+        load_a(Object(kExitGate).u16(Object::AnimNumber));
+        SetFlag(FC, t.opening.count ? t.opening.sound_carry : true);
+        return;
+    case How::Blocked:
+        break;
+    }
+    exit_push_regs(e, t.push);
+    const enemy::ExitRelease &r = t.release;
+    switch (r.how) {
+    case enemy::Release::BossStage:
+        load_a(wram::u16(wram::addr::CurrentStage) & 0x000F);
+        compare(c->a, 6);
+        return;
+    case enemy::Release::NotBurning:
+        c->y = Object::Tile;
+        load_a(e.u8(Object::Tile));
+        compare(c->a, 1);
+        return;
+    case enemy::Release::NoneHidden:
+        c->x = r.position;
+        c->y = r.last == enemy::ExitRelease::Last::None ? Object::Tile
+             : r.last == enemy::ExitRelease::Last::Awake ? Object::Flags : Object::Kind;
+        load_a(0xFFFF);
+        compare(c->a, 0xFFFF);
+        return;
+    case enemy::Release::Released: {
+        Object out(r.entry);
+        stage::CellCentre at = stage::Map::centre(out.u16(Object::Cell));
+        c->x = 0;
+        c->y = Object::Y;
+        load_a(at.y);
+        SetFlag(FC, at.carry);
+        SetFlag(FV, at.overflow);
+        return;
+    }
+    }
+}
+// ... and the scratch it leaves: C0:BFE2's look ($4A/$4C, $4E), C0:EE1C's cell and centre
+// ($40-$45), the sound command ($40-$43), the list scan's position and pointer ($22, $97-$99).
+void leave_exit_scratch(const enemy::ExitTick &t) {
+    if (t.how == enemy::ExitTick::How::Open) return;
+    if (t.how == enemy::ExitTick::How::Opening) {
+        if (t.opening.sound) {
+            wram::u8(0x40) = t.opening.sound->port0;
+            wram::u8(0x41) = t.opening.sound->port1;
+            wram::u16(0x42) = 0;
+        }
+        return;
+    }
+    if (t.push.how == enemy::ExitHold::Elsewhere || t.push.how == enemy::ExitHold::Held) {
+        wram::u16(0x4A) = t.push.x;
+        wram::u16(0x4C) = t.push.y;
+        wram::u16(0x4E) = stage::Map::tile_under(t.push.x, t.push.y).index;
+        if (t.push.how == enemy::ExitHold::Held) leave_cell_centre_of(Object(kFirstPlayer).u16(Object::Cell));
+    }
+    if (t.how != enemy::ExitTick::How::Blocked) return;
+    const enemy::ExitRelease &r = t.release;
+    if (r.how == enemy::Release::BossStage || r.how == enemy::Release::NotBurning) return;
+    wram::u8(0x99) = 0x7E;
+    wram::u16(0x22) = r.position;
+    if (r.last != enemy::ExitRelease::Last::None) wram::u16(0x97) = r.entry;
+    if (r.how == enemy::Release::Released) leave_cell_centre_of(Object(r.entry).u16(Object::Cell));
 }
 
 // C1:A4FE: the tile update; the test of the move flags; then the landing, the count, the throw,
@@ -4310,6 +4795,14 @@ Written written_by(const PasserTick &tick) {
     return w;
 }
 // A jump pad writes the cell centre ($40-$44) of a landing, the sound command ($40-$43) of a throw.
+// The exit leaves its scratch as the original does (leave_exit_scratch): nothing to poison.
+// A shot: the tick's cell word.
+Written written_by(const enemy::ShotTick &) { return Written{}; }
+Written written_by(const ExitTick &) {
+    Written w;
+    w.words = Scratch::None;
+    return w;
+}
 Written written_by(const JumpPadTick &tick) {
     Written w;
     w.walked = (tick.how == JumpPadTick::How::Flying && tick.landed) || tick.how == JumpPadTick::How::Thrown;
@@ -4405,6 +4898,14 @@ struct TypeEntry {
             passer_regs(e, *passer);
             if (passer->resume != Resume::Frozen && passer->stepped) leave_cell_centre(e);
             leave_scratch(e, written_by(*passer), nullptr);
+        } else if (auto *shot = std::get_if<ShotTick>(&run.tick)) {
+            shot_regs(e, *shot);
+            leave_shot_scratch(*shot);
+            leave_scratch(e, written_by(*shot), nullptr);
+        } else if (auto *exit = std::get_if<ExitTick>(&run.tick)) {
+            exit_regs(e, *exit);
+            leave_exit_scratch(*exit);
+            leave_scratch(e, written_by(*exit), nullptr);
         } else if (auto *pad = std::get_if<JumpPadTick>(&run.tick)) {
             jump_pad_regs(e, *pad);
             if (pad->how == JumpPadTick::How::Thrown) leave_throw_command(pad->thrown);
@@ -4481,6 +4982,8 @@ void run_type(Routine routine) {
     case Routine::BlockLayer: run.tick = e.update_block_layer(); break;
     case Routine::Lunger: run.tick = e.update_lunger(); break;
     case Routine::Charger: run.tick = e.update_charger(); break;
+    case Routine::Exit: run.tick = e.update_exit(); break;
+    case Routine::Shot: run.tick = e.update_shot(); break;
     }
     entry.finish(e, run);
     Ret_RTL();
@@ -4497,7 +5000,8 @@ void attack_adapter(BlastKind kind) {
 }  // namespace
 
 // The native routines of the update loop leave nothing for asm: only the scratch they did not
-// write is poisoned (SBM2_POISON), the cell words and the look's direction included.
+// write is poisoned (SBM2_POISON), the cell words and the look's direction included. (The exit
+// leaves its scratch as the original: it is not all dead.)
 static void poison_type_scratch(const enemy::TypeRun &run) {
     Written w;
     if (auto *tick = std::get_if<GenericTick>(&run.tick)) w = written_by(*tick);
@@ -4512,11 +5016,15 @@ static void poison_type_scratch(const enemy::TypeRun &run) {
     else if (auto *layer = std::get_if<BlockLayerTick>(&run.tick)) w = written_by(layer->walker);
     else if (auto *lunger = std::get_if<LungerTick>(&run.tick)) w = written_by(*lunger);
     else if (auto *charger = std::get_if<ChargerTick>(&run.tick)) w = written_by(*charger);
+    else if (auto *exit = std::get_if<ExitTick>(&run.tick)) w = written_by(*exit);
+    else if (auto *shot = std::get_if<ShotTick>(&run.tick)) w = written_by(*shot);
     if (w.walked || w.looked || w.crouched) dead_scratch_poison(DEAD_WALK);
     if (w.looked || w.blasted) dead_scratch_poison(DEAD_SIGHT);
     if (w.chased) dead_scratch_poison(DEAD_CHASE);
     if (w.extended) dead_scratch_poison(DEAD_EXTEND);
     poison(w.words);
+    if (auto *exit = std::get_if<ExitTick>(&run.tick)) leave_exit_scratch(*exit);
+    if (auto *shot = std::get_if<ShotTick>(&run.tick)) leave_shot_scratch(*shot);
 }
 
 extern "C" void Enemy_UpdateGeneric(void) { run_type(Routine::Generic); }
@@ -4533,6 +5041,8 @@ extern "C" void Enemy_UpdateLurker(void) { run_type(Routine::Lurker); }
 extern "C" void Enemy_UpdateJumpPad(void) { run_type(Routine::JumpPad); }
 extern "C" void Enemy_UpdateLunger(void) { run_type(Routine::Lunger); }
 extern "C" void Enemy_UpdateCharger(void) { run_type(Routine::Charger); }
+extern "C" void Enemy_UpdateExit(void) { run_type(Routine::Exit); }
+extern "C" void Enemy_UpdateShot(void) { run_type(Routine::Shot); }
 namespace {
 void set_off_adapter(Axis axis) {
     Enemy e = current();

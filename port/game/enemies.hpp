@@ -48,6 +48,8 @@ enum class EnemyType : uint8_t {
     Lurker = 0x8B,          // a walker that rests $500 frames wherever it stops, crouching at the end
     Charger = 0x81,         // a walker that charges (1.5 px a frame) at a player it sees in line within 6 cells
     Lunger = 0x92,          // a walker that lunges every 192 frames: a player 1-3 cells ahead gets a flame
+    Shot = 0xB2,            // a Shooter's shot: flies until a wall, tile $43 or an object stops it
+    Exit = 0x80,            // the exit: opens once the panels are done and no enemy that counts is left
 };
 
 // The per-type routines that run natively (the table C1:623E gives the routine of a type; the
@@ -69,6 +71,8 @@ enum class Routine : uint32_t {
     JumpPad = 0xC1A4FE,
     Lunger = 0xC1BDD9,
     Charger = 0xC190D2,
+    Exit = 0xC1947F,
+    Shot = 0xC1BFD5,
 };
 
 // The direction an enemy moves in (+$6C, bits): Left and Right are the horizontal ones.
@@ -118,6 +122,19 @@ enum class FlameResult {
     NoFlame,                // no flame on its cell
     Wounded,                // hurt, hit points left
     Dying,                  // hurt and out of hit points
+};
+
+// What a blast's hit did to the enemy (C1:1E54): a Shooter or Teleporter is stunned (C1:1E6F),
+// any other enemy loses a hit point (C1:1EE2).
+enum class Blow {
+    Mounted,                // a Shooter that has become a mount: nothing
+    AlreadyStunned,         // it is stunned already
+    Busy,                   // its +$D0 count is running: nothing
+    Stunned,                // stunned: frozen and flashing until it is let go
+    Immune,                 // its hit points are $7F: nothing
+    Shielded,               // a carrier busy with what it carries: nothing
+    Wounded,                // hurt, one hit point fewer
+    Dying,                  // hurt, and that was the last hit point
 };
 
 // What the end of the animation timer did to the enemy (C1:4ED5).
@@ -486,6 +503,68 @@ struct Throw {
     sound::Command sound;               // ... as it was queued
 };
 // C1:A4FE: the frame of a jump pad.
+// C1:94B1: the first player pushing up against the exit from the cell below it.
+enum class ExitHold {
+    OffTile,                            // the player's tile is not 1
+    NotPushing,                         // ... it does not press up
+    Elsewhere,                          // ... the cell 8 px above it is not the exit's
+    Held,                               // ... it is: its y goes to the centre of its cell
+};
+// (Elsewhere, Held) the cell 8 px above the player and the pixel position it looked at.
+struct ExitPush { ExitHold how; uint16_t looked, x, y; };
+// C1:9601: the exit opens.
+struct ExitOpening {
+    bool opened;                        // the count is out (at once in worlds 1 and 3): it opens
+    std::optional<sound::Command> sound;   // the last sound it queued ($4B the first frame, $71 at the end)
+    bool sound_carry;                   // ... C3:A4B5's carry (the slot after the tail reached the head)
+    uint16_t count;                     // the frames counted (not worlds 1 and 3)
+};
+// C1:9518: a flame on the closed exit lets out the first enemy hidden in it.
+enum class Release {
+    BossStage,                          // stages x-7 and x-8: nothing
+    NotBurning,                         // no flame on the exit
+    NoneHidden,                         // no enemy left to let out
+    Released,                           // one came out at its home cell
+};
+struct ExitRelease {
+    Release how;
+    uint16_t position;                  // the list position it stopped at ($22)
+    enum class Last { None, Awake, Kept } last;   // NoneHidden: what the last entry was (none at all, not
+                                                  // hidden, of a kind the exit keeps)
+    uint16_t entry;                     // the last object it looked at (Released: the one let out)
+};
+// C1:BFD5: the frame of a shot ($B2).
+struct ShotTick {
+    uint16_t cell_before;               // the cell before the tile update
+    enum class How {
+        Stopped,                        // a wall (bit 7) or tile $43 on its cell: it is gone
+        Missed,                         // nothing on its cell it could hit (it may be gone all the same)
+        Spent,                          // an object of a Kind with bits 8-11 on its cell: it is gone
+        AlreadyHurt,                    // an enemy on its cell is in its hurt animation
+        Struck,                         // ... it hit one (C1:1E54)
+    } how;
+    bool wall;                          // Stopped: by the tile's bit 7 (not tile $43)
+    uint16_t position;                  // the list position it got to ($5C)
+    uint16_t target;                    // the last object it looked at ($82)
+    enum class Look { Cell, Flags, Kind } last;   // what it tested last
+    Blow blow;                          // Struck
+};
+
+// C1:947F: the frame of the exit ($80).
+struct ExitTick {
+    uint16_t cell_before;               // the cell before the tile update
+    enum class How {
+        Open,                           // it has opened: its animation runs, then its cell's tile is back
+        Shut,                           // the panels are not done: it holds the player
+        Opening,                        // they are: it opens
+        Blocked,                        // an enemy that counts is alive: it holds the player, lets one out
+    } how;
+    bool finished;                      // Open: the animation is over (the tile is back)
+    ExitPush push;                      // Shut, Blocked
+    ExitOpening opening;                // Opening
+    ExitRelease release;                // Blocked
+};
+
 struct JumpPadTick {
     uint16_t cell_before;               // the cell before the tile update
     uint16_t moves;                     // the move flags it tested
@@ -583,7 +662,7 @@ struct ChargerTick {
 struct TypeRun {
     Routine routine;
     std::variant<GenericTick, ChaserTick, BlasterTick, PullerTick, SwitchChaserTick, DasherTick, LurkerTick,
-                 BlockLayerTick, PasserTick, JumpPadTick, LungerTick, ChargerTick> tick;
+                 BlockLayerTick, PasserTick, JumpPadTick, LungerTick, ChargerTick, ExitTick, ShotTick> tick;
 };
 
 // The animation a chaser shows for each heading.
@@ -647,6 +726,16 @@ public:
     FlameResult flame_check() const;
     // C1:5110  Hurt: it stops and plays the hurt animation (a carrier lets go first).
     void hurt() const;
+    // C1:1F41  ... the stop and the hurt animation alone.
+    void freeze_hurt() const;
+    // C1:1E54  A blast hits it: a Shooter or Teleporter is stunned, any other enemy is hurt.
+    Blow struck() const;
+    // C1:1E6F  Stunned (unless it is a mount, stunned already or busy): it stops, and flashes in
+    // the stun animation until something lets it go.
+    Blow stun() const;
+    // C1:1EE2  Hit (unless immune, or a carrier busy carrying): hurt, and one hit point fewer; the
+    // last one starts its dying.
+    Blow take_hit() const;
     // C1:5177  A carrier lets go of what it carries and faces its way again.
     void let_go() const;
     // Whether let_go() has something to drop (it carries something it has not dropped yet).
@@ -905,6 +994,26 @@ public:
     // C1:BDD9  Type $92: the head, the lunge; when it is not busy with it, the generic walker.
     LungerTick update_lunger() const;
 
+    // C1:BFD5  Type $B2, a Shooter's shot: the tick, then a wall or tile $43 on its cell ends it
+    // (C1:BFDE); otherwise each object on its cell from the first enemy on (C1:BFFD): an awake one
+    // of a Kind with bits 8-11 ends it; an enemy that is not a gadget ends it (not a hidden
+    // Teleporter) and, unless hurt already, is struck if its type is below $1A or $24-$28.
+    ShotTick update_shot() const;
+
+    // C1:947F  Type $80, the exit: the drift, the flash and the tile update, then its work (C1:94F6).
+    ExitTick update_exit() const;
+    // C1:9490  Opened, once its animation is over its cell gets back the tile under it (true).
+    bool finish_opening() const;
+    // C1:94B1  The first player, on a tile of code 1 and pressing up with the exit's cell 8 px
+    // above it, is held on the centre of its own cell.
+    ExitPush hold_player() const;
+    // C1:9601  The exit opens: sound $4B once, then (not in worlds 1 and 3) $40 frames and sound
+    // $71; then the move flags' bit 15 and the gate object's next animation.
+    ExitOpening open() const;
+    // C1:9518 (after the hold)  An enemy that counts is alive: the opening starts over; a flame on
+    // the exit (not on a boss stage) makes the gate flash and lets out the first hidden enemy.
+    ExitRelease release_hidden() const;
+
     // C1:77AD  Put the coordinate across the direction of movement on the middle of the cell.
     void keep_to_lane() const;
 
@@ -974,6 +1083,7 @@ extern "C" void Enemy_StopAtCentre(void);
 extern "C" void Enemy_FlameCheck(void);
 extern "C" void Enemy_Hurt(void);
 extern "C" void Enemy_HurtStop(void);
+extern "C" void Enemy_Struck(void);         // the enemy in [$82]
 extern "C" void Enemy_HurtDone(void);
 extern "C" void Enemy_Dying(void);
 extern "C" void Enemy_TimerDone(void);
@@ -1059,3 +1169,5 @@ extern "C" void Enemy_Strike(void);
 extern "C" void Enemy_LungeFrame(void);
 extern "C" void Enemy_LungeTick(void);
 extern "C" void Enemy_UpdateLunger(void);
+extern "C" void Enemy_UpdateExit(void);
+extern "C" void Enemy_UpdateShot(void);

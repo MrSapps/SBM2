@@ -523,8 +523,8 @@ void ArenaShrink::step() {
         lda(wram::u16(kShrinkGfx));
         tax();
         lda(wram::u16(kScratchGfx));
-        wram::u16(addr::TileGfxMap + g_cpu->x) = g_cpu->a;
-        wram::u16(addr::TileGfxMap2 + g_cpu->x) = g_cpu->a;
+        wram::tile_gfx(g_cpu->x) = g_cpu->a;
+        wram::tile_gfx_saved(g_cpu->x) = g_cpu->a;
         CallLong(kBlockEffect);
         lda(wram::u16(kListPos));
         if (!g_cpu->a) {
@@ -666,7 +666,7 @@ void BlockRespawn::animate() {
     lda(wram::u16(kRespawnRecord));
     tax();
     lda(wram::u16(kSearchIndex));
-    wram::u16(addr::TileGfxMap + g_cpu->x) = g_cpu->a;
+    wram::tile_gfx(g_cpu->x) = g_cpu->a;
     lda(wram::u16(kRespawnCell));
     tax();
     lda(kEmpty);
@@ -750,6 +750,231 @@ void BlockRespawn::tick() {
     lda(wram::rom16(kRespawnDelays + g_cpu->x));
     wram::u16(kRespawnTimer) = g_cpu->a;
     start_record();
+}
+
+// C0:F415  Empties the table of respawnable cells ($7F0300, 2048 words).
+void BlockRespawn::clear_list() {
+    constexpr uint16_t kWords = 0x800;
+    for (uint16_t i = 0; i < kWords; i++) wram::u16(kRespawnCells + 2u * i) = 0;
+    ldx(2 * kWords);
+    ldy(0);
+    lda(0);
+}
+
+// C0:F428  On stages with a respawn table: lists the cells of the 32 x 32 map that are empty ground
+// ($C2, no item) in $7F0300, and their graphics indices in $7F0700.
+void BlockRespawn::build_list() {
+    constexpr uint16_t kSide = 0x20, kStep = 0x10;
+    constexpr uint32_t kTileY = 0x4C, kTileX = 0x4A, kCellScratch = 0x48, kGfxScratch = 0x46;
+    constexpr uint32_t kCount = 0x50, kColumns = 0x58, kRows = 0x5E, kRow = 0x5C, kColumn = 0x5A;
+    constexpr uint32_t kTileAt = 0xC0BFE2, kGfxIndexAt = 0xC0A515;
+    lda(wram::u16(kCurrentStage));
+    asl();
+    tax();
+    lda(wram::rom16(kRespawnStages + g_cpu->x));
+    if (!g_cpu->a) return;
+    clear_list();
+    lda(kSide);
+    wram::u16(kRows) = kSide;
+    wram::u16(kColumns) = kSide;
+    wram::u16(kRow) = 0;
+    wram::u16(kColumn) = 0;
+    wram::u16(kCount) = 0;
+    for (;;) {
+        lda(wram::u16(kRow));
+        wram::u16(kTileY) = g_cpu->a;
+        lda(wram::u16(kColumn));
+        wram::u16(kTileX) = g_cpu->a;
+        CallLong(kTileAt);
+        wram::u16(kCellScratch) = g_cpu->x;
+        lda(wram::tile(g_cpu->x));
+        cmp(g_cpu->a, kEmpty);
+        if (g_cpu->a == kEmpty) {
+            lda(wram::cell_item(g_cpu->x));
+            if (!g_cpu->a) {
+                lda(wram::u16(kCellScratch));
+                ldx(wram::u16(kCount));
+                wram::u16(kRespawnCells + g_cpu->x) = g_cpu->a;
+                lda(wram::u16(kRow));
+                wram::u16(kTileY) = g_cpu->a;
+                lda(wram::u16(kColumn));
+                wram::u16(kTileX) = g_cpu->a;
+                CallLong(kGfxIndexAt);
+                lda(wram::u16(kGfxScratch));
+                ldx(wram::u16(kCount));
+                wram::u16(kRespawnGfxList + g_cpu->x) = g_cpu->a;
+                SetNZ16(wram::u16(kCount) += 2);
+            }
+        }
+        lda(wram::u16(kColumn));
+        SetFlag(FC, 0);
+        adc(kStep);
+        wram::u16(kColumn) = g_cpu->a;
+        uint16_t left = uint16_t(wram::u16(kColumns) - 1);
+        wram::u16(kColumns) = left;
+        SetNZ16(left);
+        if (left) continue;
+        lda(kSide);
+        wram::u16(kColumns) = kSide;
+        lda(wram::u16(kRow));
+        SetFlag(FC, 0);
+        adc(kStep);
+        wram::u16(kRow) = g_cpu->a;
+        wram::u16(kColumn) = 0;
+        left = uint16_t(wram::u16(kRows) - 1);
+        wram::u16(kRows) = left;
+        SetNZ16(left);
+        if (!left) return;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Block destroy: a soft block that was hit dissolves through a frame table, then is gone.
+// The record of the block ([$6A], a list $7E2860 object): +0 graphics index, +2 cell, +4 type,
+// +5 offset into the frame table, +6 delay between frames, +7 delay left, +8 graphics high byte.
+namespace {
+constexpr uint16_t kBlockGfx = 0, kBlockCell = 2, kBlockType = 4, kBlockFrame = 5, kBlockDelay = 6,
+                   kBlockWait = 7, kBlockPriority = 8;
+constexpr uint16_t kDissolving = 0xC2, kHeldOpen = 0x41, kOpenedType = 4;
+constexpr uint16_t kFinal = 0xC1, kReplaced = 0x44, kQueueEnd = 0xFFFF, kQueueUsed = 0x8000, kFixedGfx = 0x100;
+constexpr uint32_t kFrameTables = 0xC5F3ED, kFrameBank = 0xC5;
+constexpr uint32_t kBlockPtr = 0x6A, kScratchTile = 0x5E, kScratchWord = 0x50, kFramePtr = 0x6D, kFramePtrBank = 0x6F;
+constexpr uint32_t kReplaceQueue = 0x7E3C48;
+constexpr uint32_t kBlockEffectCall = 0xC12200, kCellRestore = 0xC0DDF7;
+inline uint32_t block() { return wram::ptr24(kBlockPtr); }
+inline uint16_t field16(uint16_t o) { return ReadLong16(block() + o); }
+inline uint8_t field8(uint16_t o) { return ReadLong8(block() + o); }
+inline void put16(uint16_t o, uint16_t v) { WriteLong16(block() + o, v); }
+inline void put8(uint16_t o, uint8_t v) { WriteLong8(block() + o, v); }
+inline void lda8(uint8_t v) { g_cpu->a = uint16_t((g_cpu->a & 0xFF00) | v); SetNZ8(v); }
+}  // namespace
+
+// C0:DE13  Battle: the next queued graphics word replaces the block's (and the cell becomes the
+// item tile); carry is set when it did and the block is gone.
+bool BlockDestroy::replace_from_queue() {
+    lda(field16(kBlockGfx));
+    tax();
+    lda(wram::tile_gfx(g_cpu->x));
+    lda(g_cpu->a & kFixedGfx);
+    cmp(g_cpu->a, kFixedGfx);
+    if (g_cpu->a == kFixedGfx) { SetFlag(FC, 0); return false; }
+    ldx(0);
+    for (;;) {
+        lda(wram::u16(kReplaceQueue + g_cpu->x));
+        cmp(g_cpu->a, kQueueEnd);
+        if (g_cpu->a == kQueueEnd) { SetFlag(FC, 0); return false; }
+        cmp(g_cpu->a, 0);
+        if (g_cpu->a) break;
+        ldx(uint16_t(g_cpu->x + 1));
+        ldx(uint16_t(g_cpu->x + 1));
+    }
+    g_cpu->y = g_cpu->a;
+    SetNZ16(g_cpu->y);
+    lda(0);
+    wram::u16(kReplaceQueue + g_cpu->x) = 0;
+    lda(g_cpu->y);
+    bit(g_cpu->a, kQueueUsed);
+    if (g_cpu->a & kQueueUsed) { SetFlag(FC, 0); return false; }
+    lda(field16(kBlockGfx));
+    tax();
+    lda(g_cpu->y);
+    wram::tile_gfx(g_cpu->x) = g_cpu->a;
+    ldy(kBlockCell);
+    lda(field16(kBlockCell));
+    tax();
+    lda(kReplaced);
+    wram::tile(g_cpu->x) = kReplaced;
+    lda(0xFFFF);
+    put16(kBlockGfx, 0xFFFF);
+    SetFlag(FC, 1);
+    return true;
+}
+
+// C0:DD76  The block is gone: its cell and graphics index are left in $42 / $44; in battle the
+// queue may replace it, else the cell is restored and the record freed; elsewhere the stage's
+// handler (C1:2200) takes over.
+void BlockDestroy::gone() {
+    ldy(kBlockCell);
+    lda(field16(kBlockCell));
+    wram::u16(0x42) = g_cpu->a;
+    lda(field16(kBlockGfx));
+    wram::u16(0x44) = g_cpu->a;
+    lda(wram::u16(0xB9));
+    if (!(g_cpu->a & 0x8000)) { CallLong(kBlockEffectCall); return; }
+    if (replace_from_queue()) return;
+    CallLong(kCellRestore);
+    lda(0xFFFF);
+    put16(kBlockGfx, 0xFFFF);
+}
+
+// C0:DCDA  One frame of a dissolving block: its cell shows the dissolving tile, the delay counts
+// down, then the next graphics word of the type's frame table goes to the block's graphics cell;
+// the end of the table (or a cell already solid) means it is gone.
+void BlockDestroy::tick() {
+    lda(kDissolving);
+    wram::u16(kScratchTile) = kDissolving;
+    lda(0);
+    ldy(kBlockType);
+    lda8(field8(kBlockType));
+    cmp(g_cpu->a, kOpenedType);
+    if (g_cpu->a == kOpenedType) {
+        lda(kHeldOpen);
+        wram::u16(kScratchTile) = kHeldOpen;
+    }
+    ldy(kBlockCell);
+    lda(field16(kBlockCell));
+    tax();
+    lda(wram::u16(kScratchTile));
+    wram::tile(g_cpu->x) = g_cpu->a;
+    lda(wram::cell_item(g_cpu->x));
+    cmp(g_cpu->a, kFinal);
+    if (g_cpu->a == kFinal) { gone(); return; }
+    lda(0);
+    ldy(kBlockWait);
+    lda8(field8(kBlockWait));
+    if (g_cpu->a & 0xFF) {
+        uint8_t left = uint8_t(g_cpu->a - 1);
+        lda8(left);
+        if (left) { put8(kBlockWait, left); return; }
+    }
+    ldy(kBlockDelay);
+    lda8(field8(kBlockDelay));
+    ldy(kBlockWait);
+    put8(kBlockWait, uint8_t(g_cpu->a));
+    lda8(uint8_t(kFrameBank));
+    wram::u8(kFramePtrBank) = kFrameBank;
+    ldy(kBlockType);
+    lda8(field8(kBlockType));
+    SetFlag(FC, (g_cpu->a >> 7) & 1);
+    lda8(uint8_t(g_cpu->a << 1));
+    lda(g_cpu->a & 0xFF);
+    tax();
+    lda(wram::rom16(kFrameTables + g_cpu->x));
+    wram::u16(kFramePtr) = g_cpu->a;
+    lda(0);
+    ldy(kBlockFrame);
+    lda8(field8(kBlockFrame));
+    g_cpu->x = g_cpu->a;
+    SetNZ16(g_cpu->x);
+    lda8(uint8_t(g_cpu->a + 1));
+    lda8(uint8_t(g_cpu->a + 1));
+    put8(kBlockFrame, uint8_t(g_cpu->a));
+    ldy(g_cpu->x);
+    lda(wram::rom16((uint32_t(kFrameBank) << 16 | wram::u16(kFramePtr)) + g_cpu->y));
+    cmp(g_cpu->a, kQueueEnd);
+    if (g_cpu->a == kQueueEnd) { gone(); return; }
+    wram::u16(kScratchWord) = g_cpu->a;
+    ldy(kBlockPriority);
+    lda(field16(kBlockPriority));
+    uint16_t swapped = uint16_t(g_cpu->a << 8 | g_cpu->a >> 8);
+    g_cpu->a = swapped;
+    SetNZ8(uint8_t(swapped));
+    lda(g_cpu->a | wram::u16(kScratchWord));
+    wram::u16(kScratchWord) = g_cpu->a;
+    lda(field16(kBlockGfx));
+    tax();
+    lda(wram::u16(kScratchWord));
+    wram::tile_gfx(g_cpu->x) = g_cpu->a;
 }
 
 }  // namespace stage
@@ -918,3 +1143,8 @@ extern "C" void Stage_RespawnAnimStep(void) { stage::BlockRespawn::animate(); Re
 extern "C" void Stage_RespawnPick(void) { stage::BlockRespawn::pick(); Ret_RTL(); }
 extern "C" void Stage_RespawnTick(void) { stage::BlockRespawn::tick(); Ret_RTL(); }
 extern "C" void Stage_CellNearObject(void) { stage::BlockRespawn::near_object(); Ret_RTL(); }
+extern "C" void Stage_BlockDestroyTick(void) { stage::BlockDestroy::tick(); Ret_RTL(); }
+extern "C" void Stage_BlockGone(void) { stage::BlockDestroy::gone(); Ret_RTL(); }
+extern "C" void Stage_BlockReplaceQueue(void) { stage::BlockDestroy::replace_from_queue(); Ret_RTL(); }
+extern "C" void Stage_ClearCellList(void) { stage::BlockRespawn::clear_list(); Ret_RTL(); }
+extern "C" void Stage_BuildRespawnList(void) { stage::BlockRespawn::build_list(); Ret_RTL(); }

@@ -87,12 +87,12 @@ void Enemy_CatchPlayer(void), Enemy_LandPlayer(void), Enemy_ThrowPlayer(void), E
 void Enemy_SetOffRow(void), Enemy_SetOffColumn(void), Enemy_LookToCharge(void), Enemy_WatchStep(void), Enemy_ChargeStep(void), Enemy_UpdateCharger(void);
 void Enemy_StartLunge(void), Enemy_Strike(void), Enemy_LungeFrame(void), Enemy_LungeTick(void), Enemy_UpdateLunger(void);
 void Enemy_SightRow(void), Enemy_SightColumn(void), Enemy_SightRowTarget(void), Enemy_SightColumnTarget(void), Enemy_SeesPlayer(void), Enemy_SeesPlayerXRay(void);
-void Enemy_DropCarried(void), Enemy_CarriedTiles(void), Enemy_NoteCells(void), Enemy_HarmlessType(void), Enemy_OnPlayerCell(void), Enemy_PlayerContact(void), Enemy_Dispatch(void), Enemy_ObjectsUpdate(void);
+void Enemy_Struck(void), Enemy_UpdateExit(void), Enemy_UpdateShot(void); void Enemy_DropCarried(void), Enemy_CarriedTiles(void), Enemy_NoteCells(void), Enemy_HarmlessType(void), Enemy_OnPlayerCell(void), Enemy_PlayerContact(void), Enemy_Dispatch(void), Enemy_ObjectsUpdate(void);
 /* port/game/player.cpp */
 void Stage_TileAt(void), Stage_GfxIndexAt(void), Stage_CellCentre(void), Stage_FindTile(void), Stage_FindItem(void);
 void Stage_FindGoldPanels(void), Stage_CheckGoldPanels(void), Stage_FindExitGate(void);
 void Stage_TileLayersInit(void), Stage_ListC2Tiles(void), Stage_BuildCellMaps(void), Stage_DecodeCellRuns(void), Stage_DecodeRunsAt7C(void), Stage_UnpackRuns(void);
-void Stage_CellBitmapsA(void), Stage_CellBitmapsB(void), Stage_ArenaShrinkGate(void), Stage_ArenaShrinkStep(void), Stage_RespawnAnimStep(void), Stage_RespawnPick(void), Stage_RespawnTick(void), Stage_CellNearObject(void);
+void Stage_CellBitmapsA(void), Stage_CellBitmapsB(void), Stage_ArenaShrinkGate(void), Stage_ArenaShrinkStep(void), Stage_RespawnAnimStep(void), Stage_RespawnPick(void), Stage_RespawnTick(void), Stage_CellNearObject(void), Stage_BlockDestroyTick(void), Stage_BlockGone(void), Stage_BlockReplaceQueue(void), Stage_ClearCellList(void), Stage_BuildRespawnList(void);
 /* The stage lookup as a value (port/game/stage.cpp): no scratch word left behind. */
 typedef struct { uint16_t tile, cell; int carry; } StageTile;
 StageTile Stage_TileUnder(uint16_t x, uint16_t y);
@@ -519,93 +519,6 @@ static void ObjFlashTick(void)
     store_cv();
     Ret_RTL();
 }
-
-/* C1:1E6F  Enemy [$82] gets stunned unless already (+$BE bit 0 / negative)
- * or +$D0 & $0F: state reset, motion cleared, flashing without limit. */
-static void EnemyStun(void)
-{
-    Cpu *c = g_cpu;
-    c->y = 0xBE;
-    uint16_t be = ind16(0x82, 0xBE);
-    c->a = be;
-    SetNZ16(be);
-    if (be & 0x8000) { Ret_RTL(); return; }
-    if (be & 1) { SetFlag(FZ, 0); Ret_RTL(); return; }
-    c->y = 0xD0;
-    c->a = ind16(0x82, 0xD0) & 0x0F;
-    if (c->a) { SetNZ16(c->a); Ret_RTL(); return; }
-    ind16_set(0x82, 0xBE, ind16(0x82, 0xBE) | 1);
-    ind16_set(0x82, 0x50, 0);
-    ind16_set(0x82, 0x6A, 4);
-    ind16_set(0x82, 0x0C, 0);
-    ind16_set(0x82, 0x68, (ind16(0x82, 0x68) & 0x7FFF) | 1);
-    ind16_set(0x82, 0x14, 0);
-    ind16_set(0x82, 0x16, 0);
-    ind16_set(0x82, 0x1C, 0);
-    ind16_set(0x82, 0x1E, 0);
-    uint16_t f = ind16(0x82, 4) | 0x20;
-    ind16_set(0x82, 4, f);
-    ind8_set(0x82, 0xB9, 0xFF);
-    c->y = 0xB9;
-    c->a = (f & 0xFF00) | 0xFF;
-    SetNZ8(0xFF);
-    SetM8(0);
-    Ret_RTL();
-}
-
-/* C1:1EE2  Enemy [$82] takes a hit (unless +$43 & $7F = $7F, or types
- * $A4/$A6 while +$50 is set): C1:1F41, then hit points +$43 down; at 0 it
- * is marked dying (+$68 bit 1) and flashes. */
-static void EnemyHit(void)
-{
-    Cpu *c = g_cpu;
-    load_cv();
-    c->y = 0x43;
-    uint16_t hp = ind8(0x82, 0x43) & 0x7F;
-    if (hp == 0x7F) {
-        c->a = 0x7F;
-        SetNZ16(0);
-        SetFlag(FC, 1);
-        SetM8(0);
-        Ret_RTL();
-        return;
-    }
-    c->y = 0x7E;
-    uint16_t type = ind16(0x82, 0x7E);
-    c->a = type;
-    if (type == 0xA4 || type == 0xA6) {
-        fc = 1;
-        c->y = 0x50;
-        c->a = ind16(0x82, 0x50);
-        if (c->a) { SetNZ16(c->a); store_cv(); SetM8(0); Ret_RTL(); return; }
-    } else {
-        cmp16(type, 0xA6);
-    }
-    SetNZ16(c->a);
-    store_cv();
-    SetM8(0);
-    CallLong(0xC11F41);
-    c->y = 0x43;
-    uint8_t v = ind8(0x82, 0x43);
-    if (v && --v) {
-        ind8_set(0x82, 0x43, v);
-        c->a = (c->a & 0xFF00) | v;
-        SetNZ8(v);
-        SetM8(0);
-        Ret_RTL();
-        return;
-    }
-    SetM8(0);
-    ind16_set(0x82, 0x68, ind16(0x82, 0x68) | 2);
-    uint16_t f = ind16(0x82, 4) | 0x20;
-    ind16_set(0x82, 4, f);
-    ind8_set(0x82, 0xB9, 0xFF);
-    c->y = 0xB9;
-    c->a = (f & 0xFF00) | 0xFF;
-    SetNZ8(0xFF);
-    Ret_RTL();
-}
-
 
 /* --- stage timer and score display ---
  * $7E5E10/$5E12 = minutes/seconds; $5E14 = frame counter for a second ($40
@@ -2407,8 +2320,7 @@ const Hook g_hooks[] = {
     { 0xC15028, "EnemyDie",          Enemy_Die,         FM | FX, 0, 0 },
     { 0xC141A8, "PlayerOnExitTile",  PlayerOnExitTile,  FM | FX, 0, 0 },
     { 0xC0A570, "ObjFlashTick",      ObjFlashTick,      FM | FX, 0, 0 },
-    { 0xC11E6F, "EnemyStun",         EnemyStun,         FM | FX, 0, 0 },
-    { 0xC11EE2, "EnemyHit",          EnemyHit,          FX,      0, 0 },
+    { 0xC11E54, "EnemyStruck",       Enemy_Struck,      FM | FX, 0, 0 },
     { 0xC0FCA4, "StageFrame",        StageFrame,        FM | FX, 0, NO_SHADOW },
     { 0xC0FCC1, "StageFrame@call",   StageFrame,        0, 0, NO_SHADOW, 22, 4 },
     { 0xC0FD31, "StageFrame@FD31",   StageFrame,        0, 0, NO_SHADOW },
@@ -2659,6 +2571,11 @@ const Hook g_hooks[] = {
     { 0xC0D88F, "RespawnAnimStep",   Stage_RespawnAnimStep, FM | FX, 0, 0 },
     { 0xC0D98D, "RespawnPick",       Stage_RespawnPick,     FM | FX, 0, 0 },
     { 0xC0D8E8, "StageRespawnTick",  Stage_RespawnTick,     FM | FX, 0, 0 },
+    { 0xC0DCDA, "BlockDestroyTick",  Stage_BlockDestroyTick, FM | FX, 0, 0 },
+    { 0xC0DD76, "BlockGone",         Stage_BlockGone,       FM | FX, 0, 0 },
+    { 0xC0DE13, "BlockReplaceQueue", Stage_BlockReplaceQueue, FM | FX, 0, 0 },
+    { 0xC0F415, "ClearCellList",     Stage_ClearCellList,   FM | FX, 0, 0 },
+    { 0xC0F428, "BuildRespawnList",  Stage_BuildRespawnList, FM | FX, 0, 0 },
     { 0xC0EE1C, "CellCentreXY",      Stage_CellCentre,      FM | FX, 0, 0 },
     { 0xC01ED5, "ClearObjectArea",   ClearObjectArea,   FM | FX, 0, 0 },
     { 0xC0F5AF, "TileLayersInit",    Stage_TileLayersInit,    FM | FX, 0, 0 },

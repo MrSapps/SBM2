@@ -15,9 +15,9 @@ game (or the bot) calls are plain functions in the header; everything else is fi
 | `items` | magnets, gold/switch panels, push blocks, barrels, item cells, exit gate | first (callee of bombs) |
 | `bombs` | bomb objects (`$7F2000`), BombList, fuse/animation, explosion, flame lists, blast map, owner bookkeeping | second (reworked) |
 | `player` | pad -> player object, movement, hit check, lives/hearts, bomb button (`BombButton`/`BombPlace`/`BombSetRange`) | |
-| `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | steps 1-8 done: walker core, damage and tick, dispatch/notes/contact/update loop, carriers, sight, chase legs, chase core, exact walker adapters + the chaser types $85, $82, $88, $89, $93, $8C, $8A, $97 + the walker types $86, $8B, $87, $8E and the jump pads $A0/$E0 (step 12) + the lunger $92 and the charger $81 (step 13) |
+| `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | steps 1-8 done: walker core, damage and tick, dispatch/notes/contact/update loop, carriers, sight, chase legs, chase core, exact walker adapters + the chaser types $85, $82, $88, $89, $93, $8C, $8A, $97 + the walker types $86, $8B, $87, $8E and the jump pads $A0/$E0 (step 12) + the lunger $92 and the charger $81 (step 13) + a blast's hit (C1:1E54) and the exit $80 (step 14) |
 | `bosses` | boss objects and engines | in progress: the shared boss routines (records, hurt ticks, senses, contact), the sun (1-8), the 3-8 bouncer (`Bouncer` with its shots, seekers and eye; setup C:B33F), the 2-8 dropper, the 4-8 robot, the 5-8 final boss (`FinalBoss` with its arm, head, beam and balls; setup C:C63D spans frames like the sun's) and `BossEngine` (the spawners $AC-$AE, C:EA4F/EA76/EA9D; $AC starts the 3-8 bouncer, C:B33F) |
-| `stage` | stage header, map decode, cell maps, block respawn/destroy, arena shrink | in progress: `stage.{hpp,cpp}` has `Map` (cell lookups), `Exit` (gold panels, gate), `Setup` (layer init, run-length decoders, cell lists) and `CellBitmaps` (object cell masks, with the C0:F117 merge). `BlockRespawn` (the random block respawn: tick, animation, pick, the object-near test) and `ArenaShrink` (gate and step). Left: block destroy (C0:DCDA, DCB4, DD76 and its battle callees) and the respawn list builders. The C callers (the enemy routines, the tile scans) take the lookups as values: `Stage_TileUnder` / `Stage_CentreOf` |
+| `stage` | stage header, map decode, cell maps, block respawn/destroy, arena shrink | in progress: `stage.{hpp,cpp}` has `Map` (cell lookups), `Exit` (gold panels, gate), `Setup` (layer init, run-length decoders, cell lists) and `CellBitmaps` (object cell masks, with the C0:F117 merge). `BlockRespawn` (the random block respawn: tick, animation, pick, the object-near test) and `ArenaShrink` (gate and step). `BlockDestroy` (the dissolve tick, gone, the battle replace queue) and the respawn list builders (`BlockRespawn::build_list` / `clear_list`). Left: the C0:DCB4 batch over the destroy list (its M=8 decode quirk stays in game_c0b.inc) and the cell restore C0:DDF7. The C callers (the enemy routines, the tile scans) take the lookups as values: `Stage_TileUnder` / `Stage_CentreOf` |
 | `items` | item cells, power-ups, gold panels, switches, exit gate, magnets | |
 | `hud` | score/timer digits, hearts, stage banner | |
 | `scenes` | title, menus, password, stage select, results (the CC bank) | in progress: `scenes.{hpp,cpp}` has `MenuCursor` (CC:15F5/1B5A), the battle character picker (CC:223A), the intro (CC:03F4-0C0B), the title (CC:0C0C-15F4), the stage select (CC:2399-26E8), starting the stage (CC:26E9-2721), the story screens (CC:356E, 36AA-37B4; the world 3-5 variants CC:35D8/362F/3675 stay interpreted: no replay reaches them), and CC:41D5-6489 (the continue screen, a battle without a winner, the battle results, the champion, the lottery, the stage preview change); the CC bank's sound calls (CC:814E-81DB) are `sound::send_*`/`Effect`. Not done: the ending (CC:37CB-41D4), no replay reaches it |
@@ -233,12 +233,30 @@ look, `look_for_player(..., Note::Target)`, 6 cells by the stage's sight words) 
 heading, `kChaseAnims` and the sign bit of State); Move::Charging / Rushing, `WatchStep`,
 `ChargeStep`, `ChargerTick`. The hand-written Charge* / EnemyType1 go; fuzz only (no replay
 dispatches $81).
-Still through `bridge::run_enemy_ai`: $80 (C1:947F), $90 (C091), $91 (BA6B), $95 (B347),
+Step 14 (a blast's hit, the exit $80): `struck` (C1:1E54, the enemy in [$82]; `native C11E54
+C11F94`): a Shooter or Teleporter gets `stun` (1E6F: not a mount, not stunned, +$D0 low nibble
+clear; animation 4, frozen, flashing without limit, +$BE bit 0), any other enemy `take_hit` (1EE2:
+not immune, not a carrier busy carrying; `freeze_hurt` = C1:1F41, the part of `hurt` after the
+carrier's let-go; the last hit point starts the dying); `Blow`. The hand-written EnemyStun /
+EnemyHit go (one hook, EnemyStruck). The exit: `update_exit` (C1:947F: drift, flash, tile update,
+then the work of 94F6) with `finish_opening` (9490), `hold_player` (94B1: the first player on tile
+1 pressing up with the exit 8 px above is held on its cell's centre), `open` (9601: sounds $4B and
+$71, `sound::Effect::ExitUnlocked` / `ExitOpened`, the count $7E5DD8, the gate object $8400's next
+animation) and `release_hidden` (9518: a flame on the closed exit, not on x-7 / x-8, lets out the
+first enemy hidden in the object list whose kind is not in C5:D554, `rom::exit_keeps_kind`, at its
+home cell +$38); `ExitTick`, `ExitPush`, `ExitOpening`, `ExitRelease`. The exit leaves its scratch
+($22, $40-$45, $4A-$4E, $97-$99) as the original does, in the update loop too
+(`leave_exit_scratch`). Both hand-written copies of 947F-9601 (game_enemies_a.inc,
+game_stage.inc) go. The shot $B2: `update_shot` (C1:BFD5 with BFDE / BFFD: the tick; a wall or
+tile $43 ends it; else the objects on its cell from list position $0A: a Kind with bits 8-11 ends
+it, a gadget is passed by, any other ends it (but a hidden Teleporter) and is struck when not hurt
+and its type index is below $1A or $24-$28); `ShotTick`. It leaves $5C and $82-$84 as the original.
+Still through `bridge::run_enemy_ai`: $90 (C091), $91 (BA6B), $95 (B347),
 $96 (CA78, interpreted), $98 (C473), $99 (96FA, interpreted), $9A/$9B (989E), $9C (9C66,
 interpreted), $9D (A1ED, interpreted), $9E (A43F, interpreted), $9F (A8CE),
 $A2 (A6F3), $A3 (AAC0), $A4/$A6 (6B90), $A5/$A7/$A8 (6D3C), $A9 (AB52), $AA/$AB (CC:EA01/EA28,
 generated), $AC-$AE (CC:EA4F/EA76/EA9D: bosses.cpp `BossEngine`), $AF (B0E0), $B0 (B07D, interpreted),
-$B1 (B1AE), $B2 (BFD5); $B3-$BF read past the table (no routine).
+$B1 (B1AE); $B3-$BF read past the table (no routine).
 Step 4 (carriers): `Enemy::drop_carried` (C1:51BE), `copy_carried_tiles` (C1:525E), `drops_carried`;
 the `carried_drop` bridge is gone. Dead scratch DEAD_ALLOC ($20, $7F-$81, $85-$87) and DEAD_DROP
 ($40-$42, $58).

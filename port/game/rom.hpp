@@ -90,6 +90,8 @@ inline uint16_t heading_step(uint16_t h) { return wram::rom16(0xC5D930u + h * 4u
 // per-type routines (C1:623E, 3 bytes a type, indexed by the type's low 6 bits).
 inline uint16_t enemy_never_hurts(uint16_t position) { return wram::rom16(0xC5D850u + position); }
 constexpr uint32_t kEnemyRoutineTable = 0xC1623E;
+// The kinds a burning exit never lets out ($8000-ended list, C5:D554; `position` in bytes).
+inline uint16_t exit_keeps_kind(uint16_t position) { return wram::rom16(0xC5D554u + position); }
 // What a carrier carries is dropped with the graphics rows of its heading: C5:C0BA holds the
 // pointer to a table of 4 bytes a heading (the first 3 are used).
 inline uint32_t carried_tile_table() { return wram::rom24(0xC5C0BAu); }

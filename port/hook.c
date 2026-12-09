@@ -895,6 +895,85 @@ static void fuzz_profile(Snes *s, const Hook *h)
             /* the hits it got over so far (it speeds up after the first three) */
             o[0xBE] = rnd() % 5; o[0xBF] = 0;
         }
+        if (!strcmp(h->name, "EnemyType0")) {
+            /* the exit: blocked or not, the panels done or not, opened (its animation over or
+             * not); the opening's count near its end; the first player on tile 1 pressing up below
+             * the exit half the time; a flame on the exit; hidden objects in the list */
+            static const uint16_t blocked[] = { 0, 0x8000, 0xFFFF, 0x0001 };
+            uint16_t b = blocked[rnd() % 4], ps = (rnd() & 1) ? 0x8000 : (rnd() & 1) ? 0x7FFF : 0;
+            w[0x5D70] = b; w[0x5D71] = b >> 8; w[0x5D94] = ps; w[0x5D95] = ps >> 8;
+            uint16_t mv = (rnd() % 3 == 0) ? 0x8000 : 0;
+            o[0xC0] = mv; o[0xC1] = mv >> 8;
+            if (rnd() & 1) { o[0x0C] = 0xFF; o[0x0D] = 0x0F; }
+            uint16_t cnt = (rnd() & 1) ? 0x3F : rnd() % 0x40, snd = (rnd() & 1) ? 0x8000 : 0;
+            w[0x5DD8] = cnt; w[0x5DD9] = cnt >> 8; w[0x5DDA] = snd; w[0x5DDB] = snd >> 8;
+            w[0x1A] = (w[0x1A] & 0xF0) | (rnd() % 8);
+            if (rnd() & 1) w[0x1A] = (w[0x1A] & 0x0F) | ((rnd() & 1) ? 0x10 : 0x20);
+            {
+                /* the exit on the centre of its cell, a flame there half the time (TileMap) */
+                uint16_t ec = o[0xA8] | o[0xA9] << 8;
+                unsigned ox = w[0x5F01] | w[0x5F02] << 8, oy = w[0x5EFB] | w[0x5EFC] << 8;
+                uint16_t cx = (uint16_t)((((ec & 0x7F) << 3) - ox + 8) & 0x1FF);
+                uint16_t cy = (uint16_t)((((ec & 0xF80) >> 3) - oy + 7) & 0x1FF);
+                o[0x10] = cx; o[0x11] = cx >> 8; o[0x18] = cy; o[0x19] = cy >> 8;
+                if (rnd() & 1) { w[0x1C000 + ec] = 1; w[0x1C001 + ec] = 0; }
+            }
+            uint8_t *p1 = w + 0x8000;
+            if (rnd() & 1) {
+                p1[0xB4] = 1;
+                if (rnd() & 1) p1[0x6F] |= 0x08;
+                if (rnd() & 1) {
+                    /* the player one cell below the exit (y + $10), at most 7 px into it */
+                    uint16_t ex = o[0x10] | o[0x11] << 8, ey = o[0x18] | o[0x19] << 8;
+                    uint16_t py = (uint16_t)(ey + 0x10 - rnd() % 8);
+                    p1[0x10] = ex; p1[0x11] = ex >> 8; p1[0x18] = py; p1[0x19] = py >> 8;
+                }
+            }
+            for (unsigned k = 1; k < 8; k++) if (rnd() % 3 == 0) {
+                uint16_t q = w[0x2620 + 2 * k] | w[0x2621 + 2 * k] << 8;
+                if (q < 0x8000 || q >= 0xFE00) break;
+                w[q + 5] |= (rnd() & 1) ? 0xA0 : 0x80;
+            }
+        }
+        if (!strcmp(h->name, "EnemyShotB2")) {
+            /* a shot on the centre of its cell, the tile there a wall, tile $43 or floor; some of
+             * the listed objects on the same cell, of telling kinds, hidden / hurt / away or not */
+            uint16_t sc = o[0xA8] | o[0xA9] << 8;
+            unsigned ox = w[0x5F01] | w[0x5F02] << 8, oy = w[0x5EFB] | w[0x5EFC] << 8;
+            uint16_t cx = (uint16_t)((((sc & 0x7F) << 3) - ox + 8) & 0x1FF);
+            uint16_t cy = (uint16_t)((((sc & 0xF80) >> 3) - oy + 7) & 0x1FF);
+            o[0x10] = cx; o[0x11] = cx >> 8; o[0x18] = cy; o[0x19] = cy >> 8;
+            static const uint16_t tiles[] = { 0, 0, 0, 0x40, 0x43, 0x80, 0xC2 };
+            uint16_t t = tiles[rnd() % 7];
+            w[0x1C000 + sc] = t; w[0x1C001 + sc] = t >> 8;
+            static const uint16_t kinds[] = { 0x90, 0x98, 0x83, 0x92, 0xA4, 0xC0, 0xE9, 0x0100, 0x99, 0xB2, 0xA5, 0x1083 };
+            for (unsigned k = 5; k < 16; k++) {
+                uint16_t q = w[0x2620 + 2 * k] | w[0x2621 + 2 * k] << 8;
+                if (q < 0x8000 || q >= 0xFE00) break;
+                if (rnd() % 3 == 0) continue;
+                uint8_t *e = w + q;
+                e[0xA8] = sc; e[0xA9] = sc >> 8;
+                uint16_t kd = kinds[rnd() % 12];
+                e[0x7E] = kd; e[0x7F] = kd >> 8;
+                e[5] = (rnd() % 4 == 0) ? 0x20 : 0;
+                e[0xC1] = (rnd() % 4 == 0) ? 0x10 : 0;
+                e[0xBF] = (rnd() % 4 == 0) ? 0x40 : 0;
+            }
+        }
+        if (!strcmp(h->name, "EnemyStruck")) {
+            /* the enemy in [$82]: a Shooter / Teleporter (stunned or a mount or busy, or not) or a
+             * carrier (carrying or not) or another type; hit points from none to immune */
+            static const uint8_t types[] = { 0x90, 0x98, 0xA4, 0xA6, 0x83, 0x92 };
+            static const uint8_t hps[] = { 0, 1, 2, 3, 0x7F, 0xFF, 0x80, 0x81 };
+            uint8_t *e = w + (w[0x82] | w[0x83] << 8);
+            e[0x7E] = types[rnd() % 6]; e[0x7F] = (rnd() % 4) ? 0 : 1;
+            e[0x43] = hps[rnd() % 8];
+            static const uint16_t mounts[] = { 0, 0, 1, 0x8000, 0x4000 };
+            uint16_t m = mounts[rnd() % 5];
+            e[0xBE] = m; e[0xBF] = m >> 8;
+            e[0xD0] = (rnd() & 1) ? 0 : rnd() & 0x1F;
+            if (rnd() & 1) { e[0x50] = 0; e[0x51] = 0; }
+        }
         if (sight) {
             /* the first player somewhere in the map: in the enemy's row or column band half the time */
             uint8_t *p1 = w + 0x8000;

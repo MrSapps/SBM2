@@ -330,101 +330,6 @@ static void BossFollowCtl(void)
     Ret_RTL();
 }
 
-/* C1:BFFD  Shot B2 vs the other objects ($7E2620 list): one in the same cell that is a
- * hostile (+$7E type) or a flame-affected one removes the shot ([$6A] = 0) and/or hurts it
- * (C1:1E54). Carry set = a blocking object (+$C0 bit 12) ends the search. */
-static void EnemyShotHit(void)
-{
-    Cpu *c = g_cpu;
-    ram8_set(0x84, 0x7E);
-    ram16_set(0x5C, 0x0A);
-    c->a = 0x0A; c->x = 0x0A; SetNZ16(0x0A);
-    uint16_t self = ram16(0x6A);
-    for (;;) {
-        uint16_t i = ram16(0x5C);
-        uint16_t o = ram16(0x7E2620 + i);
-        c->x = i; SetNZ16(i);
-        c->a = o; SetNZ16(cmp16(o, 0xFFFF)); SetFlag(FC, fc);
-        if (o == 0xFFFF) { SetFlag(FC, 1); Ret_RTL(); return; }
-        SetNZ16(cmp16(o, self)); SetFlag(FC, fc);
-        if (o != self) {
-            ram16_set(0x82, o);
-            uint16_t ca = ind16(0x82, 0xA8), cb = obj_r(0xA8);
-            c->a = ca; c->y = 0xA8;
-            SetNZ16(cmp16(ca, cb)); SetFlag(FC, fc);
-            if (ca == cb) {
-                uint16_t v4 = ind16(0x82, 4);
-                c->a = v4; c->y = 4; SetNZ16(v4); SetFlag(FZ, !(v4 & 0x2000));
-                if (!(v4 & 0x2000)) {
-                    uint16_t t = ind16(0x82, 0x7E);
-                    c->a = t & 0x0F00; c->y = 0x7E; SetNZ16(t & 0x0F00);
-                    if (t & 0x0F00) { obj_w(0, 0); c->a = 0; SetNZ16(0); Ret_RTL(); return; }
-                    c->a = t; SetNZ16(t); SetFlag(FZ, !(t & 0x40));
-                    if (!(t & 0x40)) {
-                        int clear_self = 1;
-                        SetNZ16(cmp16(t, 0x90)); SetFlag(FC, fc);
-                        int is90 = (t == 0x90);
-                        if (!is90) { SetNZ16(cmp16(t, 0x98)); SetFlag(FC, fc); is90 = (t == 0x98); }
-                        if (is90) {
-                            uint16_t be = ind16(0x82, 0xBE);
-                            c->a = be; c->y = 0xBE; SetNZ16(be); SetFlag(FZ, !(be & 0x4000));
-                            clear_self = !(be & 0x4000);
-                        }
-                        if (clear_self) { obj_w(0, 0); c->a = 0; SetNZ16(0); }
-                        uint16_t f = ind16(0x82, 0xC0);
-                        c->a = f; c->y = 0xC0; SetNZ16(f); SetFlag(FZ, !(f & 0x1000));
-                        if (f & 0x1000) { SetFlag(FC, 1); Ret_RTL(); return; }
-                        uint16_t k = ind16(0x82, 0x7E) & 0x3F;
-                        c->a = k; c->y = 0x7E; SetNZ16(k);
-                        SetNZ16(cmp16(k, 0x1A)); SetFlag(FC, fc);
-                        int hit = 0;
-                        if (k < 0x1A) hit = 1;
-                        else {
-                            SetNZ16(cmp16(k, 0x24)); SetFlag(FC, fc);
-                            if (k >= 0x24) {
-                                SetNZ16(cmp16(k, 0x29)); SetFlag(FC, fc);
-                                if (k < 0x29) hit = 1;
-                            }
-                        }
-                        if (hit) { CallLong(0xC11E54); Ret_RTL(); return; }
-                    }
-                }
-            }
-        }
-        {
-            uint16_t nv = (uint16_t)(i + 2);
-            ram16_set(0x5C, nv);
-            SetNZ16(nv);
-        }
-    }
-}
-
-/* C1:BFDE  The shot's tile test: a solid ($80) or bomb ($43) tile removes it, else EnemyShotHit. */
-static void EnemyShotTile(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t cell = obj_r(0xA8);
-    uint16_t tile = ram16(TileMap + cell);
-    c->x = cell; c->a = tile; c->y = 0xA8; SetNZ16(tile);
-    SetFlag(FZ, !(tile & 0x80));
-    if (!(tile & 0x80)) {
-        SetNZ16(cmp16(tile, 0x43));
-        SetFlag(FC, fc);
-        if (tile != 0x43) { CallLong(0xC1BFFD); Ret_RTL(); return; }
-    }
-    c->a = 0; SetNZ16(0);
-    obj_w(0, 0);
-    Ret_RTL();
-}
-
-/* C1:BFD5 EnemyShotB2  A shooter's shot: common tick, then the tile test. */
-static void EnemyShotB2(void)
-{
-    CallLong(0xC165D2);
-    CallLong(0xC1BFDE);
-    Ret_RTL();
-}
-
 /* C1:C186 Enemy90TryShoot  P1 alive: +$DE counts up to $40 (reload), then at a cell centre
  * look along the four directions for P1 (C1:C397/C3CE/C405/C43C start the shot); carry set = shooting. */
 static void Enemy90TryShoot(void)
@@ -751,9 +656,7 @@ walker:
     { 0xC1C59E, "Enemy98PickCell",   Enemy98PickCell,   FM | FX, 0, 0 }, \
     { 0xC1C523, "Enemy98Pre",        Enemy98Pre,        FM | FX, 0, 0 }, \
     { 0xC1C473, "Enemy98",           Enemy98,           FM | FX, 0, 0 }, \
-    { 0xC1BFFD, "EnemyShotHit",      EnemyShotHit,      FM | FX, 0, 0 }, \
-    { 0xC1BFDE, "EnemyShotTile",     EnemyShotTile,     FM | FX, 0, 0 }, \
-    { 0xC1BFD5, "EnemyShotB2",       EnemyShotB2,       FM | FX, 0, 0 }, \
+    { 0xC1BFD5, "EnemyShotB2",       Enemy_UpdateShot,  FM | FX, 0, 0 }, \
     { 0xC1C186, "Enemy90TryShoot",   Enemy90TryShoot,   FM | FX, 0, 0 }, \
     { 0xC1C1D1, "Enemy90SpawnShot",  Enemy90SpawnShot,  FM | FX, 0, 0 }, \
     { 0xC1C13F, "Enemy90Shoot",      Enemy90Shoot,      FM | FX, 0, 0 }, \

@@ -264,7 +264,7 @@ extra CC017A
 extra CC2777
 extra CC277A
 extra C10404
-nsd CC97F0
+native CC97F0        # bosses.cpp (sun setup; its tile uploads wait for a frame: Sun_Setup resumes at their returns)
 native C12811
 native C127D5
 native C122F3

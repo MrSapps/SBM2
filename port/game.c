@@ -17,7 +17,7 @@ void Sound_QueuePush(void), Sound_QueuePump(void), Sound_UploadBoot(void), Sound
 void Boss_InsertChild(void), Boss_SpawnChild(void), Boss_Defeated(void), Boss_KeepAlive(void), Boss_HurtTick2(void),
     Boss_HurtTick(void), Boss_SenseFlames(void), Boss_SenseThrownBombs(void), Boss_MoveXFacing(void),
     Boss_AnchorSprites(void), Boss_AnchorSpritesDefault(void), Boss_TouchPlayer(void);
-void Sun_Intro(void), Sun_Walk(void), Sun_TurnPause(void), Sun_Strike(void), Sun_Hurt(void), Sun_Dying(void), Sun_Fading(void);
+void Sun_Setup(void), Sun_Intro(void), Sun_Walk(void), Sun_TurnPause(void), Sun_Strike(void), Sun_Hurt(void), Sun_Dying(void), Sun_Fading(void);
 void SunSpark_Appear(void), SunSpark_Burn(void);
 void SunGlow_Appear(void), SunGlow_Follow(void), SunGlow_Fade(void), SunFlare_Appear(void), SunFlare_Charge(void),
     SunFlare_Burst(void), SunFlare_Hold(void), SunArm_Right0(void), SunArm_Right1(void), SunArm_Right2(void),
@@ -2436,6 +2436,16 @@ const Hook g_hooks[] = {
      * JumpThroughPtr), which enters with M16 (rep #$20) and reads only X afterwards, then resets the
      * widths itself: entry FM, exit IGN_M. (Entering with a random M made the fuzz run the draw code 8-bit.) */
 #define BOSS_STATE (IGN_A | IGN_Y | IGN_NZ | IGN_C | IGN_V | IGN_M)
+    { 0xCC97F0, "SunSetup",     Sun_Setup,     0, 0, NO_SHADOW },
+    { 0xCC98F3, "SunSetup@CC98F3", Sun_Setup, FX, FM, NO_SHADOW },
+    { 0xCC990B, "SunSetup@CC990B", Sun_Setup, FX, FM, NO_SHADOW },
+    { 0xCC9923, "SunSetup@CC9923", Sun_Setup, FX, FM, NO_SHADOW },
+    { 0xCC993B, "SunSetup@CC993B", Sun_Setup, FX, FM, NO_SHADOW },
+    { 0xCC9953, "SunSetup@CC9953", Sun_Setup, FX, FM, NO_SHADOW },
+    { 0xCC996B, "SunSetup@CC996B", Sun_Setup, FX, FM, NO_SHADOW },
+    { 0xCC9983, "SunSetup@CC9983", Sun_Setup, FX, FM, NO_SHADOW },
+    { 0xCC999B, "SunSetup@CC999B", Sun_Setup, FX, FM, NO_SHADOW },
+    { 0xCC99B3, "SunSetup@CC99B3", Sun_Setup, FX, FM, NO_SHADOW },
     { 0xCC9A85, "SunIntro",     Sun_Intro,     FM | FX, 0, BOSS_STATE },
     { 0xCC9ABA, "SunWalk",      Sun_Walk,      FM | FX, 0, BOSS_STATE },
     { 0xCC9B54, "SunTurnPause", Sun_TurnPause, FM | FX, 0, BOSS_STATE },

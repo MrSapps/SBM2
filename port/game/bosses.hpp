@@ -140,6 +140,18 @@ public:
 
     // What the parts of the sun follow: the side the player was seen on (a Side bit) and the
     // frames of the strike left.
+    // C:97F0  The fight starts (the stage gives the body this as its first state): the player is
+    // frozen, the colours and the picture the parts need are set up, and the tile blocks go to
+    // the video memory one by one (the ROM routine that does it waits for a vertical blank, so
+    // the setup spans frames: `prepare`, then `queue_tile_block(i)` + the upload for each
+    // block, then `begin`).
+    static constexpr unsigned kTileBlocks = 9;
+    void prepare() const;
+    void queue_tile_block(unsigned i) const;
+    // Makes the glow, the flare, the hands and the arms and starts the intro; returns the last
+    // child made.
+    Child begin() const;
+
     wram::Ref<uint16_t> seen_side() const { return u16(0x32); }
     wram::Ref<uint16_t> strike_timer() const { return u16(0x36); }
     bool in_phase(Phase p) const;
@@ -259,6 +271,7 @@ private:
 };
 
 extern "C" {
+void Sun_Setup(void);                 // C:97F0 (and where its tile uploads return to)
 void Sun_Intro(void);
 void Sun_Walk(void);
 void Sun_TurnPause(void);

@@ -422,6 +422,30 @@ namespace {
 // only place the ROM addresses live (the hook rows in game.c name the same ones).
 constexpr uint16_t kSunState[] = {0x9A85, 0x9ABA, 0x9B54, 0x9BDD, 0x9CA7, 0x9D44, 0x9DB4};
 constexpr uint16_t kSparkState[] = {0x9EE4, 0x9F37};
+
+// The setup of the fight (C:97F0). Colours go to $7E:to (sixteen of them), the picture of the
+// parts is a map of 8 x 16 tiles looked up in a table of words and written to the scene buffer,
+// the tile blocks are uploaded to video memory.
+struct Colours { uint32_t from; uint16_t to; };
+constexpr Colours kSetupColours[] = {{0xC7886C, 0x2460}};
+constexpr Colours kSceneColours[] = {{0xC9FB22, 0x2560}, {0xC9FAA2, 0x2580}, {0xC9FBA2, 0x25A0},
+                                     {0xCAE454, 0x25E0}, {0xC1F61C, 0x25C0}};
+constexpr uint32_t kSceneMap = 0xC77F32, kSceneMapWords = 0xC77FB2, kSceneBuffer = 0x7F1080;
+constexpr uint16_t kSceneRows = 8, kSceneColumns = 16, kSceneRowStride = 0x40;
+struct TileBlock { uint32_t from; uint16_t video; };
+constexpr TileBlock kTileUploads[SunBoss::kTileBlocks] = {
+    {0xCA8910, 0x7000}, {0xCA865E, 0x7200}, {0xCA8A56, 0x7400}, {0xCAD2F3, 0x6C00}, {0xCAD6F5, 0x6E00},
+    {0xCA8B80, 0x7A00}, {0xCA8F2E, 0x7C00}, {0xC39C0B, 0x7600}, {0xC39F2D, 0x7800}};
+// Where C:E3E1 returns to after each upload (the setup goes on from there).
+constexpr uint32_t kUploadReturn[SunBoss::kTileBlocks] = {0xCC98F3, 0xCC990B, 0xCC9923, 0xCC993B, 0xCC9953,
+                                                          0xCC996B, 0xCC9983, 0xCC999B, 0xCC99B3};
+constexpr uint32_t kTileUpload = 0xCCE3E1;
+// The parts, in the order the original makes them: flare, glow, right hand, right arm (outer
+// segment first), left hand, left arm.
+constexpr uint16_t kSunParts[] = {0x9FC0, 0x9F51, 0xA1A2, 0xA089, 0xA070, 0xA055, 0xA1C2, 0xA0D4, 0xA0BB, 0xA0A2};
+constexpr uint16_t kSunFirstPosition[2] = {0x0180, 0x0040};
+constexpr uint8_t kSunFacingLeft = 0x80;
+constexpr uint16_t kSunHitPoints = 0x0B, kSunIntroFrames = 0x0100;
 }  // namespace
 
 void SunBoss::enter(Phase p) const { set_state_address(kSunState[uint8_t(p)]); }
@@ -610,6 +634,48 @@ void copy_colours(uint32_t to, uint32_t from) {
 }
 }  // namespace
 
+// C:E32E  The picture of the parts: a map of bytes, each the index of a word of the table.
+namespace {
+void expand_scene_map(uint32_t map, uint32_t words, uint32_t buffer) {
+    for (uint16_t row = 0; row < kSceneRows; ++row)
+        for (uint16_t column = 0; column < kSceneColumns; ++column) {
+            uint8_t index = wram::rom8(map++);
+            wram::u16(buffer + row * kSceneRowStride + 2 * column) = wram::rom16(words + 2 * index);
+        }
+}
+}  // namespace
+
+void SunBoss::prepare() const {
+    wram::u16(wram::addr::PlayerCutsceneLock) = 0xFFFF;
+    x() = kSunFirstPosition[0];
+    y() = kSunFirstPosition[1];
+    for (const Colours &c : kSetupColours) copy_colours(0x7E0000 | c.to, c.from);
+    expand_scene_map(kSceneMap, kSceneMapWords, kSceneBuffer);
+    anchor_sprites();
+    for (const Colours &c : kSceneColours) copy_colours(0x7E0000 | c.to, c.from);
+}
+
+// What C:E3E1 takes: the compressed tiles at [$6D] and the video address in $73.
+void SunBoss::queue_tile_block(unsigned i) const {
+    wram::u16(0x6D) = uint16_t(kTileUploads[i].from);
+    wram::u8(0x6F) = uint8_t(kTileUploads[i].from >> 16);
+    wram::u16(0x73) = kTileUploads[i].video;
+}
+
+Boss::Child SunBoss::begin() const {
+    Child last{kNoRecord, 0};
+    for (uint16_t part : kSunParts) last = spawn_child(rom(part));
+    u8(0x0F) = kSunFacingLeft;
+    hit_points() = kSunHitPoints;
+    walk_timer() = 0;
+    strike_timer() = 0;
+    seen_side() = 0;
+    strike_cooldown() = 0;
+    phase_timer() = kSunIntroFrames;
+    enter(Phase::Intro);
+    return last;
+}
+
 // --- the glow (C:9F51)
 void SunGlow::enter(Phase p) const { set_state_address(kPartState[uint8_t(p)]); }
 
@@ -737,7 +803,31 @@ void run_state() {
 }
 }  // namespace
 
+namespace { void leave_insert(Boss::Child child); }
+
 extern "C" {
+// C:97F0 and the returns of its tile uploads: entered at the start, and again at the address
+// each upload returns to when the upload waited for a frame.
+void Sun_Setup(void) {
+    SunBoss sun(g_cpu->x);
+    unsigned next = 0;
+    if (g_entry_pc == 0xCC97F0) {
+        sun.prepare();
+    } else {
+        while (kUploadReturn[next] != g_entry_pc) ++next;
+        ++next;
+    }
+    for (; next < SunBoss::kTileBlocks; ++next) {
+        sun.queue_tile_block(next);
+        if (!CallLongC(kTileUpload, kUploadReturn[next])) return;
+    }
+    leave_insert(sun.begin());
+    g_cpu->a = uint16_t(kSunState[uint8_t(SunBoss::Phase::Intro)] & 0xFF00) | 0xCC;   // the bank byte it stored last
+    SetM8(1);
+    SetNZ8(0xCC);
+    dead_scratch_poison(DEAD_BOSS_SETUP);
+    Ret_RTL();
+}
 void Sun_Intro(void) { run_state<SunBoss, &SunBoss::intro>(); }
 void Sun_Walk(void) { run_state<SunBoss, &SunBoss::walk>(); }
 void Sun_TurnPause(void) { run_state<SunBoss, &SunBoss::turn_pause>(); }
@@ -916,7 +1006,7 @@ void hurt_tick_adapter(bool splitting) {
 
 // What C:E655 leaves: the new record in [$70], and the registers of its last instructions (some
 // callers return straight through it).
-void finish_insert(Boss::Child child) {
+void leave_insert(Boss::Child child) {
     wram::u16(0x70) = child.record;
     wram::u8(0x72) = 0;
     dead_scratch_poison(DEAD_BOSS_CHILD);
@@ -934,6 +1024,9 @@ void finish_insert(Boss::Child child) {
         SetFlag(FC, 1);
     }
     SetFlag(FV, 0);
+}
+void finish_insert(Boss::Child child) {
+    leave_insert(child);
     Ret_RTL();
 }
 

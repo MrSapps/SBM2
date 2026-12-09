@@ -83,6 +83,10 @@ const DeadRange g_dead_scratch[] = {
     { 0x46, 0x4D, DEAD_BOSS_FLAME, "the cell, tile and pixel position of the sense point (C:A266, A2C4)" },
     { 0x46, 0x47, DEAD_BOSS_BOX, "the last compare value of the box test (C:A573, 9775)" },
     { 0x73, 0x75, DEAD_BOSS_HURT, "the palette script record the hurt flash hands to C:E3D0" },
+    { 0x42, 0x45, DEAD_BOSS_SETUP, "the counters of the tile decompression (C:E446) of the sun's setup (C:97F0)" },
+    { 0x48, 0x49, DEAD_BOSS_SETUP, "the run counter of the same" },
+    { 0x6A, 0x6F, DEAD_BOSS_SETUP, "the decompression's output pointer, the tile source pointer and the last child's code pointer" },
+    { 0x70, 0x78, DEAD_BOSS_SETUP, "the colour copies' pointers, the scene map pointers and the last child's record" },
     /* enemies (enemies.cpp, objects.cpp: the walker core) */
     { 0x52, 0x53, DEAD_ENEMIES, "centre tolerance of the near-centre test (C1:6315, 6366)" },
     { 0x5E, 0x5F, DEAD_ENEMY_CELL, "the random direction pick (C1:6466), the harmless-type scan (C1:5624)" },

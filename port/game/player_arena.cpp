@@ -5,15 +5,47 @@
 // Replaces C0:4337 with 4386-4623, 4C66-5344, 538B, 55E1-5740 and C0:5741 with 5763-5A59, 5F97-62E6,
 // 6307-6321, 6567, 65A4; the jump C0:65F1-68B6.
 #include "battle_arena.hpp"
+#include "crowd.hpp"
 #include "blocks.hpp"
 #include "dead_scratch.h"
 #include "objects.hpp"
 #include "player.hpp"
-#include "rom.hpp"
+#include "wram.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// The arenas: the way a pipe's junction sends a player by a random even number, and the way it came from by
+// the one it faces (2 right, 4 left, 8 down, $10 up; so everywhere here).
+inline uint16_t pipe_direction(uint16_t random) { return wram::rom16(0xC5EB4Du + random); }
+inline uint16_t way_back(uint16_t facing) { return wram::rom16(0xC5EB6Du + facing); }
+// ... how a door flings it out: the pad it seems to hold, its pictures, its speeds and brakes, their signs and
+// the way it faces then.
+struct FlungOut { uint16_t speed_x, brake_x, speed_y, brake_y; };
+inline uint16_t flung_out_facing(uint16_t facing) { return wram::rom16(0xC5E40Cu + facing); }
+inline uint16_t flung_out_pad(uint16_t facing) { return wram::rom16(0xC5E41Eu + facing); }
+inline uint16_t flung_out_sprite(uint16_t facing) { return wram::rom16(0xC5E430u + facing); }
+inline uint16_t flung_out_flags(uint16_t facing) { return wram::rom16(0xC5E48Au + facing); }
+inline FlungOut flung_out(uint16_t facing) {
+    const uint32_t entry = 0xC5E442u + facing * 4u;
+    return {wram::rom16(entry), wram::rom16(entry + 2), wram::rom16(entry + 4), wram::rom16(entry + 6)};
+}
+// ... the teleports: graphics index and the cell one arrives on. The holes' cells by a random even number.
+inline uint16_t teleport_gfx(int i) { return wram::rom16(0xC5E881u + i * 2u); }
+inline uint16_t teleport_cell(int i) { return wram::rom16(0xC5E8B1u + i * 2u); }
+inline uint16_t hole_cell(uint16_t random) { return wram::rom16(0xC5E6C6u + random); }
+// ... the speed floor: the speed level each picture stands for (8: it holds the player), and the next picture.
+inline uint16_t speed_of_picture(uint16_t picture) {
+    uint32_t entry = 0xC5E859;
+    while (wram::rom16(entry) != picture) entry += 4;
+    return wram::rom16(entry + 2);
+}
+inline uint16_t speed_floor_picture(uint16_t random) { return wram::rom16(0xC5E871u + random); }
+inline uint16_t jumping_sprite(uint16_t facing) { return wram::rom16(0xC5E817u + facing); }
+}  // namespace rom
 
 namespace player {
 namespace {
@@ -54,21 +86,59 @@ uint16_t step_towards(uint16_t way) {
     }
 }
 
+
+// A player on what an arena does to it: the steps only this file needs.
+class OnArenaFloor : public Player {
+public:
+    explicit OnArenaFloor(const Player &p) : Player(p) {}
+    void drop_carried_bomb() const;
+    bool lies_about() const;
+    bool acts_on_cell() const;
+    void use_pipe_mouth() const;
+    void climb_into_pipe() const;
+    void start_in_pipe() const;
+    void run_in_pipe(uint16_t way) const;
+    void follow_pipe() const;
+    void turn_at_junction() const;
+    void leave_pipe() const;
+    void travel_pipe() const;
+    void enter_tunnel() const;
+    void turn_back(bool down) const;
+    void use_doors() const;
+    void push_door(bool at_wall, uint16_t sprite, battle_arena::Door door) const;
+    void go_through_door() const;
+    void fling_out() const;
+    void use_teleport() const;
+    void arrive_at(uint16_t cell) const;
+    bool a_bomb_jumps_onto(uint16_t cell) const;
+    void step_on_speed_floor() const;
+    void leave_speed_floor() const;
+    void pull_lever(void (*pull)()) const;
+    void fall_into_hole() const;
+    void come_out_of_hole() const;
+    void step_on_spikes() const;
+    void spring_arena_trap() const;
+    void ride_belt(uint16_t to) const;
+    void ride_belt_corner(uint16_t corner) const;
+    void start_jump() const;
+    void fly_and_land() const;
+    void steer_jump() const;
+};
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------
 // What several of them share
 
 // A bomb held up flies off.
-void Player::drop_carried_bomb() const {
+void OnArenaFloor::drop_carried_bomb() const {
     if (u16(off::Status) & status::CarriesBomb) thrown::Thrown::scatter_from(Object(ptr()), wram::u16(kListTag));
 }
 
 // Things that lie or roll about take no part; those that are being thrown do.
-bool Player::lies_about() const { return ptr() >= kFirstNonPlayer && !(u16(off::Status) & status::BeingThrown); }
+bool OnArenaFloor::lies_about() const { return ptr() >= kFirstNonPlayer && !(u16(off::Status) & status::BeingThrown); }
 
 // Thrown things come down on some cells like players step on them.
-bool Player::acts_on_cell() const {
+bool OnArenaFloor::acts_on_cell() const {
     if (u16(Object::Kind) & kGroup) return u16(off::Status) & status::BeingThrown;
     return !(u16(off::Status) & (status::Stunned | status::Waits)) && !(u16(off::State) & state::Dying);
 }
@@ -77,7 +147,7 @@ bool Player::acts_on_cell() const {
 // Pipes (arena 1): in at one mouth, along the pipe under the floor, any way at a junction, out at the next mouth.
 
 // C0:4468
-void Player::use_pipe_mouth() const {
+void OnArenaFloor::use_pipe_mouth() const {
     constexpr uint32_t kClosingArena = 0x7E5D0E;
     constexpr uint16_t kIsClosing = 0x0001;
     if (ptr() >= kFirstNonPlayer || (u16(off::State) & state::Dying)) return;
@@ -101,7 +171,7 @@ void Player::use_pipe_mouth() const {
 }
 
 // C0:4599
-void Player::climb_into_pipe() const {
+void OnArenaFloor::climb_into_pipe() const {
     stop_in_cell();
     drop_carried_bomb();
     pose(status::OutOfReach | status::Stunned, kHurtAnim);
@@ -112,7 +182,7 @@ void Player::climb_into_pipe() const {
 }
 
 // C0:44E3  From a mouth in the lower half it runs up, from the others down.
-void Player::start_in_pipe() const {
+void OnArenaFloor::start_in_pipe() const {
     constexpr uint16_t kLowerHalf = 0x0480, kPixelsIn = 8;
     u16(off::Status) |= status::RunsInPipe;
     const bool up = u16(off::Cell) >= kLowerHalf;
@@ -122,7 +192,7 @@ void Player::start_in_pipe() const {
 }
 
 // C0:59F3, 5A0B, 5A26, 5A41
-void Player::run_in_pipe(uint16_t way) const {
+void OnArenaFloor::run_in_pipe(uint16_t way) const {
     constexpr uint16_t kSpeed = 2;
     const bool along_x = way == thrown::Right || way == thrown::Left;
     u16(along_x ? Object::XSpeed : Object::YSpeed) = kSpeed;
@@ -132,7 +202,7 @@ void Player::run_in_pipe(uint16_t way) const {
 }
 
 // C0:5841  Where the pipe turns a corner, so does the player.
-void Player::follow_pipe() const {
+void OnArenaFloor::follow_pipe() const {
     const uint16_t way = u16(off::Facing);
     if (way != thrown::Right && way != thrown::Left && way != thrown::Down && way != thrown::Up) return;
     const uint16_t ahead = floor_type(uint16_t(u16(off::Cell) + step_towards(way)));
@@ -146,7 +216,7 @@ void Player::follow_pipe() const {
 }
 
 // C0:5977  At a junction it goes any way but back, once. (The way taken instead of back goes by the facing, not by chance.)
-void Player::turn_at_junction() const {
+void OnArenaFloor::turn_at_junction() const {
     constexpr uint16_t kRandomMask = 0x1E;
     if (wram::cell_item(u16(off::Cell)) != kPipeJunction) {
         u16(off::Status) &= uint16_t(~status::AtJunction);
@@ -162,7 +232,7 @@ void Player::turn_at_junction() const {
 }
 
 // C0:4386  Up it goes, and comes down beside the mouth: below it, or above if there is no room.
-void Player::leave_pipe() const {
+void OnArenaFloor::leave_pipe() const {
     constexpr uint16_t kThrust = 8, kGravity = 0x8000, kShadowSpeedFrac = 0x4000, kLeavingSprite = 4;
     if (u16(off::Status) & status::ThrownUp) return;
     stop_in_cell();
@@ -187,7 +257,7 @@ void Player::leave_pipe() const {
 }
 
 // C0:5763  In the pipe, and in the air after it.
-void Player::travel_pipe() const {
+void OnArenaFloor::travel_pipe() const {
     constexpr uint16_t kFall = 0x1000, kFallingSprite = 6;
     if (u16(off::State) & state::Dying) return;
     const uint16_t status = u16(off::Status);
@@ -217,7 +287,7 @@ void Player::travel_pipe() const {
 // Tunnels (arena 2): out of the arena at one side, in again at the other
 
 // C0:4DE1, 50E0, 4F64, 4E20, 4EC2
-void Player::enter_tunnel() const {
+void OnArenaFloor::enter_tunnel() const {
     constexpr uint16_t kLowestRow = 0x00EF, kTopRow = 0x0011, kWalkingSpeed = 2;
     if (lies_about()) return;
     const battle_arena::Tunnel::End *end = battle_arena::Tunnel::at(u16(off::Cell));
@@ -239,20 +309,19 @@ void Player::enter_tunnel() const {
     u16(off::Pad) = (u16(off::Pad) & ~heading::Any) | (from_top ? heading::Up : heading::Down);
 }
 
-// C0:51AE, 5006  It is pushed out of the mouth, pixel by pixel; so are the players tied to it.
-void Player::turn_back(bool down) const {
-    constexpr uint32_t kTies = 0x7E5C8C, kTied = 0x7E5C9C, kFirstGroup = 0x7E5C90, kSecondGroup = 0x7E5C98;
-    constexpr int kTiedPlayers = 6, kInFirstGroup = 4;
+// C0:51AE, 5006  It is pushed out of the mouth, pixel by pixel; so is the crowd it is in.
+void OnArenaFloor::turn_back(bool down) const {
+    constexpr int kPlaces = 6, kInFirst = 4;      // four in the first crowd, two in the second
     constexpr uint16_t kSlot = 0x0FFF;
     uint16_t pixels = 0;
     const uint16_t x = u16(Object::X), y = u16(Object::Y);
     while (stage::Map::tile_under(x, uint16_t(y + (down ? pixels : -pixels))).tile == kTunnel) pixels++;
     const uint16_t shift = uint16_t(down ? pixels : -pixels);
 
-    int tied = kTiedPlayers;
-    if (ptr() < kFirstNonPlayer && wram::u16(kTies))
-        for (tied = 0; tied < kTiedPlayers && wram::u16(kTied + tied * 2) != ptr(); tied++) {}
-    if (tied == kTiedPlayers) {
+    int place = kPlaces;
+    if (ptr() < kFirstNonPlayer && wram::u16(crowd::kContacts))
+        for (place = 0; place < kPlaces && wram::u16(crowd::kMembersKept + place * 2) != ptr(); place++) {}
+    if (place == kPlaces) {
         const Object o(ptr());
         u16(Object::Y) += shift;
         o.update_cell();
@@ -260,18 +329,18 @@ void Player::turn_back(bool down) const {
         return;
     }
     const auto move = [&](uint32_t entry) { Object(uint16_t(0x8000 | (wram::u16(entry) & kSlot))).u16(Object::Y) += shift; };
-    const uint32_t group = tied < kInFirstGroup ? kFirstGroup : kSecondGroup;
-    move(group);
-    move(group + 2);
-    if (tied >= kInFirstGroup) return;
-    for (uint32_t entry = group + 4; entry <= group + 6 && wram::u16(entry); entry += 2) move(entry);
+    const uint32_t members = place < kInFirst ? crowd::kMembers : crowd::kSecondPair;
+    move(members);
+    move(members + 2);
+    if (place >= kInFirst) return;
+    for (uint32_t entry = members + 4; entry <= members + 6 && wram::u16(entry); entry += 2) move(entry);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Doors in the walls (arena 4): whoever pushes against one goes through
 
 // C0:5F97
-void Player::use_doors() const {
+void OnArenaFloor::use_doors() const {
     constexpr uint16_t kTopWall = 0x30, kBottomWall = 0xD0, kLeftWall = 0x20, kRightWall = 0xE0;
     struct Exit { uint16_t held, facing, axis, at, sprite; Door door; };
     static constexpr Exit kExits[] = {
@@ -299,7 +368,7 @@ void Player::use_doors() const {
 }
 
 // C0:624D, 620E, 6190, 61CF, 628C
-void Player::push_door(bool at_wall, uint16_t sprite, Door door) const {
+void OnArenaFloor::push_door(bool at_wall, uint16_t sprite, Door door) const {
     constexpr uint8_t kFramesToOpen = 4;
     u8(off::Pushes) = at_wall ? uint8_t(u8(off::Pushes) + 1) : uint8_t(0);
     if (!at_wall || u8(off::Pushes) != kFramesToOpen) return;
@@ -312,7 +381,7 @@ void Player::push_door(bool at_wall, uint16_t sprite, Door door) const {
 }
 
 // C0:602A  When the door is open it is flung across the arena, until it has come to a stop.
-void Player::go_through_door() const {
+void OnArenaFloor::go_through_door() const {
     if (!(u16(off::Mode) & mode::FlungOut)) {
         if (u16(Object::Timer) != kAnimationOver) return;
         u8(off::Pushes) = 0;
@@ -333,7 +402,7 @@ void Player::go_through_door() const {
 }
 
 // C0:60CA, 6122
-void Player::fling_out() const {
+void OnArenaFloor::fling_out() const {
     const uint16_t way = u16(off::Facing);
     pose(status::Stunned, kSpecialAnim);
     restart_animation();
@@ -354,7 +423,7 @@ void Player::fling_out() const {
 // Cells that do something
 
 // C0:4D33  A teleport takes it to another one with the same picture.
-void Player::use_teleport() const {
+void OnArenaFloor::use_teleport() const {
     constexpr int kTeleports = 4;
     if (u16(off::Flags) & flag::Teleported) return;
     if (!acts_on_cell()) return;
@@ -368,7 +437,7 @@ void Player::use_teleport() const {
 }
 
 // C0:4D98
-void Player::arrive_at(uint16_t cell) const {
+void OnArenaFloor::arrive_at(uint16_t cell) const {
     constexpr uint32_t kLastStep = 0x52;          // (also the step of the last kick, which bombs on the move read)
     if (wram::tile(cell) == tile::BombTicking) return;
     wram::u16(kLastStep) = cell;
@@ -381,7 +450,7 @@ void Player::arrive_at(uint16_t cell) const {
 }
 
 // C1:0456  A jumping bomb has reached `cell`.
-bool Player::a_bomb_jumps_onto(uint16_t cell) const {
+bool OnArenaFloor::a_bomb_jumps_onto(uint16_t cell) const {
     constexpr uint32_t kFirstOther = 4 * 2;
     constexpr uint16_t kGrabbable = 0x0100;       // Kind
     constexpr uint8_t kJumps = 8;                 // the sort of bomb
@@ -395,7 +464,7 @@ bool Player::a_bomb_jumps_onto(uint16_t cell) const {
 }
 
 // C0:4C66  The picture on the cell gives it a speed, or holds it; then the cell shows another one.
-void Player::step_on_speed_floor() const {
+void OnArenaFloor::step_on_speed_floor() const {
     constexpr uint16_t kHolds = 8, kFramesHeld = 0x80, kPlainPicture = 0x1C4A, kPictureMask = 0x0E;
     if (u16(off::Ctrl) & ctrl::OnSpeedFloor) return;
     if (!acts_on_cell()) return;
@@ -420,7 +489,7 @@ void Player::step_on_speed_floor() const {
 }
 
 // C0:6321
-void Player::leave_speed_floor() const {
+void OnArenaFloor::leave_speed_floor() const {
     if (wram::tile(u16(off::Cell)) != kSpeedFloor) {
         u16(off::Ctrl) &= uint16_t(~(ctrl::OnSpeedFloor | ctrl::HeldByFloor));
         return;
@@ -436,14 +505,14 @@ void Player::leave_speed_floor() const {
 }
 
 // C0:5288, 52B6  Whoever steps on a lever pulls it, once.
-void Player::pull_lever(void (*pull)()) const {
+void OnArenaFloor::pull_lever(void (*pull)()) const {
     if ((u16(off::Mode) & mode::OnLever) || lies_about()) return;
     u16(off::Mode) |= mode::OnLever;
     pull();
 }
 
 // C0:52E5  Into a hole; it comes out of another one.
-void Player::fall_into_hole() const {
+void OnArenaFloor::fall_into_hole() const {
     constexpr uint16_t kFallingSprite = 0x18;
     if (ptr() >= kFirstNonPlayer || (u16(off::State) & state::Dying)) return;
     if (u16(off::Mode) & (mode::InHole | mode::HitBySpikes | mode::Jumps)) return;
@@ -457,7 +526,7 @@ void Player::fall_into_hole() const {
 }
 
 // C0:6567, 65A4
-void Player::come_out_of_hole() const {
+void OnArenaFloor::come_out_of_hole() const {
     constexpr uint16_t kIsDown = 0x00FF, kRandomMask = 0x06;
     if (ptr() >= kFirstNonPlayer || (u16(off::State) & state::Dying)) return;
     const uint16_t tile = wram::tile(u16(off::Cell));
@@ -476,7 +545,7 @@ void Player::come_out_of_hole() const {
 }
 
 // C0:538B
-void Player::step_on_spikes() const {
+void OnArenaFloor::step_on_spikes() const {
     if (ptr() >= kFirstNonPlayer || (u16(off::State) & state::Dying)) return;
     if (u16(off::Mode) & (mode::HitBySpikes | mode::Jumps)) return;
     u16(off::Mode) |= mode::HitBySpikes;
@@ -485,7 +554,7 @@ void Player::step_on_spikes() const {
 }
 
 // C0:4623  A trap opens, and it is knocked down.
-void Player::spring_arena_trap() const {
+void OnArenaFloor::spring_arena_trap() const {
     constexpr uint16_t kPlainFloorPicture = 0x1808;
     if (ptr() >= kFirstNonPlayer || (u16(off::Status) & status::Stunned)) return;
     stop_in_cell();
@@ -501,14 +570,14 @@ void Player::spring_arena_trap() const {
 // Belts (arena 9)
 
 // C0:53E1, 5461, 54E1, 5561  Players, and bombs that ride along.
-void Player::ride_belt(uint16_t to) const {
+void OnArenaFloor::ride_belt(uint16_t to) const {
     constexpr uint16_t kBomb = 0x0100;            // Kind
     if (ptr() >= kFirstNonPlayer && (u16(Object::Kind) != kBomb || !(u16(off::Mode) & mode::RidesBelt))) return;
     be_pulled(to);
 }
 
 // C0:55E1, 5639, 5691, 56E9  At a corner a player is pulled the new way at once, a bomb once it is in the middle.
-void Player::ride_belt_corner(uint16_t corner) const {
+void OnArenaFloor::ride_belt_corner(uint16_t corner) const {
     constexpr uint16_t kUpperBelt = 0x50, kRightBelt = 0xC0, kLowerBelt = 0xB0, kLeftBelt = 0x40;
     constexpr uint16_t kReversed = 0x0002;        // ConveyorMode
     struct Corner { uint16_t onward, reversed; };
@@ -540,16 +609,17 @@ void Player::ride_belt_corner(uint16_t corner) const {
 
 // C0:65F1
 void Player::jump() const {
+    const OnArenaFloor self(*this);
     constexpr uint32_t kJumpingBattle = 0x001C6E;
     const ArenaId arena = battle_arena::current();
     const bool allowed = wram::u16(kJumpingBattle) ? arena != ArenaId::Tunnels && arena != ArenaId::Pipes : arena == ArenaId::Jumping;
     if (!allowed) return;
-    start_jump();
-    fly_and_land();
+    self.start_jump();
+    self.fly_and_land();
 }
 
 // C0:6616, 68B6, 6852
-void Player::start_jump() const {
+void OnArenaFloor::start_jump() const {
     constexpr uint16_t kJumpButton = 0x4000, kThrust = 4, kGravity = 0x4000;
     if (u16(off::Status) & status::Stunned) return;
     if (!(u16(off::Pad) & kJumpButton)) {
@@ -578,7 +648,7 @@ void Player::start_jump() const {
 }
 
 // C0:6658, 6819
-void Player::fly_and_land() const {
+void OnArenaFloor::fly_and_land() const {
     if ((u16(off::State) & state::Dying) || !(u16(off::Mode) & mode::Jumps)) return;
     steer_jump();
     if (!(u16(off::Mode) & mode::JumpFalls)) {
@@ -602,7 +672,7 @@ void Player::fly_and_land() const {
 }
 
 // C0:66F5, 67C3  Once a direction is held it goes that way, to the end of the jump.
-void Player::steer_jump() const {
+void OnArenaFloor::steer_jump() const {
     constexpr uint16_t kHalf = 0x8000;
     if (!(u16(off::Mode) & mode::JumpSteered)) {
         const uint16_t held = wanted_direction();
@@ -635,47 +705,49 @@ void Player::steer_jump() const {
 
 // C0:4337
 void Player::feel_arena_floor() const {
+    const OnArenaFloor self(*this);
     const uint16_t cell = u16(off::Cell), on_floor = floor_type(cell);
-    if (on_floor == kPipeMouth) return use_pipe_mouth();
-    if (on_floor == kTunnel) return enter_tunnel();
+    if (on_floor == kPipeMouth) return self.use_pipe_mouth();
+    if (on_floor == kTunnel) return self.enter_tunnel();
     const uint16_t type = wram::tile(cell) & tile::TypeMask;
     switch (type) {
-    case kPipeMouth:      use_pipe_mouth(); break;
-    case kTrap:           spring_arena_trap(); break;
+    case kPipeMouth:      self.use_pipe_mouth(); break;
+    case kTrap:           self.spring_arena_trap(); break;
     case kSpring:         stand_on_spring(); break;
-    case kSpeedFloor:     step_on_speed_floor(); break;
-    case kTeleport:       use_teleport(); break;
-    case kTunnel:         enter_tunnel(); break;
-    case kDirectionLever: pull_lever(battle_arena::reverse_belts); break;
-    case kSpeedLever:     pull_lever(battle_arena::switch_belt_speed); break;
-    case kHole:           fall_into_hole(); break;
-    case kSpikes:         step_on_spikes(); break;
-    case kBeltRight:      ride_belt(heading::Right); break;
-    case kBeltLeft:       ride_belt(heading::Left); break;
-    case kBeltUp:         ride_belt(heading::Up); break;
-    case kBeltDown:       ride_belt(heading::Down); break;
+    case kSpeedFloor:     self.step_on_speed_floor(); break;
+    case kTeleport:       self.use_teleport(); break;
+    case kTunnel:         self.enter_tunnel(); break;
+    case kDirectionLever: self.pull_lever(battle_arena::reverse_belts); break;
+    case kSpeedLever:     self.pull_lever(battle_arena::switch_belt_speed); break;
+    case kHole:           self.fall_into_hole(); break;
+    case kSpikes:         self.step_on_spikes(); break;
+    case kBeltRight:      self.ride_belt(heading::Right); break;
+    case kBeltLeft:       self.ride_belt(heading::Left); break;
+    case kBeltUp:         self.ride_belt(heading::Up); break;
+    case kBeltDown:       self.ride_belt(heading::Down); break;
     default:
-        if (type >= kFirstCorner && type <= kLastCorner) ride_belt_corner(type);
+        if (type >= kFirstCorner && type <= kLastCorner) self.ride_belt_corner(type);
         break;
     }
 }
 
 // C0:5741
 void Player::go_on_in_arena() const {
+    const OnArenaFloor self(*this);
     switch (battle_arena::current()) {
-    case ArenaId::Pipes:      travel_pipe(); break;
+    case ArenaId::Pipes:      self.travel_pipe(); break;
     case ArenaId::Tunnels:    // C0:5A59
         if (wram::tile(u16(off::Cell)) != kTunnel) u16(off::Mode) &= uint16_t(~mode::InTunnel);
         break;
     case ArenaId::Springs:    fly_off_spring(); break;
-    case ArenaId::Doors:      use_doors(); break;
+    case ArenaId::Doors:      self.use_doors(); break;
     case ArenaId::PowerSpots: battle_arena::change_glow(); break;
     case ArenaId::Teleports:  // C0:6307
         if (wram::tile(u16(off::Cell)) != kTeleportTile) u16(off::Flags) &= uint16_t(~flag::Teleported);
         break;
-    case ArenaId::SpeedFloor: leave_speed_floor(); break;
+    case ArenaId::SpeedFloor: self.leave_speed_floor(); break;
     case ArenaId::Belts:      mind_the_belts(); break;
-    case ArenaId::Holes:      come_out_of_hole(); break;
+    case ArenaId::Holes:      self.come_out_of_hole(); break;
     default: break;
     }
 }

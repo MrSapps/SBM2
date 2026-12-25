@@ -3,10 +3,15 @@
 #include "bombs.hpp"
 #include "objects.hpp"
 #include "stage.hpp"
-#include "rom.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// One of the four directions (pad bits), by a random number 0-3.
+inline uint16_t ember_data(uint16_t i) { return wram::rom16(0xC2DC89u + i * 2u); }
+}  // namespace rom
 
 namespace items {
 namespace {

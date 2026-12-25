@@ -2,8 +2,15 @@
 #include "scene_tasks.hpp"
 
 #include "core.hpp"
-#include "rom.hpp"
 #include "wram.hpp"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// The scene sprites' high OAM bits: which bits of the byte (the x's ninth bit and the size, per sprite) to keep
+// and which to set, by the sprite's slot in its group of four and its two bits (CC:75CB, CC:75DB).
+inline uint8_t oam_high_keep(uint16_t index) { return wram::rom8(0xCC75CBu + index); }
+inline uint8_t oam_high_set(uint16_t index) { return wram::rom8(0xCC75DBu + index); }
+}  // namespace rom
 
 namespace scene_task {
 namespace {

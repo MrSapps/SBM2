@@ -15,8 +15,10 @@
 #include <array>
 
 #include "objects.hpp"
-#include "player.hpp"
 #include "sound.hpp"
+
+namespace bombs { class Bomb; }
+namespace player { class Player; }
 
 namespace enemy {
 

@@ -6,9 +6,16 @@
 #include "core.hpp"
 #include "dead_scratch.h"
 #include "player.hpp"
-#include "rom.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// The status bar's digits: the map word (tile in the low byte, attributes above) that shows a digit
+// 0-9 (C5:D432; the original indexes it by the digit doubled in 16 bits, so a larger value reads on
+// into the ROM).
+inline uint16_t hud_digit(uint16_t digit) { return wram::rom16(0xC5D432u + uint16_t(digit * 2u)); }
+}  // namespace rom
 
 namespace hud {
 namespace {

@@ -5,11 +5,40 @@
 #include "dead_scratch.h"
 #include "objects.hpp"
 #include "player.hpp"
-#include "rom.hpp"
+#include "wram.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// Dissolving blocks: the pictures of a type, by byte offset; kDissolved ends them.
+constexpr uint16_t kDissolved = 0xFFFF;
+inline uint16_t dissolving_block_gfx(uint8_t type, uint8_t offset) {
+    return wram::rom16(0xC50000u + wram::rom16(0xC5F3EDu + uint8_t(type << 1)) + offset);
+}
+// The picture of an item lying on the floor.
+inline uint16_t item_gfx(uint16_t item) { return wram::rom16(0xC5F205u + uint16_t(item << 1)); }
+// Soft blocks that grow back: whether a stage has them, the pictures by byte offset (kGrown: the last
+// one was shown), and the frames to the next block by a random even number.
+constexpr uint16_t kGrown = 0x8000;
+inline bool blocks_grow_back(uint16_t stage) { return wram::rom16(0xC5E2A6u + uint16_t(stage << 1)); }
+inline uint16_t growing_block_gfx(uint16_t offset) { return wram::rom16(0xC5E386u + offset); }
+inline uint16_t regrowth_delay(uint16_t random) { return wram::rom16(0xC5E366u + random); }
+// The closing arena: the order its places are filled in, the pictures of a falling block (kLanded: the
+// last one was shown), and the floor cells of arena 3 that change.
+constexpr uint8_t kLastPlace = 0xFF, kPlayersOnly = 0xFE;
+constexpr uint16_t kLanded = 0x8000;
+inline uint8_t closing_place(uint16_t i) { return wram::rom8(0xC5E1C9u + i); }
+inline uint16_t falling_block_gfx(uint16_t i) { return wram::rom16(0xC5E25Au + uint16_t(i << 1)); }
+// Every cell of the arena, by byte offset (bit 15 ends the list).
+inline uint16_t arena_cell(uint16_t offset) { return wram::rom16(0xC5D46Au + offset); }
+// Arena 2: which players belong together, by the pairs that touch: four bits a player, 0 alone, 1 or 2 its crowd.
+constexpr uint32_t kClosingFloorFrames = 0xC5E264;
+inline uint16_t closing_floor_cell(uint16_t i) { return wram::rom16(0xC5E286u + i * 2u); }
+inline uint16_t closing_floor_gfx(uint16_t i) { return wram::rom16(0xC5E296u + i * 2u); }
+}  // namespace rom
 
 namespace addr = wram::addr;
 

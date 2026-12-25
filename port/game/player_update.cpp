@@ -2,11 +2,12 @@
 //
 // Replaces C0:A474, A6FD, A7FA, A834 and C1:5489.
 #include "dead_scratch.h"
+#include "bombs.hpp"
 #include "enemies.hpp"
 #include "field_items.hpp"
 #include "objects.hpp"
 #include "player.hpp"
-#include "rom.hpp"
+#include "wram.hpp"
 #include "tiles.hpp"
 
 namespace player {
@@ -29,10 +30,19 @@ constexpr uint16_t kPlan = 0xBE, kPlanMade = 0x8000;
 
 bool in_battle() { return wram::u16(addr::GameModeFlags) & game_mode::Battle; }
 
+
+// A player in its frame: the steps only this file needs.
+class InFrame : public Player {
+public:
+    explicit InFrame(const Player &p) : Player(p) {}
+    void park() const;
+    void get_up() const;
+    void check_time() const;
+};
 }  // namespace
 
 // C0:A7FA  When it has finished dying it is put aside. In a battle its things go back onto the field.
-void Player::park() const {
+void InFrame::park() const {
     if (u16(Object::Timer) != kAnimationOver || (u16(off::Mount) & kParked)) return;
     u16(off::Mount) |= kParked;
     u16(Object::X) = kParkedX;
@@ -42,7 +52,7 @@ void Player::park() const {
 }
 
 // C0:A834  At the end of the stunned animation it gets up.
-void Player::get_up() const {
+void InFrame::get_up() const {
     if (u16(Object::Timer) != kAnimationOver) return;
     if (u16(off::Pad) & heading::Any) {
         apply_input();
@@ -61,7 +71,7 @@ void Player::get_up() const {
 }
 
 // C0:A6FD  The time is up: the players die, a rider together with its mount.
-void Player::check_time() const {
+void InFrame::check_time() const {
     if (wram::u16(addr::TimeNotUp)) return;
     if (const uint16_t group = u16(Object::Kind) & kKindGroup) {
         if (group != kHelperGroup) return;
@@ -76,10 +86,11 @@ void Player::check_time() const {
 
 // C0:A474 (a battle), C1:5489 (a stage: enemies touch it, and it goes along when the stage scrolls)
 void Player::update(Arena arena) const {
+    const InFrame self(*this);
     const Object o(ptr());
     const bool stage = arena == Arena::Stage;
     if (!stage && !(u16(off::State) & state::Live)) return;
-    if (u16(off::State) & state::Dying) { park(); return; }
+    if (u16(off::State) & state::Dying) { self.park(); return; }
     if (!(u16(off::Status) & kStunned)) {
         hit_check();
         if (stage) enemy::Enemy::touch_player(*this);
@@ -88,7 +99,7 @@ void Player::update(Arena arena) const {
         hit_check();
         save_motion();
     } else if (!(u16(off::Status) & kDead)) {
-        get_up();
+        self.get_up();
         if (stage) enemy::Enemy::touch_player(*this);
         hit_check();
         o.flash();
@@ -99,7 +110,7 @@ void Player::update(Arena arena) const {
     if (stage) o.drift();
     o.limit_speed();
     o.flash();
-    check_time();
+    self.check_time();
     o.update_cell();
     if ((u16(Object::Kind) & kKindGroup) || (u16(off::Status) & kDead)) return;
     mind_the_walls();

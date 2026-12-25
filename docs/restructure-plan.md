@@ -362,6 +362,43 @@ C0:A146 ObjScreenWrap), `Palette`'s C0:0F2C DmaPalette, `ScreenRegs`' C0:0000/00
    the scroll registers, the C1 NMI tasks C1:581C/5888/348D/1D94/1AAE/07F1 and CC:E2AF).
 8. **`FrameLoop`** last: boot, the mode loops, StageFrame's jsl list.
 
+### The way to the end (review of 2026-12-25)
+
+One full check per batch; fuzz and a quick check per slice.
+
+- **A. Retire.** Dead rows and helpers (`HOOKS_C0B_OFF`, rows shadowed by generated ones, `ObjSense*`,
+  unused `L_*`/`gx_*`/`mn_*`). The enemies' `*_regs` adapters and the reports that only feed them, once
+  `hybrid -X` shows no interpreted caller; then split `enemies.cpp` by family and `bosses.cpp` by boss.
+- **B. Stage setup.** `stage_setup` (C0:F05B-F815, 1CEA-2007, DDF7), `stage_objects` (C1:2B33-2F2E, 2ABF),
+  `stage_lists` (C1:2451-2675, 210C-21B8), `stage_start` (C1:3978-3C17, 56EC, 0319, 0399, 0E8D),
+  `battle_setup` (C0:0D55, 190D-1B9B).
+- **C. Stage frame leftovers.** `scroll`, the switch panels (C1:232C-2413), `tile_animation` (334B, 3367,
+  340A, 3547), `stage_clear` (0E6C, 0D73, 0EC8, 0DE8), `pause` (with its wait at 09A8), the battle intro 0CE6.
+- **D. Boss engine.** CC:EAC4, EB31, E2F3-E998, E4BE and the box tests.
+- **E. Scenes.** Loaders, ending, task scheduler; take the register plumbing out of `scenes.cpp` and split it
+  by screen; the generated CC code and `game_cc.inc`. Extend the fuzz profiles first: the menu runs cover little.
+- **F. NMI.** `core::Nmi`: `vblank()` (00:FD84) with the stage's and the battle's uploads as plain calls.
+- **G. FrameLoop.** `enum class WaitPoint` (the 22 wait loops, one table to ROM addresses). The SNES stack
+  image and the wait's pc stay the only stored continuation (the twin compares them, the bot copies the machine
+  with memcpy), so no coroutines or threads. `run_frame()` delivers the NMI and resumes the phase that waited.
+
+Checker gaps to close on the way: the dead-scratch mask is one union for all hooks (mask by the hook's owner
+instead), and `sbm2 --check` hashes WRAM only (VRAM, OAM and CGRAM: `hybrid -c`, `-T -V`).
+
+Finished means: no `port/game_*.inc` and no generated game code; `game.c` is only the hook table; no
+`CallLong`, `g_cpu` or `CO_*` in `port/game` outside hook adapters; `hybrid -X` reports nothing interpreted
+outside wait loops; no `.cpp` over about 800 lines, no header over about 300; the full check, the fuzz runs
+and the bot scenario pass.
+
+### Keep the build quick and light
+
+- Headers hold only what other files call. Helpers, constants and ROM tables with one user stay in
+  that `.cpp` (ROM accessors in its own `namespace rom {}` block; `rom.hpp` has only the shared ones).
+- Forward-declare a class a header only names (`namespace player { class Player; }`).
+- Small functions and small files: a new part of a module gets its own `.cpp`.
+- The Makefile tracks header dependencies, compiles each C file once for `hybrid` and `sbm2`, and uses
+  `ccache` when it is installed.
+
 ### Done since the survey (2026-12-24)
 
 | module | replaces |
@@ -389,6 +426,9 @@ C0:A146 ObjScreenWrap), `Palette`'s C0:0F2C DmaPalette, `ScreenRegs`' C0:0000/00
 | `player_spring.cpp` | a player on a spring (C0:46E3, 5A73 and what they call), the direction a player wants (C0:5F25, 5F45) |
 | `battle_arena.cpp` | what each battle arena does in a frame (C0:36E6): the tunnels, the doors, the fire out of the floor, the belts and their levers, the colours; the power spots' glow (C1:1080) |
 | `player_arena.cpp` | what the arenas do to a player and to bombs on the move (C0:4337, 5741 with all their handlers), the jump (C0:65F1); players tied to each other (C0:69D8-7DD6) are not done |
+| `crowd.cpp` | arena 2: players that touch push each other (C0:69D8-7DD6, 7EAE-821B) |
+| `computer_player.cpp` | the players the game plays itself (C0:C54B-D51F, C1:06D8, 7CA9-7F62) |
+| `battle_frame.cpp` | the objects' part of a battle frame (C0:1E1D) |
 | `menu.cpp` | the menu widgets: CC:6A8A (in scenes.cpp), 6B07, 6C2B, 6CC2, 661F, 69C1, 7982, 79CB, 79FE, 7A31, 44EE, 43E2, 1F52 (in scenes.cpp), 75EB, 7A64, 7AEA, 7B8B, 7A9E, 7B24, 7BC3; the dormant duplicates of CC:5032 and 5466 |
 | `scene_tasks.cpp` | the task records and animations: CC:7810, 780A, 78F0, 791F, 72C0, 73ED, 72EA; the dormant `sub_CC2550` hook in game_c1a.inc |
 

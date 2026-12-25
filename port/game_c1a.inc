@@ -94,40 +94,6 @@ static void regs_from_list(uint32_t list, uint16_t base)
 static void sub_C10087(void) { regs_from_list(0xC5FBCD, 0x4200); }
 static void sub_C100A2(void) { regs_from_list(0xC5FB4F, 0x2100); }
 
-/* C1:06D8  Counts frames while the +$A8 target is unchanged; when the count
- * exceeds the per-type limit, takes a route cell (C0:D504) and drops bits. */
-static void sub_C106D8(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a = obj_r(0xA8);
-    cmp16(a, obj_r(0x38));
-    if (a != (uint16_t)(obj_r(0x38))) {
-        obj_w(0x38, a);
-        obj_w(0xEC, 0);
-        c->y = 0xEC; c->a = 0;
-        SetFlag(FC, fc); SetFlag(FZ, 0); SetFlag(FN, 0);
-        Ret_RTL();
-        return;
-    }
-    uint16_t n = obj_r(0xEC) + 1;
-    obj_w(0xEC, n);
-    uint16_t x = (uint16_t)(obj_r(0xD2) << 1);
-    uint16_t tv = PeekLong16(0xC1CE02 + x);
-    cmp16(tv, n);
-    c->y = 0xEC; c->a = tv; c->x = x;
-    if (fc) { SetFlag(FC, 1); SetNZ16((uint16_t)(tv - n)); Ret_RTL(); return; }
-    obj_w(0xEC, 0);
-    c->a = 0; c->x = x;
-    SetFlag(FC, 0);
-    CallLong(0xC0D504);
-    ram16_set(0x94, ram16(0x97));
-    ram8_set(0x96, ram8(0x99));
-    obj_w(0xBE, obj_r(0xBE) & 0x3FFF);
-    ind16_set(0x97, 0, 0xFFFF);
-    c->y = 0xBE; c->a = 0xFFFF; SetFlag(FN, 1); SetFlag(FZ, 0);
-    Ret_RTL();
-}
-
 /* C1:121B8  Picks a random cell holding tile $C2 that is not yet in the list
  * $7E3C48 (pairs cell/payload, FFFF-terminated) and appends (cell, $50). */
 static void sub_C121B8(void)
@@ -1325,7 +1291,6 @@ static void sub_CC26E3(void) { anim_draw(); Ret_RTL(); }
     { 0xC10156, "sub_C10156", sub_C10156, FM | FX, 0, 0 }, \
     { 0xC10087, "sub_C10087", sub_C10087, 0, 0, 0 }, \
     { 0xC100A2, "sub_C100A2", sub_C100A2, 0, 0, 0 }, \
-    { 0xC106D8, "sub_C106D8", sub_C106D8, FM | FX, 0, 0 }, \
     { 0xC121B8, "sub_C121B8", sub_C121B8, FM | FX, 0, 0 }, \
     { 0xC12DDF, "sub_C12DDF", sub_C12DDF, FM | FX, 0, 0 }, \
     { 0xC10DE8, "sub_C10DE8", sub_C10DE8, FM | FX, 0, 0 }, \

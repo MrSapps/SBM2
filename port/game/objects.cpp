@@ -1,12 +1,20 @@
 #include "objects.hpp"
 
 #include "dead_scratch.h"
-#include "rom.hpp"
+#include "wram.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 
 extern "C" {
 #include "hook.h"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// An object's animation number: the table of frame pointers it plays from, and the table of
+// offsets into it per animation set.
+inline uint32_t animation_frames(uint16_t anim) { return wram::rom24(0xC201A5u + anim * 4u); }
+inline uint32_t animation_sets(uint16_t anim) { return wram::rom24(0xC201CDu + anim * 4u); }
+}  // namespace rom
 }
 
 namespace {

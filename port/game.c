@@ -126,7 +126,7 @@ void Stage_CellBitmapsA(void), Stage_CellBitmapsB(void);
 typedef struct { uint16_t tile, cell; int carry; } StageTile;
 StageTile Stage_TileUnder(uint16_t x, uint16_t y);
 void Thrown_Scatter(void), Thrown_Debris(void);
-void Bombs_ClearBlastMarks(void), Thrown_Update(void), Thrown_UpdateDebris(void), Thrown_SkipMissingFloor(void), Player_KnockDown(void), Player_ThrowOffDisease(void), Player_BombReturned(void), Player_BombButtons(void), Player_StandOnSpring(void), Player_FlyOffSpring(void), Player_MindTheBelts(void), Player_FeelArenaFloor(void), Player_GoOnInArena(void), Player_Jump(void), BattleArena_Update(void), StageFrame_UpdatePlayer(void), Player_HitCheck(void), Player_Die(void);
+void Bombs_ClearBlastMarks(void), Thrown_Update(void), Thrown_UpdateDebris(void), Thrown_SkipMissingFloor(void), Player_KnockDown(void), Player_ThrowOffDisease(void), Player_BombReturned(void), Player_BombButtons(void), Player_StandOnSpring(void), Player_FlyOffSpring(void), Player_MindTheBelts(void), Player_FeelArenaFloor(void), Player_GoOnInArena(void), Player_Jump(void), BattleArena_Update(void), BattleFrame_UpdateObjects(void), ComputerPlayer_Think(void), StageFrame_UpdatePlayer(void), Player_HitCheck(void), Player_Die(void);
 void Object_TileUpdate(void), Object_StopX(void), Object_StopY(void);
 void FieldItems_PutNext(void), ObjectKinds_Update(void), Player_Suffer(void), Player_StopInCell(void), Player_PushOff(void), Player_LeaveSolidCell(void), Player_UpdateInBattle(void), Player_UpdateInStage(void), Player_MotionUpdate(void), Player_SaveMotion(void), Player_ApplyInput(void);
 
@@ -901,6 +901,8 @@ const Hook g_hooks[] = {
     { 0xC046E3, "PlayerOnSpring", Player_StandOnSpring, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC05A73, "PlayerOffSpring", Player_FlyOffSpring, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC06376, "PlayerMindsBelts", Player_MindTheBelts, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC01E1D, "BattleFrame", BattleFrame_UpdateObjects, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0C54B, "ComputerPlayer", ComputerPlayer_Think, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC036E6, "BattleArena", BattleArena_Update, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC04337, "PlayerOnArenaFloor", Player_FeelArenaFloor, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC05741, "PlayerInArena", Player_GoOnInArena, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },

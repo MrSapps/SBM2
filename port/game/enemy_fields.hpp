@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "enemies.hpp"
+#include "player.hpp"
 #include "wram.hpp"
 
 namespace enemy {

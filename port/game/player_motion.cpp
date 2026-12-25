@@ -4,11 +4,20 @@
 #include "dead_scratch.h"
 #include "objects.hpp"
 #include "player.hpp"
-#include "rom.hpp"
-#include "tiles.hpp"
+#include "wram.hpp"
 
 extern "C" {
 #include "hook.h"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// Player speeds per speed level: whole pixels and fraction (the pad speeds), and for the eased
+// stage the drive and the step it uses.
+inline uint16_t player_speed(uint16_t level) { return wram::rom16(0xC5FB07u + level * 4u); }
+inline uint16_t player_speed_frac(uint16_t level) { return wram::rom16(0xC5FB09u + level * 4u); }
+inline uint16_t eased_drive(uint16_t level) { return wram::rom16(0xC5FB33u + level * 4u); }
+inline uint16_t eased_step(uint16_t level) { return wram::rom16(0xC5FB35u + level * 4u); }
+}  // namespace rom
 }
 
 namespace player {

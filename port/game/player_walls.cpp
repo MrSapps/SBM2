@@ -9,10 +9,16 @@
 #include "bombs.hpp"
 #include "objects.hpp"
 #include "player.hpp"
-#include "rom.hpp"
+#include "wram.hpp"
 #include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// The record a dissolving block's debris starts from, and the ember object's table.
+constexpr uint32_t kPushedBlockRecord = 0xC2016D;
+}  // namespace rom
 
 namespace player {
 namespace {
@@ -365,16 +371,25 @@ void Walk::push_block() const {
     stage::Map::restore(cell, gfx);
 }
 
+
+// A player that walks: the steps only this file needs.
+class AtWalls : public Player {
+public:
+    explicit AtWalls(const Player &p) : Player(p) {}
+    bool moved() const;
+    void steer_shuttle() const;
+    void turn() const;
+};
 }  // namespace
 
 // C0:A92A  It moved in this frame (on rails that is not asked).
-bool Player::moved() const {
+bool AtWalls::moved() const {
     if (stage_number() == kStageOnRails) return true;
     return u16(kX.at) != wram::u16(kX.was) || u16(kY.at) != wram::u16(kY.was);
 }
 
 // C0:A94F  On a shuttle the pad only turns the player: one direction, and the bomb button.
-void Player::steer_shuttle() const {
+void AtWalls::steer_shuttle() const {
     const uint16_t held = u16(off::Pad), across = held & kAcross;
     const uint16_t direction = across ? across : uint16_t(held & kUpDown);
     u16(off::Pad) = direction | (held & kBombPadBit);
@@ -383,16 +398,17 @@ void Player::steer_shuttle() const {
 
 // C0:A98E
 void Player::mind_the_walls() const {
+    const AtWalls self(*this);
     const bool battle = wram::u16(addr::GameModeFlags) & game_mode::Battle;
     if (!battle && (u16(off::Mode) & mode::Absent)) {
         if (Object(u16(off::Louie) | 0x8000).u16(Object::Kind) != kShuttle) return;
-        steer_shuttle();
-        turn();
+        self.steer_shuttle();
+        self.turn();
         return;
     }
     const Object o(ptr());
     const uint16_t to = o.heading();
-    if (!moved()) return;
+    if (!self.moved()) return;
     if (u8(off::Tile) == kHeldInPlace) {
         o.stop_x();
         o.stop_y();
@@ -409,11 +425,11 @@ void Player::mind_the_walls() const {
     else if (sideways && !(to & kUpDown)) walk.go(*sideways);
     else if (upright && !(to & kAcross)) walk.go(*upright);
     else return;
-    turn();
+    self.turn();
 }
 
 // C0:AE25  It faces the way it is pushed, or the way the pad says.
-void Player::turn() const {
+void AtWalls::turn() const {
     if (u16(off::Mode) & kFacingFixed) return;
     const uint16_t held = u16(off::Pad) & heading::Any, stage = stage_number();
     const bool pad_only = stage == kStageIcy || stage == kStagePushes || stage == kStageOnRails;

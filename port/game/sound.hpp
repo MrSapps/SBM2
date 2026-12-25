@@ -31,6 +31,7 @@ enum class Effect : uint8_t {
     SwitchPressed = 0x4C,  // a switch of world 2 or 4 went down
     SpringLaunch = 0x54,
     PipeEntered = 0x5E,
+    PlayersPush = 0x49,    // arena 2: a player pushes others
     FallsIntoHole = 0x56,
     StageCleared = 0x02,   // (a tune) the player is in the exit
     SkullPicked = 0x55,

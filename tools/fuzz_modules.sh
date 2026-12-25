@@ -81,7 +81,8 @@ HOOKS=(
   SpritesClear,SpritesDrawAll,SpritesDrawPlayer,SpritesDrawEnemy,SpritesShareOutSlots,SpritesSortDrawList   # sprites
   ObjectMove,ObjectDrift,ObjectFlash,ObjectWrap,ObjectWrapOnScreen,ObjectHeading,ObjectUpdateCell,ObjectTrackDirection,ObjectChooseAnim,ObjectAnimate,ObjectRestartOwnAnim,ObjectAnimateOwn,ObjectStartFrom,ObjectListCreate,ObjectListReset,ObjectListRebuild,ObjectListBattle,ObjectListPlayers,ObjectListHeadings,ObjectListFirst   # objects
   PlayerSuffers,PlayerStopsInCell,PlayerPushedOff,PlayerLeavesSolidCell,ObjectKindUpdate   # player (its disease, thrown off a cell), the dispatch by kind
-  BattleArena,PlayerOnArenaFloor,PlayerInArena,PlayerJumps         # battle_arena, player_arena
+  BattleArena,PlayerOnArenaFloor,PlayerInArena,PlayerJumps         # battle_arena, player_arena, crowd
+  ComputerPlayer,BattleFrame                                       # computer_player, battle_frame
   StagePlayerFrame,PlayerOnSpring,PlayerOffSpring,PlayerMindsBelts # stage_frame, stage_world, player (the floor, springs, belts)
   PlayerUpdateBattle,PlayerUpdateStage,FieldItemsNext              # player (the walls, the items), field items
   HudPauseText,HudBattlePanels,HudBattleClock,HudStageClock,HudScore,HudScoreGlyphs,HudClockTick,HudBattleLength   # hud

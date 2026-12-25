@@ -6,9 +6,8 @@
 #include "dead_scratch.h"
 #include "objects.hpp"
 #include "player.hpp"
-#include "rom.hpp"
+#include "wram.hpp"
 #include "sound.hpp"
-#include "stage.hpp"
 #include "stage_world.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
@@ -67,18 +66,30 @@ bool any_belt_rider(Visit visit) {
     return false;
 }
 
+
+// A player on what a stage does to it: the steps only this file needs.
+class OnStageFloor : public Player {
+public:
+    explicit OnStageFloor(const Player &p) : Player(p) {}
+    void stand_still_on_belt() const;
+    void spring_trap() const;
+    bool survives_trap() const;
+    void enter_exit() const;
+    void kick_belt_riders() const;
+};
 }  // namespace
 
 void Player::feel_floor() const {
+    const OnStageFloor self(*this);
     const uint16_t cell = u16(off::Cell), type = wram::tile(cell) & tile::TypeMask;
     if (u16(off::Mount) & kRides) {               // (its mount feels nothing)
-        if (type == tile_type::ExitOpen) enter_exit();
+        if (type == tile_type::ExitOpen) self.enter_exit();
         return;
     }
     switch (type) {
     case kCrumbles:           stage_world::step_on_crumbling_floor(cell); break;
-    case kTrap: case kTrapB:  spring_trap(); break;
-    case tile_type::ExitOpen: enter_exit(); break;
+    case kTrap: case kTrapB:  self.spring_trap(); break;
+    case tile_type::ExitOpen: self.enter_exit(); break;
     case kBeltRight:          be_pulled(heading::Right); break;
     case kBeltLeft:           be_pulled(heading::Left); break;
     case kBeltUp:             be_pulled(heading::Up); break;
@@ -89,14 +100,15 @@ void Player::feel_floor() const {
 }
 
 // C0:654A
-void Player::stand_still_on_belt() const {
+void OnStageFloor::stand_still_on_belt() const {
     for (uint16_t f : {kPullX, kPullXFrac, kPullY, kPullYFrac, off::Wanted}) u16(f) = 0;
 }
 
 // C0:53DD, 545F, 54DF, 555F
 void Player::be_pulled(uint16_t to) const {
+    const OnStageFloor self(*this);
     if (u16(off::State) & state::Dying) return;
-    stand_still_on_belt();
+    self.stand_still_on_belt();
     const uint16_t belts = wram::u16(addr::ConveyorMode);
     const bool along_x = to == heading::Right || to == heading::Left, fast = belts & kBeltFast;
     u16(along_x ? kPullX : kPullY) = fast ? kFastPull : 0;
@@ -105,7 +117,7 @@ void Player::be_pulled(uint16_t to) const {
 }
 
 // C1:40B9  The trap opens under it, and it is hurt.
-void Player::spring_trap() const {
+void OnStageFloor::spring_trap() const {
     if (u16(off::Status) & kStunned) return;
     const uint16_t cell = u16(off::Cell), gfx = u16(off::Pos);
     wram::tile_gfx_saved(gfx) = kPlainFloorPicture;
@@ -119,7 +131,7 @@ void Player::spring_trap() const {
 }
 
 // C1:4153
-bool Player::survives_trap() const {
+bool OnStageFloor::survives_trap() const {
     if ((u16(off::Mode) & mode::Absent) || (u16(off::State) & state::Offstage)) return true;
     if (u16(off::Flags) & flag::Flashing) return true;
     const uint8_t hearts = u8(off::Hearts);
@@ -131,7 +143,7 @@ bool Player::survives_trap() const {
 }
 
 // C1:41A8  Once the exit is open and it stands in the middle of it, the stage is over.
-void Player::enter_exit() const {
+void OnStageFloor::enter_exit() const {
     if (u16(off::Mode) & (mode::Absent | kLeaving)) return;
     if (u16(off::Status) & kStunned) return;
     wram::u16(kTolerance) = kExitTolerance;
@@ -163,7 +175,7 @@ void Player::enter_exit() const {
 // World 3
 
 // C0:6398  A bomb on the belt right ahead rolls off that way, if the cell behind it is free.
-void Player::kick_belt_riders() const {
+void OnStageFloor::kick_belt_riders() const {
     constexpr uint8_t kKickCount = 0x0F;
     if (ptr() >= kFirstNonPlayer || (u16(off::State) & state::Dying)) return;
     if (!(u8(kKicks) & kKickCount)) return;
@@ -186,10 +198,11 @@ void Player::kick_belt_riders() const {
 }
 
 void Player::mind_the_belts() const {
+    const OnStageFloor self(*this);
     constexpr uint16_t kBeltEndA = 0x0410, kBeltEndB = 0x0510, kAtBeltsEnd = 0x0100;   // two cells of the battle arena; Mode
     const uint8_t tile = u8(off::Tile);
-    if (tile < cell_item::BeltFirst || tile >= cell_item::BeltEnd) stand_still_on_belt();
-    kick_belt_riders();
+    if (tile < cell_item::BeltFirst || tile >= cell_item::BeltEnd) self.stand_still_on_belt();
+    self.kick_belt_riders();
     const uint16_t cell = u16(off::Cell);
     if (cell != kBeltEndA && cell != kBeltEndB) u16(off::Mode) &= uint16_t(~kAtBeltsEnd);
 }

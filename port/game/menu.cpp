@@ -6,6 +6,32 @@
 #include "rom.hpp"
 #include "wram.hpp"
 
+// The tables in the ROM that only this file reads.
+namespace rom {
+// The menus and scenes (bank CC unless noted): the tile words their pictures are made of, by tile number
+// (CC:9575 for the menus, C7:C89A for the continue screen and the others).
+inline uint16_t menu_tile(uint8_t index) { return wram::rom16(0xCC9575u + 2u * index); }
+inline uint16_t scene_tile(uint8_t index) { return wram::rom16(0xC7C89Au + 2u * index); }
+// The four pointers of a menu or a list: the VRAM word of each row's cell (CC:6B96, CC:6CBA), and the two tile
+// numbers of the pointer's picture (CC:6B9E: pictures 0-3 animate, 4 is the pointer at rest).
+inline uint8_t pointer_tile(uint8_t picture, unsigned half) { return wram::rom8(0xCC6B9Eu + 2u * picture + half); }
+// The count screen: the count's tile by its value (CC:6D6B), the cells of its two arrows (CC:6D5F) and the
+// tile of each arrow by the picture it is in (CC:6D63).
+inline uint8_t count_tile(uint8_t count) { return wram::rom8(0xCC6D6Bu + count); }
+inline uint16_t count_arrow_cell(unsigned arrow) { return wram::rom16(0xCC6D5Fu + 2u * arrow); }
+inline uint8_t count_arrow_tile(uint16_t index) { return wram::rom8(0xCC6D63u + index); }
+// The option rows: the VRAM word of each row's cell on the first and second screen (CC:6816, CC:6A82).
+inline uint16_t option_cell(unsigned row) { return wram::rom16(0xCC6816u + 2u * row); }
+inline uint16_t option_cell_shifted(unsigned row) { return wram::rom16(0xCC6A82u + 2u * row); }
+// The continue screen: the VRAM word of each choice (CC:4564), its tile by row and picture (CC:4568, 8 to a
+// row), and the countdown's tiles by the pair the seconds pick (CC:4455).
+inline uint16_t choice_cell(unsigned row) { return wram::rom16(0xCC4564u + 2u * row); }
+inline uint8_t choice_tile(unsigned row, uint8_t picture) { return wram::rom8(0xCC4568u + 8u * row + picture); }
+inline uint8_t countdown_tile(uint16_t index) { return wram::rom8(0xCC4455u + index); }
+// The address of the buttons newly pressed on the pad of player n (CC:7725, 3 bytes each).
+inline uint32_t pad_pressed_address(unsigned player) { return wram::rom24(0xCC7725u + 3u * player); }
+}  // namespace rom
+
 namespace menu {
 namespace {
 

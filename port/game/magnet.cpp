@@ -7,6 +7,15 @@
 
 extern "C" {
 #include "hook.h"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// Magnets: for each facing (0, 2, 4, 6 = word index) the gfx index, the tile ($5C) and the cell
+// step of the scan.
+inline uint16_t magnet_gfx(uint16_t facing) { return wram::rom16(0xC5D868u + facing); }
+inline uint16_t magnet_tile(uint16_t facing) { return wram::rom16(0xC5D870u + facing); }
+inline uint16_t magnet_scan_step(uint16_t facing) { return wram::rom16(0xC5D878u + facing); }
+}  // namespace rom
 }
 
 namespace {

@@ -7,7 +7,8 @@
 #pragma once
 #include <cstdint>
 
-#include "bombs.hpp"
+namespace bombs { class Bomb; }
+
 
 namespace items {
 

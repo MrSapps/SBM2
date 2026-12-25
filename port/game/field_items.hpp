@@ -6,7 +6,8 @@
 #pragma once
 #include <cstdint>
 
-#include "player.hpp"
+namespace player { class Player; }
+
 
 namespace field_items {
 

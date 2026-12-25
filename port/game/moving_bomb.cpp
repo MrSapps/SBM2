@@ -12,6 +12,26 @@
 
 #include "dead_scratch.h"
 
+// The tables in the ROM that only this file reads.
+namespace rom {
+// ... of a bomb that bounces off a player or jumps again, and of an item that flies off.
+inline uint32_t bounce_path(uint16_t distance, uint16_t direction) {
+    return wram::rom24(wram::rom24(0xC5C9B0u + uint16_t(distance * 4u)) + uint16_t(direction * 2u));
+}
+inline uint32_t item_path(uint16_t distance, uint16_t direction) {
+    return wram::rom24(wram::rom24(0xC5C0B6u + distance * 4u) + direction * 2u);
+}
+// A random distance for them (by a random even number), and the ways back: of a rolling bomb, off a
+// player, off a wall that sends things back.
+inline uint16_t flight_distance(uint16_t random) { return wram::rom16(0xC5EE0Fu + random); }
+inline uint16_t turned_back(uint16_t direction) { return wram::rom16(0xC5ECBFu + uint16_t(direction * 2u)); }
+inline uint16_t opposite(uint16_t direction) { return wram::rom16(0xC5FAB5u + direction); }
+inline uint16_t sent_back(uint16_t direction) { return wram::rom16(0xC5EAF7u + direction); }
+// The animation of a bomb (by its kind) or an item that falls into a pit.
+inline uint16_t falling_bomb(uint8_t kind) { return wram::rom16(0xC5FC4Bu + uint8_t(kind << 1)); }
+inline uint16_t falling_item() { return wram::rom16(0xC5FC69u); }
+}  // namespace rom
+
 namespace thrown {
 namespace {
 

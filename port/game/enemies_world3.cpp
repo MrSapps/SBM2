@@ -6,6 +6,17 @@
 #include "stage.hpp"
 #include "tiles.hpp"
 
+// The tables in the ROM that only this file reads.
+namespace rom {
+// A mount's walking animation by the way its rider faces (C5:D952).
+inline uint16_t mount_anim(uint16_t facing) { return wram::rom16(0xC5D952u + facing); }
+// The rider thrown off a mount, by the side it lands on (0 right, 1 left, 2 down, 3 up, 4 where it
+// is): C5:D964 its x speed and fraction, y speed, and the fraction added to the y speed each frame;
+// C5:D98C its State bits.
+inline uint16_t rider_flight(uint16_t side, uint16_t i) { return wram::rom16(0xC5D964u + uint16_t(side * 8 + i * 2)); }
+inline uint16_t rider_flight_state(uint16_t side) { return wram::rom16(0xC5D98Cu + uint16_t(side * 2)); }
+}  // namespace rom
+
 namespace enemy {
 namespace {
 

@@ -7,13 +7,31 @@
 #include "items.hpp"
 #include "magnet.hpp"
 #include "player.hpp"
-#include "rom.hpp"
+#include "wram.hpp"
 #include "sound.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
 
 extern "C" {
 #include "hook.h"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// A bomb's animation: the frame table for an animation set (0-$1F), or the alternate one.
+inline uint32_t bomb_anim_table(uint16_t set) { return wram::rom24(0xC5F4E7u + set * 4u); }
+constexpr uint32_t kBombAnimAlt = 0xC5F52B;
+inline uint16_t anim_frame(uint32_t table, uint8_t frame) { return wram::rom16(table + frame * 2u); }
+// Frames a blast animation step lasts ($FF ends it).
+inline uint8_t blast_step_length(uint8_t step) { return wram::rom8(0xC5F415u + step); }
+constexpr uint8_t kBlastEnd = 0xFF;
+// Flame graphics: per segment type a table of graphics codes, indexed by 2 * blast step.
+inline uint16_t flame_table(uint16_t segment) { return wram::rom16(0xC5F423u + uint16_t(segment * 2u)); }   // (the index is a word that wraps)
+inline uint16_t flame_gfx(uint16_t table, uint16_t step_offset) {
+    return wram::rom16(0xC50000u + table + step_offset);   // ([dp],y: the add carries into the bank)
+}
+// Stage 5: cells whose flame plays a note ($FFFF ends the list).
+inline uint16_t stage5_note_cell(uint16_t i) { return wram::rom16(0xC5E55Cu + i * 2u); }
+}  // namespace rom
 }
 
 namespace bombs {

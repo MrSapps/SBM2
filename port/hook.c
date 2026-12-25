@@ -228,6 +228,9 @@ static void check_call(Snes *s, int i)
     if (r->db != n->db) report(h, "DB", r->db, n->db);
     if (r->d != n->d) report(h, "D", r->d, n->d);
     for (uint32_t a = 0; a < sizeof s->wram; a++) {
+        /* almost everything is the same: pass over it a block at a time, and look up only what differs */
+        if (!(a & 0xFF) && !memcmp(s->wram + a, s_shadow.wram + a, 0x100)) { a += 0xFF; continue; }
+        if (s->wram[a] == s_shadow.wram[a]) continue;
         if (a >= 0x100 && a <= n->sp) continue;   /* dead stack */
         /* dead scratch (dead_scratch.h); $46 is some modules' temporary, but the enemies' LastCellTested */
         if (dead_scratch(a) && !((a & ~1u) == 0x46 && is_plain_type(h->name))) continue;
@@ -1367,6 +1370,23 @@ static void fuzz_profile_arena(Snes *s, const char *name)
     for (unsigned a = 0x5C90; a <= 0x5C9A; a += 2) put16(w, a, rnd() % 4 ? 0x8000 | (rnd() & 3) << 8 : 0);
     for (unsigned a = 0x5C9C; a <= 0x5CA6; a += 2) put16(w, a, 0x8000 | (rnd() & 3) << 8);
 
+    /* players side by side, one upon the other, askew or by themselves, that hold no two opposite ways */
+    if (arena == 2 && !floor_only && !goes_on && !jumps) {
+        static const uint16_t ways[] = { 0, 0x100, 0x200, 0x400, 0x800, 0x500, 0x600, 0x900, 0xA00 };
+        int form = rnd() & 3, x = 0x30 + (rnd() & 0x7F), y = 0x40 + (rnd() & 0x5F);
+        if (rnd() & 1) { x = (x & 0xF0) | 8 * (rnd() & 1); y = (y & 0xF0) | 8 * (rnd() & 1); }
+        for (int i = 0, n = rnd() & 3; i < 4; i++, n = (n + 1) & 3) {
+            uint8_t *q = w + 0x8000 + 0x100 * n;
+            put16(q, 0, 0x8000 | (rnd() & 3) | (rnd() % 8 == 0 ? 0x800 : 0)); put16(q, 0x52, rnd() % 6 == 0);
+            fuzz_put_at(w, q, (uint16_t)(((y >> 4) << 7 | (x >> 4) << 1) & 0xFFE), 0);
+            q[0x10] = x; q[0x18] = y; put16(q, 0x6E, ways[rnd() % 9]);
+            if (form != 1) x += rnd() % 8 ? 3 + rnd() % 10 : 0x20;
+            if (form != 0) y += rnd() % 8 ? 3 + rnd() % 12 : 0x20;
+            if (form == 3) x -= rnd() % 14;
+            for (int k = 0; k < 4; k++) { uint16_t at = (q[0xA8] | q[0xA9] << 8) + steps[k]; put16(w, 0x1C000 + (at & 0xFFE), rnd() & 1 ? 0 : rnd() & 1 ? 0xC1 : 0x43); }
+        }
+    }
+
     /* a player, or a bomb or an item on the move */
     int thing = !jumps && rnd() % 4 == 0;
     if (thing) { memcpy(w + 0x8A00, o, 0x100); p = 0x8A00; put16(w, 0x6A, p); o = w + p; put16(o, 0x7E, rnd() & 1 ? 0x100 : 0x200); }
@@ -1416,6 +1436,41 @@ static void fuzz_profile_arena(Snes *s, const char *name)
     put16(w, 0x1A000 + gfx, picture);
     if (rnd() % 3 == 0) { w[0x8B42] = 8; put16(w, 0x8B00, 0x8000); put16(w, 0x8B7E, 0x100); put16(w, 0x8BA8, ROM16(0xC5E8B1 + 2 * (rnd() & 3))); put16(w, 0x262A, 0x8B00); }
     #undef ROM16
+}
+
+/* A player the game plays (computer_player.cpp): walled in with soft blocks, items, bombs, flames, holes and the
+ * reach of blasts round it, on any step of a route or without one, near others or in line with them. */
+static void fuzz_profile_computer_player(uint8_t *w)
+{
+    static const uint16_t tiles[] = { 0, 0, 0, 0, 0, 0, 0xC1, 0xC1, 0xC2, 0x43, 0x44, 0x01, 0x0E, 0x55, 0x49, 0x50 };
+    static const uint16_t ways[] = { 0x100, 0x200, 0x400, 0x800, 0 }, plans[] = { 0, 0, 0x8000, 0x8000, 0xC000, 0x4000 };
+    static const uint16_t edges[] = { 0x10, 0x20, 0x40, 0x80, 0xC0, 0x3F, 0x0F, 0x1F, 0x7F, 0xBF };
+    int me = rnd() & 3, danger = rnd() % 3;
+    uint16_t p = 0x8000 + 0x100 * me, cell = 0x80 * (8 + rnd() % 14) + 2 * (8 + rnd() % 14);
+    uint8_t *o = w + p;
+    put16(w, 0x6A, p); w[0x6C] = 0x7E; put16(w, 0xB9, 0x8000); put16(w, 0x1A, rnd() % 12); put16(w, 0x32, rnd());
+    for (int dy = -7; dy <= 7; dy++) for (int dx = -7; dx <= 7; dx++) {
+        uint16_t c = cell + 0x80 * dy + 2 * dx;
+        int edge = abs(dx) == 7 || abs(dy) == 7;
+        put16(w, 0x1C000 + c, edge ? 0xC1 : tiles[rnd() % 16]);
+        put16(w, 0x18000 + c, danger && rnd() % 3 < danger ? 0xFFFF : 0);
+    }
+    put16(w, 0x1C000 + cell, rnd() % 6 ? 0 : 0x0E);
+    for (int i = 0; i < 4; i++) {
+        uint8_t *q = w + 0x8000 + 0x100 * i;
+        fuzz_put_at(w, q, cell + (i == me || rnd() & 1 ? 0 : 0x80 * (rnd() % 7 - 3)) + (i == me || rnd() & 1 ? 0 : 2 * (rnd() % 7 - 3)), rnd() % 8);
+        put16(q, 0, 0x8000 | (rnd() & 0x43) | (rnd() % 5 == 0 ? 0x800 : 0)); put16(q, 4, rnd() & 1);
+    }
+    put16(o, 0, 0x8000 | (rnd() % 20 ? 0 : 0x800)); put16(o, 4, rnd() % 20 != 0);
+    put16(o, 0x52, rnd() % 4 ? 0 : 1 << rnd() % 3); put16(o, 0x0E, rnd());
+    put16(o, 0x6E, (rnd() & 1 ? rnd() & 0x40FF : 0) | ways[rnd() % 5]);
+    put16(o, 0xD2, rnd() % 9); put16(o, 0xBE, plans[rnd() % 6] | (rnd() & 7)); o[0xF0] = rnd() % 9;
+    put16(o, 0x38, rnd() % 4 ? cell : cell + 2); put16(o, 0xDE, rnd() & 1 ? cell : cell + 2);
+    put16(o, 0xEC, edges[rnd() % 10]); put16(o, 0xD6, edges[rnd() % 10]); put16(o, 0xD8, rnd() & 1 ? 0x80 : edges[rnd() % 10]);
+    put16(o, 0xDC, rnd() % 0x12); o[0xEE] = rnd() & 1 ? 0x3F : rnd() & 0x3F; o[0xFE] = rnd() % 3 == 0;
+    uint8_t *route = w + 0x500 + 0x100 * me;
+    for (int i = 0; i < 4; i++) { put16(route, 4 * i, ways[rnd() % 5]); put16(route, 4 * i + 2, rnd() % 4); }
+    put16(route, 4 * (rnd() % 5), 0xFFFF); put16(route, 16, 0xFFFF);
 }
 
 /* menu.cpp and the CC bank's list widgets: the frame the pictures animate by, the winner, lists of tile
@@ -1536,6 +1591,7 @@ static void fuzz_profile_scene_tasks(Snes *s, const Hook *h)
     }
 }
 
+static Snes s_fuzz_backup;   /* the machine before the forced call */
 static void fuzz_profile(Snes *s, const Hook *h)
 {
     uint8_t *w = s->wram;
@@ -1545,6 +1601,22 @@ static void fuzz_profile(Snes *s, const Hook *h)
     if (!strcmp(h->name, "ObjectKindUpdate") || !strcmp(h->name, "PlayerSuffers") || !strcmp(h->name, "PlayerStopsInCell") || !strcmp(h->name, "PlayerPushedOff") || !strcmp(h->name, "PlayerLeavesSolidCell")) { fuzz_profile_object_kind(w, h->name); return; }
     if (!strcmp(h->name, "BattleArena") || !strcmp(h->name, "PlayerOnArenaFloor") || !strcmp(h->name, "PlayerInArena") || !strcmp(h->name, "PlayerJumps")) { fuzz_profile_arena(s, h->name); return; }
     if (!strcmp(h->name, "StagePlayerFrame") || !strcmp(h->name, "PlayerOnSpring") || !strcmp(h->name, "PlayerOffSpring") || !strcmp(h->name, "PlayerMindsBelts")) { fuzz_profile_stage_frame(s, h->name); return; }
+    if (!strcmp(h->name, "ComputerPlayer")) { fuzz_profile_computer_player(w); return; }
+    if (!strcmp(h->name, "BattleFrame")) {
+        /* the battle as it stands: the game takes over some players, whatever they press, on a dark screen too */
+        memcpy(w, s_fuzz_backup.wram, sizeof s->wram);   /* (no junk object: every one is animated and drawn) */
+        for (unsigned g = 0; g < 0x1000; g += 2)         /* (before the battle has its map: floor everywhere, a wall round it) */
+            if (!(w[0x1A000 + g] | w[0x1A001 + g])) put16(w, 0x1A000 + g, 0x1602);
+        for (int i = 0; i < 32; i++) { put16(w, 0x1C000 + 2 * i, 0xC1); put16(w, 0x1CF80 + 2 * i, 0xC1); put16(w, 0x1C000 + 0x80 * i, 0xC1); put16(w, 0x1C03E + 0x80 * i, 0xC1); }
+        for (int i = 0; i < 4; i++) {
+            uint8_t *o = w + 0x8000 + 0x100 * i;
+            o[4] = (o[4] & ~1) | (rnd() & 1); o[0x6F] = (o[0x6F] & 0xF0) | (rnd() & 1 ? 0 : 1 << rnd() % 4); o[0x6E] ^= rnd() & 1 ? 0x80 : 0;
+            put16(o, 0xD2, rnd() % 9); put16(o, 0xD8, rnd() % 3 ? 0x80 : 0);
+            put16(w, 0x500 + 0x100 * i, rnd() & 1 ? 0xFFFF : 0x100 << rnd() % 4); put16(w, 0x502 + 0x100 * i, rnd() % 4); put16(w, 0x504 + 0x100 * i, 0xFFFF);
+        }
+        put16(w, 0x32, rnd()); w[0x30] = rnd() % 6 ? 0x0F : rnd() & 0x8F;
+        return;
+    }
     if (!strcmp(h->name, "FieldItemsNext")) { fuzz_profile_field_items(w); return; }
     if (!strncmp(h->name, "PlayerUpdate", 12)) { fuzz_profile_player_update(w, h->name); return; }
     if (!strncmp(h->name, "Blocks", 6)) { fuzz_profile_blocks(w, h->name); return; }
@@ -2443,7 +2515,6 @@ static void fuzz_profile(Snes *s, const Hook *h)
 
 /* One forced call of hook `idx` on randomised inputs (inside the shadow check), then everything
  * put back as it was. */
-static Snes s_fuzz_backup;
 static void fuzz_call(Snes *s, int idx, int seed, int call)
 {
     static const uint16_t pool[] = { 0, 1, 2, 4, 8, 0x10, 0x80, 0x100, 0x200, 0x400, 0x800, 0x1000,

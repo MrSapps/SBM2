@@ -4,10 +4,20 @@
 #include "enemies.hpp"
 #include "enemy_fields.hpp"
 #include "magnet.hpp"
-#include "rom.hpp"
+#include "wram.hpp"
 #include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// How a bomb shakes once a magnet has it, a frame at a time ($8000 ends it): up / right (C5:D880),
+// down / left (C5:D88E).
+inline uint16_t magnet_wobble(uint16_t step) { return wram::rom16(0xC5D880u + uint16_t(step * 2)); }
+inline uint16_t magnet_wobble_back(uint16_t step) { return wram::rom16(0xC5D88Eu + uint16_t(step * 2)); }
+// The flight path of a hop of one cell towards `heading` (bits).
+inline uint32_t hop_path(uint16_t heading) { return wram::rom24(wram::rom24(0xC5C0B6u) + uint16_t(heading * 4)); }
+}  // namespace rom
 
 namespace enemy {
 namespace {

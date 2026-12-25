@@ -6,12 +6,19 @@
 #include "objects.hpp"
 #include "stage.hpp"
 #include "sound.hpp"
-#include "rom.hpp"
+#include "wram.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
 
 extern "C" {
 #include "hook.h"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// What a player does with a bomb it throws: its pose by facing, and the one for picking it up.
+inline uint16_t throw_pose(uint16_t facing) { return wram::rom16(0xC5EE41u + facing); }
+inline uint16_t lift_pose(uint16_t facing) { return wram::rom16(0xC5EE2Fu + facing); }
+}  // namespace rom
 }
 
 namespace player {
@@ -58,29 +65,42 @@ namespace pad { constexpr uint16_t BombButton = 0x0080, Stop = 0x0040, Detonate 
 namespace kind { constexpr uint8_t Thrower = 2, Counts3 = 3, Counts6 = 6; }
 namespace bomb_kind { constexpr uint8_t Power = 0x02; }   // one at a time, reaches nine cells
 
+
+// A player with the bomb button: the steps only this file needs.
+class Bomber : public Player {
+public:
+    explicit Bomber(const Player &p) : Player(p) {}
+    bool new_press(uint16_t button, uint16_t held) const;
+    bool rides_a_shuttle() const;
+    bool bomb_in_the_way() const;
+    bool object_in_the_way() const;
+    std::optional<bombs::Bomb> place_bomb() const;
+    uint8_t blast_range() const;
+};
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------
 // The buttons
 
 void Player::bomb_buttons() const {
+    const Bomber self(*this);
     if (!(u16(off::State) & state::Live) || (u16(off::State) & state::Dying)) return;
     if (u16(off::Status) & status::Stunned) return;
-    if ((u16(off::Mode) & mode::Absent) && !rides_a_shuttle()) return;
+    if ((u16(off::Mode) & mode::Absent) && !self.rides_a_shuttle()) return;
     bomb_button();
     detonate_button();
     stop_button();
 }
 
 // C0:2975  On a shuttle platform the player counts as absent, but may still use its bombs.
-bool Player::rides_a_shuttle() const {
+bool Bomber::rides_a_shuttle() const {
     constexpr uint16_t kShuttle = 0x00DC, kPlatformState = 0xC0, kCarrying = 0x0800;
     const Object platform(u16(off::Louie) | 0x8000);
     return platform.u16(Object::Kind) == kShuttle && (platform.u16(kPlatformState) & kCarrying);
 }
 
 // Whether `button` went down this frame; `held` is the Ctrl bit that remembers it.
-bool Player::new_press(uint16_t button, uint16_t held) const {
+bool Bomber::new_press(uint16_t button, uint16_t held) const {
     if (!(u16(off::Pad) & button)) {
         u16(off::Ctrl) &= uint16_t(~held);
         return false;
@@ -91,12 +111,14 @@ bool Player::new_press(uint16_t button, uint16_t held) const {
 }
 
 void Player::detonate_button() const {
+    const Bomber self(*this);
     constexpr int kMostPlayers = 8;
-    if (new_press(pad::Detonate, ctrl::DetonateHeld)) bombs::detonate_oldest(uint8_t(number() % kMostPlayers));
+    if (self.new_press(pad::Detonate, ctrl::DetonateHeld)) bombs::detonate_oldest(uint8_t(number() % kMostPlayers));
 }
 
 void Player::stop_button() const {
-    if (!new_press(pad::Stop, ctrl::StopHeld)) return;
+    const Bomber self(*this);
+    if (!self.new_press(pad::Stop, ctrl::StopHeld)) return;
     for (uint32_t entry = kObjectList; wram::u16(entry) != 0xFFFF; entry += 2) {
         if (wram::u16(entry) < kFirstObject) continue;
         const thrown::Thrown bomb{Object(wram::u16(entry))};
@@ -134,7 +156,7 @@ void Player::bomb_went_off() const {
 }
 
 // C0:31EB  A bomb already lies under the player (or the tile there does not take one).
-bool Player::bomb_in_the_way() const {
+bool Bomber::bomb_in_the_way() const {
     uint16_t t = u8(off::Tile) & tile::TypeMask;
     if (t == tile_type::NoBombs) return true;
     if (t == tile::Flame) return false;
@@ -144,7 +166,7 @@ bool Player::bomb_in_the_way() const {
 }
 
 // C0:319A  An object that can sit on a bomb stands on the player's cell.
-bool Player::object_in_the_way() const {
+bool Bomber::object_in_the_way() const {
     for (uint16_t i = 0; wram::u16(kObjectList + i) != 0xFFFF; i += 2) {
         uint16_t o = wram::u16(kObjectList + i);
         if (o < kFirstObject) continue;
@@ -157,7 +179,7 @@ bool Player::object_in_the_way() const {
 }
 
 // The bomb's range: the player's, or nine cells on the listed cells (stage 6 and world 1).
-uint8_t Player::blast_range() const {
+uint8_t Bomber::blast_range() const {
     uint16_t stage = wram::u16(kCurrentStage);
     if (stage == kSpecialRangeStage || (stage & 0xF0) == 0x10) {
         for (uint16_t x = 0;; x += 4) {
@@ -170,7 +192,7 @@ uint8_t Player::blast_range() const {
 }
 
 // C0:34C0  Put a bomb of the player's in the first free slot.
-std::optional<bombs::Bomb> Player::place_bomb() const {
+std::optional<bombs::Bomb> Bomber::place_bomb() const {
     auto slot = bombs::Bomb::allocate();
     if (!slot) return std::nullopt;
     bombs::Bomb b = *slot;
@@ -236,6 +258,7 @@ void Player::pick_up_bomb() const {
 }
 
 void Player::bomb_button() const {
+    const Bomber self(*this);
     bool force = false;
     if (!(u16(off::Pad) & pad::BombButton)) {
         if (u16(off::Status) & status::SpecialMove) { special_move(); return; }
@@ -260,12 +283,12 @@ void Player::bomb_button() const {
             return;
         }
     }
-    if (bomb_in_the_way() || object_in_the_way()) return;
+    if (self.bomb_in_the_way() || self.object_in_the_way()) return;
     if (!(wram::u16(kGameMode) & game_mode::Battle) && bombs_out() >= kMaxBombsOutside) return;
     uint8_t left = u8(off::BombsLeft);
     if (!left) return;
     u8(off::BombsLeft) = left - 1;
-    auto b = place_bomb();
+    auto b = self.place_bomb();
     if (!b) return;
     sound::play(sound::Effect::BombPlaced);
     ++u8(off::Placed);

@@ -78,14 +78,24 @@ GAME_INC := $(filter-out $(GAME_GEN),$(wildcard port/game_*.inc)) $(GAME_GEN)
 # into every target that has the game (hybrid, play, sbm2, agentrun). No exceptions / RTTI, so
 # no libstdc++ is needed.
 GAME_CXX_SRC := $(wildcard port/game/*.cpp)
-GAME_CXX_OBJ := $(patsubst port/%.cpp,build/port/%.o,$(GAME_CXX_SRC))
-GAME_HPP := $(wildcard port/game/*.hpp) port/wram.hpp port/wram_names.hpp
-build/port/game/%.o: port/game/%.cpp $(GAME_HPP) port/hook.h port/snes.h port/cpu.h
-	@mkdir -p build/port/game
-	$(CXX) -O2 -g -std=c++17 -Wall -Wextra -fno-exceptions -fno-rtti -Iport -Iport/game -c -o $@ $<
-build/port/hybrid: $(HYBRID_SRC) $(GAME_CXX_OBJ) $(GAME_INC) port/hook.h port/native.h port/snes.h port/cpu.h port/ppu.h
-	@mkdir -p build/port
-	$(CC) $(CFLAGS) -o $@ $(HYBRID_SRC) $(GAME_CXX_OBJ)
+GAME_CXX_OBJ := $(patsubst port/game/%.cpp,build/port/cxxobj/%.o,$(GAME_CXX_SRC))
+# What a file includes is written beside its object (-MMD), so an edit recompiles only what it touches;
+# ccache is used where it is installed.
+CCACHE := $(shell command -v ccache 2>/dev/null)
+build/port/cxxobj/%.o: port/game/%.cpp
+	@mkdir -p build/port/cxxobj
+	$(CCACHE) $(CXX) -O2 -g -std=c++17 -Wall -Wextra -fno-exceptions -fno-rtti -MMD -MP -Iport -Iport/game -c -o $@ $<
+# The C side, one object per file for hybrid and sbm2 alike. (The generated files must be there before the first
+# compile has said who includes them.)
+build/port/cobj/%.o: port/%.c | $(GAME_GEN) build/port/gauss.h
+	@mkdir -p build/port/cobj
+	$(CCACHE) $(CC) $(CFLAGS) -D_DEFAULT_SOURCE -MMD -MP -Ibuild/port -c -o $@ $<
+# (mostly generated code, that goes as the port goes on: at -O2 it takes longer than everything else together)
+build/port/cobj/game.o: CFLAGS += -O1
+HYBRID_OBJ := $(patsubst port/%.c,build/port/cobj/%.o,$(HYBRID_SRC))
+build/port/hybrid: $(HYBRID_OBJ) $(GAME_CXX_OBJ)
+	$(CC) $(CFLAGS) -o $@ $(HYBRID_OBJ) $(GAME_CXX_OBJ)
+-include $(wildcard build/port/cobj/*.d build/port/cxxobj/*.d)
 
 # Asset extractor: graphics to PNG, music to .spc/WAV, samples/effects to WAV.
 build/port/extract: port/extract.c port/snes.c port/cpu.c port/ppu.c port/spc.c port/spc_dsp.c port/snes.h port/ppu.h port/spc.h build/port/gauss.h
@@ -207,11 +217,8 @@ bot-test: build/tools/lua
 # files (sdl2-config); the ROM is read at run time.
 CXX      ?= c++
 SBM2_C   := port/native.c port/hook.c port/game.c port/snes.c port/cpu.c port/ppu.c port/spc.c port/spc_dsp.c
-SBM2_OBJ := $(patsubst port/%.c,build/port/sbm2.o/%.o,$(SBM2_C))
+SBM2_OBJ := $(patsubst port/%.c,build/port/cobj/%.o,$(SBM2_C))
 SDL2_CONFIG ?= sdl2-config
-build/port/sbm2.o/%.o: port/%.c $(GAME_INC) port/hook.h port/native.h port/snes.h port/cpu.h port/ppu.h port/spc.h build/port/gauss.h
-	@mkdir -p build/port/sbm2.o
-	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -Ibuild/port -c -o $@ $<
 build/port/sbm2: port/sdl_main.cpp $(SBM2_OBJ) $(GAME_CXX_OBJ) port/hook.h port/native.h port/snes.h port/cpu.h port/ppu.h port/spc.h
 	@command -v $(SDL2_CONFIG) >/dev/null || { echo "sbm2 needs the SDL2 development files ($(SDL2_CONFIG) not found)"; exit 1; }
 	$(CXX) -O2 -Wall -Wextra -std=c++17 $$($(SDL2_CONFIG) --cflags) -Iport -o $@ port/sdl_main.cpp $(SBM2_OBJ) $(GAME_CXX_OBJ) $$($(SDL2_CONFIG) --libs) -lm

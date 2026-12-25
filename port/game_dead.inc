@@ -235,6 +235,22 @@ const DeadRange g_dead_scratch[] = {
     { 0x94, 0x99, DEAD_BATTLE_ARENA, "the code looked for, the list made (C0:3761)" },
     { 0x5C0E, 0x5C11, DEAD_BATTLE_ARENA, "the cell and graphics index handed to C0:EE71" },
     { 0x5CE6, 0x5CEB, DEAD_BATTLE_ARENA, "the position in the lists, the cell and graphics index put (C0:38BC, 3AF6)" },
+    /* the players the game plays (computer_player.cpp) */
+    { 0x40, 0x45, DEAD_COMPUTER_PLAYER, "the player's number times 3, half cells compared, the cell centre (C0:1DCB, C67F, EE1C)" },
+    { 0x4A, 0x51, DEAD_COMPUTER_PLAYER, "the position looked up, the cell looked at (C0:BEA6, C1:7CA9); not $52" },
+    { 0x54, 0x5F, DEAD_COMPUTER_PLAYER, "the ways out compared, distances, the cell looked at (C0:CA11, C86D, D344)" },
+    { 0x88, 0x8A, DEAD_COMPUTER_PLAYER, "the rival (C0:CE91)" },
+    { 0x94, 0x99, DEAD_COMPUTER_PLAYER, "the route and the step (C0:D504, CD53)" },
+    { 0x5DB8, 0x5DC7, DEAD_COMPUTER_PLAYER, "the ways out (C1:7CA9-7EB5)" },
+    { 0x5DCE, 0x5DD5, DEAD_COMPUTER_PLAYER, "what lies each way (C0:D13D-D403)" },
+    /* players that push each other (crowd.cpp) */
+    { 0x40, 0x45, DEAD_CROWD, "the distance of two players, the members shared out (C0:7EAE, 7DD6)" },
+    { 0x50, 0x51, DEAD_CROWD, "the position in the row, who presses against whom (C0:6B1B, 74F8); not $52, a kick's step" },
+    { 0x54, 0x57, DEAD_CROWD, "who presses against whom (C0:6B1B)" },
+    { 0x5C, 0x5F, DEAD_CROWD, "the two sides' pressure (C0:7A7F)" },
+    { 0x6D, 0x75, DEAD_CROWD, "the members (C0:7DD6, 7111)" },
+    { 0x7F, 0x8D, DEAD_CROWD, "the member looked at, the two of a pair (C0:6FE3, 6B1B)" },
+    { 0x97, 0x99, DEAD_CROWD, "the member looked at (C0:6B94)" },
     { 0x22, 0x23, DEAD_PLAYER_ARENA, "the position in the object list (C0:5182)" },
     { 0x40, 0x45, DEAD_PLAYER_ARENA, "directions, pictures, cell centres (C0:4337-68B6)" },
     { 0x48, 0x51, DEAD_PLAYER_ARENA, "the position looked up, the teleport's number (C0:4D33, 5264)" },
@@ -287,7 +303,7 @@ void dead_scratch_poison(int owner)
         on = e && *e == '1';
         if (m && *m) mask = strtoul(m, 0, 16);
     }
-    if (!on || !(mask >> owner & 1)) return;
+    if (!on || !(owner < 64 ? mask >> owner & 1 : mask >> 63)) return;
     for (int i = 0; i < g_ndead_scratch; i++)
         if (g_dead_scratch[i].owner == owner)
             for (uint32_t a = g_dead_scratch[i].lo; a <= g_dead_scratch[i].hi; a++) g_ram[a] = 0xA5;

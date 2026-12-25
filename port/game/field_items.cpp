@@ -5,10 +5,20 @@
 
 #include "dead_scratch.h"
 #include "objects.hpp"
-#include "rom.hpp"
+#include "player.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// Items: what a player gets from a skull (by a random number under 16; other lists for a player with a
+// heart and for the battle stage without speed), and a dead player's things: the field that counts
+// them (0: none, kReturningEnd: no more) and their picture.
+constexpr uint8_t kReturningEnd = 0x80;
+inline uint8_t returning_field(uint16_t number) { return wram::rom8(0xC5FF7Du + number); }
+inline uint16_t returning_picture(uint16_t number) { return wram::rom16(0xC5F205u + number * 2u); }
+}  // namespace rom
 
 namespace field_items {
 namespace {

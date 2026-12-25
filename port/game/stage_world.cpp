@@ -5,11 +5,17 @@
 #include "magnet.hpp"
 #include "objects.hpp"
 #include "player.hpp"
-#include "rom.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// Stages: the frames the player waits before stage x-7 lets it go, by world; the cell of world 4 where the
+// second shuttle appears.
+inline uint16_t second_shuttle_cell(uint16_t number) { return wram::rom16(0xC1CEC6u + number * 2u); }
+}  // namespace rom
 
 namespace stage_world {
 namespace {

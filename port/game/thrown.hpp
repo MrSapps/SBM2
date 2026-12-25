@@ -9,8 +9,9 @@
 #include <cstdint>
 #include <optional>
 
-#include "bombs.hpp"
 #include "objects.hpp"
+
+namespace bombs { class Bomb; }
 
 namespace thrown {
 

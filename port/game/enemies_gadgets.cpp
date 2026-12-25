@@ -9,6 +9,24 @@
 #include "stage.hpp"
 #include "tiles.hpp"
 
+// The tables in the ROM that only this file reads.
+namespace rom {
+// A track cart, by the side it came from: its picture in the open (C5:D8F0) and on tile $66
+// (C5:D8E8), and the player's on it (C5:D8F8).
+inline uint16_t cart_tunnel_anim(uint16_t side) { return wram::rom16(0xC5D8E8u + uint16_t(side * 2)); }
+inline uint16_t cart_anim(uint16_t side) { return wram::rom16(0xC5D8F0u + uint16_t(side * 2)); }
+inline uint16_t cart_player_sprite(uint16_t side) { return wram::rom16(0xC5D8F8u + uint16_t(side * 2)); }
+// The shuttle platform, by the heading (bits) it came with: the pad direction that boards it (the
+// way back; C5:E41E), the player's State bits on the way aboard (C5:E3B6) and ashore (C5:E3C8).
+inline uint16_t boarding_direction(uint16_t heading) { return wram::rom16(0xC5E41Eu + uint16_t(heading * 2)); }
+inline uint16_t boarding_state(uint16_t heading) { return wram::rom16(0xC5E3B6u + uint16_t(heading * 2)); }
+inline uint16_t leaving_state(uint16_t heading) { return wram::rom16(0xC5E3C8u + uint16_t(heading * 2)); }
+// A pushed block, by the side it goes to (0 right, 1 left, 2 down, 3 up): State bits, speeds.
+inline uint16_t push_state(uint16_t side) { return wram::rom16(0xC5D8CCu + uint16_t(side * 2)); }
+inline uint16_t push_speed_x(uint16_t side) { return wram::rom16(0xC5D8BCu + uint16_t(side * 4)); }
+inline uint16_t push_speed_y(uint16_t side) { return wram::rom16(0xC5D8BEu + uint16_t(side * 4)); }
+}  // namespace rom
+
 namespace enemy {
 namespace {
 

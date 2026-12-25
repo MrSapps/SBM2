@@ -1,5 +1,6 @@
 // Thrown bombs: see thrown.hpp.
 #include "thrown.hpp"
+#include "bombs.hpp"
 #include "sound.hpp"
 
 #include "dead_scratch.h"
@@ -10,6 +11,14 @@
 
 extern "C" {
 #include "hook.h"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// Thrown bombs: the record they start from, the object flags a flight direction (2 right, 4
+// left, 8 down, $10 up) sets, the direction a dying player's bomb flies off in (picked by the
+// frame's random number), and the path of a throw by direction and distance in cells.
+constexpr uint32_t kThrownRecord = 0xC20151;
+}  // namespace rom
 }
 
 namespace thrown {

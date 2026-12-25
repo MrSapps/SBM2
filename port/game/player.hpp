@@ -8,8 +8,9 @@
 #include <cstdint>
 #include <optional>
 
-#include "bombs.hpp"
 #include "wram.hpp"
+
+namespace bombs { class Bomb; }
 
 class Object;
 namespace battle_arena { enum class Door; }
@@ -73,7 +74,7 @@ constexpr uint16_t InDoor = 0x0040, FlungOut = 0x0080, OnLever = 0x0100;
 constexpr uint16_t RidesBelt = 0x0200;            // (a bomb)
 constexpr uint16_t InTunnel = 0x0400, InPipe = 0x0800;
 }  // namespace mode
-namespace flag { constexpr uint16_t Teleported = 0x0010, Flashing = 0x0020, Armed = 0x0040; }
+namespace flag { constexpr uint16_t Computer = 0x0001, Teleported = 0x0010, Flashing = 0x0020, Armed = 0x0040; }
 namespace status {
 constexpr uint16_t Stunned = 0x0001, CarriesBomb = 0x0002, SpecialMove = 0x0004, Waits = 0x0080, OutOfReach = 0x0800;
 constexpr uint16_t BeingThrown = 0x0020;          // (a bomb or an item)
@@ -193,82 +194,17 @@ public:
     // C1:29E0 + 2A3F  The mount takes the hit: the player flashes and stands free, the mount runs off.
     void lose_mount() const;
 
-private:
-    void park() const;
-    void get_up() const;
-    void check_time() const;
-    bool moved() const;
-    void steer_shuttle() const;
-    void turn() const;
-    void collect(uint16_t picture) const;
-    void catch_disease() const;
-    uint16_t scatter_skulls() const;
-    std::optional<uint16_t> lose_one(uint16_t sort) const;
-    std::optional<uint16_t> lose_something(uint16_t &turn) const;
-    bool new_press(uint16_t button, uint16_t held) const;
-    bool rides_a_shuttle() const;
+protected:
+    // Used by more than one of the files that make up the player.
     void eased_motion() const;
-    uint16_t way_off(Arena arena) const;
-    void face(uint16_t direction) const;
-    void fly_off(uint16_t direction) const;       // C0:83C2
-    void burn_in_flight() const;
-    void turn_in_flight() const;
-    void fly_into_hazard() const;
-    void come_down() const;
-    void press_by_itself() const;
     uint16_t direction_in_mind() const;
     void restart_animation() const;
     void pose(uint16_t status, uint16_t anim) const;
-    void sink_into_spring() const;
-    void leave_spring() const;
     Object cast_shadow() const;
-    void remove_shadow() const;
     void stand_up() const;
-    void drop_carried_bomb() const;
-    bool lies_about() const;
-    bool acts_on_cell() const;
-    void use_pipe_mouth() const;
-    void climb_into_pipe() const;
-    void start_in_pipe() const;
-    void run_in_pipe(uint16_t way) const;
-    void follow_pipe() const;
-    void turn_at_junction() const;
-    void leave_pipe() const;
-    void travel_pipe() const;
-    void enter_tunnel() const;
-    void turn_back(bool down) const;
-    void use_doors() const;
-    void push_door(bool at_wall, uint16_t sprite, battle_arena::Door door) const;
-    void go_through_door() const;
-    void fling_out() const;
-    void use_teleport() const;
-    void arrive_at(uint16_t cell) const;
-    bool a_bomb_jumps_onto(uint16_t cell) const;
-    void step_on_speed_floor() const;
-    void leave_speed_floor() const;
-    void pull_lever(void (*pull)()) const;
-    void fall_into_hole() const;
-    void come_out_of_hole() const;
-    void step_on_spikes() const;
-    void spring_arena_trap() const;
-    void ride_belt(uint16_t to) const;
-    void ride_belt_corner(uint16_t corner) const;
-    void start_jump() const;
-    void fly_and_land() const;
-    void steer_jump() const;
-    void steer_in_air() const;
-    bool has_landed() const;
     void be_pulled(uint16_t to) const;
-    void stand_still_on_belt() const;
-    void spring_trap() const;
-    bool survives_trap() const;
-    void enter_exit() const;
-    void kick_belt_riders() const;
-    bool bomb_in_the_way() const;
-    bool object_in_the_way() const;
-    std::optional<bombs::Bomb> place_bomb() const;
-    uint8_t blast_range() const;
 
+private:
     uint16_t p_;
 };
 

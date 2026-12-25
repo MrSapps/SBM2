@@ -1,6 +1,7 @@
 // The battle arenas' machinery: see battle_arena.hpp.
 #include "battle_arena.hpp"
 
+#include "crowd.hpp"
 #include "dead_scratch.h"
 #include "objects.hpp"
 #include "player.hpp"
@@ -262,6 +263,7 @@ void update() {
     case Id::Tunnels:
         let_out(kLeftTunnel);
         let_out(kRightTunnel);
+        crowd::move_players();
         break;
     case Id::Doors:
         for (const DoorPictures &door : kDoors) move_door(door);
@@ -294,7 +296,12 @@ extern "C" void BattleArena_Update(void) {
     battle_arena::update();
     dead_scratch_poison(DEAD_BATTLE_ARENA);
     SetM8(0);
-    // C0:69D8, players tied to each other, still has its old form.
-    if (battle_arena::current() == battle_arena::Id::Tunnels) CallLong(0xC069D8);
+    // Arena 2 leaves the last player in [$6A], bank and all.
+    if (battle_arena::current() == battle_arena::Id::Tunnels) {
+        dead_scratch_poison(DEAD_CROWD);
+        constexpr uint32_t kLastPlayer = wram::addr::Player1 + 0x300;
+        wram::u16(0x6A) = uint16_t(kLastPlayer);
+        wram::u8(0x6C) = uint8_t(kLastPlayer >> 16);
+    }
     Ret_RTL();
 }

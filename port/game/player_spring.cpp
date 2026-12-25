@@ -6,10 +6,24 @@
 #include "dead_scratch.h"
 #include "objects.hpp"
 #include "player.hpp"
-#include "rom.hpp"
+#include "wram.hpp"
 #include "sound.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
+
+// The tables in the ROM that only this file reads.
+namespace rom {
+// A spring: the player's pictures by facing (2 right, 4 left, 8 down, $10 up) as it sinks in, is thrown up
+// and turns over in the air; the pictures of the spring itself; the shadow the player casts.
+inline uint16_t sinking_sprite(uint16_t facing) { return wram::rom16(0xC5EA3Bu + facing); }
+inline uint16_t flying_sprite(uint16_t facing) { return wram::rom16(0xC5EA05u + facing); }
+inline uint16_t spinning_sprite(uint16_t facing) { return wram::rom16(0xC5EA17u + facing); }
+inline uint16_t spinning_again_sprite(uint16_t facing) { return wram::rom16(0xC5EA29u + facing); }
+constexpr uint32_t kSpringFrames = 0xC5E973, kSpringFramesInBattle = 0xC5E8E1;
+constexpr uint32_t kShadowRecord = 0xC2017B;
+// One of the four directions (pad bits), by a random number 0-3.
+inline uint16_t random_direction(uint16_t random) { return wram::rom16(0xC5D848u + random * 2u); }
+}  // namespace rom
 
 namespace player {
 namespace {
@@ -60,6 +74,17 @@ constexpr uint16_t kShadowRun = 1, kShadowRunFrac = 0x6000;
 struct Drift { uint16_t speed, fraction; };
 constexpr Drift kHalf{0, 0x8000}, kPlain{1, 0x3000}, kFaster{1, 0x9000}, kSlower{0, 0xD000};
 
+
+// A player on a spring and in the air: the steps only this file needs.
+class OnSpring : public Player {
+public:
+    explicit OnSpring(const Player &p) : Player(p) {}
+    void sink_into_spring() const;
+    void leave_spring() const;
+    void remove_shadow() const;
+    void steer_in_air() const;
+    bool has_landed() const;
+};
 }  // namespace
 
 // C0:5F25  The direction a computer player has in mind; any, if it has none.
@@ -96,13 +121,14 @@ void Player::pose(uint16_t status, uint16_t anim) const {
 
 // C0:46E3
 void Player::stand_on_spring() const {
+    const OnSpring self(*this);
     if (ptr() >= kFirstNonPlayer || (u16(off::State) & state::Dying)) return;
     if (!(u8(kSpring) & kHeldBySpring) && (u16(off::Status) & kStunned)) return;
     if (!(u8(kSpring) & kReleased)) {
-        sink_into_spring();
+        self.sink_into_spring();
         return;
     }
-    leave_spring();
+    self.leave_spring();
     pose(kOutOfReach | kStunned, kSpringAnim);
     u16(off::Status) = (u16(off::Status) & ~kNotThrownYet) | kThrownUp;
     restart_animation();
@@ -113,7 +139,7 @@ void Player::stand_on_spring() const {
 }
 
 // C0:47A5  It stops in the middle and goes down with the spring, until that animation is over.
-void Player::sink_into_spring() const {
+void OnSpring::sink_into_spring() const {
     if (u8(kSpring) & kSunk) {
         if (u16(Object::Timer) == kAnimationOver) u8(kSpring) |= kReleased;
         return;
@@ -147,7 +173,7 @@ Object Player::cast_shadow() const {
 }
 
 // C0:5B89
-void Player::remove_shadow() const {
+void OnSpring::remove_shadow() const {
     const Object shadow(u16(kShadow));
     shadow.u16(Object::State) = 0;
     shadow.u16(Object::X) = kGoneX;
@@ -156,7 +182,8 @@ void Player::remove_shadow() const {
 
 // It has landed: no shadow any more, and the pose it stands in.
 void Player::stand_up() const {
-    remove_shadow();
+    const OnSpring self(*this);
+    self.remove_shadow();
     u16(off::Sprite) = u16(off::Facing);
     u16(off::Anim) = u16(off::AnimFrame);
     u16(off::Status) &= status::Kept;
@@ -164,7 +191,7 @@ void Player::stand_up() const {
 }
 
 // C0:4937  Up it goes, the way the pad says.
-void Player::leave_spring() const {
+void OnSpring::leave_spring() const {
     u8(kSpring) &= kStepsOfSinking;
     const uint16_t way = facing_of(wanted_direction());
     if (way) {
@@ -198,7 +225,7 @@ void Player::leave_spring() const {
 }
 
 // C0:5CEF-5DA6, 5E09-5F24  In the air it can be steered; the shadow goes with it.
-void Player::steer_in_air() const {
+void OnSpring::steer_in_air() const {
     const Object shadow(u16(kShadow));
     const uint16_t wanted = wanted_direction();
     const auto drift = [&](Drift d) {
@@ -252,7 +279,7 @@ void Player::steer_in_air() const {
 
 // C0:5BAE  Down to where it comes down. (In a battle it may have left the screen on the way: then the
 // bytes compare the wrong way round.)
-bool Player::has_landed() const {
+bool OnSpring::has_landed() const {
     constexpr uint8_t kLowerHalf = 0x80, kRow = 0xF0, kLowestRows = 0xB8, kUpperRows = 0x40;
     const uint8_t y = uint8_t(u16(Object::Y)), landing = u8(kLandingY), start = u8(kTakeOffY) & kRow;
     const uint16_t way = u16(off::Facing);
@@ -268,6 +295,7 @@ bool Player::has_landed() const {
 
 // C0:5A73
 void Player::fly_off_spring() const {
+    const OnSpring self(*this);
     if (u16(off::State) & state::Dying) return;
     if (!(u16(off::Flags) & kInAir)) {
         u8(kAirTime) = 0;
@@ -279,12 +307,12 @@ void Player::fly_off_spring() const {
         u16(off::Sprite) = time == kSpins ? rom::spinning_sprite(facing) : rom::spinning_again_sprite(facing);
         restart_animation();
     }
-    steer_in_air();
+    self.steer_in_air();
     if (!(u16(off::Flags) & kFalling)) {
         if (u16(Object::YSpeed)) return;
         u16(off::Flags) |= kFalling;
     }
-    if (!has_landed()) return;
+    if (!self.has_landed()) return;
 
     u8(kSpring) = 0;
     u16(off::Flags) &= uint16_t(~(kInAir | kFalling));

@@ -289,19 +289,28 @@ void update() {
     }
 }
 
+// Arena 2 leaves the last player as the current object, bank and all.
+static void leave_last_player() {
+    constexpr uint32_t kCurrentObject = 0x6A, kLastPlayer = wram::addr::Player1 + 0x300;
+    wram::u16(kCurrentObject) = uint16_t(kLastPlayer);
+    wram::u8(kCurrentObject + 2) = uint8_t(kLastPlayer >> 16);
+}
+
+void update_frame() {
+    update();
+    if (current() == Id::Tunnels) leave_last_player();
+}
+
 }  // namespace battle_arena
 
 // C0:36E6
 extern "C" void BattleArena_Update(void) {
-    battle_arena::update();
+    battle_arena::update_frame();
     dead_scratch_poison(DEAD_BATTLE_ARENA);
-    SetM8(0);
-    // Arena 2 leaves the last player in [$6A], bank and all.
     if (battle_arena::current() == battle_arena::Id::Tunnels) {
         dead_scratch_poison(DEAD_CROWD);
-        constexpr uint32_t kLastPlayer = wram::addr::Player1 + 0x300;
-        wram::u16(0x6A) = uint16_t(kLastPlayer);
-        wram::u8(0x6C) = uint8_t(kLastPlayer >> 16);
+        battle_arena::leave_last_player();
     }
+    SetM8(0);
     Ret_RTL();
 }

@@ -374,15 +374,14 @@ One full check per batch; fuzz and a quick check per slice.
 - **B. Stage setup.** `stage_setup` (C0:F05B-F815, 1CEA-2007, DDF7), `stage_objects` (C1:2B33-2F2E, 2ABF),
   `stage_lists` (C1:2451-2675, 210C-21B8), `stage_start` (C1:3978-3C17, 56EC, 0319, 0399, 0E8D),
   `battle_setup` (C0:0D55, 190D-1B9B).
-- **C. Stage frame leftovers.** `scroll`, the switch panels (C1:232C-2413), `tile_animation` (334B, 3367,
-  340A, 3547), `stage_clear` (0E6C, 0D73, 0EC8, 0DE8), the stage intro 0CE6.
-- **D. Boss engine.** CC:EAC4, EB31, E2F3-E998, E4BE and the box tests.
+- **C. Stage frame leftovers.** `scroll`, the switch panels (C1:232C-2413), `tile_animation` (done), `stage_clear` (0E6C, 0D73, 0EC8, 0DE8), the stage intro 0CE6.
+- **D. Boss engine.** Done.
 - **E. Scenes.** Loaders, ending, task scheduler; take the register plumbing out of `scenes.cpp` and split it
   by screen; the generated CC code and `game_cc.inc`. Extend the fuzz profiles first: the menu runs cover little.
-- **F. NMI.** `core::Nmi`: `vblank()` (00:FD84) with the stage's and the battle's uploads as plain calls.
-- **G. FrameLoop.** `enum class WaitPoint` (the 22 wait loops, one table to ROM addresses). The SNES stack
-  image and the wait's pc stay the only stored continuation (the twin compares them, the bot copies the machine
-  with memcpy), so no coroutines or threads. `run_frame()` delivers the NMI and resumes the phase that waited.
+- **F. NMI.** Done.
+- **G. FrameLoop.** The flow outside the scenes is done (`game_flow`). Left: the scenes' loop CC:003C, 0054 with
+  its task list. The SNES stack image and the wait's pc stay the only stored continuation (the twin compares
+  them, the bot copies the machine with memcpy), so no coroutines or threads.
 
 Checker gaps to close on the way: the dead-scratch mask is one union for all hooks (mask by the hook's owner
 instead), and `sbm2 --check` hashes WRAM only (VRAM, OAM and CGRAM: `hybrid -c`, `-T -V`).
@@ -423,6 +422,9 @@ and the bot scenario pass.
 | `object_kinds.cpp` | the dispatch by kind (C0:8230, C1:5383); a pushed block that slides (C0:94B4-95CA) is in `moving_bomb.cpp` |
 | `field_items.cpp` | a dead player's things back on the field of a battle (C0:9712, 97A0, 9615, 963E, 96B9) |
 | `stage_frame.cpp` | the player's part of a stage frame (C1:3CE7), the waits at the entrance (C1:3C7F, 3D54) |
+| `scroll.cpp` | the camera: the stage origin follows player 1 (C1:368C, 36A3, 3733), the sub-pixel offset (3830), the drift of world 5 (37EF) |
+| `switch_panels.cpp` | the switch panels' check (C1:232C, 239D), all lit (23ED), the enemies they strike (2413) |
+| `tile_animation.cpp` | the animated background tiles: the records' count (C1:3367), the next picture made ready (340A), the list emptied (3547), the frame's step (334B) and the NMI's two copies (348D) |
 | `stage_world.cpp` | what each world of the normal game does in a frame (C1:4281): colour cycles (42A5-4410), the furnace, its button and the fuses (4877-499B), the second shuttle (4A0F-4AD7), traps and crumbling floor (4B43-4D5E); setting up the magnets is in `magnet.cpp` |
 | `player_floor.cpp` | what the floor of a stage does to the player: belts, traps, the exit (C1:4031-4278), a bomb on the belt ahead (C0:6376) |
 | `player_spring.cpp` | a player on a spring (C0:46E3, 5A73 and what they call), the direction a player wants (C0:5F25, 5F45) |
@@ -438,6 +440,10 @@ and the bot scenario pass.
 | `tile_runs`, `stage_setup` | C0:1EE8-2024, F05B-F2A0, F36F-F3E4, F5AF-F601, F672-F840, C1:0EEE: the tiles and maps of a stage or battle (the "cell bitmaps" lay the blocks' tiles on the floor cell) |
 | `stage_objects`, `special_cells` | C1:2A93-2F2E, 2451-2675, 226F: a level's objects with their tiles and palettes (each loaded once), the exit gate, the lists of cells that are something special, and the blast map |
 | `pause.cpp` | C1:0971, 09C3, 0A04-0B2C with its wait at 09A8 (`bot/test/pause/battle_pause.txt` plays it) |
+| `boss_engine`, `boss_sprites`, `boss_heading` | CC:EAC4, EB31, E70A, E2AF, E3E1, E446, 2722; E49E, E4BE, DCA5; DED6, DF53 |
+| `nmi.cpp` | 00:FD84, 00:FD83, C0:FE20, FDEF and what only they called: C0:209F (`sprites::upload`), C1:581C, 5888 (`Vram`); its callees are plain calls |
+| `game_flow` | 00:FA00 - C0:FD7F, C1:0087, 00A2: reset, title, a stage's and a battle's start, frames and end; one hook entered at 16 places (`core::GameFlow`). `take_interrupts()` (frame_wait.hpp) marks where an interrupt that hit the logic or a load is taken |
+| `palette_fades`, `scene_random` | CC:E95E, E998, E7AF, E7D4, E88A, E90F; CC:5A92, 5A61 (the scenes use them too) |
 | `stage_items` | C0:F50D, 1CEA, C1:210C-21B8: soft blocks a battle takes away, what the blocks hide |
 | `stage_start.hpp` (`stage_reset`, `stage_window`, `stage_music`, `player_start`) | C1:56EC, C0:0D55, C1:3978, 3A13, 0319, 0399, 0E8D, 3C17, 3A7C-3B9B, 0245, C0:1B9B, 190D-1AF3, 1D63, 1D7A |
 | dead code | the disabled and shadowed hooks, unused helpers, the generated entries at wait loops (about 5,200 lines) |

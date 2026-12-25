@@ -3,8 +3,12 @@
 #include <utility>
 
 #include "bombs.hpp"
+#include "boss_engine.hpp"
+#include "boss_sprites.hpp"
 #include "objects.hpp"
+#include "palette_fades.hpp"
 #include "player.hpp"
+#include "scene_random.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
@@ -128,39 +132,7 @@ constexpr uint32_t kScriptCursor = 0x79;
 constexpr uint16_t kPlayerDying = 0x0008;      // bit of P1's first word
 constexpr uint16_t kPlayerHearts = 0xEF;
 
-// Calls into routines of the boss code that are not converted yet.   TODO(bosses)
-namespace asm_ {
-void run(uint32_t addr, uint16_t record) {
-    g_cpu->x = record;
-    SetM8(0);
-    SetX8(0);
-    CallLong(addr);
-}
-void start_script(uint16_t rec, uint16_t script, uint8_t bank = kScriptBank) {
-    wram::u16(0x6A) = script;
-    wram::u8(0x6C) = bank;
-    run(0xCCE49E, rec);
-}
-bool draw_animation_done(uint16_t rec) { run(0xCCE4BE, rec); return GetFlag(FC); }   // ObjSpriteDraw
-void remove(uint16_t rec) { run(0xCCE70A, rec); }
-uint16_t random() { run(0xCC5A92, 0); return g_cpu->a; }
-// C:5A61  A random number below `range` (the high word of the product with a random word).
-uint16_t random_below(uint16_t range) { g_cpu->y = range; run(0xCC5A61, 0); return g_cpu->a; }
-// C:DCA5  Draw like C:E4BE, but into the buffer behind the player when the record is below it; true
-// when the animation has run out.
-bool draw_below_player(uint16_t rec) { run(0xCCDCA5, rec); return GetFlag(FC); }
-void add_score(uint16_t hundreds) { g_cpu->a = hundreds; SetM8(0); CallLong(0xCC96AF); }
-// C:DF53  The angle from the record to player 1, in sixteenths of the circle.
-uint16_t angle_to_player(uint16_t rec) { run(0xCCDF53, rec); return g_cpu->a & 0xF; }
-// C:DF53, then C:DED6 with the angle it left: the heading (+$2F, 16 steps) turns one step towards
-// the player.
-void turn_towards_player(uint16_t rec) {
-    run(0xCCDF53, rec);
-    run(0xCCDED6, rec);
-}
-void clear_scene_buffer(uint16_t rec) { run(0xCCA247, rec); }       // the 960 bytes at $7F1080
-void sound_volume(uint16_t rec) { run(0xCC816F, rec); }
-}  // namespace asm_
+void add_score(uint16_t hundreds) { wram::u16(wram::addr::ScoreHundreds) += hundreds; }   // C:96AF
 
 }  // namespace
 
@@ -578,18 +550,18 @@ void SunSpark::enter(Phase p) const { set_state_address(kSparkState[uint8_t(p)])
 
 // Somewhere within +-$20 of the boss controller's position (the sun's), a short animation.
 void SunSpark::appear() const {
-    uint16_t jitter_x = asm_::random() & (kSparkSpread - 1);
+    uint16_t jitter_x = scene_random::next() & (kSparkSpread - 1);
     x() = wram::u16(kBossController + 0x11) + jitter_x - kSparkSpread / 2;
-    uint16_t jitter_y = asm_::random() & (kSparkSpread - 1);
+    uint16_t jitter_y = scene_random::next() & (kSparkSpread - 1);
     y() = wram::u16(kBossController + 0x14) + jitter_y - kSparkSpread / 2;
     u8(0x1E) = kSparkAnimLayer;
     u8(0x1D) = kSparkAnimSet;
-    asm_::start_script(record(), kSparkScript);
+    start_animation(kSparkScript);
     enter(Phase::Burn);
 }
 
 void SunSpark::burn() const {
-    if (asm_::draw_animation_done(record())) asm_::remove(record());
+    if (draw()) remove();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -600,16 +572,17 @@ void Boss::follow_controller() const {
     y() = wram::u16(kBossController + 0x14);
 }
 
-bool Boss::draw() const { return asm_::draw_animation_done(record()); }
+bool Boss::draw() const { return boss_sprites::draw(record()); }
+bool Boss::draw_around_player() const { return boss_sprites::draw_around_player(record()); }
 
-void Boss::start_animation(uint16_t script, uint8_t bank) const { asm_::start_script(record(), script, bank); }
+void Boss::start_animation(uint16_t script, uint8_t bank) const { boss_sprites::start_script(record(), uint32_t(bank) << 16 | script); }
 
 void Boss::set_sprites(uint8_t layer, uint8_t sheet) const {
     u8(0x1E) = layer;
     u8(0x1D) = sheet;
 }
 
-void Boss::remove() const { asm_::remove(record()); }
+void Boss::remove() const { BossEngine::remove(record()); }
 
 // The shared death: the player is frozen, the body keeps where it is, and the blast child (its
 // +$30 pointer names the table of areas the blasts land in) starts.
@@ -631,10 +604,10 @@ void Boss::dying_blink(uint16_t blink_below) const {
 }
 
 void Boss::vanish(uint16_t flash_child, uint16_t fade_frames) const {
-    asm_::add_score(kDeathScore);
+    add_score(kDeathScore);
     spawn_child(rom(flash_child));
-    asm_::clear_scene_buffer(record());
-    asm_::sound_volume(record());
+    BossEngine::clear_picture();
+    sound::send_volume();
     x() = kOffScreenX;
     countdown() = fade_frames;
 }
@@ -731,7 +704,7 @@ void SunGlow::follow() const {
 
 void SunGlow::fade() const {
     copy_colours(kScenePalette, kGlowPalette);
-    asm_::remove(record());
+    remove();
 }
 
 // --- the flare (C:9FC0)
@@ -855,9 +828,9 @@ void Explosion::burst() const {
     if (!(left & kBlastSoundMask)) sound::play(sound::Effect::BlastCrackle);
     Child spark = insert_child(rom(kBlastSparkStates[uint8_t(ExplosionSpark::Phase::Appear)]), kBlastSparkPriority);
     uint32_t area = wram::ptr24(uint32_t(record()) + kBlastAreaField);
-    uint16_t at_x = asm_::random_below(wram::rom16(area + kBlastAreaOffsets[0]));
+    uint16_t at_x = scene_random::below(wram::rom16(area + kBlastAreaOffsets[0]));
     wram::u16(spark.record + 0x11) = uint16_t(at_x - wram::rom16(area + kBlastAreaOffsets[1]) + x());
-    uint16_t at_y = asm_::random_below(wram::rom16(area + kBlastAreaOffsets[2]));
+    uint16_t at_y = scene_random::below(wram::rom16(area + kBlastAreaOffsets[2]));
     wram::u16(spark.record + 0x14) = uint16_t(at_y - wram::rom16(area + kBlastAreaOffsets[3]) + y());
     wram::u8(spark.record + 0x1E) = kBlastSparkLayer;
 }
@@ -927,6 +900,7 @@ constexpr uint8_t kPuffLayer = 0x04, kPuffSheet = 0x12, kFaceLayer = 0x06, kFace
 constexpr uint16_t kPuffScript = 0xC89E, kMarkerScript = 0xC8CB, kFaceScript = 0xC8E1;
 constexpr uint8_t kFlashScriptBank = 0xC7;
 constexpr DeathFlash::Look kDropperFlashLook = {0x0A, 0x1E, 0x7300, 0x7319, true, {0xAFA3, 0xAFD6, 0xB003}};
+constexpr DeathFlash::Look kSunFlashLook = {0x0A, 0x16, 0xFFB4, 0xFFD5, true, {0x9DCE, 0x9E01, 0x9E2E}};
 constexpr DeathFlash::Look kRobotFlashLook = {0x0A, 0x08, 0xFACD, 0xFB62, false, {0xC40F, 0xC43A, 0xC467}};
 constexpr uint16_t kFlashBlinkFrames = 0x40;
 constexpr uint32_t kBossMusicPack = 0xC3A273;
@@ -1027,7 +1001,7 @@ void BombDropper::intro() const {
 // worked out so that it arrives after `kDropperTravelFrames`.
 void BombDropper::pick_spot() const {
     for (;;) {
-        uint32_t spot = rom(kDropperSpots) + (asm_::random() & kDropperSpotMask);
+        uint32_t spot = rom(kDropperSpots) + (scene_random::next() & kDropperSpotMask);
         speed_x() = uint16_t((wram::rom16(spot) - x()) * 2);
         speed_y() = uint16_t((wram::rom16(spot + 2) - y()) * 2);
         if (speed_x() | speed_y()) break;
@@ -1156,7 +1130,7 @@ void DroppedBomb::wait() const {
 // down there from the top of the screen; if the cell is not free the next offset is tried.
 void DroppedBomb::pick_cell() const {
     tries() = 0;
-    uint16_t pick = offset_pick() ? offset_pick() : uint16_t(asm_::random() & kLandingRandomMask);
+    uint16_t pick = offset_pick() ? offset_pick() : uint16_t(scene_random::next() & kLandingRandomMask);
     for (;;) {
         uint32_t offsets = rom(kLandingOffsets) + pick;
         x() = uint16_t(wram::rom16(offsets) + wram::u16(wram::addr::Player1 + kObjectX)) & kLandingCellMask;
@@ -1277,7 +1251,7 @@ void DeathFlash::appear() const {
 }
 
 void DeathFlash::first() const {
-    if (!asm_::draw_below_player(record())) return;
+    if (!draw_around_player()) return;
     start_animation(look_.second_script, kFlashScriptBank);
     blink_timer() = kFlashBlinkFrames;
     enter(Phase::Second);
@@ -1288,7 +1262,7 @@ void DeathFlash::first() const {
 void DeathFlash::second() const {
     if (blink_timer()) {
         --blink_timer();
-        if (blink_timer() & 1) asm_::draw_below_player(record());
+        if (blink_timer() & 1) draw_around_player();
         return;
     }
     if (look_.ends_music) {
@@ -1303,7 +1277,7 @@ void DeathFlash::second() const {
 
 void RobotArena::prepare() const {
     wram::u16(wram::addr::PlayerCutsceneLock) = 0xFFFF;
-    asm_::clear_scene_buffer(record());
+    BossEngine::clear_picture();
     for (const Colours &c : kRobotSceneColours) copy_colours(0x7E0000 | c.to, c.from);
 }
 
@@ -1338,7 +1312,7 @@ void Robot::arrive() const {
 
 // It flickers in (its x alternates between two places) while the player is frozen.
 void Robot::enter_arena() const {
-    asm_::draw_below_player(record());
+    draw_around_player();
     if (bomb_wait() >= kRobotFlickerFrom) x() ^= kRobotFlickerX;
     if (--bomb_wait() != 0) return;
     bomb_wait() = kRobotBombWait;
@@ -1351,7 +1325,7 @@ void Robot::step_on_grid() const {
     step_timer() = kRobotStepFrames;
     x() = uint16_t((x() + kGridHalf) & kGridMask);
     y() = uint16_t(((y() + kGridHalf) & kGridMask) + kGridCentre);
-    direction() = wram::rom16(rom(kRobotDirections) + 2 * asm_::angle_to_player(record()));
+    direction() = wram::rom16(rom(kRobotDirections) + 2 * direction_to_player());
     uint32_t script = wram::rom24(rom(kRobotScripts) + 3 * (direction() & 3));
     if (uint16_t(u16(0x08) - 1) != uint16_t(script)) start_animation(uint16_t(script), uint8_t(script >> 16));
 }
@@ -1363,7 +1337,7 @@ void Robot::move_and_draw() const {
     move_horizontally(wram::rom16(speed));
     move_vertically(wram::rom16(speed + 2));
     uint8_t before = u8(0x0B);
-    asm_::draw_below_player(record());
+    draw_around_player();
     uint8_t frame = u8(0x0B);
     if (frame != before && (frame == kRobotStepFrameFirst || frame == kRobotStepFrameSecond))
         sound::play(sound::Effect::RobotStep);
@@ -1414,9 +1388,9 @@ void Robot::dying() const {
     dying_blink(kRobotBlinkBelow);
     draw();
     if (--countdown() != 0) return;
-    asm_::add_score(kRobotDeathScore);
+    add_score(kRobotDeathScore);
     Child flash = spawn_child(rom(kRobotFlashLook.states[uint8_t(DeathFlash::Phase::Appear)]));
-    asm_::sound_volume(record());
+    sound::send_volume();
     wram::u16(flash.record + 0x11) = rest_x();     // (the white-out starts where the body died)
     countdown() = kRobotFadeFrames;
     enter(Phase::Fading);
@@ -1514,7 +1488,6 @@ constexpr uint16_t kBreakdownPosition[2] = {0x80, 0x48};      // where the body 
 constexpr uint16_t kPlayerScenePosition[2] = {0x80, 0xC5};    // and the player
 constexpr uint32_t kPlayerX = 0x7E8010, kPlayerY = 0x7E8018;
 constexpr uint32_t kPlayerSceneFrame = 0x7E8006, kPlayerFrame = 0x7E802A;   // P1 +$06 follows +$2A
-constexpr uint32_t kPlayerPose = 0xC13ACC;      // C1:3ACC  on a world's last stages ($1A & $F >= 6) the player stops in its pose
 constexpr uint16_t kBurstBlastChild = 0xA92E, kBurstBlastFrames = 0x80, kBurstExplosionArea = 0xA903;
 constexpr uint32_t kForm2MusicPack = 0xC3A2EB;
 constexpr uint8_t kForm2MusicStart = 0x01;      // raw sound command
@@ -1596,17 +1569,18 @@ constexpr uint16_t kHardBlockTiles[] = {0xC6, 0xC5};
 }  // namespace
 
 namespace {
-// C:E998  A palette starts to fade towards the 16 colours at `to`, `speed` frames a step (the slots
-// at $7F1000, 8 bytes a palette).
-void start_palette_fade(uint8_t palette, uint32_t to, uint8_t speed) {
-    constexpr uint32_t kFadeSlots = 0x7F1000;
-    constexpr uint8_t kFadeSteps = 0x20, kFadeOn = 1;
-    uint32_t slot = kFadeSlots + uint16_t((palette & 0xF) * 8);
-    wram::u8(slot) = uint8_t(to);
-    wram::u8(slot + 1) = speed;
-    wram::u8(slot + 2) = kFadeSteps;
-    wram::u8(slot + 3) = kFadeOn;
-    wram::u16(slot + 6) = uint16_t(to >> 8);
+// C1:3ACC  On a world's last stages.
+void stop_player_in_pose() {
+    using namespace player;
+    constexpr uint16_t kFirstLastStage = 6, kPoseSprite = 0x1C;
+    constexpr uint16_t kStands = 0x3000, kWalksOrTurns = 0xC000;
+    if ((wram::u16(wram::addr::CurrentStage) & 0x0F) < kFirstLastStage) return;
+    const Player p1(uint16_t(wram::addr::Player1));
+    p1.u16(off::Sprite) = kPoseSprite;
+    p1.u16(off::Ctrl) = (p1.u16(off::Ctrl) | kStands) & uint16_t(~kWalksOrTurns);
+    p1.u16(Object::Status) = 0;
+    p1.u16(off::Pad) = 0;
+    p1.u16(off::Flags) &= uint16_t(~flag::Flashing);
 }
 
 // C:CEC0
@@ -1789,12 +1763,12 @@ bool FinalBoss::in_phase(Phase p) const { return state_address() == kFinalState[
 // C:CCDE  (The copy leaves the first colour where it was.)
 void FinalBoss::fade_out_colours() const {
     for (uint16_t i = 2; i <= 0x20; i += 2) wram::u16(kKeptColours + i) = wram::u16(kSceneColoursToKeep + i);
-    for (uint8_t palette : kFadeOutPalettes) start_palette_fade(palette, kDarkColours, kFadeOutSpeed);
+    for (uint8_t palette : kFadeOutPalettes) palette_fades::start(palette, kDarkColours, kFadeOutSpeed);
 }
 
 // C:CDE3
 void FinalBoss::fade_in_colours() const {
-    for (const PaletteFade &f : kFadeInPalettes) start_palette_fade(f.palette, f.to, kFadeInSpeed);
+    for (const PaletteFade &f : kFadeInPalettes) palette_fades::start(f.palette, f.to, kFadeInSpeed);
 }
 
 // Form 1 breaks down while the blast plays: the music ends, the colours fade out, the bombs on the
@@ -1805,7 +1779,7 @@ void FinalBoss::collapse_scene() const {
     anchor();
     if (scene_timer() == kFadeOutAt) {
         fade_out_colours();
-        asm_::sound_volume(record());
+        sound::send_volume();
     }
     if (scene_timer() < kBombsBurnBelow && scene_timer() >= kBombsBurnFrom) set_off_bombs_on_map();
     if (--scene_timer() != 0) return;
@@ -1820,7 +1794,7 @@ void FinalBoss::collapse_scene() const {
 }
 
 void FinalBoss::pose() const {
-    asm_::run(kPlayerPose, record());
+    stop_player_in_pose();
     wram::u16(kStageWaitTimer) = 0;
     wram::u16(kStageWaitTimerHigh) = 0;
     wram::u16(wram::addr::BossForcedPad) = kPadNone;
@@ -1856,7 +1830,7 @@ void FinalBoss::descend() const {
 }
 
 void FinalBoss::burst() const {
-    asm_::run(kPlayerPose, record());
+    stop_player_in_pose();
     wram::u16(kStageWaitTimer) = 0;
     wram::u16(kStageWaitTimerHigh) = 0;
     anchor();
@@ -1916,8 +1890,8 @@ void FinalBoss::aim() const {
     uint16_t player_x = wram::u16(kPlayerX), player_y = wram::u16(kPlayerY);
     wram::u16(kPlayerX) = wram::rom16(point);
     wram::u16(kPlayerY) = wram::rom16(point + 2);
-    if (box_has_player(kWaypointBox)) waypoint() = asm_::random() & 0xF;
-    heading() = uint8_t(asm_::angle_to_player(record()));
+    if (box_has_player(kWaypointBox)) waypoint() = scene_random::next() & 0xF;
+    heading() = uint8_t(direction_to_player());
     wram::u16(kPlayerY) = player_y;
     wram::u16(kPlayerX) = player_x;
 }
@@ -1964,9 +1938,9 @@ void FinalBoss::dying() const {
     dying_blink(kForm2BlinkBelow);
     anchor_form2();
     if (--countdown() != 0) return;
-    asm_::add_score(kFinalDeathScore);
-    asm_::clear_scene_buffer(record());
-    asm_::sound_volume(record());
+    add_score(kFinalDeathScore);
+    BossEngine::clear_picture();
+    sound::send_volume();
     x() = kOffScreenX;
     countdown() = kSilenceFrames;
     enter(Phase::Silence);
@@ -1975,14 +1949,14 @@ void FinalBoss::dying() const {
 void FinalBoss::silence() const {
     if (--countdown() != 0) return;
     countdown() = kEscapeFrames;
-    blast_timer() = (asm_::random() & kBlastsMask) + kBlastsMin;
+    blast_timer() = (scene_random::next() & kBlastsMask) + kBlastsMin;
     enter(Phase::Escape);
 }
 
 // A direction at random, but not into the edge of the arena the player is near (the first edge
 // found, in the order left, right, top, bottom); a refused pick takes the next one of the table.
 void FinalBoss::pick_run_direction() const {
-    uint16_t pick = asm_::random();
+    uint16_t pick = scene_random::next();
     for (;;) {
         run_direction() = wram::rom16(rom(kRunDirections) + uint16_t((pick & 7) * 2));
         uint16_t px = wram::u16(kPlayerX), py = wram::u16(kPlayerY);
@@ -2000,16 +1974,16 @@ void FinalBoss::pick_run_direction() const {
 // Two sparks of the death blast at random spots of the arena (the random generator is run on a few
 // times first); sometimes with a crackle.
 void FinalBoss::scatter_blasts() const {
-    for (uint16_t n = (wram::u16(wram::addr::BossFrameCount) & 3) + 1; n; --n) asm_::random();
-    blast_timer() = (asm_::random() & kBlastsMask) + kBlastsMin;
+    for (uint16_t n = (wram::u16(wram::addr::BossFrameCount) & 3) + 1; n; --n) scene_random::next();
+    blast_timer() = (scene_random::next() & kBlastsMask) + kBlastsMin;
     if (blast_timer() & kBlastsCrackle) sound::play(sound::Effect::BlastCrackle);
     Child left = insert_child(rom(kEscapeSpark), kEscapeSparkPriority);
-    wram::u16(left.record + 0x11) = uint16_t(((asm_::random() & 0x3F) - 0x20) & 0xFF);
-    wram::u16(left.record + 0x14) = asm_::random() & 0xFF;
+    wram::u16(left.record + 0x11) = uint16_t(((scene_random::next() & 0x3F) - 0x20) & 0xFF);
+    wram::u16(left.record + 0x14) = scene_random::next() & 0xFF;
     wram::u8(left.record + 0x1E) = kEscapeSparkLayer;
     Child right = insert_child(rom(kEscapeSpark), kEscapeSparkPriority);
-    wram::u16(right.record + 0x11) = asm_::random() & 0xFF;
-    uint16_t y = uint16_t(((asm_::random() & 0x7F) - 0x40) & 0xFF);
+    wram::u16(right.record + 0x11) = scene_random::next() & 0xFF;
+    uint16_t y = uint16_t(((scene_random::next() & 0x7F) - 0x40) & 0xFF);
     if (y >= 0x80) y -= 0x40;
     wram::u16(right.record + 0x14) = uint16_t(y + 0x30);
     wram::u8(right.record + 0x1E) = kEscapeSparkLayer;
@@ -2021,7 +1995,7 @@ void FinalBoss::escape() const {
     if (run_timer()) {
         --run_timer();
     } else {
-        run_timer() = (asm_::random() & kRunFramesMask) + kRunFramesMin;
+        run_timer() = (scene_random::next() & kRunFramesMask) + kRunFramesMin;
         pick_run_direction();
     }
     wram::u16(wram::addr::BossForcedPad) = run_direction() | kPadNone;
@@ -2300,7 +2274,7 @@ void FinalBall::aim() const {
     if (!box_has_player(lanes)) {
         if (box_has_player(uint16_t(lanes + kBallBox))) direction() = (direction() + 1) & 3;
         else if (box_has_player(uint16_t(lanes + 2 * kBallBox))) direction() = (direction() - 1) & 3;
-        else direction() = asm_::random() & 3;
+        else direction() = scene_random::next() & 3;
     }
     avoid_obstacles();
     uint32_t script = ball_script(direction());
@@ -2316,7 +2290,7 @@ void FinalBall::steer() const {
 
 // Drawn (blinking at the end of its life), deadly to touch; once form 1 is beaten it hurries.
 void FinalBall::draw_and_age() const {
-    if (life() >= kBallFlickerBelow || (life() & kBallFlickerBit)) asm_::draw_below_player(record());
+    if (life() >= kBallFlickerBelow || (life() & kBallFlickerBit)) draw_around_player();
     touch_player(rom(kBallTouchBox));
     if (final_boss_in(FinalBoss::Phase::Collapse) && life() >= kBallHurryFrom) life() = kBallHurried;
     if (--life() == 0) remove();
@@ -2479,7 +2453,7 @@ void Bouncer::bounce() const {
         return;
     }
     // The stop is picked at random; the pointer is copied as two overlapping words (+0..1, +1..2).
-    uint16_t pick = asm_::random() & kRandomStopMask;
+    uint16_t pick = scene_random::next() & kRandomStopMask;
     uint32_t entry = rom(kBouncerStops) + uint16_t(pick + (pick >> 1));
     u16(0) = wram::rom16(entry);
     u16(1) = wram::rom16(entry + 1);
@@ -2525,7 +2499,7 @@ void Bouncer::start_chase() const {
     enter(Phase::Chase);
 }
 
-void Bouncer::head_for_player() const { asm_::turn_towards_player(record()); }
+void Bouncer::head_for_player() const { turn_towards(direction_to_player()); }
 
 void Bouncer::chase() const {
     if (chase_timer() >= kChaseShowFrom) animate_scene(rom(kBouncerChaseScene), kBouncerWords);
@@ -2575,10 +2549,10 @@ void Bouncer::dying() const {
     dying_blink(kBouncerBlinkBelow);
     anchor_sprites();
     if (--countdown() != 0) return;
-    asm_::add_score(kBouncerDeathScore);
+    add_score(kBouncerDeathScore);
     spawn_child(rom(kBouncerFlashLook.states[uint8_t(DeathFlash::Phase::Appear)]));
-    asm_::clear_scene_buffer(record());
-    asm_::sound_volume(record());
+    BossEngine::clear_picture();
+    sound::send_volume();
     countdown() = kBouncerFadeFrames;
     enter(Phase::Fading);
 }
@@ -2658,7 +2632,7 @@ void BouncerSeeker::appear() const {
 void BouncerSeeker::seek() const {
     if (life() && --turn_timer() == 0) {
         turn_timer() = kSeekerTurnFrames;
-        asm_::turn_towards_player(record());
+        turn_towards(direction_to_player());
     }
     uint32_t speed = rom(kHeadingSpeeds) + uint16_t((u8(0x2F) & 0xF) * 4);
     move_horizontally(wram::rom16(speed));
@@ -2708,7 +2682,7 @@ void BouncerEye::open() const {
 
 void BouncerEye::watch() const {
     if (!(wram::u16(kFrameCounter) & kEyeLookEvery)) {
-        uint16_t look = uint16_t(asm_::angle_to_player(record()) + kAngleRound) & kAngleEighths;
+        uint16_t look = uint16_t(direction_to_player() + kAngleRound) & kAngleEighths;
         uint16_t looks = Bouncer(kBossController).in_phase(Bouncer::Phase::Chase) ? kEyeChaseLooks : kEyeLooks;
         uint32_t script = wram::rom24(rom(looks) + uint16_t(look + (look >> 1)));
         start_animation(uint16_t(script), uint8_t(script >> 16));
@@ -2716,56 +2690,6 @@ void BouncerEye::watch() const {
     if (Boss(kBossController).hurt_timer() && u16(0x08) != uint16_t(kEyeHurtScript + 1)) start_animation(kEyeHurtScript);
     follow_controller();
     draw();
-}
-
-// ---------------------------------------------------------------------------------------------
-// The boss engine
-
-namespace {
-constexpr uint16_t kBossFirstStates[] = {0xB33F, 0xBE05, 0xC63D, 0x97F0, 0xA9EE};
-constexpr uint16_t kListHead = 0x1040, kListEndRecord = 0x1080;
-constexpr uint16_t kIdleState = 0xEB8E;     // an empty routine: the list's ends run it
-constexpr uint8_t kHeadPriority = 0x00, kEndPriority = 0xFF;
-constexpr uint16_t kNoLink = 0x0000, kEndLink = 0xFFFF;
-constexpr uint16_t kSpawnerField = 0x2A;    // the controller's pointer to the spawner object (24 bits)
-constexpr uint32_t kFadeSlots = 0x7F1000;
-constexpr uint16_t kFadeSlotCount = 0x10, kFadeSlotSize = 8, kPaletteSize = 0x20;
-}  // namespace
-
-void BossEngine::reset() {
-    for (uint16_t r = kRecordsStart; r < kRecordsEnd; r += 2) wram::u16(r) = 0;
-    wram::u16(kListHead) = kIdleState;
-    wram::u8(kListHead + 2) = kBank;
-    wram::u8(kListHead + kPriority) = kHeadPriority;
-    wram::u16(kListHead + kNextLink) = kNoLink;
-    wram::u16(kListHead + kPrevLink) = kListEndRecord;
-    wram::u16(kListEndRecord) = kIdleState;
-    wram::u8(kListEndRecord + 2) = kBank;
-    wram::u8(kListEndRecord + kPriority) = kEndPriority;
-    wram::u16(kListEndRecord + kNextLink) = kListHead;
-    wram::u16(kListEndRecord + kPrevLink) = kEndLink;
-}
-
-void BossEngine::reset_palette_fades() {
-    for (uint16_t i = 0; i < kFadeSlotCount; ++i) {
-        uint32_t slot = kFadeSlots + i * kFadeSlotSize;
-        wram::u16(slot) = 0;
-        wram::u16(slot + 2) = 0;
-        wram::u16(slot + 6) = 0;
-        wram::u16(slot + 4) = uint16_t(i * kPaletteSize);
-    }
-}
-
-void BossEngine::start(Kind boss, uint32_t spawner) {
-    if (wram::u16(kBossController)) return;
-    reset();
-    reset_palette_fades();
-    wram::u16(kBossController + kSpawnerField) = uint16_t(spawner);
-    wram::u8(kBossController + kSpawnerField + 2) = uint8_t(spawner >> 16);
-    wram::u16(kBossController) = kBossFirstStates[uint8_t(boss)];
-    wram::u8(kBossController + 2) = kBank;
-    wram::u16(wram::addr::BossStageClear) = 0;
-    wram::u16(wram::addr::BossP1Invuln) = 0;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2837,6 +2761,10 @@ void LaunchPuff_Appear(void) { run_state<LaunchPuff, &LaunchPuff::appear>(); }
 void LaunchPuff_Burn(void) { run_state<LaunchPuff, &LaunchPuff::burn>(); }
 void DropperFace_Appear(void) { run_state<DropperFace, &DropperFace::appear>(); }
 void DropperFace_Follow(void) { run_state<DropperFace, &DropperFace::follow>(); }
+void SunFlash_Appear(void) { run_flash<&DeathFlash::appear>(kSunFlashLook); }          // C:9DCE
+void SunFlash_First(void) { run_flash<&DeathFlash::first>(kSunFlashLook); }            // C:9E01
+void SunFlash_Second(void) { run_flash<&DeathFlash::second>(kSunFlashLook); }          // C:9E2E
+void TouchMarker_Gone(void) { run_state_with<Boss>([](const Boss &marker) { BossEngine::remove(marker.record()); }); }   // C:A43C
 void DropperFlash_Appear(void) { run_flash<&DeathFlash::appear>(kDropperFlashLook); }
 void DropperFlash_First(void) { run_flash<&DeathFlash::first>(kDropperFlashLook); }
 void DropperFlash_Second(void) { run_flash<&DeathFlash::second>(kDropperFlashLook); }

@@ -8,7 +8,8 @@
 //
 // Replaces C0:1514 / C0:150B (the general copy and its blanking entry), C0:154B (clear all),
 // C0:F354 (clear the third layer's map), C0:211A (the sprite tile buffer), C0:207C, C0:F2F5,
-// C0:F314, C0:F64D, C0:F8B3 (the stage's uploads) and C0:F60E (the map rows of a frame).
+// C0:F314, C0:F64D, C0:F8B3 (the stage's uploads), C0:F60E and C1:5888 (the map rows of a frame)
+// and C1:581C (the one player's sprite tiles).
 #pragma once
 #include <cstdint>
 
@@ -19,6 +20,7 @@ enum class DmaChannel : uint8_t {
     Map = 2,        // the map rows of a frame (C0:F60E)
     Sprites = 3,    // the sprite tile buffer, and the clear of all VRAM (C0:211A, C0:154B)
     Scene = 0,      // the scenes' bank uploads (CC:7CC2)
+    SpritesLower = 6,   // the second row of the one player's tiles (C1:581C)
     Upload = 7,     // the general copy (C0:1514)
 };
 
@@ -52,6 +54,8 @@ public:
     static void write_low_byte(uint8_t low);
     // CC:7CC2  A copy on the scenes' own channel, the data port stepping a word at a time.
     static void copy_for_scene(const VramCopy &c);
+    // The same channel, the data port as it is set (CC:E2AF, E3E1).
+    static void copy_for_boss(const VramCopy &c);
     // Set while the sprite tile buffer waits to go up ($BB; C0:211A sends it): the NMI has no time left
     // for more.
     static bool sprite_tiles_pending();
@@ -71,6 +75,12 @@ public:
     // C0:F60E  The map rows of the screen, each frame, unless the game mode holds the map
     // (GameModeFlags bit 11). Returns whether it sent them.
     static bool upload_map_rows();
+
+    // C1:581C  In a stage: the first two half rows of the sprite tiles (the one player's), when they were
+    // rebuilt.
+    static void upload_player_tiles();
+    // C1:5888  In a stage: the map rows the camera sees, unless the game mode holds the map.
+    static void upload_visible_map_rows();
 
     // The stage's uploads, each a blanked general copy of a fixed block.
     static void upload_object_tiles();   // C0:207C  $7F6000 -> the sprite tiles at $6000

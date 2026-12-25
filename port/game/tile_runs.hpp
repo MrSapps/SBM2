@@ -9,6 +9,8 @@ namespace tile_runs {
 
 constexpr uint32_t kWorkArea = 0x7F6000;
 
+// `rows` rows of the block (after its marker) to `to` in WRAM.
+void expand_rows(uint32_t block, uint32_t to, int rows);
 // C0:F2A0  A block of background tiles, $2000 bytes, to `offset` in the work area.
 constexpr uint16_t kBackgroundBlock = 0x2000;
 void expand_background(uint32_t block, uint16_t offset);

@@ -101,6 +101,11 @@ void update();
 void sweep_blast_marks();
 }  // namespace closing_arena
 
+// Each frame: all records of a kind (the dissolving ones every other frame), and what the original leaves for
+// the routines after it, the count and the bank.
+void update_dissolving();
+void update_animated_cells();
+
 }  // namespace blocks
 
 // Hook-table adapters (game.c).

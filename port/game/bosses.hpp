@@ -40,6 +40,9 @@ public:
     // C:A573  The player's position is inside `box` (4 words x1, x2, y1, y2 relative to the body,
     // offset by $1000) around the body.
     bool box_has_player(uint16_t box) const;
+    // C:DF53  The way to the player in sixteenths of the circle, and C:DED6 the heading (+$2F) a step towards it.
+    uint8_t direction_to_player() const;
+    void turn_towards(uint8_t direction) const;
     // C:A538  Contact with the player: every other frame a marker child is spawned; touching sets
     // BossTouchP1 (the player dies). Returns the box it tested (a marker frame tests another).
     uint32_t touch_player(uint32_t box) const;
@@ -104,6 +107,8 @@ protected:
     void start_animation(uint16_t script, uint8_t bank = 0xCA) const;
     // C:E4BE  Draw the current animation frame; true when the animation has run out.
     bool draw() const;
+    // C:DCA5  The same, behind the player when the record stands above it.
+    bool draw_around_player() const;
     // C:E70A  The record is done: out of the list.
     void remove() const;
     // C:9F44  Take the position of the boss controller (the first record, the body).
@@ -821,26 +826,6 @@ private:
     void enter(Phase p) const;
 };
 
-// The boss engine: the records at $1000 and the palette fades the bosses use. The enemy types $AC,
-// $AD and $AE (on 3-8, 4-8 and 5-8) are only spawners: their routine (C:EA4F, EA76, EA9D) starts a boss when no boss
-// record is in use, with the spawner's object as the controller's +$2A pointer.
-class BossEngine {
-public:
-    enum class Kind : uint8_t {
-        Bouncer,  // C:B33F  the 3-8 boss
-        Robot,    // C:BE05  the 4-8 arena
-        Final,    // C:C63D  the 5-8 final boss
-        Sun,      // C:97F0  the 1-8 sun
-        Dropper,  // C:A9EE  the 2-8 boss
-    };
-    // C:EC05 / EC40 / EC7B / EB8F / EBCA
-    static void start(Kind boss, uint32_t spawner);
-    // C:EB31  All records free; the list's two end records (they do nothing) linked.
-    static void reset();
-    // C:E95E  No palette fades running (each slot keeps its palette's offset).
-    static void reset_palette_fades();
-};
-
 extern "C" {
 void Sun_Setup(void);                 // C:97F0 (and where its tile uploads return to)
 void Explosion_Start(void);           // C:A90B
@@ -942,6 +927,10 @@ void FinalBossHead_Flash(void);       // C:DE13
 void FinalBossHead_Fade(void);        // C:DE67
 void FinalBossBeam_Appear(void);      // C:DE83
 void FinalBossBeam_Fall(void);        // C:DEBD
+void SunFlash_Appear(void);           // C:9DCE
+void SunFlash_First(void);            // C:9E01
+void SunFlash_Second(void);           // C:9E2E
+void TouchMarker_Gone(void);          // C:A43C
 void Sun_Intro(void);
 void Sun_Walk(void);
 void Sun_TurnPause(void);

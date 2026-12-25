@@ -55,6 +55,8 @@ HOOKS=(
   SunFlareCharge,SunFlareBurst,SunFlareHold,SunArmSway             # bosses (the sun's parts)
   SunArmRight0,SunArmRight1,SunArmRight2,SunArmLeft0,SunArmLeft1,SunArmLeft2   # bosses (its arms)
   SunHandRight,SunHandLeft,SunHandStrike                           # bosses (its hands)
+  SunFlash_Appear,SunFlash_First,SunFlash_Second,TouchMarker_Gone   # bosses
+  FadesStep,FadesStart,FadesReset,SceneRandom,SceneRandomBelow      # palette_fades, scene_random
   BossObjInsert,BossSpawnChild,BossDefeated,BossNoDieWhileP1Dies    # bosses (every boss)
   BossHurtTick2,BossHurtTick,BossFlameSense,BossBombObjHit          # bosses (every boss)
   BossMoveXFacing,CCE3A1,CCE36E,BossContactP1                       # bosses (every boss)
@@ -107,6 +109,9 @@ HOOKS=(
   ResultsOpenTeam,ResultsOpen,ResultsTally,TallyPair,CountAllTrophies,ResultsWait,ResultsLeave,WinnerOpen,WinnerRise,WinnerFall,WinnerLanded,TrophiesOpen,TrophiesTeam,TrophiesSingle,TrophiesDraw,SparkOpen,SparkRun1,SparkRun2,SparkLast,Panel1,Panel2,Panel3,Panel4,PanelRun,Accelerate   # scenes (battle results)
   ChampionOpen,ChampionPlay,ChampionShow,ChampionLeave,BannerStep,BackdropScriptStep,CopyTileRows,ChampionCheer,ChampionBomber1,ChampionBomber2,ChampionBomber3,ChampionBomber4,ChampionBomberRun,ChampionTeamRun,ConfettiOpen,ConfettiFall   # scenes (champion)
   LotteryOpen,LotterySpin,LotteryStop,LotteryWait,LotteryRoll,LotteryRolled,LotteryBlink,LotteryLeave,LotteryArrow,LotteryArrowRun,LotteryButtonsOpen,LotteryButtons,PrizeOpen,PrizeLit   # scenes (lottery)
+  TileAnimUpdate,TileAnimTick,TileAnimNextDma,TileAnimClear,TileAnimSend   # tile_animation
+  SwitchPanelsCheck,SwitchPanelsCheckLit,SwitchPanelsFinish,SwitchPanelsStrikeAll   # switch_panels
+  CameraFollow,CameraFollowX,CameraFollowY,CameraDrift,CameraApplyStep   # scroll
   BackdropScroll,EndingOpen,EndingPictureHold,EndingPictureShimmer,EndingWheelOpen,EndingEmblemOpen,EndingEmblem,EndingWheelSpin,EndingWheelFade,EndingCreditsOpen,EndingCreditsWait,EndingCreditsType,EndingCreditsZoom,EndingCreditsFade,EndingCastOpen,EndingCast,EndingCastLaunch,EndingCastFly,EndingPhotoOpen,EndingPhotoHold,EndingPhotoFade,EndingEpilogueOpen,EndingEpilogue,EndingMarkOpen,EndingMark   # scenes (the ending)
   PreviewChange,PreviewBlur,PreviewPalette,PreviewScroll,PreviewSharpen   # scenes (stage preview; not PreviewUpload: it waits for a frame)
 )

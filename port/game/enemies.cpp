@@ -2,7 +2,7 @@
 #include "player.hpp"
 
 #include "bombs.hpp"
-#include "bosses.hpp"
+#include "boss_engine.hpp"
 #include "bridge.hpp"
 #include "dead_scratch.h"
 #include "object_kinds.hpp"

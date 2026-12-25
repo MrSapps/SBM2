@@ -316,7 +316,7 @@ static void fuzz_profile_boss(Snes *s, const Hook *h)
     /* the sun: the controller record $1000 (its position is where the sparks gather) and the
      * record the state runs on; each field from a small set that reaches every branch */
     uint8_t *w = s->wram;
-    int part = !strncmp(h->name, "SunSpark", 8) || !strncmp(h->name, "SunGlow", 7) || !strncmp(h->name, "SunFlare", 8) ||
+    int part = !strncmp(h->name, "SunSpark", 8) || !strncmp(h->name, "SunGlow", 7) || !strncmp(h->name, "SunFlare", 8) || !strncmp(h->name, "SunFlash", 8) ||
                !strncmp(h->name, "SunArm", 6) || !strncmp(h->name, "SunHand", 7);   /* a record beside the sun's */
     uint16_t rec = part ? 0x1100 : 0x1000;
     static const uint16_t states[] = { 0x9A85, 0x9ABA, 0x9B54, 0x9BDD, 0x9CA7, 0x9D44, 0x9DB4 };
@@ -445,7 +445,7 @@ static int is_drop_hook(const char *n)
 {
     return !strncmp(n, "Dropper", 7) || !strncmp(n, "DroppedBomb", 11) || !strncmp(n, "DropMarker", 10) ||
            !strncmp(n, "LaunchPuff", 10) || !strncmp(n, "Explosion", 9) || !strncmp(n, "Robot", 5) ||
-           !strncmp(n, "Final", 5) || !strncmp(n, "Bouncer", 7);
+           !strncmp(n, "Final", 5) || !strncmp(n, "Bouncer", 7) || !strncmp(n, "TouchMarker", 11);
 }
 static void fuzz_profile_drop(Snes *s, const Hook *h)
 {
@@ -503,7 +503,8 @@ static void fuzz_profile_bouncer(Snes *s, const Hook *h)
     static const uint16_t saved[] = { 0xB549, 0xB76D, 0xB7E9, 0xB567 };
     static const uint16_t eye[] = { 0, 1, 7, 8, 0x10, 0x40, 0x60, 0x61, 0x68, 0x180 };
     uint16_t v = chase[rnd() % 12]; r[0x3C] = v; r[0x3D] = v >> 8;
-    v = saved[rnd() % 4]; r[3] = v; r[4] = v >> 8; r[5] = 0xCC;
+    /* (only the body keeps a state there: in the others these are the priority and a link) */
+    v = saved[rnd() % 4]; if (s_fuzz_x == 0x1000) { r[3] = v; r[4] = v >> 8; r[5] = 0xCC; }
     r[0x0F] = rnd() & 0xC0;
     r[0x2F] = rnd() & 0x1F;
     r[0x16] = rnd() % 3; r[0x17] = 0;
@@ -1626,6 +1627,20 @@ static void fuzz_profile_stage_cells(uint8_t *w)
     for (int i = 0; i < 27; i++) put16(w, 0x8500 + 0x100 * i, rnd() % 30 < (unsigned)taken ? 0x9000 : 0);
 }
 
+/* the palette fades: some of them running, to colours of the ROM */
+static void fuzz_profile_fades(uint8_t *w)
+{
+    static const uint16_t frames[] = { 0, 1, 2, 4, 8, 0x40, 0x100 };
+    put16(w, 0x1C7A, rnd() & 1 ? frames[rnd() % 7] : rnd());
+    for (int n = 0; n < 16; n++) {
+        uint8_t *f = w + 0x11000 + 8 * n;
+        f[0] = rnd() & 0xFE; f[1] = rnd() % 9; f[2] = rnd() % 0x21; f[3] = rnd() % 3 ? 0 : 1;
+        put16(f, 4, 0x20 * n); f[6] = 0xF8 + rnd() % 4; f[7] = 0xC8;
+        for (int i = 0; i < 16; i++) put16(w, 0x2420 + 0x20 * n + 2 * i, rnd());
+    }
+    put16(w, 0x6A, 0xF806); w[0x6C] = 0xC8;
+}
+
 /* a stage's and a battle's start: any stage, options and kits, the demo now and then */
 static const char *const s_stage_start[] = { "StageReset", "BattleReset", "StageWindow", "StagePlacePlayer", "BattlePlacePlayers", "StageKeepKit" };
 static int is_stage_start(const char *name)
@@ -1714,6 +1729,97 @@ static void fuzz_profile_ending(Snes *s, const Hook *h)
     s->cpu.db = (rnd() & 1) ? 0x80 : 0x00;
 }
 
+/* scroll.cpp: the camera. Player 1 near the edges of the screen (the game keeps it between $60 and $A0, so a step
+ * moves it past one at a time), the origin anywhere in its limits (at one now and then), the last frame's
+ * position the same or a few pixels off, a frozen camera now and then, world 5 and the others. */
+static void fuzz_profile_camera(Snes *s, const Hook *h)
+{
+    uint8_t *w = s->wram;
+    (void)h;
+    static const uint16_t edges[] = { 0x5F, 0x60, 0x61, 0x9F, 0xA0, 0xA1, 0xA2, 0x30, 0xD0, 0x80 };
+    for (int axis = 0; axis < 2; axis++) {
+        uint16_t lo = rnd() % 0x40, hi = lo + 1 + rnd() % 0x80;
+        uint16_t origin = rnd() % 5 == 0 ? lo : rnd() % 5 == 0 ? hi : lo + rnd() % (hi - lo + 1);
+        uint16_t pos = rnd() % 4 ? edges[rnd() % 10] : rnd() % 0x100;
+        uint16_t seen = rnd() % 4 == 0 ? pos : (uint16_t)(pos + rnd() % 17 - 8);
+        put16(w, axis ? 0x5D2E : 0x5D2C, lo); put16(w, axis ? 0x5D36 : 0x5D34, hi);
+        put16(w, axis ? 0x5EFB : 0x5F01, origin);
+        put16(w, axis ? 0x8018 : 0x8010, pos); put16(w, axis ? 0x5D3A : 0x5D38, seen);
+        put16(w, axis ? 0x5D22 : 0x5D26, rnd() % 6); put16(w, axis ? 0x5D24 : 0x5D28, rnd() % 4 ? 0 : rnd());
+    }
+    w[0x80CC] = rnd(); w[0x80C0] = rnd();
+    put16(w, 0x5DE8, rnd() % 6 == 0);
+    put16(w, 0x5D2A, rnd() % 3 ? 0 : (rnd() & 0xF00));
+    put16(w, 0x5F0B, rnd()); put16(w, 0x5EFF, rnd());
+    put16(w, 0x5D26, rnd() % 6); put16(w, 0x5D28, rnd() % 3 ? 0 : rnd());
+    put16(w, 0x1A, (rnd() % 3 ? 4 : rnd() % 6) << 4 | (rnd() % 4 == 0 ? 7 : rnd() % 8));
+}
+
+/* switch_panels.cpp: a list of 1-4 panels on real cells, lit or not, their cells showing the lit tile or not
+ * (the first entry's state may say none or all lit); the objects' list with the five players and up to three
+ * enemies of kind $8F or another, standing on cells with hit points. */
+static void fuzz_profile_switch_panels(Snes *s, const Hook *h)
+{
+    uint8_t *w = s->wram;
+    (void)h;
+    unsigned n = 1 + rnd() % 4;
+    for (unsigned k = 0; k < n; k++) {
+        uint16_t cell = 0x80 * (1 + rnd() % 28) + 2 * (1 + rnd() % 28);
+        put16(w, 0x5AD4 + 8 * k, rnd() % 3 ? 0x8000 : 0);
+        put16(w, 0x5AD6 + 8 * k, cell);
+        put16(w, 0x1C000 + cell, rnd() % 3 ? 0x6F : 0x0A);
+    }
+    put16(w, 0x5AD4 + 8 * n, 0xFFFF);
+    if (rnd() % 8 == 0) put16(w, 0x5AD4, 0xFFFF);
+    else if (rnd() % 8 == 0) put16(w, 0x5AD4, 0x4000 | (rnd() & 0x8000));
+    for (unsigned k = 0; k < 5; k++) put16(w, 0x2620 + 2 * k, 0x8000 + 0x100 * k);
+    unsigned enemies = rnd() % 4;
+    for (unsigned k = 0; k < enemies; k++) {
+        uint16_t at = 0x8500 + 0x100 * k;
+        uint8_t *o = w + at;
+        uint16_t cell = 0x80 * (1 + rnd() % 28) + 2 * (1 + rnd() % 28);
+        memset(o, 0, 0x100);
+        put16(o, 0, 0x8000); put16(o, 0x7E, rnd() % 4 ? 0x8F : 0x8A);
+        o[0x43] = 1 + rnd() % 3; put16(o, 0xA8, cell);
+        put16(o, 0x10, 0x20 + rnd() % 0xB0); put16(o, 0x18, 0x20 + rnd() % 0x90);
+        put16(w, 0x262A + 2 * k, at);
+    }
+    put16(w, 0x262A + 2 * enemies, 0xFFFF);
+}
+
+/* tile_animation.cpp: 1-4 records of the animated tiles (held, due or counting down, with their loop marker
+ * near the cursor, fuse records now and then), the list ended, the fuse cells, the mode (battle or not), a
+ * picture made ready to send or not */
+static void fuzz_profile_tile_animation(Snes *s, const Hook *h)
+{
+    uint8_t *w = s->wram;
+    (void)h;
+    memset(w + 0x2BF0, 0xFF, 0x400);
+    w[0x7F] = 0xF0; w[0x80] = 0x2B; w[0x81] = 0x7E; w[0x7E] = 0x7E;   /* (TileAnimUpdate points them at the list) */
+    unsigned n = 1 + rnd() % 4;
+    for (unsigned k = 0; k < n; k++) {
+        uint8_t *r = w + 0x2BF0 + 0x20 * k;
+        memset(r, 0, 0x20);
+        r[0] = (rnd() % 4 == 0 ? 0x80 : 0) | (rnd() % 5 == 0 ? 2 : 0) | (rnd() % 3 == 0 ? 1 : 0);
+        r[1] = rnd() % 0x40; r[2] = 1 + rnd() % 4; r[3] = rnd() % 4;
+        unsigned frames = 1 + rnd() % 6;
+        for (unsigned f = 0; f < frames; f++) r[0x10 + f] = rnd() % 0x20;
+        r[0x10 + frames] = 0xFE;
+        r[4] = rnd() % 3 == 0 ? 0x10 + frames - 1 : 0x10 + rnd() % (frames + 1);
+    }
+    w[0x2BF0 + 0x20 * n] = 0xFF;
+    put16(w, 0xB9, rnd() % 3 ? 0 : 0x8000);
+    unsigned fuses = rnd() % 4;
+    for (unsigned k = 0; k < fuses; k++) { put16(w, 0x30F0 + 4 * k, 0x80 * (1 + rnd() % 28) + 2 * (1 + rnd() % 28)); put16(w, 0x30F2 + 4 * k, 0x50); }
+    put16(w, 0x30F0 + 4 * fuses, 0xFFFF);
+    w[0x5EEE] = rnd() % 3 != 0;
+    for (unsigned k = 0; k < 2; k++) {
+        uint8_t *p = w + 0x5EEF + 5 * k;
+        put16(p, 0, 0x4000 + rnd() % 0x400); put16(p, 2, 0x4828 + 0x20 * (rnd() % 0x80)); p[4] = 0x7E;
+    }
+    s->cpu.db = (rnd() & 1) ? 0x80 : 0x00;
+}
+
 static void fuzz_profile(Snes *s, const Hook *h)
 {
     uint8_t *w = s->wram;
@@ -1743,9 +1849,14 @@ static void fuzz_profile(Snes *s, const Hook *h)
         put16(w, 0x32, rnd()); w[0x30] = rnd() % 6 ? 0x0F : rnd() & 0x8F;
         return;
     }
+    if (!strncmp(h->name, "TileAnim", 8)) { fuzz_profile_tile_animation(s, h); return; }
+    if (!strncmp(h->name, "SwitchPanels", 12)) { fuzz_profile_switch_panels(s, h); return; }
+    if (!strncmp(h->name, "Camera", 6)) { fuzz_profile_camera(s, h); return; }
     if (!strcmp(h->name, "FieldItemsNext")) { fuzz_profile_field_items(w); return; }
     if (!strncmp(h->name, "PlayerUpdate", 12)) { fuzz_profile_player_update(w, h->name); return; }
     if (!strncmp(h->name, "Blocks", 6)) { fuzz_profile_blocks(w, h->name); return; }
+    if (!strncmp(h->name, "SceneRandom", 11)) { put16(w, 0x14008, rnd() % 0x37); g_cpu->y = rnd() & 0x7FFF; return; }
+    if (!strncmp(h->name, "Fades", 5)) { fuzz_profile_fades(w); return; }
     if (!strncmp(h->name, "Sun", 3)) { fuzz_profile_boss(s, h); return; }
     if (!strncmp(h->name, "Final", 5)) { fuzz_profile_final(s, h); return; }
     if (!strncmp(h->name, "Bouncer", 7)) { fuzz_profile_bouncer(s, h); return; }

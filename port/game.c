@@ -129,7 +129,24 @@ void Stage_CellBitmapsA(void), Stage_CellBitmapsB(void);
 typedef struct { uint16_t tile, cell; int carry; } StageTile;
 StageTile Stage_TileUnder(uint16_t x, uint16_t y);
 void Thrown_Scatter(void), Thrown_Debris(void);
-void Bombs_ClearBlastMarks(void), Thrown_Update(void), Thrown_UpdateDebris(void), Thrown_SkipMissingFloor(void), Player_KnockDown(void), Player_ThrowOffDisease(void), Player_BombReturned(void), Player_BombButtons(void), Player_StandOnSpring(void), Player_FlyOffSpring(void), Player_MindTheBelts(void), Player_FeelArenaFloor(void), Player_GoOnInArena(void), Player_Jump(void), BattleArena_Update(void), BattleFrame_UpdateObjects(void), Stage_ThinOutBlocks(void), Stage_HideItems(void), Pause_Update(void), Stage_SpawnLevelObjects(void), Stage_PlaceExitGate(void), Stage_FindSpecialCells(void), Stage_ClearBlastMap(void), Stage_LoadObjectTiles(void), Stage_LoadIntroTiles(void), Stage_LoadBackground(void), Stage_BuildField(void), Stage_ResetForStage(void), Stage_ResetForBattle(void), Stage_LoadWindow(void), Stage_PlacePlayer(void), Stage_PlacePlayersForBattle(void), Stage_KeepKit(void), Stage_PlayMusic(void), Stage_PlayIntroMusic(void), Stage_PlayBattleMusic(void), ComputerPlayer_Think(void), StageFrame_UpdatePlayer(void), Player_HitCheck(void), Player_Die(void);
+void Nmi_Handler(void), Nmi_UnusedVector(void), GameFlow_Step(void);
+void Bombs_ClearBlastMarks(void), Thrown_Update(void), Thrown_UpdateDebris(void), Thrown_SkipMissingFloor(void);
+void Player_KnockDown(void), Player_ThrowOffDisease(void), Player_BombReturned(void), Player_BombButtons(void);
+void Player_StandOnSpring(void), Player_FlyOffSpring(void), Player_MindTheBelts(void), Player_FeelArenaFloor(void);
+void Player_GoOnInArena(void), Player_Jump(void), BattleArena_Update(void), BattleFrame_UpdateObjects(void);
+void Stage_ThinOutBlocks(void), Stage_HideItems(void), Pause_Update(void), BossEngine_RunFrame(void);
+void BossEngine_UploadTiles(void), BossEngine_UploadPicture(void), BossEngine_EndInvulnerability(void), PaletteFades_Reset(void);
+void PaletteFades_Start(void), PaletteFades_Step(void), SceneRandom_Next(void), SceneRandom_Below(void);
+void SunFlash_Appear(void), SunFlash_First(void), SunFlash_Second(void), TouchMarker_Gone(void);
+void Stage_SpawnLevelObjects(void), Stage_PlaceExitGate(void), Stage_FindSpecialCells(void), Stage_ClearBlastMap(void);
+void Stage_LoadObjectTiles(void), Stage_LoadIntroTiles(void), Stage_LoadBackground(void), Stage_BuildField(void);
+void Stage_ResetForStage(void), Stage_ResetForBattle(void), Stage_LoadWindow(void), Stage_PlacePlayer(void);
+void Stage_PlacePlayersForBattle(void), Stage_KeepKit(void), Stage_PlayMusic(void), Stage_PlayIntroMusic(void);
+void Stage_PlayBattleMusic(void), ComputerPlayer_Think(void), StageFrame_UpdatePlayer(void), Player_HitCheck(void);
+void Player_Die(void), Camera_Follow(void), Camera_FollowX(void), Camera_FollowY(void);
+void Camera_Drift(void), Camera_ApplyStep(void), SwitchPanels_Check(void), SwitchPanels_CheckLit(void);
+void SwitchPanels_Finish(void), SwitchPanels_StrikeAll(void), TileAnimation_Update(void), TileAnimation_Tick(void);
+void TileAnimation_PrepareNext(void), TileAnimation_Clear(void), TileAnimation_Send(void);
 void Object_TileUpdate(void), Object_StopX(void), Object_StopY(void);
 void FieldItems_PutNext(void), ObjectKinds_Update(void), Player_Suffer(void), Player_StopInCell(void), Player_PushOff(void), Player_LeaveSolidCell(void), Player_UpdateInBattle(void), Player_UpdateInStage(void), Player_MotionUpdate(void), Player_SaveMotion(void), Player_ApplyInput(void);
 
@@ -163,10 +180,9 @@ static uint16_t adc16(uint16_t a, uint16_t b, int carry)
     fv = (~(a ^ b) & (a ^ r) & 0x8000) != 0;
     return r;
 }
-static uint16_t sbc16(uint16_t a, uint16_t b, int carry) { return adc16(a, ~b, carry); }
+
 /* cmp: carry = no borrow; returns the difference for N/Z. */
 static uint16_t cmp16(uint16_t a, uint16_t b) { fc = a >= b; return a - b; }
-static uint8_t cmp8(uint8_t a, uint8_t b) { fc = a >= b; return a - b; }
 
 /* --- multiply helpers and the RNG --- */
 
@@ -242,110 +258,7 @@ static void xcmp(uint16_t a, uint16_t b) { SetNZ16(cmp16(a, b)); SetFlag(FC, fc)
 
 /* --- frame drivers --- */
 
-/* C0:FCA4  The normal-game stage loop, from the exit of its NMI wait (the
- * wait itself, C0:FC95-FCA2, stays in asm so frame boundaries are where
- * they were): one frame of game logic as a list of calls (ported routines
- * run natively through their hooks), then on to the next wait, or C0:FD42
- * when the stage ends. */
-static const uint32_t kStageFrameCalls[] = {   /* jsl at C0:FCBD + 4 n */
-    0xC00C36, 0xC1368C, 0xC00000, 0xC0D8E8, 0xC01602 /* InputUpdate */,
-    0xC13CE7, 0xC152C5, 0xC10F10, 0xCCEAC4, 0xC0DCB4,
-    0xC0E0AA /* BombsUpdate */, 0xC0DA42, 0xC00617, 0xC005EA, 0xC1334B,
-    0xC1232C, 0xC11C1A /* StageTimer */, 0xC11BA3 /* ScoreDigits */,
-    0xC10971, 0xC137EF, 0xC00CAA, 0xC15B3E,
-};
-
 static uint16_t Pull16(void) { uint16_t lo = Pull8(); return lo | Pull8() << 8; }
-
-#define NCALLS(t) (sizeof t / sizeof *t)
-
-/* Continuation entries: C0:FCA4 (after the wait), C0:FCC1 + 4 i (after
- * call i), C0:FD31, C0:FD3E. */
-static void StageFrame(void)
-{
-    Cpu *c = g_cpu;
-    uint32_t e = g_entry_pc;
-    unsigned i = 0;
-    if (e == 0xC0FD31) goto after_363e;
-    if (e == 0xC0FD3E) goto after_bd;
-    if (e != 0xC0FCA4) i = (e - 0xC0FCC1) / 4 + 1;
-    else {
-        if (--c->x) { SetNZ16(c->x); JumpLong(0xC0FC9C); return; }   /* dex / bne */
-        c->a = Pull16();
-        c->x = Pull16();
-        ram16_set(0x16, 0);                 /* LogicDone */
-        c->a = 0;
-        SetNZ16(0);
-    }
-    for (; i < NCALLS(kStageFrameCalls); i++)
-        if (!CallLongC(kStageFrameCalls[i], 0xC0FCC1 + 4 * i)) return;
-    {
-        uint16_t want = ram16(0x7E5D42), stage = ram16(0x1A);
-        if (want != stage) {            /* stage change requested */
-            SetFlag(FC, want >= stage);
-            ram16_set(0x1A, want - 1);
-            c->a = ram16(0x7E8002) | 0x4000;
-            ram16_set(0x7E8002, c->a);
-            SetNZ16(c->a);
-            JumpLong(0xC0FD42);
-            return;
-        }
-    }
-    if (!CallLongC(0xC1363E, 0xC0FD31)) return;
-after_363e:
-    ram16_set(0x16, ram16(0x16) + 1);
-    c->a = ram16(0xB9);
-    SetFlag(FN, c->a & 0x8000);
-    if (c->a & 0x4000) { SetFlag(FZ, 0); JumpLong(0xC0FD42); return; }
-    if (!CallLongC(0xC100BD, 0xC0FD3E)) return;
-after_bd:
-    JumpLong(0xC0FC95);
-}
-
-/* C0:FB20  The other stage loop (C0:FB11; used where the gold-panel/exit
- * logic of C0:FC95 is not), from the exit of its NMI wait: its jsl list,
- * then the next wait, or C0:FBA6 when the stage ends ($B9 bit 14 and $BE
- * clear). */
-static const uint32_t kStageFrameBCalls[] = {  /* jsl at C0:FB39 + 4 n */
-    0xC00C36, 0xC00000, 0xC01602 /* InputUpdate */, 0xC0D8E8, 0xC10C3C,
-    0xC0D843, 0xC036E6, 0xC01E1D, 0xC10CAF, 0xC0DCB4,
-    0xC0E0AA /* BombsUpdate */, 0xC0E076, 0xC0DA42, 0xC00617, 0xC005EA,
-    0xC1334B, 0xC09615, 0xC11C1A /* StageTimer */, 0xC10971, 0xC00CAA,
-    0xC00A38,
-};
-
-/* Continuation entries: C0:FB20, C0:FB3D + 4 i, C0:FB9A. */
-static void StageFrameB(void)
-{
-    Cpu *c = g_cpu;
-    uint32_t e = g_entry_pc;
-    unsigned i = 0;
-    if (e == 0xC0FB9A) goto after_bd;
-    if (e != 0xC0FB20) i = (e - 0xC0FB3D) / 4 + 1;
-    else {
-        if (--c->x) { SetNZ16(c->x); JumpLong(0xC0FB18); return; }
-        c->a = Pull16();
-        c->x = Pull16();
-        ram16_set(0x16, 0);
-        c->a = 0;
-        SetNZ16(0);
-    }
-    for (; i < NCALLS(kStageFrameBCalls); i++)
-        if (!CallLongC(kStageFrameBCalls[i], 0xC0FB3D + 4 * i)) return;
-    ram16_set(0x16, ram16(0x16) + 1);
-    c->a = ram16(0xB9);
-    if (c->a & 0x4000) {
-        c->a = ram16(0xBE);
-        SetNZ16(c->a);
-        JumpLong(c->a ? 0xC0FB11 : 0xC0FBA6);
-        return;
-    }
-    SetFlag(FN, c->a & 0x8000);
-    SetFlag(FZ, 1);
-    if (!CallLongC(0xC100BD, 0xC0FB9A)) return;
-after_bd:
-    JumpLong(0xC0FB11);
-}
 
 /* CC:0054  MainLoop (CC:003C) after its NMI wait: the scene/task driver for
  * everything outside the stage loop. Mode 7 registers from $7F400C-$7F4019,
@@ -465,161 +378,6 @@ static void ObjectClear(void)
  * +0 flags (bit 7: a transfer is due, bit 1: paused, bit 0: has a hook),
  * +1 the tile row, +2 frame time, +3 the time left, +4 the frame, the frame
  * table starting at +4 + frame... (+4 also reads the byte list at the entry). */
-/* C1:340A  Finds the first entry with bit 7 set and sets up the DMA record
- * at $7E5EEE: +1 count/dest from the entry, +3 source ($7E5EF1/$5EF6
- * from the frame table), bank bytes $7E; the entry's bit 7 is cleared.
- * Carry set when one was found. */
-static void TileAnimNextDma(void)
-{
-    Cpu *c = g_cpu;
-    load_cv();
-    ram16_set(0x7C, ram16(0x7F));
-    for (;;) {
-        uint8_t f = ind8(0x7C, 0);
-        if (f == 0xFF) {
-            c->a = (ram16(0x7C) & 0xFF00) | 0xFF;
-            SetFlag(FN, 0); SetFlag(FZ, 1);
-            SetFlag(FC, 0);
-            SetFlag(FV, fv);
-            Ret_RTL();
-            return;
-        }
-        SetFlag(FC, 0);
-        if (f & 0x80) break;
-        ram16_set(0x7C, adc16(ram16(0x7C), 0x20, 0));
-    }
-    uint16_t a = (uint16_t)(ind8(0x7C, 1) << 4);
-    ram16_set(0x7E5EEF, a);
-    adc16(a, 0x100, 0);
-    ram16_set(0x7E5EF4, (uint16_t)(a + 0x100));
-    uint16_t y = ind8(0x7C, 4);
-    a = (uint16_t)((ind8(0x7C, y) & 0x7F) << 5);
-    a = adc16(a, 0x4828, 0);
-    ram16_set(0x7E5EF1, a);
-    a = adc16(a, 0x200, 0);
-    ram16_set(0x7E5EF6, a);
-    ram8_set(0x7E5EF3, 0x7E);
-    ram8_set(0x7E5EF8, 0x7E);
-    ram8_set(0x7E5EEE, 1);
-    uint8_t f = ind8(0x7C, 0) & 0x7F;
-    ind8_set(0x7C, 0, f);
-    g_cpu->y = y;
-    g_cpu->a = (a & 0xFF00) | f;
-    SetNZ8(f);
-    SetFlag(FC, 1);
-    SetFlag(FV, fv);
-    Ret_RTL();
-}
-
-/* C1:3367  One tick of every animated tile: an entry that is not paused
- * (bit 1) counts its time down; at 0 it starts its next frame (the time
- * from +2 to +3, the frame number +4 += 1, flag bit 7 = a transfer due), and
- * when the frame byte it points to is >= $F0 the frame number restarts at
- * $10 (an entry with bit 0 first runs C1:33CD). */
-static void TileAnimTick(void)
-{
-    Cpu *c = g_cpu;
-    load_cv();
-    ram16_set(0x7C, ram16(0x7F));
-    for (;;) {
-        uint8_t f = ind8(0x7C, 0);
-        if (f == 0xFF) {
-            c->a = (ram16(0x7C) & 0xFF00) | 0xFF;
-            SetFlag(FN, 0); SetFlag(FZ, 1); SetFlag(FC, 1);
-            SetFlag(FV, fv);
-            Ret_RTL();
-            return;
-        }
-        SetFlag(FC, 1);   /* cmp.b #$FF / bit leave C as the cmp set it */
-        if (!(f & 0x02)) {
-            uint8_t t = ind8(0x7C, 3);
-            int due = 1;
-            c->y = 3;
-            if (t) {
-                t--;
-                if (t) { ind8_set(0x7C, 3, t); due = 0; }
-            }
-            if (due) {
-                ind8_set(0x7C, 3, ind8(0x7C, 2));
-                ind8_set(0x7C, 0, ind8(0x7C, 0) | 0x80);
-                uint8_t fr = ind8(0x7C, 4) + 1;
-                ind8_set(0x7C, 4, fr);
-                c->y = fr;
-                if (ind8(0x7C, fr) >= 0xF0) {
-                    if (ind8(0x7C, 0) & 0x01) {
-                        c->a = ind8(0x7C, 0);
-                        CallLong(0xC133CD);
-                    }
-                    c->y = 4;
-                    ind8_set(0x7C, 4, 0x10);
-                }
-            }
-        }
-        SetM8(0);
-        ram16_set(0x7C, adc16(ram16(0x7C), 0x20, 0));
-        SetFlag(FV, fv);
-    }
-}
-
-/* C1:5888  Uploads one row of the stage's tile graphics to VRAM by DMA
- * (channel 2, mode 1 to $2118, $0C0 * ... bytes = $03C0 from $7F:A000 + (the
- * scroll row & $1F0) * 4) to VRAM word $4000 + (row & $1F0) * 2, unless
- * GameModeFlags ($B9) bit 11 is set. */
-static void UploadGfxRow(void)
-{
-    Cpu *c = g_cpu;
-    const uint32_t bank = (uint32_t)c->db << 16;
-    uint16_t flags = ram16(0xB9);
-    c->a = flags;
-    SetNZ16(flags);
-    if (flags & 0x0800) {            /* (bit #$0800: Z = 0) */
-        SetFlag(FZ, 0);
-        Ret_RTL();
-        return;
-    }
-    uint16_t row = ram16(StageOriginY) & 0x01F0;
-    uint16_t dst = (uint16_t)((row << 1) + 0x4000);
-    WriteLong8(bank | 0x2116, dst & 0xFF);
-    WriteLong8(bank | 0x2117, dst >> 8);
-    WriteLong8(bank | 0x4320, 0x01);
-    WriteLong8(bank | 0x4321, 0x18);
-    uint16_t src = (uint16_t)((row << 2) + 0xA000);
-    WriteLong8(bank | 0x4322, src & 0xFF);
-    WriteLong8(bank | 0x4323, src >> 8);
-    WriteLong8(bank | 0x4324, 0x7F);
-    WriteLong8(bank | 0x4325, 0xC0);
-    WriteLong8(bank | 0x4326, 0x03);
-    WriteLong8(bank | 0x420B, 0x04);
-    SetM8(0);
-    c->a = (uint16_t)((src & 0xFF) << 8 | 0x04);
-    SetNZ8(0x04);
-    SetFlag(FC, 0);
-    SetFlag(FV, 0);
-    Ret_RTL();
-}
-
-/* CC:E7AF  Walks the 16 entries of $7F1000 (8 bytes each); every entry with
- * bit 0 of +3 set is handed to CC:E7D4 (X = the entry). */
-static void ScanEntries(void)
-{
-    Cpu *c = g_cpu;
-    SetM8(1);
-    c->x = 0;
-    do {
-        uint8_t v = ram8(0x7F1003 + c->x) & 1;
-        c->a = (c->a & 0xFF00) | v;
-        SetNZ8(v);
-        if (v) {
-            ram8_set(0x7F1003 + c->x, v);
-            CallLong(0xCCE7D4);
-            SetM8(1);
-        }
-        c->x += 8;
-        SetNZ16(c->x - 0x80);
-        SetFlag(FC, c->x >= 0x80);
-    } while (c->x != 0x80);
-    Ret_RTL();
-}
 
 /* --- NMI helpers: scroll registers and DMA setups (DB-relative like the originals) --- */
 static void ppu_w(uint16_t reg, uint8_t v) { WriteLong8(((uint32_t)g_cpu->db << 16) | reg, v); }
@@ -716,16 +474,14 @@ static void ObjClearFracXY(void)
 /* --- object movement and enemy hurt (object at [$6A]) --- */
 #define IGN_REGS (IGN_A | IGN_X | IGN_Y | IGN_NZ)
 #define MENU_IGN 0
-/* The ending's tasks are run only by the scene dispatcher (CC:0120), which reloads A and reads only X. */
-#define ENDING_IGN (IGN_A | IGN_Y | IGN_NZ | IGN_C | IGN_V)
+/* The scenes' tasks are run only by the dispatcher (CC:0120), which reloads A and reads only X. */
+#define TASK_IGN (IGN_A | IGN_Y | IGN_NZ | IGN_C | IGN_V)
 
 /* --- per-work-item routine files (kept apart so they can be written in parallel) --- */
 #include "game_enemies.inc"
 #include "game_menus.inc"
 #include "game_objects.inc"
 #include "game_stage.inc"
-#include "game_c0a.inc"
-#include "game_c0b.inc"
 #include "game_c1a.inc"
 #include "game_cc.inc"
 #include "game_dead.inc"
@@ -779,6 +535,8 @@ const Hook g_hooks[] = {
     { 0xC1363E, "MatchCheckStageOver",  Match_CheckStageOver,  FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     /* sprites.cpp */
     /* hud (hud.cpp): the NMI bodies and the stage loops call them and load their own registers next */
+    { 0x00FD84, "NmiHandler",       Nmi_Handler,           0, 0, 0 },
+    { 0x00FD83, "NmiUnusedVector",  Nmi_UnusedVector,      0, 0, 0 },
     { 0xC107F1, "HudPauseText",     Hud_PauseText,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC11356, "HudBattlePanels",  Hud_BattlePanels,      FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC11D41, "HudBattleClock",   Hud_BattleClock,       FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
@@ -852,19 +610,28 @@ const Hook g_hooks[] = {
     { 0xC037E2, "FindTileInMap",     Stage_FindTile,     FM | FX, 0, 0 },
     { 0xC03778, "FindItemInMap",     Stage_FindItem,     FM | FX, 0, 0 },
     { 0xC15028, "EnemyDie",          Enemy_Die,         FM | FX, 0, 0 },
-    { 0xC0FCA4, "StageFrame",        StageFrame,        FM | FX, 0, NO_SHADOW },
-    { 0xC0FCC1, "StageFrame@call",   StageFrame,        0, 0, NO_SHADOW, 22, 4 },
-    { 0xC0FD31, "StageFrame@FD31",   StageFrame,        0, 0, NO_SHADOW },
-    { 0xC0FD3E, "StageFrame@FD3E",   StageFrame,        0, 0, NO_SHADOW },
+    { 0x00FA00, "FlowPowerOn",           GameFlow_Step, 0, 0, NO_SHADOW | EMU_OK },
+    { 0xC0FA82, "FlowLeaveScenes",       GameFlow_Step, 0, 0, NO_SHADOW },
+    { 0xC0FBD1, "FlowAfterBattle",       GameFlow_Step, 0, 0, NO_SHADOW },
+    { 0xC0FD7C, "FlowStartStage",        GameFlow_Step, 0, 0, NO_SHADOW },
+    { 0xC0FC1C, "FlowIntroShown",        GameFlow_Step, 0, 0, NO_SHADOW },
+    { 0xC0FC3D, "FlowStageScreenOff",    GameFlow_Step, 0, 0, NO_SHADOW },
+    { 0xC0FCA4, "FlowStageFrame",        GameFlow_Step, 0, 0, NO_SHADOW },
+    { 0xC0FCE1, "FlowStageBosses",       GameFlow_Step, 0, 0, NO_SHADOW },
+    { 0xC0FD09, "FlowStagePause",        GameFlow_Step, 0, 0, NO_SHADOW },
+    { 0xC0FD57, "FlowStageFaded",        GameFlow_Step, 0, 0, NO_SHADOW },
+    { 0xC0FD6A, "FlowStageLeft",         GameFlow_Step, 0, 0, NO_SHADOW },
+    { 0xC0FACA, "FlowBattleScreenOff",   GameFlow_Step, 0, 0, NO_SHADOW },
+    { 0xC0FB20, "FlowBattleFrame",       GameFlow_Step, 0, 0, NO_SHADOW },
+    { 0xC0FB85, "FlowBattlePause",       GameFlow_Step, 0, 0, NO_SHADOW },
+    { 0xC0FBB3, "FlowBattleFaded",       GameFlow_Step, 0, 0, NO_SHADOW },
+    { 0xC0FBC6, "FlowBattleLeft",        GameFlow_Step, 0, 0, NO_SHADOW },
     { 0xC0BEA6, "ObjTileUpdate",     Object_TileUpdate,     FM | FX, 0, 0 },
     { 0xC0A5C9, "PlayerHitCheck",    Player_HitCheck,   FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     { 0xC0A675, "PlayerDie",         Player_Die,        FX,      0, IGN_V },
     /* port/game/thrown.cpp (its callers restore [$6A] and go on) */
     { 0xC0EE71, "ThrownDebris",      Thrown_Debris,     FX,      0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     { 0xC0A743, "ThrownScatter",     Thrown_Scatter,    FX,      0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    { 0xC0FB20, "StageFrameB",       StageFrameB,       FM | FX, 0, NO_SHADOW },
-    { 0xC0FB3D, "StageFrameB@call",  StageFrameB,       0, 0, NO_SHADOW, 21, 4 },
-    { 0xC0FB9A, "StageFrameB@FB9A",  StageFrameB,       0, 0, NO_SHADOW },
     { 0xCC0054, "MainLoopFrame",     MainLoopFrame,     FM | FX, 0, NO_SHADOW },
     /* MainLoopFrame continuations (return addresses of its CO_CALLs) */
     { 0xCC0066, "MainLoopFrame@66",  MainLoopFrame,     0, 0, NO_SHADOW },
@@ -914,6 +681,20 @@ const Hook g_hooks[] = {
     { 0xC04337, "PlayerOnArenaFloor", Player_FeelArenaFloor, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC05741, "PlayerInArena", Player_GoOnInArena, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC065F1, "PlayerJumps", Player_Jump, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1334B, "TileAnimUpdate",    TileAnimation_Update,  FM | FX, 0, IGN_REGS | IGN_C | IGN_V },   /* (the stage frame, C0:FD0D) */
+    { 0xC13367, "TileAnimTick",      TileAnimation_Tick,    FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1340A, "TileAnimNextDma",   TileAnimation_PrepareNext, FM | FX, 0, IGN_REGS | IGN_V },   /* (carry: found) */
+    { 0xC13547, "TileAnimClear",     TileAnimation_Clear,   FM | FX, 0, IGN_REGS | IGN_C | IGN_V },   /* (the list loaders' callee) */
+    { 0xC1348D, "TileAnimSend",      TileAnimation_Send,    FM | FX, 0, 0 },
+    { 0xC1232C, "SwitchPanelsCheck",    SwitchPanels_Check,    FM | FX, 0, IGN_REGS | IGN_C | IGN_V },   /* (the stage frame's PanelChecks, C0:FCFD) */
+    { 0xC1239D, "SwitchPanelsCheckLit", SwitchPanels_CheckLit, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC123ED, "SwitchPanelsFinish",   SwitchPanels_Finish,   FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC12413, "SwitchPanelsStrikeAll", SwitchPanels_StrikeAll, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1368C, "CameraFollow",      Camera_Follow,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },   /* (the stage frame, C0:FCC5: nothing reads what they leave) */
+    { 0xC136A3, "CameraFollowX",     Camera_FollowX,        FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC13733, "CameraFollowY",     Camera_FollowY,        FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC137EF, "CameraDrift",       Camera_Drift,          FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC13830, "CameraApplyStep",   Camera_ApplyStep,      FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC13CE7, "StagePlayerFrame", StageFrame_UpdatePlayer, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },   /* (the stage frame's list calls it, C0:FCD1) */
     { 0xC13D83, "PlayerLeavesSolidCell", Player_LeaveSolidCell, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC08230, "ObjectKindUpdate", ObjectKinds_Update, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
@@ -940,6 +721,23 @@ const Hook g_hooks[] = {
      * JumpThroughPtr), which enters with M16 (rep #$20) and reads only X afterwards, then resets the
      * widths itself: entry FM, exit IGN_M. (Entering with a random M made the fuzz run the draw code 8-bit.) */
 #define BOSS_STATE (IGN_A | IGN_Y | IGN_NZ | IGN_C | IGN_V | IGN_M)
+    /* the boss engine and what the scenes share with it (boss_engine.cpp, palette_fades.cpp, scene_random.cpp) */
+    { 0xCCEAC4, "BossEngine",   BossEngine_RunFrame, FX, 0, NO_SHADOW },
+    { 0xCCEB03, "BossEngine@1", BossEngine_RunFrame, 0, 0, NO_SHADOW },
+    { 0xCCEB14, "BossEngine@2", BossEngine_RunFrame, 0, 0, NO_SHADOW },
+    { 0xCCE3E1, "BossTiles",    BossEngine_UploadTiles, FX, 0, NO_SHADOW },
+    { 0xCCE3F4, "BossTiles@1",  BossEngine_UploadTiles, 0, 0, NO_SHADOW },
+    { 0xCCE2AF, "BossPicture",  BossEngine_UploadPicture, 0, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xCC2722, "BossEndInvulnerability", BossEngine_EndInvulnerability, 0, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xCCE95E, "FadesReset",   PaletteFades_Reset, FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xCCE998, "FadesStart",   PaletteFades_Start, FX, 0, 0 },
+    { 0xCCE7AF, "FadesStep",    PaletteFades_Step,  FX, 0, IGN_REGS | IGN_C | IGN_V | IGN_M },
+    { 0xCC5A92, "SceneRandom",  SceneRandom_Next,   0, 0, IGN_C | IGN_V },
+    { 0xCC5A61, "SceneRandomBelow", SceneRandom_Below, FX, 0, IGN_C | IGN_V },
+    { 0xCC9DCE, "SunFlash_Appear", SunFlash_Appear, FM | FX, 0, BOSS_STATE },
+    { 0xCC9E01, "SunFlash_First", SunFlash_First, FM | FX, 0, BOSS_STATE },
+    { 0xCC9E2E, "SunFlash_Second", SunFlash_Second, FM | FX, 0, BOSS_STATE },
+    { 0xCCA43C, "TouchMarker_Gone", TouchMarker_Gone, FM | FX, 0, BOSS_STATE },
     { 0xCCA9EE, "DropperSetup", Dropper_Setup, 0, 0, NO_SHADOW },
     { 0xCCAAF1, "DropperSetup@CCAAF1", Dropper_Setup, FX, FM, NO_SHADOW },
     { 0xCCAB09, "DropperSetup@CCAB09", Dropper_Setup, FX, FM, NO_SHADOW },
@@ -1123,11 +921,7 @@ const Hook g_hooks[] = {
     { 0xCCA538, "BossContactP1",  Boss_TouchPlayer,  FX, 0, 0 },
     { 0xC0EE1C, "CellCentreXY",      Stage_CellCentre,      FM | FX, 0, 0 },
     { 0xCC7D95, "UnpackRuns",        Stage_UnpackRuns,        FX, 0, 0 },
-    { 0xC1340A, "TileAnimNextDma",   TileAnimNextDma,   FM | FX, 0, 0 },
-    { 0xC13367, "TileAnimTick",      TileAnimTick,      FM | FX, 0, 0 },
-    { 0xC15888, "UploadGfxRow",      UploadGfxRow,      FM | FX, 0, 0 },
     { 0xC161E8, "EnemyDispatch",     Enemy_Dispatch,     FX,      0, IGN_REGS | IGN_C | IGN_V },
-    { 0xCCE7AF, "ScanEntries",       ScanEntries,       FX,      0, 0 },
     { 0xCC7731, "WriteScrollRegs",   WriteScrollRegs,   0,       0, 0 },
     { 0xCC779A, "DmaOam",            DmaOam,            0,       0, 0 },
     { 0xCC77CF, "DmaOamInit",         DmaOamInit,        0,       0, 0 },
@@ -1187,8 +981,7 @@ const Hook g_hooks[] = {
     HOOKS_MENUS
     HOOKS_OBJECTS
     HOOKS_STAGE
-    HOOKS_C0A
-    HOOKS_C0B
+
     HOOKS_C1A
     HOOKS_CC
 };

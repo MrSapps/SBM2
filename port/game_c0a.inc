@@ -233,31 +233,6 @@ static void C0A_ScriptJump(void)
 /* C0:C990  Blast reaction of the moving object (unless +$BE bit 14), when its cell is in
  * a blast: C0:C9A8..; sets bit $C000 on +$BE and picks a handler from $58. */
 
-/* C0:FDEF  Per-frame upload and scroll registers (skipped in mode $1000 with $C0 set). */
-static void C0A_SubFDEF(void)
-{
-    uint16_t a = ram16(0xB9);
-    c0a_lda(a);
-    c0a_cmpf(a, 0x1000);
-    if (a == 0x1000) {
-        a = ram16(0xC0);
-        c0a_lda(a);
-        if (a) { SetM8(0); Ret_RTL(); return; }
-    }
-    CallLong(0xC0211A);
-    CallLong(0xC0F60E);
-    CallLong(0xC1348D);
-    CallLong(0xC11D41);
-    CallLong(0xC11356);
-    CallLong(0xC107F1);
-    CallLong(0xC0159E);
-    SetM8(1);
-    c0a_lda8(ram8(0x38));
-    WriteLong8(0x00420C, ram8(0x38));
-    SetM8(0);
-    Ret_RTL();
-}
-
 /* 00:FA27  The reset code's RAM clear: A (0) to all of $7E0000-$7FFFFF, two bytes at a time. */
 static void C0A_SubFA27(void)
 {
@@ -389,81 +364,6 @@ static inline void gx_push8(uint16_t v) { Push8((uint8_t)v); }
  * kept in git. */
 #include "game_c0a_gen.inc"  /* generated (untracked): python3 tools/sbm2/hookgen.py --c0a */
 
-/* 00:FD83  The IRQ / COP / BRK vector: rti. */
-static void C0A_Rti(void)
-{
-    Cpu *c = g_cpu;
-    uint8_t np = Pull8();
-    uint8_t lo = Pull8();
-    uint8_t hi = Pull8();
-    uint8_t bk = Pull8();
-    c->p = np;
-    if (np & FX) { c->x &= 0xFF; c->y &= 0xFF; }
-    JumpLong((uint32_t)bk << 16 | (uint32_t)hi << 8 | lo);
-}
-
-/* 00:FD84  The NMI handler: forced blank, HDMA off, then (unless $18 = NmiOff) with the
- * frame's logic done ($16): NmiFrames++, OAM and palette DMA, the VRAM upload routine of
- * the mode; else a palette DMA (when $C0) or HDMA on ($38); the screen brightness ($30)
- * back into $2100, the sound queue pump; NmiCount++ ($36). Ends like rti. */
-static void C0A_Nmi(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a0 = c->a, x0 = c->x, y0 = c->y;
-    uint8_t db0 = c->db;
-    uint16_t sp0 = c->sp;
-    c->sp -= 7;                              /* phb pha phx phy */
-    SetM8(0); SetX8(0);
-    c->db = 0;
-    ReadLong8(0x004210);
-    WriteLong8(0x002100, 0x8F);
-    WriteLong8(0x00420C, 0x00);
-    c->a = a0 & 0xFF00;
-    c->x = x0; c->y = y0;
-    uint16_t v = ram16(0x18);
-    c->a = v; SetNZ16(v);
-    if (!v) {
-        v = ram16(0x16);
-        c->a = v; SetNZ16(v);
-        if (v) {
-            uint16_t n = ram16(0x32) + 1;
-            ram16_set(0x32, n);
-            if (!n) ram16_set(0x34, ram16(0x34) + 1);
-            CallLong(0xC0209F);                  /* DmaOamCh4 */
-            CallLong(0xC00F2C);                  /* DmaPalette */
-            c->a = ram16(0xB9);
-            SetNZ16(c->a);
-            CallLong(c->a & 0x8000 ? 0xC0FDEF : 0xC0FE20);
-        } else {
-            v = ram16(0xC0);
-            c->a = v; SetNZ16(v);
-            if (v) {
-                CallLong(0xC00F2C);
-            } else {
-                SetM8(1);
-                c->a = (c->a & 0xFF00) | ram8(0x38);
-                SetNZ8(c->a);
-                WriteLong8(0x00420C, ram8(0x38));
-            }
-        }
-        SetM8(1);
-        c->a = (c->a & 0xFF00) | ram8(0x30);
-        SetNZ8(c->a);
-        WriteLong8(0x002100, ram8(0x30));
-        CallLong(0xC3A436);                      /* SoundQueuePump */
-    }
-    SetM8(0); SetX8(0);
-    ram16_set(0x36, ram16(0x36) + 1);
-    c->a = a0; c->x = x0; c->y = y0; c->db = db0;
-    c->sp = sp0;
-    uint8_t p = Pull8();
-    uint16_t lo = Pull8();
-    c->pc = lo | Pull8() << 8;
-    c->pb = Pull8();
-    c->p = p;
-    if (p & FX) { c->x &= 0xFF; c->y &= 0xFF; }
-}
-
 #define HOOKS_C0A \
     { 0xC0362B, "C0A_Sub362B", C0A_Sub362B, FM | FX, 0, 0 }, \
     { 0xC01DCB, "C0A_Sub1DCB", C0A_Sub1DCB, FM | FX, 0, 0 }, \
@@ -472,12 +372,9 @@ static void C0A_Nmi(void)
     { 0xC3A602, "C0A_SubC3A5CE@602", C0A_SubC3A5CE, 0, 0, NO_SHADOW }, \
     { 0xC3A624, "C0A_SubC3A5CE@624", C0A_SubC3A5CE, 0, 0, NO_SHADOW }, \
     { 0xC0FD80, "C0A_ScriptJump", C0A_ScriptJump, 0, 0, 0 }, \
-    { 0xC0FDEF, "C0A_SubFDEF", C0A_SubFDEF, FM | FX, 0, 0 }, \
     { 0x00FA27, "C0A_SubFA27", C0A_SubFA27, FM | FX, 0, 0 }, \
     { 0x00FA39, "C0A_SubFA39", C0A_SubFA39, FM | FX, 0, 0 }, \
     { 0xC0DDF7, "C0A_SubDDF7", C0A_SubDDF7, FM | FX, 0, 0 }, \
     { 0xC02F0A, "C0A_Sub2F0A", C0A_Sub2F0A, FM | FX, 0, 0 }, \
     { 0xC02F1B, "C0A_Sub2F1B", C0A_Sub2F1B, FM | FX, 0, 0 }, \
-    { 0x00FD83, "C0A_Rti", C0A_Rti, 0, 0, 0 }, \
-    HOOKS_C0A_GEN \
-    { 0x00FD84, "C0A_Nmi", C0A_Nmi, 0, 0, 0 },
+    HOOKS_C0A_GEN

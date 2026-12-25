@@ -1,32 +1,6 @@
 /* Routines translated by the c0b work item (see docs/port-parallel.md, round 2).
  * Included by game.c after the shared helpers. */
 
-/* C0:FE20  NMI body of the stage screen: VRAM/OAM uploads and scroll registers
- * (skipped while mode $1000 has $C0 set), then HDMA enable $420C from $38. */
-static void NmiStageUploads(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t m = ram16(0xB9);
-    c->a = m;
-    SetFlag(FC, m >= 0x1000);
-    SetNZ16((uint16_t)(m - 0x1000));
-    if (m == 0x1000) {
-        uint16_t k = ram16(0xC0);
-        c->a = k;
-        SetNZ16(k);
-        if (k) { Ret_RTL(); return; }
-    }
-    static const uint32_t seq[] = { 0xC1581C, 0xC15888, 0xCCE2AF, 0xC1348D,
-                                    0xC11D94, 0xC11AAE, 0xC107F1, 0xC0159E };
-    for (unsigned i = 0; i < sizeof seq / sizeof *seq; i++) CallLong(seq[i]);
-    uint8_t b = ram8(0x38);
-    WriteLong8(((uint32_t)c->db << 16) | 0x420C, b);
-    c->a = (c->a & 0xFF00) | b;
-    SetFlag(FN, b & 0x80);
-    SetFlag(FZ, !b);
-    Ret_RTL();
-}
-
 /* ===== round 3 ===== */
 
 /* C0:CCE6 (tail of CCCC and of the near-player checks)  Not exact, kept in the interpreter. */
@@ -750,5 +724,4 @@ LFBC6:;
     { 0xC0FC8A, "L_C0FBFA@FC8A", L_C0FBFA, 0, 0, NO_SHADOW }, \
     { 0xC0FBD1, "L_C0FBD1", L_C0FBD1, FX, 0, 0 }, \
     { 0xC0FD7C, "L_C0FD7C", L_C0FD7C, FM | FX, 0, 0 }, \
-    { 0xC0FE20, "NmiStageUploads", NmiStageUploads, FM | FX, 0, 0 }, \
 

@@ -92,6 +92,10 @@ const DeadRange g_dead_scratch[] = {
     { 0x73, 0x78, DEAD_SCENES, "the cell table pointer, the code table pointer and the VRAM table pointer (CC:1AA0, 1926)" },
     { 0x7C, 0x7E, DEAD_SCENES, "the tile table pointer of the digit draw (CC:1AA0)" },
     /* bosses (bosses.cpp: the sun) */
+    { 0x40, 0x4B, DEAD_PALETTE_FADES, "the colour and its channels on the way (CC:E7D4, E88A), the palette counted (CC:E95E)" },
+    { 0x6A, 0x6F, DEAD_PALETTE_FADES, "the shown and the wanted colour's pointers (CC:E7D4)" },
+    { 0x40, 0x43, DEAD_SCENE_RANDOM, "the product (CC:5A61)" },
+    { 0x4A, 0x4D, DEAD_SCENE_RANDOM, "its factors" },
     { 0x40, 0x43, DEAD_BOSSES, "speed / spark mask / priority and the draw offsets handed to the boss routines (C:E73D, E36E, E655)" },
     { 0x6A, 0x6F, DEAD_BOSSES, "the child's code pointer and the box the checks take" },
     { 0x70, 0x72, DEAD_BOSSES, "the flame sense list and the record a spawned child got" },

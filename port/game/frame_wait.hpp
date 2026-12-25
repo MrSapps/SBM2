@@ -40,4 +40,12 @@ inline void end_frame_wait() {
     SetNZ16(g_cpu->x);
 }
 
+// Logic that takes longer than a frame has the vertical blank come in between (nmi.cpp: it then repeats the
+// picture, or while loading only counts). A step written in C++ runs in one go, so it says where: when it has
+// changed what the vertical blank looks at (LogicDone, NmiOff), and after the pads are read.
+inline void take_interrupts() {
+    constexpr uint32_t kDoNothing = 0xC100BD, kBack = 0x7FFFFF;   // (a routine that only returns; no code is at kBack)
+    CallLongC(kDoNothing, kBack);
+}
+
 }  // namespace core

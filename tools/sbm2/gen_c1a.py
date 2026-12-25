@@ -92,7 +92,7 @@ def LB(a, m8, x8):
     return 'L%06X_%d%d' % (a, int(m8), int(x8))
 
 
-def trace(entry, em8=False, ex8=False):
+def trace(entry, em8=False, ex8=False, follow_hooked=False):
     need = {'m': False, 'x': False}
     seen = {}
     targets = set()
@@ -141,7 +141,7 @@ def trace(entry, em8=False, ex8=False):
                 t = ((nxt + d) & 0xFFFF) | bank
                 targets.add((t, m8, x8)); work.append((t, m8, x8, mE, xE)); break
             if mn == 'jml':
-                if rom.offset(v) is not None:
+                if rom.offset(v) is not None and (follow_hooked or v not in HOOKED):
                     targets.add((v, m8, x8)); work.append((v, m8, x8, mE, xE))
                 break
             if mn == 'jmp' and mode == 'abs':
@@ -170,6 +170,7 @@ def trace(entry, em8=False, ex8=False):
 
 
 CALLX = {}
+HOOKED = set()     # the hand-written hooks: a jml to one ends the generated routine there
 _EXIT = {}
 
 
@@ -179,7 +180,7 @@ def exit_state(v, m8, x8):
     if k in _EXIT: return _EXIT[k]
     _EXIT[k] = None          # recursion: assume unknown
     try:
-        seen, targets, need = trace(v, m8, x8)
+        seen, targets, need = trace(v, m8, x8, follow_hooked=True)
     except Fail:
         return None
     st = {(q[0], q[1]) for q in seen.values() if q[2] == 'rtl'}
@@ -565,6 +566,7 @@ def sname(addr, em8, ex8):
 def generate():
     extra, nsd, bl = read_lists()
     skip = hooked_elsewhere()
+    HOOKED.update(skip)
     out_fn, out_tab, done, skipped = [], [], set(), []
     info = {}
     for (addr, em8, ex8) in entries() + extra:

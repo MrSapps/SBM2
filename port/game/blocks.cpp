@@ -609,15 +609,28 @@ void update() {
 
 }  // namespace closing_arena
 
+namespace {
+constexpr uint32_t kListIndex = 0x1C;           // twice the records gone through: the tag of what is made next
+constexpr uint32_t kRecordBank = 0x6C;
+}  // namespace
+
+void update_dissolving() {
+    if (!odd_frame()) return;
+    wram::u16(kListIndex) = uint16_t(2 * DissolvingBlock::update_all());
+    wram::u8(kRecordBank) = 0x7F;
+}
+
+void update_animated_cells() {
+    wram::u16(kListIndex) = uint16_t(2 * AnimatedCell::update_all());
+    wram::u8(kRecordBank) = 0x7E;
+}
+
 }  // namespace blocks
 
 // ---------------------------------------------------------------------------------------------
 // The hook adapters (game.c): the frame loops call them and read no registers.
 
 namespace {
-constexpr uint32_t kListIndex = 0x1C;           // twice the records gone through: the tag of what is made next
-constexpr uint32_t kRecordBank = 0x6C;
-
 void leave() {
     dead_scratch_poison(DEAD_BLOCKS);
     SetM8(0);
@@ -626,15 +639,11 @@ void leave() {
 }  // namespace
 
 extern "C" void Blocks_UpdateDissolving(void) {
-    if (wram::u16(wram::addr::NmiFrames) & 1) {
-        wram::u16(kListIndex) = uint16_t(2 * blocks::DissolvingBlock::update_all());
-        wram::u8(kRecordBank) = 0x7F;
-    }
+    blocks::update_dissolving();
     leave();
 }
 extern "C" void Blocks_UpdateAnimatedCells(void) {
-    wram::u16(kListIndex) = uint16_t(2 * blocks::AnimatedCell::update_all());
-    wram::u8(kRecordBank) = 0x7E;
+    blocks::update_animated_cells();
     leave();
 }
 extern "C" void Blocks_ListForRegrowth(void) { blocks::regrowth::list_blocks(); leave(); }

@@ -10,7 +10,6 @@ nsd CC3365
 nsd C1408B
 nsd C10D14
 nsd CC0C0C
-nsd CCE3E1
 extra C10000
 extra C10143
 extra C104B8
@@ -194,11 +193,11 @@ extra CC3350
 extra CC346C
 extra CC7D41
 extra CC7D4C
-extra CCE3E1
-extra CCE3EC
 extra CC0120
 extra C10404
 native CC97F0        # bosses.cpp (sun setup; its tile uploads wait for a frame: Sun_Setup resumes at their returns)
+native CCE3E1 CCE445 # boss_engine.cpp
+native CC9C8D CC9E5E # bosses.cpp (the sun is hurt, dies; its flash)
 native C10971 C10B75 # pause.cpp
 native C12811
 native C127D5
@@ -225,6 +224,7 @@ native C17011 C171F9 # enemies.cpp (... the throw, the pick-up)
 native C171FA C17754 # enemies.cpp (the bombs a mini-boss plays)
 native C17755 C1836D # enemies.cpp (the mini-boss hunts)
 
+native C0FA00 C0FD7F   # game_flow.cpp
 native C3A303 C3A657   # sound.cpp: the SPC upload and queue (C3:A303-A657)
 native CC9A85        # bosses.cpp (sun)
 native CC9ABA        # bosses.cpp (sun)
@@ -296,6 +296,10 @@ native C12F6C C13321        # moving_bomb.cpp (missing floor, the belts of a sta
 native C13E11 C13F06        # moving_bomb.cpp (pits, walls that send it back)
 native C11386 C119ED   # hud.cpp (the battle panels: the wins, the crowns, the pictures)
 native C11DE6 C11E53   # hud.cpp (the clock's infinity sign)
+native C1232C C12450        # switch_panels.cpp (the switch panels' check; C12335, the gold panels', is stage.cpp)
+native C1334B C13516        # tile_animation.cpp (the animated tiles, with their NMI copy)
+native C13547 C13559        # tile_animation.cpp (the list emptied)
+native C1368C C13872        # scroll.cpp (the camera)
 native C13C7F C13D82        # stage_frame.cpp (the player's part of a stage frame)
 native C14031 C142A4        # player_floor.cpp (what the floor does), stage_world.cpp (by world)
 native C142A5 C146E8        # stage_world.cpp (the colours), magnet.cpp

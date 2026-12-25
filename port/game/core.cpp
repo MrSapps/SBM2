@@ -29,6 +29,8 @@ constexpr VramCopy kLayer3Tiles = {0x5000, 0xC90000, 0x1000};
 constexpr VramCopy kStageMap = {0x4000, 0x7FA000, 0x1F40};
 constexpr VramCopy kMapRows = {0x4060, 0x7FA0C0, 0x0340};          // C0:F60E
 constexpr VramCopy kSpriteTileBuffer = {0x6000, 0x7E7800, 0x0400};  // C0:211A
+constexpr VramCopy kPlayerTilesUpper = {0x6000, 0x7E7800, 0x0080};   // C1:581C
+constexpr VramCopy kPlayerTilesLower = {0x6100, 0x7E7A00, 0x0080};
 constexpr uint16_t kStatusBarVram = 0x5C00, kStatusBarBytes = 0x00C0;
 constexpr uint32_t kStatusBarNormal = 0xC33C99, kStatusBarBattle = 0xC33D59, kStatusBarTeam = 0xC33E19;
 constexpr uint16_t kLayer3Map = 0x5800, kLayer3MapWords = 0x0800;
@@ -117,6 +119,7 @@ void Vram::seek(uint16_t word_address) { set_vram_address(word_address); }
 void Vram::set_word_increment() { reg(kVramMode, kStepOnHighByte); }
 void Vram::set_byte_increment() { reg(kVramMode, kStepOnLowByte); }
 void Vram::write_low_byte(uint8_t low) { reg(kVramData, low); }
+void Vram::copy_for_boss(const VramCopy &c) { dma_to_vram(DmaChannel::Scene, kToVramWords, c); }
 void Vram::copy_for_scene(const VramCopy &c) {
     set_word_increment();
     dma_to_vram(DmaChannel::Scene, kToVramWords, c);
@@ -140,6 +143,21 @@ bool Vram::upload_map_rows() {
     if (wram::u16(wram::addr::GameModeFlags) & kModeHoldsMap) return false;
     dma_to_vram(DmaChannel::Map, kToVramWords, kMapRows);
     return true;
+}
+
+void Vram::upload_player_tiles() {
+    if (!wram::u8(kSpriteTilesDirty)) return;
+    dma_to_vram(DmaChannel::Sprites, kToVramWords, kPlayerTilesUpper);
+    dma_to_vram(DmaChannel::SpritesLower, kToVramWords, kPlayerTilesLower);
+    wram::u8(kSpriteTilesDirty) = 0;
+}
+
+void Vram::upload_visible_map_rows() {
+    constexpr uint16_t kRowPixels = 0x01F0, kBytes = 0x03C0;   // (the origin's row, in steps of 16 pixels)
+    if (wram::u16(wram::addr::GameModeFlags) & kModeHoldsMap) return;
+    const uint16_t row = wram::u16(wram::addr::StageOriginY) & kRowPixels;
+    dma_to_vram(DmaChannel::Map, kToVramWords,
+                {uint16_t(kStageMap.vram + row * 2), kStageMap.source + row * 4u, kBytes});
 }
 
 void Vram::upload_object_tiles() { blanked_upload(kObjectTiles); }

@@ -58,31 +58,6 @@ static void sub_C10156(void)
     Ret_RTL();
 }
 
-/* C1:0087 / C1:00A2  Write (register, value) byte pairs from a ROM list to
- * $4200+reg / $2100+reg until reg = $FF. */
-static void regs_from_list(uint32_t list, uint16_t base)
-{
-    uint16_t x = 0;
-    uint16_t yl = g_cpu->y & 0xFF;
-    for (;;) {
-        uint8_t r = PeekLong8(list + x);
-        if (r == 0xFF) break;
-        yl = r;
-        ppu_w(base + r, PeekLong8(list + x + 1));
-        x += 2;
-    }
-    g_cpu->y = yl;
-    g_cpu->a = (g_cpu->a & 0xFF00) | 0xFF;
-    g_cpu->x = x;
-    SetFlag(FZ, 1); SetFlag(FN, 0);
-    SetFlag(FC, 1);
-    SetM8(0);
-    SetFlag(FX, 0);
-    Ret_RTL();
-}
-static void sub_C10087(void) { regs_from_list(0xC5FBCD, 0x4200); }
-static void sub_C100A2(void) { regs_from_list(0xC5FB4F, 0x2100); }
-
 /* C1:0DE8  Initialises the stage-intro helper object at $7E8500. */
 static void sub_C10DE8(void)
 {
@@ -131,29 +106,6 @@ static void sub_C10C3C(void)
     Ret_RTL();
 }
 
-/* C1:33CD  Marks the object [$7C] (bit 1 set, bit 7 cleared); outside battle
- * mode turns every fuse cell (list $7E30F0, 4 bytes each) into tile/item $0E. */
-static void sub_C133CD(void)
-{
-    Cpu *c = g_cpu;
-    uint8_t b = (ind8(0x7C, 0) | 0x02) & 0x7F;
-    ind8_set(0x7C, 0, b);
-    c->a = (ram16(0xB9) & 0xFF00) | b;
-    SetFlag(FN, 0); SetFlag(FZ, 0);
-    if (!(ram16(0xB9) & 0x8000)) {
-        uint16_t x = 0;
-        for (;; x += 4) {
-            uint16_t e = ram16(0x7E30F0 + x);
-            c->a = e; c->x = x;
-            if (e & 0x8000) { SetFlag(FN, 1); SetFlag(FZ, 0); break; }
-            ram16_set(TileMap + e, 0x0E);
-            ram16_set(CellItems + e, 0x0E);
-            c->a = 0x0E;
-        }
-    }
-    Ret_RTL();
-}
-
 /* C1:278C  First free ($7F2000 + $100 n, n < 40) bomb slot -> $7C; carry set
  * when none. */
 static void AllocBombSlot(void)
@@ -192,81 +144,6 @@ static void sub_C127B2(void)
     g_cpu->a = x; g_cpu->x = x;
     store_cv();
     Ret_RTL();
-}
-
-/* Tile-animation stream copy (C1:35A6 on): src = ROM stream pointer. fv holds the V flag. */
-static void stream_core(uint32_t src)
-{
-    ram8_set(0x7F, src & 0xFF); ram8_set(0x80, (src >> 8) & 0xFF); ram8_set(0x81, src >> 16);
-    ram8_set(0x7C, 0xF0); ram8_set(0x79, 0x00); ram8_set(0x7D, 0x2B); ram8_set(0x7A, 0x2C);
-    ram8_set(0x7E, 0x7E); ram8_set(0x7B, 0x7E); ram8_set(0x78, 0x7E);
-    uint16_t ahi = 0;
-    for (;;) {
-        uint8_t b = ind8(0x7F, 0);
-        if (b == 0xFF) { g_cpu->y = 0; g_cpu->a = ahi | 0xFF; SetFlag(FC, 1); SetFlag(FZ, 1); SetFlag(FN, 0); SetFlag(FV, fv); Ret_RTL(); return; }
-        ind8_set(0x7C, 0, b);
-        ram16_set(0x7F, ram16(0x7F) + 1);
-        ind8_set(0x7C, 1, ind8(0x7F, 0));
-        ram16_set(0x7F, ram16(0x7F) + 1);
-        ind8_set(0x7C, 2, ind8(0x7F, 0));
-        ram16_set(0x7F, ram16(0x7F) + 1);
-        ind8_set(0x7C, 3, 0);
-        ind8_set(0x7C, 4, 0x10);
-        ram16_set(0x76, ram16(0x79));
-        for (;;) {
-            b = ind8(0x7F, 0);
-            ram16_set(0x7F, ram16(0x7F) + 1);
-            ind8_set(0x76, 0, b);
-            ram16_set(0x76, ram16(0x76) + 1);
-            if (b == 0xFF) {
-                ram16_set(0x7C, adc16(ram16(0x7C), 0x20, 0));
-                ind16_set(0x7C, 0, 0x00FF);
-                g_cpu->y = 4; g_cpu->a = 0x00FF;
-                SetFlag(FN, 0); SetFlag(FZ, 0);
-                store_cv();
-                Ret_RTL();
-                return;
-            }
-            if (b == 0xFE) break;
-        }
-        ram16_set(0x79, adc16(ram16(0x79), 0x20, 0));
-        ram16_set(0x7C, adc16(ram16(0x7C), 0x20, 0));
-        ahi = ram16(0x7C) & 0xFF00;
-    }
-}
-
-/* C1:355A  Loads the stage's tile-animation stream (per world, ROM) into
- * $7E2C00.., records of 5 header bytes + data in $20-byte rows; ends with $FF. */
-static void sub_C1355A(void)
-{
-    CallLong(0xC13547);
-    fv = GetFlag(FV);
-    uint16_t s = ram16(0x1A);
-    uint32_t src;
-    if ((s & 0xF) == 7) {
-        ram8_set(0x7E5EEE, 0);
-        src = 0xC5DE08;
-    } else {
-        uint16_t x = (s & 0xF0) >> 2;
-        g_cpu->x = x + 2;
-        ram8_set(0x7E5EEE, 0);
-        src = PeekLong8(0xC5DD34 + x) | (uint32_t)PeekLong8(0xC5DD34 + x + 1) << 8 |
-              (uint32_t)PeekLong8(0xC5DD34 + x + 2) << 16;
-    }
-    stream_core(src);
-}
-
-/* C1:3517  Same stream loader for the per-stage-digit table at C5:DCA4. */
-static void sub_C13517(void)
-{
-    CallLong(0xC13547);
-    fv = GetFlag(FV);
-    uint16_t x = (uint16_t)((ram16(0x1A) & 0xF) << 2);
-    g_cpu->x = x + 2;
-    ram8_set(0x7E5EEE, 0);
-    uint32_t src = PeekLong8(0xC5DCA4 + x) | (uint32_t)PeekLong8(0xC5DCA4 + x + 1) << 8 |
-                   (uint32_t)PeekLong8(0xC5DCA4 + x + 2) << 16;
-    stream_core(src);
 }
 
 /* C1:0734  Battle mode: an object with +$52 bit 4 raises the byte at [$7C]+4 to $38. */
@@ -403,14 +280,9 @@ static void anim_draw(void) { CallLong(0xCC73ED); }   /* jsl AnimDrawFrame */
     { 0xC10C73, "sub_C10C73", sub_C10C73, FM | FX, 0, 0 }, \
     { 0xC10CAF, "sub_C10CAF", sub_C10CAF, FM | FX, 0, IGN_REGS | IGN_C | IGN_V }, \
     { 0xC10156, "sub_C10156", sub_C10156, FM | FX, 0, 0 }, \
-    { 0xC10087, "sub_C10087", sub_C10087, 0, 0, 0 }, \
-    { 0xC100A2, "sub_C100A2", sub_C100A2, 0, 0, 0 }, \
     { 0xC10DE8, "sub_C10DE8", sub_C10DE8, FM | FX, 0, 0 }, \
     { 0xC10C3C, "sub_C10C3C", sub_C10C3C, FM | FX, 0, 0 }, \
-    { 0xC133CD, "sub_C133CD", sub_C133CD, FM | FX, 0, 0 }, \
     { 0xC1278C, "AllocBombSlot", AllocBombSlot, FM | FX, 0, 0 }, \
     { 0xC127B2, "sub_C127B2", sub_C127B2, FM | FX, 0, 0 }, \
-    { 0xC1355A, "sub_C1355A", sub_C1355A, FM | FX, 0, 0 }, \
     { 0xC10734, "sub_C10734", sub_C10734, FM | FX, 0, 0 }, \
     { 0xC10B76, "sub_C10B76", sub_C10B76, FM | FX, 0, 0 }, \
-    { 0xC13517, "sub_C13517", sub_C13517, FM | FX, 0, 0 },

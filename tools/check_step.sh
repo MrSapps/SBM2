@@ -1,6 +1,6 @@
 #!/bin/bash
 # The safety net of one restructuring step (docs/restructure-plan.md), with short output.
-#   tools/check_step.sh quick [HOOK,HOOK...]   native == interpreter on R4, battle1-3, menus1-2 + fuzz of the hooks
+#   tools/check_step.sh quick [HOOK,HOOK...]   native == interpreter on R4, battle1-3, menus1-2, a battle with pauses + fuzz of the hooks
 #   tools/check_step.sh full  [HOOK,HOOK...]   ... and R1, R3, and hybrid -c (every call shadowed) on R4, battles, menus
 # The interpreter's reference hashes are kept in build/scratch/ref, by run and by the dead-scratch mask
 # (the hash skips it). BIN=DIR checks the programs in DIR (a copy, so that the next step can be built). Everything heavy goes through tools/heavy.sh. Exit status 0 = all green.
@@ -11,7 +11,7 @@ RUNDIR=${RUNDIR:-build}
 R4=$RUNDIR/scen_agent_game_7t5p2s4u/run.inputs
 R1=$RUNDIR/scen_agent_game_o3w9617t/run.inputs
 R3=$RUNDIR/scen_agent_game_917nj722/run.inputs
-SHORT=("$R4" bot/test/battle/battle{1,2,3}.txt bot/test/menus/menus{1,2}.txt)
+SHORT=("$R4" bot/test/battle/battle{1,2,3}.txt bot/test/menus/menus{1,2}.txt bot/test/pause/battle_pause.txt)
 RUNS=("${SHORT[@]}"); [ "$MODE" = full ] && RUNS+=("$R1" "$R3")
 BIN=${BIN:-build/port}; OUT=${OUT:-build/scratch/check}; REF=${REFDIR:-build/scratch/ref}
 mkdir -p "$OUT" "$REF"

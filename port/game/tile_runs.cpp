@@ -1,6 +1,5 @@
 #include "tile_runs.hpp"
 
-#include "dead_scratch.h"
 #include "wram.hpp"
 
 namespace tile_runs {
@@ -26,19 +25,9 @@ void expand_background(uint32_t block, uint16_t offset) {
 }
 
 uint16_t expand_objects(uint32_t block, uint16_t offset) {
-    constexpr uint32_t kSize = 0x7E5D62;
     const uint16_t rows = uint16_t(wram::rom16(block + 2) * 32);     // (it counts the rows in 32s: a KB each)
     expand(block + 4, wram::rom16(block), rows, offset);
-    wram::u16(kSize) = uint16_t(rows * kRowBytes);
-    return wram::u16(kSize);
+    return uint16_t(rows * kRowBytes);
 }
 
 }  // namespace tile_runs
-
-// C0:2024  The block in [$7C], the offset in $7E5BEE.
-extern "C" void TileRuns_ExpandObjects(void) {
-    tile_runs::expand_objects(wram::ptr24(0x7C), wram::u16(0x7E5BEE));
-    dead_scratch_poison(DEAD_STAGE_SETUP);
-    SetM8(0);
-    Ret_RTL();
-}

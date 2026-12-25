@@ -1324,16 +1324,13 @@ uint16_t pull16() { const uint8_t lo = Pull8(); return uint16_t(lo | Pull8() << 
 
 void rep30() { SetM8(0); SetX8(0); }
 
-// `phx; pha; ldx #1; lda NmiCount`: then the interpreter runs the wait loop that follows (at `loop`).
+// `phx; pha; ldx #1`: then the interpreter runs the wait loop that follows (at `loop`, its lda NmiCount).
 void begin_frame_wait(uint32_t loop) {
     rep30();
     push16(g_cpu->x);
     push16(g_cpu->a);
     g_cpu->x = 1;
     SetNZ16(1);
-    const uint16_t frames = wram::u16(wram::addr::NmiCount);
-    g_cpu->a = frames;
-    SetNZ16(frames);
     JumpLong(loop);
 }
 
@@ -1368,7 +1365,7 @@ void insert_title_tasks() {
 // The tail CC:0D01: fade, one frame's wait (the code after it is title_open_waited).
 void title_fade_in() {
     CallLong(kScreenApplyFade);
-    begin_frame_wait(0xCC0D0F);
+    begin_frame_wait(0xCC0D0C);
 }
 
 void title_open() {
@@ -1465,7 +1462,7 @@ bool title_hold() {
     const SceneTask t(g_cpu->x);
     if (!ticked_out(t.timer())) return false;
     CallLong(kScreenApplyFade);
-    begin_frame_wait(0xCC0F15);
+    begin_frame_wait(0xCC0F12);
     return true;
 }
 

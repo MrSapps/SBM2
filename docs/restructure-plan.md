@@ -375,7 +375,7 @@ One full check per batch; fuzz and a quick check per slice.
   `stage_lists` (C1:2451-2675, 210C-21B8), `stage_start` (C1:3978-3C17, 56EC, 0319, 0399, 0E8D),
   `battle_setup` (C0:0D55, 190D-1B9B).
 - **C. Stage frame leftovers.** `scroll`, the switch panels (C1:232C-2413), `tile_animation` (334B, 3367,
-  340A, 3547), `stage_clear` (0E6C, 0D73, 0EC8, 0DE8), `pause` (with its wait at 09A8), the battle intro 0CE6.
+  340A, 3547), `stage_clear` (0E6C, 0D73, 0EC8, 0DE8), the stage intro 0CE6.
 - **D. Boss engine.** CC:EAC4, EB31, E2F3-E998, E4BE and the box tests.
 - **E. Scenes.** Loaders, ending, task scheduler; take the register plumbing out of `scenes.cpp` and split it
   by screen; the generated CC code and `game_cc.inc`. Extend the fuzz profiles first: the menu runs cover little.
@@ -436,6 +436,8 @@ and the bot scenario pass.
 | `ending.cpp` | the ending's tasks: CC:37B5 (backdrop scroll), 37CB-41BC; CC:3E41 (the text row wipe, now `Vram::clear_low_bytes`) |
 | `scene_tasks.cpp` | the task records and animations: CC:7810, 780A, 78F0, 791F, 72C0, 73ED, 72EA; the dormant `sub_CC2550` hook in game_c1a.inc |
 | `tile_runs`, `stage_setup` | C0:1EE8-2024, F05B-F2A0, F36F-F3E4, F5AF-F601, F672-F840, C1:0EEE: the tiles and maps of a stage or battle (the "cell bitmaps" lay the blocks' tiles on the floor cell) |
+| `stage_objects`, `special_cells` | C1:2A93-2F2E, 2451-2675, 226F: a level's objects with their tiles and palettes (each loaded once), the exit gate, the lists of cells that are something special, and the blast map |
+| `pause.cpp` | C1:0971, 09C3, 0A04-0B2C with its wait at 09A8 (`bot/test/pause/battle_pause.txt` plays it) |
 | `stage_items` | C0:F50D, 1CEA, C1:210C-21B8: soft blocks a battle takes away, what the blocks hide |
 | `stage_start.hpp` (`stage_reset`, `stage_window`, `stage_music`, `player_start`) | C1:56EC, C0:0D55, C1:3978, 3A13, 0319, 0399, 0E8D, 3C17, 3A7C-3B9B, 0245, C0:1B9B, 190D-1AF3, 1D63, 1D7A |
 | dead code | the disabled and shadowed hooks, unused helpers, the generated entries at wait loops (about 5,200 lines) |

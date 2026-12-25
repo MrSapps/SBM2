@@ -41,6 +41,7 @@ enum class Effect : uint8_t {
     Stage5Note = 0x6A,
     FuseLit = 0x6A,        // world 2: the fuse cells burn
     ExtraLife = 0x4D,      // the player caught an extra life
+    PauseToggled = 0x4D,
     LiftArrives = 0x69,    // a lift-off ($DE) has reached its cell
     ExitUnlocked = 0x4B,   // the last enemy that counts is gone and the panels are done: the exit opens
     BlockFalls = 0x72,     // a block falls into the closing arena

@@ -6,10 +6,11 @@
 //
 //     phx, pha, ldx #1, [loop:] lda NmiCount, [compare:] cmp NmiCount, beq compare, [exit:] dex, ...
 //
-// of which only compare / beq is left to the frame driver. A routine that waits is written as
+// of which loop, compare and beq are left to the frame driver (a frame's NMI can come at either of the
+// first two, and a pad log says at which). A routine that waits is written as
 //
 //     switch (g_entry_pc) {
-//     default:       ...  begin_frame_wait(compare);  return;
+//     default:       ...  begin_frame_wait(loop);  return;
 //     case exit:     end_frame_wait();  ...
 //     }
 //
@@ -23,15 +24,14 @@ namespace core {
 inline void push16(uint16_t v) { Push8(uint8_t(v >> 8)); Push8(uint8_t(v)); }
 inline uint16_t pull16() { const uint8_t low = Pull8(); return uint16_t(low | Pull8() << 8); }
 
-inline void begin_frame_wait(uint32_t compare) {
+inline void begin_frame_wait(uint32_t loop) {
     SetM8(0);
     SetX8(0);
     push16(g_cpu->x);
     push16(g_cpu->a);
     g_cpu->x = 1;
-    g_cpu->a = wram::u16(wram::addr::NmiCount);
-    SetNZ16(g_cpu->a);
-    JumpLong(compare);
+    SetNZ16(g_cpu->x);
+    JumpLong(loop);
 }
 
 inline void end_frame_wait() {

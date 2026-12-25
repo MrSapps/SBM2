@@ -84,35 +84,11 @@ uint16_t Map::find(Layer layer, uint16_t code, uint32_t list) {
 
 namespace {
 
-constexpr uint16_t kGoldPanelTile[2] = {0x69, 0x74};
 constexpr uint16_t kPanelDoneTile = 0x70;
-constexpr uint16_t kExitGateCode = 0xC9;
-constexpr uint32_t kPanelList = 0x7F6000, kGateList = 0x7E30F0;
-constexpr uint32_t kPanelBuilder = 0xC125B3;    // GoldPanels from the list at kPanelList
 constexpr uint16_t kNone = 0xFFFF, kAllDone = 0x8000, kPanelEntry = 8;
 enum PanelOff : uint32_t { PanelState = 0, PanelCell = 2 };
 
-// What the original leaves in the search's scratch.
-void search(Layer layer, uint16_t code, uint32_t list) {
-    wram::u16(0x94) = code;
-    wram::u16(0x97) = uint16_t(list);
-    wram::u8(0x99) = uint8_t(list >> 16);
-    wram::u16(0x50) = Map::find(layer, code, list);   // (the list size, left in $50)
-}
-
 }  // namespace
-
-void Exit::find_gold_panels() {
-    for (uint16_t mode = 0; mode < 2; mode++) {
-        search(Layer::Tile, kGoldPanelTile[mode], kPanelList);
-        if (wram::u16(kPanelList) == kNone) continue;
-        wram::u16(addr::Exit_PanelState) = mode;
-        CallLong(kPanelBuilder);
-        return;
-    }
-    wram::u16(addr::GoldPanels) = kNone;
-    wram::u16(addr::Exit_PanelState) = kNone;
-}
 
 Exit::Checked Exit::check_gold_panels() {
     Checked r;
@@ -145,16 +121,6 @@ Exit::Checked Exit::check_gold_panels() {
     r.finished = true;
     wram::u16(addr::Exit_PanelState) = r.a;
     return r;
-}
-
-void Exit::find_gate() {
-    search(Layer::Floor, kExitGateCode, kGateList);
-    uint16_t cell = wram::u16(kGateList);
-    wram::u16(addr::ExitGateCell) = cell;
-    CellCentre c = Map::centre(cell);
-    wram::u16(0x40) = cell;
-    wram::u16(0x42) = c.x;
-    wram::u16(0x44) = c.y;
 }
 
 namespace {
@@ -311,7 +277,6 @@ extern "C" void Stage_FindItem(void) {
     Ret_RTL();
 }
 
-extern "C" void Stage_FindGoldPanels(void) { stage::Exit::find_gold_panels(); dead_scratch_poison(DEAD_STAGE); Ret_RTL(); }
 extern "C" void Stage_CheckGoldPanels(void) {
     auto r = stage::Exit::check_gold_panels();
     g_cpu->a = r.a;
@@ -328,7 +293,6 @@ extern "C" void Stage_CheckGoldPanels(void) {
     }
     Ret_RTL();
 }
-extern "C" void Stage_FindExitGate(void) { stage::Exit::find_gate(); dead_scratch_poison(DEAD_STAGE); Ret_RTL(); }
 
 #define STAGE_SETUP_ADAPTER(NAME, CALL) \
     extern "C" void NAME(void) { stage::Setup::CALL(); dead_scratch_poison(DEAD_STAGE_SETUP); Ret_RTL(); }

@@ -46,9 +46,6 @@ public:
 // gate cell (the CellItems $C9 cell).
 class Exit {
 public:
-    // C1:2558  Lists the panels (mode 0: tile $69, else $74) and builds GoldPanels from the list;
-    // none: GoldPanels and the panel state are $FFFF.
-    static void find_gold_panels();
     // C1:2335  Sets bit 15 of the panel state once every panel is done (mode 0: its cell shows tile
     // $70; mode 1: its entry has state bit 0). Returns what the routine leaves for its callers.
     struct Checked {
@@ -61,8 +58,6 @@ public:
         bool advanced = false;         // an entry was passed (its address add left V clear)
     };
     static Checked check_gold_panels();
-    // C1:2A9C  Finds the exit gate cell and its screen position.
-    static void find_gate();
 };
 
 // Stage setup (the rest of it is in stage_setup.hpp).
@@ -83,9 +78,7 @@ extern "C" void Stage_GfxIndexAt(void);
 extern "C" void Stage_CellCentre(void);
 extern "C" void Stage_FindTile(void);
 extern "C" void Stage_FindItem(void);
-extern "C" void Stage_FindGoldPanels(void);
 extern "C" void Stage_CheckGoldPanels(void);
-extern "C" void Stage_FindExitGate(void);
 extern "C" void Stage_UnpackRuns(void);
 // The register contracts without the return, for the routines of game.c that still do the same
 // work inline: CellCentre with the cell in A, find with the code in $94 and the list at [$97].

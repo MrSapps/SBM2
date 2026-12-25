@@ -1613,6 +1613,19 @@ static void fuzz_profile_stage_items(uint8_t *w)
     }
 }
 
+/* the objects and the special cells of a stage: some of the slots taken, cells of all kinds */
+static void fuzz_profile_stage_cells(uint8_t *w)
+{
+    static const uint16_t tiles[] = { 0x64, 0x6E, 0x68, 0x69, 0x74, 0x6B, 0xF5, 0x6A };
+    put16(w, 0xB9, 1); put16(w, 0x1A, (1 + rnd() % 5) << 4 | rnd() % 8);
+    put16(w, 0x5F01, rnd() & 0xFF); put16(w, 0x5EFB, rnd() & 0xFF);
+    for (unsigned g = 0; g < 0x2000; g += 2) { put16(w, 0x1C000 + g, rnd() & 1 ? 0xC2 : 0); if (g < 0x1000) put16(w, 0x1D000 + g, 0); }
+    for (int i = 0; i < 8; i++) for (int n = rnd() % 4; n > 0; n--) put16(w, 0x1C000 + (rnd() & 0xFFE), tiles[i]);
+    put16(w, 0x1D000 + (rnd() % 32 << 7 | (rnd() % 32) << 1) % 0x1000, 0xC9);
+    int taken = rnd() % 4 ? rnd() % 30 : 0;
+    for (int i = 0; i < 27; i++) put16(w, 0x8500 + 0x100 * i, rnd() % 30 < (unsigned)taken ? 0x9000 : 0);
+}
+
 /* a stage's and a battle's start: any stage, options and kits, the demo now and then */
 static const char *const s_stage_start[] = { "StageReset", "BattleReset", "StageWindow", "StagePlacePlayer", "BattlePlacePlayers", "StageKeepKit" };
 static int is_stage_start(const char *name)
@@ -1713,6 +1726,7 @@ static void fuzz_profile(Snes *s, const Hook *h)
     if (!strcmp(h->name, "ComputerPlayer")) { fuzz_profile_computer_player(w); return; }
     if (!strcmp(h->name, "StageThinBlocks") || !strcmp(h->name, "StageHideItems")) { fuzz_profile_stage_items(w); return; }
     if (!strncmp(h->name, "StageLoad", 9) || !strcmp(h->name, "StageBuildField")) { fuzz_some_stage(w); return; }
+    if (!strcmp(h->name, "StageSpawnObjects") || !strcmp(h->name, "StageExitGate") || !strcmp(h->name, "StageFindCells")) { fuzz_profile_stage_cells(w); return; }
     if (is_stage_start(h->name)) { fuzz_profile_stage_start(w, h->name); return; }
     if (!strcmp(h->name, "BattleFrame")) {
         /* the battle as it stands: the game takes over some players, whatever they press, on a dark screen too */

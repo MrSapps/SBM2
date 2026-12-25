@@ -214,7 +214,7 @@ extern "C" void Core_ScreenFadeUp(void) {   // C0:0C36
 // the screen off, no window.
 extern "C" void Core_ScreenFadeOut(void) {
     using namespace core;
-    constexpr uint32_t kFirstWait = 0xC00BE0, kDarkerWait = 0xC00BFF, kOffWait = 0xC00C25;   // the compares
+    constexpr uint32_t kFirstWait = 0xC00BDD, kDarkerWait = 0xC00BFC, kOffWait = 0xC00C22;
     constexpr uint8_t kScreenOff = 0x80;
 
     switch (g_entry_pc) {

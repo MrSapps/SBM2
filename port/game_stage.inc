@@ -14,109 +14,6 @@ static uint16_t st_ldy(uint16_t y)
     return c->a;
 }
 
-/* Pause-button test for one pad: state byte $st (frame count of the press in
- * the low 5 bits, must be 1), raw pad word $joy, toggle bit `mask` of $7E5E36
- * (the held-start latch). Returns carry set when start was newly pressed. */
-static void pause_pad(uint8_t st, uint8_t joy, uint16_t mask)
-{
-    Cpu *c = g_cpu;
-    uint8_t lo = ram8(st) & 0x1F;
-    uint16_t j, v;
-    c->a = (c->a & 0xFF00) | lo;
-    SetNZ8((uint8_t)(lo - 1));
-    if (lo != 1) { SetFlag(FC, 0); Ret_RTL(); return; }
-    j = ram16(joy);
-    xlda(j); xcmp(j, 0xFFFF);
-    if (j == 0xFFFF) { SetFlag(FC, 0); Ret_RTL(); return; }
-    v = ram16(0x7E5E36); xlda(v); xbit(v, mask);
-    xlda(j); xbit(j, 0x1000);
-    if (v & mask) {
-        if (j & 0x1000) { SetFlag(FC, 0); Ret_RTL(); return; }
-    } else if (j & 0x1000) {
-        v = ram16(0x7E5E36); xlda(v);
-        v |= mask; xlda(v);
-        ram16_set(0x7E5E36, v);
-        SetFlag(FC, 1);
-        Ret_RTL();
-        return;
-    }
-    v = ram16(0x7E5E36); xlda(v);
-    v &= ~mask; xlda(v);
-    ram16_set(0x7E5E36, v);
-    SetFlag(FC, 0);
-    Ret_RTL();
-}
-static void sub_C10B2C(void) { pause_pad(0xCD, 0xC3, 0x80); }
-static void sub_C10A04(void) { pause_pad(0xCE, 0xC5, 0x40); }
-static void sub_C10A4E(void) { pause_pad(0xCF, 0xC7, 0x20); }
-static void sub_C10A98(void) { pause_pad(0xD0, 0xC9, 0x10); }
-static void sub_C10AE2(void) { pause_pad(0xD1, 0xCB, 0x08); }
-
-/* C1:09C3  Start pressed on any pad toggles the pause latch bit 0 of $7E5E36
- * and queues sound $4D. */
-static void sub_C109C3(void)
-{
-    Cpu *c = g_cpu;
-    CallLong(0xC10B2C);
-    if (GetFlag(FC)) goto toggle;
-    CallLong(0xC10A04);
-    if (GetFlag(FC)) goto toggle;
-    {
-        uint8_t c2 = ram8(0xC2);
-        c->a = (c->a & 0xFF00) | c2;
-        SetNZ8(c2); SetFlag(FZ, !(c2 & 0x40));
-        if (!(c2 & 0x40)) { Ret_RTL(); return; }
-    }
-    CallLong(0xC10A4E);
-    if (GetFlag(FC)) goto toggle;
-    CallLong(0xC10A98);
-    if (GetFlag(FC)) goto toggle;
-    CallLong(0xC10AE2);
-    if (GetFlag(FC)) goto toggle;
-    Ret_RTL();
-    return;
-toggle:
-    xlda(ram16(0x7E5E36));
-    xlda(ram16(0x7E5E36) ^ 1);
-    ram16_set(0x7E5E36, ram16(0x7E5E36) ^ 1);
-    xlda(0x4D);
-    ram16_set(0x40, 0x4D);
-    ram16_set(0x42, 0);
-    CallLong(0xC3A4B5);
-    Ret_RTL();
-}
-
-/* C1:0971  Per-frame pause handling (only in stage modes >= 8, no cutscene);
- * a latched pause continues in the wait loop at C1:09A1. */
-static void sub_C10971(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a = ram16(0xB9);
-    xlda(a); xbit(a, 0x1000);
-    if (a & 0x1000) { Ret_RTL(); return; }
-    a = ram8(0x30);
-    c->a = (c->a & 0xFF00) | a; SetNZ8(a);
-    a &= 0x0F; xlda(a); xcmp(a, 8);
-    if (a < 8) { Ret_RTL(); return; }
-    a = ram16(0x7E5E3A); xlda(a);
-    if (a) { Ret_RTL(); return; }
-    a = ram16(0x7E5E38); xlda(a);
-    if (a) { Ret_RTL(); return; }
-    CallLong(0xC109C3);
-    a = ram16(0x7E5E36); xlda(a); xbit(a, 1);
-    if (a & 1) { JumpLong(0xC109A1); return; }
-    Ret_RTL();
-}
-
-/* C1:226F  Clears the blast map ($7F8000, $2000 bytes). */
-static void sub_C1226F(void)
-{
-    for (uint32_t i = 0; i < 0x2000; i += 2) ram16_set(BlastMap + i, 0);
-    g_cpu->a = 0; g_cpu->x = 0x2000; g_cpu->y = 0;
-    SetNZ16(0);
-    Ret_RTL();
-}
-
 /* C1:348D  NMI-time: when $7E5EEE is set, two 64-byte DMAs to VRAM ($7E5EEF-
  * F3 and $7E5EF4-F8 give VRAM address and source) and clears the flag. */
 static void sub_C1348D(void)
@@ -573,7 +470,6 @@ static void sub_C10EC8(void)
     { 0xC12413, "KillAllType8F", KillAllType8F, FM | FX, 0, 0 }, \
     { 0xC1334B, "sub_C1334B", sub_C1334B, FM | FX, 0, 0 }, \
     { 0xC1581C, "sub_C1581C", sub_C1581C, FM | FX, 0, 0 }, \
-    { 0xC1226F, "sub_C1226F", sub_C1226F, FM | FX, 0, 0 }, \
     { 0xC15518, "PlayerEnemyContact", Enemy_PlayerContact, FM | FX, 0, 0 }, \
     { 0xC1348D, "sub_C1348D", sub_C1348D, FM | FX, 0, 0 }, \
     { 0xC136A3, "sub_C136A3", sub_C136A3, FM | FX, 0, 0 }, \
@@ -581,10 +477,3 @@ static void sub_C10EC8(void)
     { 0xC1368C, "sub_C1368C", sub_C1368C, FM | FX, 0, 0 }, \
     { 0xC13830, "sub_C13830", sub_C13830, FM | FX, 0, 0 }, \
     { 0xC137EF, "sub_C137EF", sub_C137EF, FM | FX, 0, 0 }, \
-    { 0xC10B2C, "sub_C10B2C", sub_C10B2C, FM | FX, 0, 0 }, \
-    { 0xC10A04, "sub_C10A04", sub_C10A04, FM | FX, 0, 0 }, \
-    { 0xC10A4E, "sub_C10A4E", sub_C10A4E, FM | FX, 0, 0 }, \
-    { 0xC10A98, "sub_C10A98", sub_C10A98, FM | FX, 0, 0 }, \
-    { 0xC10AE2, "sub_C10AE2", sub_C10AE2, FM | FX, 0, 0 }, \
-    { 0xC109C3, "sub_C109C3", sub_C109C3, FM | FX, 0, 0 }, \
-    { 0xC10971, "sub_C10971", sub_C10971, FM | FX, 0, 0 },

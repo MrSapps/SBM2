@@ -129,7 +129,7 @@ void Stage_CellBitmapsA(void), Stage_CellBitmapsB(void);
 typedef struct { uint16_t tile, cell; int carry; } StageTile;
 StageTile Stage_TileUnder(uint16_t x, uint16_t y);
 void Thrown_Scatter(void), Thrown_Debris(void);
-void Bombs_ClearBlastMarks(void), Thrown_Update(void), Thrown_UpdateDebris(void), Thrown_SkipMissingFloor(void), Player_KnockDown(void), Player_ThrowOffDisease(void), Player_BombReturned(void), Player_BombButtons(void), Player_StandOnSpring(void), Player_FlyOffSpring(void), Player_MindTheBelts(void), Player_FeelArenaFloor(void), Player_GoOnInArena(void), Player_Jump(void), BattleArena_Update(void), BattleFrame_UpdateObjects(void), Stage_ThinOutBlocks(void), Stage_HideItems(void), Stage_LoadObjectTiles(void), Stage_LoadIntroTiles(void), Stage_LoadBackground(void), Stage_BuildField(void), TileRuns_ExpandObjects(void), Stage_ResetForStage(void), Stage_ResetForBattle(void), Stage_LoadWindow(void), Stage_PlacePlayer(void), Stage_PlacePlayersForBattle(void), Stage_KeepKit(void), Stage_PlayMusic(void), Stage_PlayIntroMusic(void), Stage_PlayBattleMusic(void), ComputerPlayer_Think(void), StageFrame_UpdatePlayer(void), Player_HitCheck(void), Player_Die(void);
+void Bombs_ClearBlastMarks(void), Thrown_Update(void), Thrown_UpdateDebris(void), Thrown_SkipMissingFloor(void), Player_KnockDown(void), Player_ThrowOffDisease(void), Player_BombReturned(void), Player_BombButtons(void), Player_StandOnSpring(void), Player_FlyOffSpring(void), Player_MindTheBelts(void), Player_FeelArenaFloor(void), Player_GoOnInArena(void), Player_Jump(void), BattleArena_Update(void), BattleFrame_UpdateObjects(void), Stage_ThinOutBlocks(void), Stage_HideItems(void), Pause_Update(void), Stage_SpawnLevelObjects(void), Stage_PlaceExitGate(void), Stage_FindSpecialCells(void), Stage_ClearBlastMap(void), Stage_LoadObjectTiles(void), Stage_LoadIntroTiles(void), Stage_LoadBackground(void), Stage_BuildField(void), Stage_ResetForStage(void), Stage_ResetForBattle(void), Stage_LoadWindow(void), Stage_PlacePlayer(void), Stage_PlacePlayersForBattle(void), Stage_KeepKit(void), Stage_PlayMusic(void), Stage_PlayIntroMusic(void), Stage_PlayBattleMusic(void), ComputerPlayer_Think(void), StageFrame_UpdatePlayer(void), Player_HitCheck(void), Player_Die(void);
 void Object_TileUpdate(void), Object_StopX(void), Object_StopY(void);
 void FieldItems_PutNext(void), ObjectKinds_Update(void), Player_Suffer(void), Player_StopInCell(void), Player_PushOff(void), Player_LeaveSolidCell(void), Player_UpdateInBattle(void), Player_UpdateInStage(void), Player_MotionUpdate(void), Player_SaveMotion(void), Player_ApplyInput(void);
 
@@ -851,8 +851,6 @@ const Hook g_hooks[] = {
     { 0xC0D843, "BlocksCloseArena", Blocks_UpdateClosingArena, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC037E2, "FindTileInMap",     Stage_FindTile,     FM | FX, 0, 0 },
     { 0xC03778, "FindItemInMap",     Stage_FindItem,     FM | FX, 0, 0 },
-    { 0xC12558, "FindGoldPanels",    Stage_FindGoldPanels, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    { 0xC12A9C, "FindExitGate",      Stage_FindExitGate, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     { 0xC15028, "EnemyDie",          Enemy_Die,         FM | FX, 0, 0 },
     { 0xC0FCA4, "StageFrame",        StageFrame,        FM | FX, 0, NO_SHADOW },
     { 0xC0FCC1, "StageFrame@call",   StageFrame,        0, 0, NO_SHADOW, 22, 4 },
@@ -903,6 +901,12 @@ const Hook g_hooks[] = {
     { 0xC10EEE, "StageIntroTiles", Stage_LoadIntroTiles, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC0F1E0, "StageLoadBackground", Stage_LoadBackground, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC0F3E4, "StageBuildField", Stage_BuildField, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC12B33, "StageSpawnObjects", Stage_SpawnLevelObjects, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC12A93, "StageExitGate", Stage_PlaceExitGate, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC12451, "StageFindCells", Stage_FindSpecialCells, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1226F, "StageClearBlastMap", Stage_ClearBlastMap, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC10971, "PauseUpdate",   Pause_Update, FM | FX, 0, NO_SHADOW },
+    { 0xC109B0, "PauseUpdate@1", Pause_Update, 0, 0, NO_SHADOW },
     { 0xC01CEA, "StageHideItems", Stage_HideItems, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC01E1D, "BattleFrame", BattleFrame_UpdateObjects, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC0C54B, "ComputerPlayer", ComputerPlayer_Think, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
@@ -1121,7 +1125,6 @@ const Hook g_hooks[] = {
     { 0xCC7D95, "UnpackRuns",        Stage_UnpackRuns,        FX, 0, 0 },
     { 0xC1340A, "TileAnimNextDma",   TileAnimNextDma,   FM | FX, 0, 0 },
     { 0xC13367, "TileAnimTick",      TileAnimTick,      FM | FX, 0, 0 },
-    { 0xC02024, "ExpandObjectTiles", TileRuns_ExpandObjects, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC15888, "UploadGfxRow",      UploadGfxRow,      FM | FX, 0, 0 },
     { 0xC161E8, "EnemyDispatch",     Enemy_Dispatch,     FX,      0, IGN_REGS | IGN_C | IGN_V },
     { 0xCCE7AF, "ScanEntries",       ScanEntries,       FX,      0, 0 },

@@ -16,5 +16,3 @@ void expand_background(uint32_t block, uint16_t offset);
 uint16_t expand_objects(uint32_t block, uint16_t offset);
 
 }  // namespace tile_runs
-
-extern "C" void TileRuns_ExpandObjects(void);

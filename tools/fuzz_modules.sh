@@ -84,6 +84,7 @@ HOOKS=(
   BattleArena,PlayerOnArenaFloor,PlayerInArena,PlayerJumps         # battle_arena, player_arena, crowd
   ComputerPlayer,BattleFrame                                       # computer_player, battle_frame
   StageLoadTiles,StageIntroTiles,StageLoadBackground,StageBuildField   # stage_setup, tile_runs
+  StageSpawnObjects,StageExitGate,StageFindCells,StageClearBlastMap   # stage_objects, special_cells
   StageThinBlocks,StageHideItems                                   # stage_items
   StageReset,BattleReset,StageWindow,StagePlacePlayer,BattlePlacePlayers,StageKeepKit   # stage_reset, stage_window, player_start
   StagePlayerFrame,PlayerOnSpring,PlayerOffSpring,PlayerMindsBelts # stage_frame, stage_world, player (the floor, springs, belts)

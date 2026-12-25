@@ -1162,17 +1162,6 @@ static void sub_C148E4(void)
     Ret_RTL();
 }
 
-/* C1:5383  Player object frame pipeline. */
-static void sub_C15383(void)
-{
-    CallLong(0xC15489);                  /* PlayerObjectUpdate */
-    CallLong(0xC08230);
-    CallLong(0xC0224A);                  /* ObjFrameReload */
-    CallLong(0xC0A146);                  /* ObjScreenWrap */
-    CallLong(0xC0A120);                  /* ObjTimerTick */
-    Ret_RTL();
-}
-
 /* C1:2A93  Exit gate: find the $C9 cell, then create the gate object. */
 static void sub_C12A93(void)
 {
@@ -1619,7 +1608,6 @@ static void sub_CC26E3(void) { anim_draw(); Ret_RTL(); }
     { 0xC1490B, "sub_C1490B", sub_C1490B, FM | FX, 0, 0 }, \
     { 0xC148F4, "sub_C148F4", sub_C148F4, FM | FX, 0, 0 }, \
     { 0xC148E4, "sub_C148E4", sub_C148E4, FM | FX, 0, 0 }, \
-    { 0xC15383, "sub_C15383", sub_C15383, FM | FX, 0, 0 }, \
     { 0xC12A93, "sub_C12A93", sub_C12A93, FM | FX, 0, 0 }, \
     { 0xC10734, "sub_C10734", sub_C10734, FM | FX, 0, 0 }, \
     { 0xC10B76, "sub_C10B76", sub_C10B76, FM | FX, 0, 0 }, \

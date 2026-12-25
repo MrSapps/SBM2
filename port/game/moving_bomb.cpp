@@ -1,5 +1,6 @@
 // A bomb on the move (thrown.hpp): the per-frame code of the objects that stand for a bomb that flies,
 // rolls after a kick or rides a belt, and of what flies off a blown up or knocked over thing.
+#include "blocks.hpp"
 #include "bombs.hpp"
 #include "enemies.hpp"
 #include "player.hpp"
@@ -54,6 +55,7 @@ constexpr uint16_t kFlightState = 0x000F, kSigns = 0x0003;      // State bits a 
 // Tiles.
 constexpr uint16_t kBeltRight = 0x17, kBeltLeft = 0x18, kBeltUp = 0x19, kBeltDown = 0x1A, kBeltsEnd = 0x1B;
 constexpr uint16_t kNoLanding = 0x11, kPitEdgeA = 0x12, kPitEdgeB = 0x13;
+constexpr uint16_t kSoftBlockPicture = 0x1C02, kGoneX = 0x1FF, kGoneY = 0xF0;
 constexpr uint16_t kWalkableOccupied = 0x50, kBouncer = 0xC0;
 constexpr uint16_t kSendsBack = 0xCA, kPit = 0xC8;
 constexpr uint16_t kArrowUp = 0x3C, kArrowDown = 0x3D, kArrowRight = 0x3E, kArrowLeft = 0x3F;
@@ -159,6 +161,13 @@ void Thrown::fall() const {
     bomb.state() = 0;
 }
 
+// The item it runs over is gone.
+void Thrown::clear_item() const {
+    const uint16_t cell = u16(Cell), gfx = u16(kGfxCell);
+    if (wram::tile_gfx(gfx) == item_picture::Skull) debris_of(cell, gfx, wram::u16(kListTag));   // (it is not that easy to get rid of)
+    else stage::Map::restore(cell, gfx);
+}
+
 // C0:8A09, C0:87FC, C1:328C  In a flame, over an item (which that is the end of), and its fuse:
 // whether it has to go off now.
 bool Thrown::goes_off() const {
@@ -168,11 +177,7 @@ bool Thrown::goes_off() const {
         bomb.fuse() = 1;
         return true;
     }
-    if (type == tile_type::Item) {
-        uint16_t gfx = u16(kGfxCell);
-        if (wram::tile_gfx(gfx) == item_picture::Skull) debris_of(cell, gfx, wram::u16(kListTag));   // (it is not that easy to get rid of)
-        else stage::Map::restore(cell, gfx);
-    }
+    if (type == tile_type::Item) clear_item();
     return !bomb.held() && bomb.fuse() == 1;
 }
 
@@ -581,6 +586,34 @@ void Thrown::update() const {
     if (status & kFlying) fly();
     else if (status & kRolling) roll();
     else if (u16(Mode) & kOnBelt) ride_belt();
+}
+
+// C0:9543  The block lies on the cell it has got to, and the object is gone.
+void Thrown::settle_block() const {
+    u16(State) = 0;
+    stop_x();
+    stop_y();
+    u16(X) = kGoneX;
+    u16(Y) = kGoneY;
+    wram::tile(u16(Cell)) = tile::SoftBlock;
+    wram::tile_gfx(u16(kGfxCell)) = kSoftBlockPicture;
+}
+
+void Thrown::slide_block() const {
+    const uint16_t cell = u16(Cell), type = wram::tile(cell) & tile::TypeMask;
+    if (type == tile::Flame) {
+        const uint16_t x = u16(X);
+        settle_block();
+        blocks::DissolvingBlock::start_pushed(cell, u16(kGfxCell), x);
+        return;
+    }
+    if (type == tile_type::Item) clear_item();
+    const uint16_t next = uint16_t(cell + u16(kCellStep));
+    const bool taken = any_listed(0, [&](Object o, uint16_t) {
+        return !(o.u16(Status) & (kOutOfReach | kFlying)) && (someone_heads_for(next) || o.u16(Cell) == next);
+    });
+    const uint8_t ahead = uint8_t(wram::tile(next));
+    if (taken || ((ahead & tile::Occupied) && ahead != tile::Item)) settle_block();
 }
 
 void Thrown::update_debris() const {

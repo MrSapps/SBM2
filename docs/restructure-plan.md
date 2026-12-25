@@ -377,7 +377,10 @@ C0:A146 ObjScreenWrap), `Palette`'s C0:0F2C DmaPalette, `ScreenRegs`' C0:0000/00
 | `player_update.cpp` | a player's frame: C0:A474, A6FD, A7FA, A834, C1:5489 |
 | `player_walls.cpp` | the part of the `ObjectMotion` row a player uses: walls, bombs, corners, kicks, pushed blocks (C0:A92A-BE75, BEFE-BFE1, C1:0143-0244) |
 | `hud.cpp` | the `Hud` row |
-| `player_items.cpp` | what a player hit by a bomb loses (C0:914A, 8F02 with its 12 handlers, 91BB, 9231, 980D) |
+| `player_items.cpp` | what a player hit by a bomb loses (C0:914A, 8F02 with its 12 handlers, 91BB, 9231, 980D), what it picks up (C0:986A, 98B0-9C78, 9787), what a disease does (C0:01EE, 3686, 362B) |
+| `player_pushed_off.cpp` | a player on a cell that turns solid is thrown off (C0:8282, 838C-843E, 456D, C1:043F, 3322, 3D83, 3F07, 3F4F) |
+| `object_kinds.cpp` | the dispatch by kind (C0:8230, C1:5383); a pushed block that slides (C0:94B4-95CA) is in `moving_bomb.cpp` |
+| `field_items.cpp` | a dead player's things back on the field of a battle (C0:9712, 97A0, 9615, 963E, 96B9) |
 
 How a slice is made: hook rows only at entries called from outside the module (with `IGN_*` where no
 caller reads the registers); what is internal becomes plain C++ calls and its rows go
@@ -387,8 +390,7 @@ is written with `frame_wait.hpp`. Then `tools/check_step.sh quick HOOKS`, and `f
 A replay that hangs or differs only with `SBM2_POISON=1` means a dead range that is not dead for that
 caller: give the adapter an owner of its own with only the bytes its routine wrote.
 
-The bridges left: `update_other_object` (C1:5383), `pick_up_items` (C0:986A) and `give_back_items`
-(C0:97A0).
+No bridge is left; `bridge.hpp` only sets the current object.
 
 ### Hard to convert exactly
 

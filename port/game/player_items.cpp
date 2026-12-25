@@ -4,6 +4,7 @@
 #include "player.hpp"
 #include "rom.hpp"
 #include "sound.hpp"
+#include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
 
@@ -15,6 +16,16 @@ constexpr uint16_t kSpeeds = 0xE0, kBombs = off::MaxBombs, kFlames = 0xE2, kFlam
 constexpr uint16_t kPierceBombs = 0xE5, kRemoteBombs = 0xE6, kPowerBombs = 0xE7, kJellyBombs = 0xE8, kSkulls = 0xE9;
 constexpr uint16_t kFullFlames = 0xF4;            // while there is one, kFlamesKept holds the flames it covers
 constexpr uint16_t kBombPass = 0xFA, kBlockPass = 0xFB, kGloves = 0xFE, kKicks = 0xFF;
+
+constexpr uint16_t kHearts = off::Hearts;
+constexpr uint16_t kPressCount = 0xF9, kDiseaseClock = 0xFC;   // of BombsFallOut: the step of its rhythm, the frames left of it
+constexpr uint8_t kMostSpeeds = 5, kMostBombs = 9, kMostFlames = 9;
+constexpr uint16_t kBonus = 0x10, kBigBonus = 0x20;  // hundreds of points
+
+// What a player suffers from (off::Kind).
+enum Disease : uint8_t { Healthy = 0, BombsFallOut = 1, Mild = 2, NoBombs = 3, TooFast = 4, TooSlow = 5, OneSmallBomb = 6 };
+constexpr uint8_t kSlowest = 0, kFastest = 6;
+constexpr uint16_t kComputer = 0x0001, kIll = 0x0080;   // Flags
 
 constexpr uint32_t kThirdRandom = 0x0404;
 constexpr uint32_t kCurrentStage = 0x1A;
@@ -141,11 +152,150 @@ void Player::throw_off_disease() const {
     thrown::Thrown::item_from(Object(ptr()), item_picture::Skull, 0);
 }
 
+// ---------------------------------------------------------------------------------------------
+
+void Player::apply_disease() const {
+    u8(kPressCount) = 0;
+    u16(kDiseaseClock) = 0;
+    u16(off::Flags) &= uint16_t(~flag::Armed);
+
+    const uint8_t disease = u8(off::Kind);
+    switch (disease) {
+    case BombsFallOut:
+    case TooFast:
+        u8(off::Range) = u8(kFlames);
+        u8(off::BombsLeft) = uint8_t(u8(kBombs) - u8(off::Placed));
+        break;
+    case NoBombs:
+        u8(off::BombsLeft) = 0;
+        break;
+    case OneSmallBomb:
+        u8(off::BombsLeft) = u8(off::Placed) ? 0 : 1;
+        u8(off::Range) = 0;
+        break;
+    default:
+        break;
+    }
+    u8(off::Level) = disease == TooSlow ? kSlowest : disease == TooFast ? kFastest : uint8_t(u8(kSpeeds));
+    apply_input();
+}
+
+// C0:362B  The bomb button is pressed and let go in the rhythm of a list in the ROM.
+void Player::press_by_itself() const {
+    const uint16_t left = u16(kDiseaseClock);
+    if (left > 1) {
+        u16(kDiseaseClock) = left - 1;
+        return;
+    }
+    uint8_t at = u8(kPressCount);
+    if (rom::press_rhythm(at) == rom::kRhythmEnd) at = 0;
+    const uint16_t step = rom::press_rhythm(at);
+    u8(kPressCount) = at + 1;
+    u16(kDiseaseClock) = step & rom::kRhythmFrames;
+    u16(off::Flags) &= uint16_t(~flag::Armed);
+    if (step & rom::kRhythmPressed) u16(off::Flags) |= flag::Armed;
+}
+
+void Player::suffer() const {
+    if (!(u16(off::State) & state::Live)) return;
+    const uint8_t disease = u8(off::Kind);
+    if (disease) {
+        if (disease == BombsFallOut) press_by_itself();
+        u16(off::Flags) |= kIll;
+        return;
+    }
+    if (!(u16(off::Flags) & kIll)) return;
+    u16(off::Flags) &= uint16_t(~(kIll | flag::Armed));
+    u8(off::Level) = u8(kSpeeds);
+    u8(off::Range) = u8(kFlames);
+    u8(off::BombsLeft) = uint8_t(u8(kBombs) - u8(off::Placed));
+}
+
+// C0:99DF  A computer player does not get the one that takes the bombs away.
+void Player::catch_disease() const {
+    const uint16_t random = wram::u16(wram::addr::RandomWord) & 0x0F;
+    uint8_t disease = wram::u16(kCurrentStage) == kStageKeepsSpeed ? rom::disease_without_speed(random)
+                      : u8(kHearts)                                ? rom::disease_with_heart(random)
+                                                                   : rom::disease(random);
+    if (disease == NoBombs && (u16(off::Flags) & kComputer)) disease = Mild;
+    u8(off::Kind) = disease;
+    ++u8(kSkulls);
+    apply_disease();
+}
+
+void Player::uncover_flames() const {
+    if (u8(kFullFlames)) u8(kFlames) = u8(kFlamesKept);
+}
+
+// C0:98C2-9C78  (It has no disease at this point: pick_up_item.)
+void Player::collect(uint16_t picture) const {
+    auto one_more = [this](uint16_t field, uint8_t most) { if (u8(field) < most) ++u8(field); };
+    auto bombs_become = [this](uint8_t kind, uint16_t count) { u8(off::BombKind) = kind; ++u8(count); };
+    auto score = [](uint16_t hundreds) { wram::u16(wram::addr::ScoreHundreds) += hundreds; };
+    auto effect = sound::Effect::ItemPicked;
+    switch (picture) {
+    case item_picture::ExtraBomb:
+        one_more(kBombs, kMostBombs);
+        u8(off::BombsLeft) = uint8_t(u8(kBombs) - u8(off::Placed));
+        break;
+    case item_picture::LongerFlame:
+        one_more(kFlames, kMostFlames);
+        one_more(kFlamesKept, kMostFlames);
+        u8(off::Range) = u8(kFlames);
+        break;
+    case item_picture::FullFlame:
+        ++u8(kFullFlames);
+        u8(kFlames) = kMostFlames;
+        u8(off::Range) = kMostFlames;
+        break;
+    case item_picture::Speed:
+        one_more(kSpeeds, kMostSpeeds);
+        u8(off::Level) = u8(kSpeeds);
+        apply_input();
+        break;
+    case item_picture::PierceBomb: bombs_become(4, kPierceBombs); break;
+    case item_picture::RemoteBomb: bombs_become(1, kRemoteBombs); break;
+    case item_picture::PowerBomb: bombs_become(2, kPowerBombs); break;
+    case item_picture::JellyBomb: bombs_become(8, kJellyBombs); break;
+    case item_picture::BombPass: ++u8(kBombPass); break;
+    case item_picture::BlockPass: ++u8(kBlockPass); break;
+    case item_picture::Glove: ++u8(kGloves); break;
+    case item_picture::Heart: ++u8(kHearts); break;
+    case item_picture::BigBonus: score(kBigBonus); break;
+    case item_picture::Kick:
+        ++u8(kKicks);
+        effect = sound::Effect::BonusPicked;
+        break;
+    case item_picture::BonusA:
+    case item_picture::BonusB:
+    case item_picture::BonusC:
+    case item_picture::BonusD:
+    case item_picture::BonusE:
+        score(kBonus);
+        effect = sound::Effect::BonusPicked;
+        break;
+    case item_picture::Skull:
+        catch_disease();
+        effect = sound::Effect::SkullPicked;
+        break;
+    default:
+        return;                                   // (nothing comes of the other pictures)
+    }
+    sound::play(effect);
+}
+
+void Player::pick_up_item() const {
+    if ((u8(off::Tile) & tile::TypeMask) != tile_type::Item) return;
+    throw_off_disease();
+    const uint16_t gfx = u16(off::Pos);
+    collect(uint16_t(item_picture::ExtraBomb | (wram::tile_gfx(gfx) & 0xFF)));
+    stage::Map::restore(u16(off::Cell), gfx);
+}
+
 }  // namespace player
 
 // ---------------------------------------------------------------------------------------------
-// The hook adapters: the kick (C0:B1F8) goes on with registers of its own, and so does what an item does
-// (C0:986A).
+// The hook adapters: the kick (C0:B1F8) goes on with registers of its own.
 
 extern "C" void Player_KnockDown(void) {
     player::Player(wram::u16(0x82)).knock_down();
@@ -157,6 +307,13 @@ extern "C" void Player_KnockDown(void) {
 extern "C" void Player_ThrowOffDisease(void) {
     player::Player(wram::u16(0x6A)).throw_off_disease();
     dead_scratch_poison(DEAD_ITEM_LOSS);
+    SetM8(0);
+    Ret_RTL();
+}
+
+// C0:3686 with the player in [$6A]
+extern "C" void Player_Suffer(void) {
+    player::Player(wram::u16(0x6A)).suffer();
     SetM8(0);
     Ret_RTL();
 }

@@ -1,6 +1,5 @@
 // World 3: the shooter ($90) and the teleporter ($98), which a blast turns into mounts the player can
 // ride, and the rider ($99) such a blast throws off.
-#include "bridge.hpp"
 #include "enemies.hpp"
 #include "enemy_fields.hpp"
 #include "rom.hpp"

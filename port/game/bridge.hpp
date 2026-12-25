@@ -14,24 +14,4 @@ inline void set_current_object(uint16_t p) {
     wram::u8(0x6C) = 0x7E;
 }
 
-// TODO(objects): C1:5383  The update of an object that is not an enemy.
-inline void update_other_object(uint16_t p, uint16_t index) {
-    set_current_object(p);
-    g_cpu->x = index;
-    g_cpu->y = 0x7E;
-    CallLong(0xC15383);
-}
-
-// TODO(player): C0:986A  The player picks up the item on its cell.
-inline void pick_up_items(uint16_t player) {
-    set_current_object(player);
-    CallLong(0xC0986A);
-}
-
-// TODO(stage): C0:97A0  In a battle a dead player's items go back onto the field.
-inline void give_back_items(uint16_t player) {
-    set_current_object(player);
-    CallLong(0xC097A0);
-}
-
 }  // namespace bridge

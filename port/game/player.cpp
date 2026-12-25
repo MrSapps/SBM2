@@ -294,7 +294,7 @@ void Player::hit_check() const {
         if (gm == kModeHazard1) wram::u16(kHazardKind) = 1;
         else if (gm == kModeHazard2) wram::u16(kHazardKind) = 2;
         else return;
-        hazard_hurt();
+        stop_in_cell();                                         // (it hurts itself there)
     } else {
         if (!(wram::u16(kGameMode) & game_mode::Battle) && (u16(off::Mount) & 0x8000)) {
             lose_mount();                                       // the Louie takes the hit
@@ -311,8 +311,7 @@ void Player::hit_check() const {
     die();
 }
 
-// C0:456D  A stage hazard hurts the player: it is put in the middle of its cell and stops.
-void Player::hazard_hurt() const {
+void Player::stop_in_cell() const {
     uint16_t cell = u16(off::Cell);
     wram::u16(kHazardCell) = cell;
     stage::CellCentre at = stage::Map::centre(cell);

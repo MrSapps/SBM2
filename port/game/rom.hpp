@@ -57,6 +57,29 @@ inline uint32_t bounce_path(uint16_t distance, uint16_t direction) {
 inline uint32_t item_path(uint16_t distance, uint16_t direction) {
     return wram::rom24(wram::rom24(0xC5C0B6u + distance * 4u) + direction * 2u);
 }
+// A player thrown off its cell: the animation set of a direction (2 right, 4 left, 8 down, $10 up), the
+// speeds and their signs, and where a corner turns it.
+struct FlyingOff { uint16_t signs; uint8_t speed_x, speed_y; };
+inline uint16_t facing_sprite(uint16_t direction) { return wram::rom16(0xC5EAE5u + direction); }
+inline uint16_t turned_in_flight(uint16_t direction) { return wram::rom16(0xC5EAF7u + direction); }
+inline FlyingOff flying_off(uint16_t direction) {
+    const uint32_t entry = 0xC5EB09u + uint16_t(direction * 4u);
+    const uint16_t first = wram::rom16(entry);
+    return {uint16_t(first >> 8 & 3), uint8_t(first), wram::rom8(entry + 2)};
+}
+// The disease that presses the bomb button: frames pressed (bit 15) or not.
+constexpr uint16_t kRhythmEnd = 0xFFFF, kRhythmPressed = 0x8000, kRhythmFrames = 0x7FFF;
+inline uint16_t press_rhythm(uint8_t step) { return wram::rom16(0xC5EE5Du + uint8_t(step * 2u)); }
+
+// Items: what a player gets from a skull (by a random number under 16; other lists for a player with a
+// heart and for the battle stage without speed), and a dead player's things: the field that counts
+// them (0: none, kReturningEnd: no more) and their picture.
+inline uint8_t disease(uint16_t random) { return wram::rom8(0xC5EEB5u + random); }
+inline uint8_t disease_without_speed(uint16_t random) { return wram::rom8(0xC5EEC5u + random); }
+inline uint8_t disease_with_heart(uint16_t random) { return wram::rom8(0xC5EED5u + random); }
+constexpr uint8_t kReturningEnd = 0x80;
+inline uint8_t returning_field(uint16_t number) { return wram::rom8(0xC5FF7Du + number); }
+inline uint16_t returning_picture(uint16_t number) { return wram::rom16(0xC5F205u + number * 2u); }
 // A random distance for them (by a random even number), and the ways back: of a rolling bomb, off a
 // player, off a wall that sends things back.
 inline uint16_t flight_distance(uint16_t random) { return wram::rom16(0xC5EE0Fu + random); }

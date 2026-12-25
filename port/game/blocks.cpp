@@ -87,6 +87,23 @@ bool DissolvingBlock::on(uint16_t cell) {
     }
 }
 
+// (It steps by half a record, so it may take the second half of one for a free record.)
+void DissolvingBlock::start_pushed(uint16_t cell, uint16_t gfx, uint16_t looked_at) {
+    constexpr uint16_t kStep = 8, kSoftBlockType = 2, kDelays = 3;   // (delay 3, no wait)
+    for (int i = 0; i < kMaxDissolving; i++) {
+        const uint32_t at = kDissolving + uint32_t(i * kStep);
+        const uint16_t first = wram::u16(at);
+        if (first & 0x8000) {
+            wram::u16(at) = gfx;
+            wram::u16(at + 2) = cell;
+            wram::u16(at + 4) = kSoftBlockType;
+            wram::u16(at + 6) = kDelays;
+            return;
+        }
+        if (first == looked_at) return;
+    }
+}
+
 int DissolvingBlock::update_all() {
     if (!odd_frame()) return 0;
     int count = 0;

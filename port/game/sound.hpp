@@ -26,6 +26,10 @@ enum class Effect : uint8_t {
     BombLands = 0x45,
     PlayerKnockedDown = 0x47,
     ItemLands = 0x5F,
+    HazardHit = 0x68,      // a player flies into a deadly cell
+    ItemPicked = 0x4C,
+    SkullPicked = 0x55,
+    BonusPicked = 0x61,    // (and a kick)
     BombPlaced = 0x48,
     BombLifted = 0x48,   // the same chime as placing
     Stage5Note = 0x6A,

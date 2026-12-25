@@ -55,6 +55,8 @@ namespace item_picture {
 constexpr uint16_t ExtraBomb = 0x1600, LongerFlame = 0x1602, PierceBomb = 0x1604, FullFlame = 0x1606, BombPass = 0x1608;
 constexpr uint16_t Skull = 0x160A, RemoteBomb = 0x160E, BlockPass = 0x1620, Speed = 0x1622, Kick = 0x1624;
 constexpr uint16_t Glove = 0x1626, JellyBomb = 0x1628, PowerBomb = 0x162A;
+constexpr uint16_t Heart = 0x1640, BonusA = 0x1644, BonusB = 0x1646, BonusC = 0x1648, BonusD = 0x164A;
+constexpr uint16_t BigBonus = 0x164C, BonusE = 0x164E;   // (points)
 }  // namespace item_picture
 
 // GameModeFlags ($B9).

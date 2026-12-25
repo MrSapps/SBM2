@@ -34,48 +34,17 @@ constexpr uint32_t kPauseBlocked = 0x7E5E20;
 constexpr uint32_t kContinues = 0x7E5DCC;             // (cleared with the score)
 
 // Player fields.
-constexpr uint16_t kOwnSpeed = 0xE0, kOwnRange = 0xE2, kDiseaseTime = 0xE9, kPressCount = 0xF9, kDiseaseClock = 0xFC;
+constexpr uint16_t kSkulls = 0xE9;
 constexpr uint16_t kLocked = 0x0001;                  // off::Status
 constexpr uint16_t kGolden = 0x0100;                  // off::Flags
 constexpr uint16_t kLeftStage = 0x4000;               // off::Mode
 constexpr uint16_t kAnimationOver = 0x0FFF;
 constexpr uint16_t kGoldenAnimation = 2;
 
-// What a player suffers from (off::Kind). 1 and 2 change neither its bombs nor its speed.
-enum Disease : uint8_t { Healthy = 0, NoBombs = 3, TooFast = 4, TooSlow = 5, OneSmallBomb = 6 };
-constexpr uint8_t kSlowest = 0, kFastest = 6;
-
 Player player_at(int n) { return Player(uint16_t(addr::Player1 + n * 0x100)); }
 bool is_dead(int n) { return player_at(n).u16(off::State) & player::state::Dying; }
 bool is_locked(int n) { return player_at(n).u16(off::Status) & kLocked; }
 uint16_t mode() { return wram::u16(addr::GameModeFlags); }
-
-// C0:01EE  A player's powers follow from what it collected and its disease.
-void apply_disease(const Player &p) {
-    p.u8(kPressCount) = 0;
-    p.u16(kDiseaseClock) = 0;
-    p.u16(off::Flags) &= uint16_t(~player::flag::Armed);
-
-    const uint8_t disease = p.u8(off::Kind);
-    switch (disease) {
-    case 1:
-    case TooFast:
-        p.u8(off::Range) = p.u8(kOwnRange);
-        p.u8(off::BombsLeft) = uint8_t(p.u8(off::MaxBombs) - p.u8(off::Placed));
-        break;
-    case NoBombs:
-        p.u8(off::BombsLeft) = 0;
-        break;
-    case OneSmallBomb:
-        p.u8(off::BombsLeft) = p.u8(off::Placed) ? 0 : 1;
-        p.u8(off::Range) = 0;
-        break;
-    default:
-        break;
-    }
-    p.u8(off::Level) = disease == TooSlow ? kSlowest : disease == TooFast ? kFastest : uint8_t(p.u8(kOwnSpeed));
-    p.apply_input();
-}
 
 void swap_bytes(const Player &a, const Player &b, uint16_t field) {
     const uint8_t kept = a.u8(field);
@@ -94,9 +63,9 @@ void meet(int n, int other, uint16_t pair) {
     if (meetings & pair) return;
     meetings |= pair;
     swap_bytes(a, b, off::Kind);
-    swap_bytes(a, b, kDiseaseTime);
-    apply_disease(a);
-    apply_disease(b);
+    swap_bytes(a, b, kSkulls);
+    a.apply_disease();
+    b.apply_disease();
 }
 
 // C0:0A27  The bell after the last second.

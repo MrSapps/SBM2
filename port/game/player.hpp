@@ -78,6 +78,13 @@ public:
     void update(Arena arena) const;
     // C0:A98E  It stops at walls, slips round corners, kicks bombs, pushes blocks (player_walls.cpp).
     void mind_the_walls() const;
+    // C0:8282, C1:3D8D  On a cell that has turned solid it is thrown off, and flies on until there is room
+    // for it (player_pushed_off.cpp).
+    void leave_solid_cell(Arena arena) const;
+    // C0:838C  Thrown off the cell it stands on, the way it faces.
+    void push_off() const;
+    // C0:456D  It stops in the middle of its cell.
+    void stop_in_cell() const;
     // C0:AFAF  It stops at a bomb and kicks it, if it can; whether the bomb rolls off.
     bool kick() const;
     // C0:2945  This frame's buttons for bombs: the bomb button, detonating and stopping. (The update loops
@@ -124,6 +131,14 @@ public:
     bool lifts_bomb() const;
     // C0:914A  Some of its things fly off: all its skulls, then others.
     void scatter_things() const;
+    // C0:986A  It picks up the item on its cell. Whatever it is, a disease is over.
+    void pick_up_item() const;
+    // C0:01EE  Its powers follow from what it has collected and its disease.
+    void apply_disease() const;
+    // C0:3686  What its disease does in a frame, and that it is over.
+    void suffer() const;
+    // C0:9787  While it has full flames the flames it collected are kept apart; they count again.
+    void uncover_flames() const;
     // C0:980D  It has caught something new: the disease is over, and its skull flies off.
     void throw_off_disease() const;
     // C1:29E0 + 2A3F  The mount takes the hit: the player flashes and stands free, the mount runs off.
@@ -136,13 +151,22 @@ private:
     bool moved() const;
     void steer_shuttle() const;
     void turn() const;
+    void collect(uint16_t picture) const;
+    void catch_disease() const;
     uint16_t scatter_skulls() const;
     std::optional<uint16_t> lose_one(uint16_t sort) const;
     std::optional<uint16_t> lose_something(uint16_t &turn) const;
     bool new_press(uint16_t button, uint16_t held) const;
     bool rides_a_shuttle() const;
     void eased_motion() const;
-    void hazard_hurt() const;
+    uint16_t way_off(Arena arena) const;
+    void face(uint16_t direction) const;
+    void fly_off(uint16_t direction) const;       // C0:83C2
+    void burn_in_flight() const;
+    void turn_in_flight() const;
+    void fly_into_hazard() const;
+    void come_down() const;
+    void press_by_itself() const;
     bool bomb_in_the_way() const;
     bool object_in_the_way() const;
     std::optional<bombs::Bomb> place_bomb() const;
@@ -170,6 +194,11 @@ extern "C" void Player_ThrowOffDisease(void);
 // C0:A474, C1:5489 with it in [$6A].
 extern "C" void Player_UpdateInBattle(void);
 extern "C" void Player_UpdateInStage(void);
+// C0:456D, C0:838C, C1:3D83, C0:3686 with it in [$6A].
+extern "C" void Player_StopInCell(void);
+extern "C" void Player_PushOff(void);
+extern "C" void Player_LeaveSolidCell(void);
+extern "C" void Player_Suffer(void);
 extern "C" void Player_HitCheck(void);
 extern "C" void Player_Die(void);
 extern "C" void Player_MotionUpdate(void);

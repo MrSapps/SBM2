@@ -1,9 +1,9 @@
 // A frame of a player (player.hpp): what holds it up, its motion, the time running out, the walls.
 //
 // Replaces C0:A474, A6FD, A7FA, A834, 5F25 (for a player) and C1:5489.
-#include "bridge.hpp"
 #include "dead_scratch.h"
 #include "enemies.hpp"
+#include "field_items.hpp"
 #include "objects.hpp"
 #include "player.hpp"
 #include "rom.hpp"
@@ -48,7 +48,7 @@ void Player::park() const {
     u16(Object::X) = kParkedX;
     u16(Object::Y) = kParkedY;
     u16(off::Cell) = 0;
-    if (in_battle()) bridge::give_back_items(ptr());
+    if (in_battle()) field_items::give_back(*this);
 }
 
 // C0:A834  At the end of the stunned animation it gets up.
@@ -113,7 +113,7 @@ void Player::update(Arena arena) const {
     o.update_cell();
     if ((u16(Object::Kind) & kKindGroup) || (u16(off::Status) & kDead)) return;
     mind_the_walls();
-    bridge::pick_up_items(ptr());
+    pick_up_item();
 }
 
 }  // namespace player

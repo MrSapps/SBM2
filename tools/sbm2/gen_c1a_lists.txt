@@ -80,11 +80,8 @@ extra C13223
 extra C1323F
 extra C1325F
 extra C13288
-extra C13322
 extra C13E86
 extra C13E90
-extra C13F07
-extra C13F4F
 extra C13F59
 extra C14579
 extra C1458F
@@ -325,6 +322,9 @@ native C1C091 C1CA77        # enemies_world3.cpp ($90, $98 and the mounts)
 native CCEBCA CCEBDB        # bosses.cpp (BossEngine::start)
 native C10000 C10086        # moving_bomb.cpp (a hop over a bomb)
 native C104A0 C10541        # moving_bomb.cpp (what is on its cell or heads for it)
+native C1043F C10456        # player_pushed_off.cpp (a cell that nudges the player)
+native C13322 C1334A        # player_pushed_off.cpp (the way it goes)
+native C13F07 C13F8F        # player_pushed_off.cpp (deadly cells, corners)
 native C10F81 C1107F        # moving_bomb.cpp (the arrows)
 native C11F95 C12014        # moving_bomb.cpp (the enemies it lands on)
 native C12F6C C13321        # moving_bomb.cpp (missing floor, the belts of a stage)

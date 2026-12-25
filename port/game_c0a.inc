@@ -62,123 +62,6 @@ static void c0a_362B_core(void)
 }
 C0A_WRAP(C0A_Sub362B, c0a_362B_core)
 
-/* C0:3686  Object [$6A]: with +$F5 = 0/1 (stepping animation) sets +$04 bit 7, else
- * clears +$04 bits 6-7 and copies the +$E0..+$E2 counters to +$F0..+$F2. */
-static void c0a_3686_core(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t w = ind16(0x6A, 0);
-    c0a_lda(w);
-    if (!(w & 0x8000)) return;
-    c->y = 0xF5;
-    uint8_t m = ind8(0x6A, 0xF5);
-    c->a = (w & 0xFF00) | m; SetNZ8(m);
-    if (m) {
-        fc = 1;
-        SetNZ8((uint8_t)(m - 1));
-        if (m == 1) { SetM8(0); c0a_362B_core(); }
-        c->y = 4;
-        uint16_t f = ind16(0x6A, 4) | 0x80;
-        ind16_set(0x6A, 4, f);
-        c0a_lda(f);
-        return;
-    }
-    c->y = 4;
-    uint16_t f = ind16(0x6A, 4);
-    c0a_lda(f); c0a_bitz(0x80);
-    if (!(f & 0x80)) return;
-    f &= 0xFF3F;
-    ind16_set(0x6A, 4, f);
-    uint8_t d = ind8(0x6A, 0xE1), sub = ind8(0x6A, 0xF8);
-    uint8_t r = (uint8_t)(d - sub);
-    ind8_set(0x6A, 0xF0, ind8(0x6A, 0xE0));
-    ind8_set(0x6A, 0xF2, ind8(0x6A, 0xE2));
-    ind8_set(0x6A, 0xF1, r);
-    fc = d >= sub;
-    fv = ((d ^ sub) & (d ^ r) & 0x80) != 0;
-    c->a = (f & 0xFF00) | r;
-    c->y = 0xF1;
-    SetNZ16(0xF1);
-}
-static void C0A_Sub3686(void) { load_cv(); c0a_3686_core(); store_cv(); SetM8(0); Ret_RTL(); }
-
-/* Players n (0-3) are at $7E8000 + $100 n. When player j (alive: bit 11 and +$52 bit 0
- * clear) stands on the cell of player i, swaps their +$F5/+$E9 bytes once (flag
- * `bit` in $7E5C5E) and restarts both objects with C0:01EE; the flag clears when
- * they part. Carry follows the last compare/callee. */
-static void c0a_pair(unsigned i, unsigned j, uint16_t bit)
-{
-    Cpu *c = g_cpu;
-    uint32_t A = 0x7E8000 + 0x100 * i, B = 0x7E8000 + 0x100 * j;
-    uint16_t w = ram16(B);
-    c0a_lda(w); c0a_bitz(0x800);
-    if (w & 0x800) return;
-    w = ram16(B + 0x52);
-    c0a_lda(w); c0a_bitz(1);
-    if (w & 1) return;
-    uint16_t ca = ram16(A + 0xA8), cb = ram16(B + 0xA8);
-    c0a_lda(ca); c0a_cmp(ca, cb);
-    if (ca != cb) {
-        w = ram16(0x7E5C5E) & ~bit;
-        ram16_set(0x7E5C5E, w);
-        c0a_lda(w);
-        return;
-    }
-    w = ram16(0x7E5C5E);
-    c0a_lda(w); c0a_bitz(bit);
-    if (w & bit) return;
-    w |= bit;
-    ram16_set(0x7E5C5E, w);
-    c0a_lda(w);
-    SetM8(1);
-    static const uint8_t offs[] = { 0xF5, 0xE9 };
-    for (int k = 0; k < 2; k++) {
-        c0a_lda8(ram8(A + offs[k]));
-        c->x = c->a; SetNZ16(c->x);
-        c0a_lda8(ram8(B + offs[k]));
-        ram8_set(A + offs[k], c->a & 0xFF);
-        c->a = (c->a & 0xFF00) | (c->x & 0xFF); SetNZ8(c->a & 0xFF);
-        ram8_set(B + offs[k], c->a & 0xFF);
-    }
-    for (int k = 0; k < 2; k++) {
-        uint32_t o = k ? B : A;
-        ram8_set(0x6A, 0); ram8_set(0x6B, (o >> 8) & 0xFF); ram8_set(0x6C, 0x7E);
-        c0a_lda8(0x7E);
-        SetM8(0);
-        c0a_call(0xC001EE);
-        SetM8(1);
-    }
-    SetM8(0);
-}
-
-/* C0:02AB  Player 0 against players 1-3 (entry: +$52 bit 0 of player 0 clear). */
-static void c0a_02AB_core(void)
-{
-    c0a_lda(ram16(0x7E8052)); c0a_bitz(1);
-    if (ram16(0x7E8052) & 1) return;
-    c0a_pair(0, 1, 0x01); c0a_pair(0, 2, 0x02); c0a_pair(0, 3, 0x04);
-}
-C0A_WRAP(C0A_Sub02AB, c0a_02AB_core)
-
-/* C0:0445  Player 1 against players 2-3. */
-static void c0a_0445_core(void)
-{
-    c0a_lda(ram16(0x7E8152)); c0a_bitz(1);
-    if (ram16(0x7E8152) & 1) return;
-    c0a_pair(1, 2, 0x08); c0a_pair(1, 3, 0x10);
-}
-C0A_WRAP(C0A_Sub0445, c0a_0445_core)
-
-/* C0:055A  Player 2 against player 3. */
-static void c0a_055A_core(void)
-{
-    c0a_lda(ram16(0x7E8252)); c0a_bitz(1);
-    if (ram16(0x7E8252) & 1) return;
-    c0a_pair(2, 3, 0x20);
-}
-C0A_WRAP(C0A_Sub055A, c0a_055A_core)
-
-
 /* Dispatch through a 3-byte table entry copied to $7F-$81 then jml [$7F]: leaves the
  * registers as the asm does (A keeps its high byte, X = x + 2, N/Z of the byte). */
 static void c0a_jml7F(uint32_t tbl, uint16_t x, uint16_t a_before, uint16_t y)
@@ -192,25 +75,6 @@ static void c0a_jml7F(uint32_t tbl, uint16_t x, uint16_t a_before, uint16_t y)
     SetNZ8(b2);
     SetM8(0);
     JumpLong(b0 | b1 << 8 | b2 << 16);
-}
-
-/* C0:8230  Active object [$6A] (bit 11 clear, +$7E bit 7 clear): jumps through the table
- * at C0:826D indexed by +$7E bits 8-11 (4 bytes per entry). */
-static void C0A_Sub8230(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t w = ind16(0x6A, 0);
-    c0a_lda(w);
-    if (!(w & 0x8000)) { Ret_RTL(); return; }
-    c0a_bitz(0x800);
-    if (w & 0x800) { Ret_RTL(); return; }
-    c->y = 0x7E;
-    uint16_t v = ind16(0x6A, 0x7E);
-    c0a_lda(v); c0a_bitz(0x80);
-    if (v & 0x80) { Ret_RTL(); return; }
-    uint16_t g = (v & 0x0F00) >> 6;
-    SetFlag(FC, 0);
-    c0a_jml7F(0xC0826D, g, g, 0x7E);
 }
 
 /* C0:5741  Jumps through the stage table at C5:EB7F (4 bytes per stage). */
@@ -238,24 +102,6 @@ static void C0A_BattleTile(void)
     SetFlag(FC, 0);
     uint16_t t = (PeekLong16(TileMap + cell) & 0x3F) << 2;
     c0a_jml7F(0xC5EBBF, t, t, 0xA8);
-}
-
-/* C0:986A  Object [$6A] with +$B4 & $3F = 4: C0:980D, then jumps through the table at
- * C5:F145 indexed by the graphics code of +$AA. */
-static void C0A_Sub986A(void)
-{
-    uint8_t v = ind8(0x6A, 0xB4) & 0x3F;
-    g_cpu->y = 0xB4;
-    g_cpu->a = v;
-    SetFlag(FC, v >= 4);
-    SetNZ8((uint8_t)(v - 4));
-    if (v != 4) { SetM8(0); Ret_RTL(); return; }
-    SetM8(0);
-    CallLong(0xC0980D);
-    SetM8(0);
-    uint16_t g = (PeekLong8(TileGfxMap + ind16(0x6A, 0xAA)) & 0xFF) << 1;
-    SetFlag(FC, 0);
-    c0a_jml7F(0xC5F145, g, g, 0xAA);
 }
 
 /* C0:1D63  $7F0000 and $7E3D88: $100 words = $FFFF. */
@@ -339,50 +185,6 @@ static void C0A_Sub1DCB(void)
     Ret_RTL();
 }
 
-/* C0:9712  Fills $7FE000 with up to $80 free cells of the playfield (scan from cell $204 on),
- * carry set at exit. */
-static void C0A_Sub9712(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t x = c->x, y = c->y;
-    ram16_set(0x7FE000, 0xFFFF);
-    ram16_set(0x40, 0);
-    ram16_set(0x42, 0x204);
-    for (;;) {
-        uint16_t a = ram16(0x42);
-        if (a >= 0x800) {
-            if (ram16(0x7FE000) == 0xFFFF) {
-                c->a = 0xFFFF; SetFlag(FC, 1); SetNZ16(0);
-                break;
-            }
-            a = 0x204;
-            ram16_set(0x42, a);
-        }
-        x = a & 0x7FF;
-        uint16_t t = ram16(TileMap + x);
-        int fr = t == 0 || !(t == 0x12 || t == 0x13 || t == 0x11 || t == 0x44 || t == 1 || (t & 0xC0));
-        if (fr) {
-            uint16_t k = ram16(0x40);
-            ram16_set(0x7FE000 + k, x);
-            y = x;
-            x = k;
-            ram16_set(0x40, k + 2);
-            if ((uint16_t)(k + 2) >= 0x100) {
-                c->a = k + 2; SetFlag(FC, 1); SetNZ16((uint16_t)(k + 2 - 0x100));
-                break;
-            }
-        }
-        uint16_t n = ram16(0x42) + 2;
-        ram16_set(0x42, n);
-        if (n >= 0x800) {
-            uint16_t w = ram16(0x7FE000 + x);
-            if (w & 0x8000) { c->a = w; SetFlag(FC, 1); SetNZ16(w); break; }
-        }
-    }
-    c->x = x; c->y = y;
-    Ret_RTL();
-}
-
 /* C0:1E1D  The battle-mode object pass: lists (C0:28F6), C1:05F7, OAM clear, player sort
  * (C0:2821), then per object of $7E2620 (not +$04 bit 1): cell graphics, and with the
  * screen fade at full ($30 & $F): direction tracking and C0:3686 unless +$7E has high bits,
@@ -462,33 +264,6 @@ static void C0A_Sub36E6(void)
     uint16_t st = ram16(0x1A);
     SetFlag(FC, (st >> 14) & 1);
     c0a_jml7F(0xC03707, (uint16_t)(st << 2), (uint16_t)(st << 2), g_cpu->y);
-}
-
-/* C0:9615  Outside stage 4, with $7FE000 >= 0: finds the first entry of $7E3B48 (skipping
- * $FFFE) and runs C0:963E when it is not the $FFFF end marker. */
-static void C0A_Sub9615(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t s = ram16(0x1A);
-    c0a_lda(s);
-    SetFlag(FC, s >= 4); SetNZ16((uint16_t)(s - 4));
-    if (s == 4) { Ret_RTL(); return; }
-    uint16_t w = ram16(0x7FE000);
-    c0a_lda(w);
-    if (w & 0x8000) { Ret_RTL(); return; }
-    uint16_t x = 0;
-    for (;;) {
-        uint16_t a = ram16(0x7E3B48 + x);
-        c->x = x;
-        c0a_lda(a);
-        SetFlag(FC, a >= 0xFFFF); SetNZ16((uint16_t)(a + 1));
-        if (a == 0xFFFF) { Ret_RTL(); return; }
-        SetFlag(FC, a >= 0xFFFE); SetNZ16((uint16_t)(a + 2));
-        if (a != 0xFFFE) break;
-        x += 2;
-    }
-    CallLong(0xC0963E);
-    Ret_RTL();
 }
 
 /* --- moving objects stepping through cells (C0:5A73 and its callees); fields of the object [$6A]:
@@ -1319,67 +1094,6 @@ static uint16_t c0a_sub(uint16_t a, uint16_t b)
     return (uint16_t)r;
 }
 
-/* C0:8282  Enemy-object update step: bit 3 of +$52 or a non-$FB/bit-7 type picks the
- * move; then C1:2F6C, C0:8302, the type check and the direction bookkeeping. */
-static void C0A_Sub8282(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a;
-    c0a_ldy(0x52);
-    a = OBJ(0x52);
-    c0a_lda(a); c0a_bitz(8);
-    if (!(a & 8)) {
-        c0a_ldy(0xB4);
-        c0a_lda(0);
-        SetM8(1);
-        c0a_lda8(ind8(0x6A, 0xB4));
-        SetM8(0);
-        a = c->a;
-        c0a_cmpf(a, 0xFB);
-        if (a == 0xFB) { CallLong(0xC1043F); Ret_RTL(); return; }
-        c0a_bitz(0x80);
-        if (!(a & 0x80)) { Ret_RTL(); return; }
-        c0a_ldy(0x52);
-        a = OBJ(0x52);
-        c0a_lda(a); c0a_bitz(1);
-        if (a & 1) { Ret_RTL(); return; }
-        CallLong(0xC0838C);
-    }
-    CallLong(0xC12F6C);
-    CallLong(0xC08302);
-    c0a_ldy(0xB4);
-    SetM8(1);
-    c0a_lda8(ind8(0x6A, 0xB4));
-    SetM8(0);
-    a = c->a & 0xFF;
-    c0a_lda(a);
-    c0a_bitz(0x80);
-    if (a & 0x80) { Ret_RTL(); return; }
-    c0a_cmpf(a, 0x43);
-    if (a == 0x43) { Ret_RTL(); return; }
-    CallLong(0xC0456D);
-    c0a_ldy(0x5E);
-    a = OBJ(0x5E);
-    c0a_lda(a);
-    c0a_ldy(0x6A);
-    OBJ_SET(0x6A, a);
-    c0a_ldy(0x56);
-    a = OBJ(0x56);
-    c0a_lda(a);
-    c0a_ldy(0x50);
-    OBJ_SET(0x50, a);
-    c0a_ldy(0x52);
-    c0a_lda(0);
-    OBJ_SET(0x52, 0);
-    c0a_ldy(0x0E);
-    a = OBJ(0x0E);
-    c0a_lda(a);
-    a |= 0x3000; c0a_lda(a);
-    a &= 0x3FFF; c0a_lda(a);
-    OBJ_SET(0x0E, a);
-    Ret_RTL();
-}
-
 /* C0:F52B  Scatters random cell restores over the tiles of type 2 along the blast list. */
 static void C0A_SubF52B(void)
 {
@@ -1950,53 +1664,6 @@ static void C0A_SubCBF2(void)
     a |= 0xC000; c0a_lda(a);
     OBJ_SET(0xBE, a);
     SetFlag(FC, 1);
-    Ret_RTL();
-}
-
-/* C0:8302  Type $C1 objects: when armed (+$04 bit 5 and +$B9 = 1 or bit clear) either
- * leave through C0:A675 (count +$EF zero) or count it down, mark +$B9 = $C0 and flag +$04. */
-static void C0A_Sub8302(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a;
-    SetM8(1);
-    c->y = 0xB4; SetNZ16(0xB4);
-    c0a_lda8(ind8(0x6A, 0xB4));
-    SetM8(0);
-    a = c->a & 0xFF; c0a_lda(a);
-    c0a_cmpf(a, 0xC1);
-    if (a != 0xC1) { Ret_RTL(); return; }
-    c0a_ldy(4);
-    a = OBJ(4); c0a_lda(a); c0a_bitz(0x20);
-    if (a & 0x20) {
-        c0a_ldy(0xB9);
-        SetM8(1);
-        c0a_lda8(ind8(0x6A, 0xB9));
-        SetM8(0);
-        a = c->a & 0xFF; c0a_lda(a);
-        c0a_cmpf(a, 1);
-        if (a != 1) { Ret_RTL(); return; }
-    }
-    c0a_ldy(0xEF);
-    SetM8(1);
-    c0a_lda8(ind8(0x6A, 0xEF));
-    SetM8(0);
-    a = c->a & 0xFF; c0a_lda(a);
-    if (!a) { JumpLong(0xC0A675); return; }
-    c0a_ldy(0xEF);
-    SetM8(1);
-    c0a_lda8(ind8(0x6A, 0xEF));
-    uint8_t v = (uint8_t)((c->a & 0xFF) - 1);
-    c0a_lda8(v);
-    ind8_set(0x6A, 0xEF, v);
-    c0a_ldy(0xB9);
-    c0a_lda8(0xC0);
-    ind8_set(0x6A, 0xB9, 0xC0);
-    SetM8(0);
-    c0a_ldy(4);
-    a = OBJ(4); c0a_lda(a);
-    a |= 0x20; c0a_lda(a);
-    OBJ_SET(4, a);
     Ret_RTL();
 }
 
@@ -2624,11 +2291,6 @@ static void C0A_SubD441(void)
     Ret_RTL();
 }
 
-/* C0:8974  Bomb-carrying / thrown object update (object $6A, bomb object $7C in bank $7F).
- * Written as a straight transcription with gotos so that every exit leaves the exact CPU
- * state. */
-static void c0a_cmp8(uint8_t a, uint8_t b) { SetFlag(FC, a >= b); SetNZ8((uint8_t)(a - b)); }
-
 /* C0:3761  FindPowerSpots: tile $14 list at $7E:2FF0. */
 static void C0A_Sub3761(void)
 {
@@ -2811,65 +2473,6 @@ static void C0A_Sub7F7D(void) { c0a_pairprox(0x7E8100, 0x7E8200, 0x08); }
 static void C0A_Sub7FC2(void) { c0a_pairprox(0x7E8100, 0x7E8300, 0x10); }
 static void C0A_Sub8007(void) { c0a_pairprox(0x7E8200, 0x7E8300, 0x20); }
 
-/* C0:97A0  Builds the list at $7E:3B48 from the byte table at C5:FF7D: every table entry
- * whose object byte is non-zero is queued (byte-count times; counts below +$E4 minus 1). */
-static void C0A_Sub97A0(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a;
-    CallLong(0xC09712);
-    a = PeekLong16(0x7FE000); c0a_lda(a);
-    if (a & 0x8000) { Ret_RTL(); return; }
-    CallLong(0xC09787);
-    ram16_set(0x50, 0);
-    ram16_set(0x52, 0);
-    for (;;) {
-        SetM8(0); c0a_lda(0); c0a_ldx(0); SetM8(1);
-        c->x = ram16(0x50); SetNZ16(c->x);
-        uint8_t v = PeekLong8(0xC5FF7D + c->x); c0a_lda8(v);
-        if (v) {
-            c0a_cmp8(v, 0x80);
-            if (v == 0x80) { SetM8(0); Ret_RTL(); return; }
-            c->y = c->a; SetNZ16(c->y);
-            v = ind8(0x6A, c->y); c0a_lda8(v);
-            if (v) {
-                ram8_set(0x52, v);
-                c0a_cmpf(c->y, 0xE4);
-                int skip = 0;
-                if (c->y < 0xE4) {
-                    uint8_t t = (uint8_t)(ram8(0x52) - 1);
-                    ram8_set(0x52, t); SetNZ8(t);
-                    if (!t) skip = 1;
-                }
-                if (!skip) {
-                    SetM8(0);
-                    c0a_ldx(0);
-                    for (;;) {
-                        a = ram16(0x7E3B48 + c->x); c0a_lda(a);
-                        c0a_cmpf(a, 0xFFFF);
-                        if (a == 0xFFFF) break;
-                        c->x += 2; SetNZ16(c->x);
-                    }
-                    for (;;) {
-                        a = ram16(0x50); c0a_lda(a);
-                        ram16_set(0x7E3B48 + c->x, a);
-                        uint16_t t = ram16(0x52) - 1;
-                        ram16_set(0x52, t); SetNZ16(t);
-                        if (!t) break;
-                        c->x += 2; SetNZ16(c->x);
-                    }
-                    c->x += 2; SetNZ16(c->x);
-                    c0a_lda(0xFFFF);
-                    ram16_set(0x7E3B48 + c->x, 0xFFFF);
-                }
-            }
-        }
-        SetM8(1);
-        uint8_t t = (uint8_t)(ram8(0x50) + 1);
-        ram8_set(0x50, t); SetNZ8(t);
-    }
-}
-
 
 /* C0:2F0A  $6A/$6C = the saved object pointer at $7E:5BFE. */
 static void C0A_Sub2F0A(void)
@@ -2921,107 +2524,6 @@ static void C0A_Sub2F1B(void)
     c0a_ldy(0xAA); ind8_set(0x73, 0xAA, 0);
     SetM8(0);
     SetFlag(FC, 0);
-    Ret_RTL();
-}
-
-/* C0:83C2  X = enemy kind: picks the table row at C5:EB09 + 4 * X, which sets the
- * object's facing bits, +$14 / +$1C speeds and clears its counters. */
-static void C0A_Sub83C2(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a, t;
-    a = c->x; c0a_lda(a);
-    a = c0a_asl(a); a = c0a_asl(a);
-    c->x = a; SetNZ16(a);
-    a = PeekLong16(0xC5EB09 + c->x); c0a_lda(a);
-    ram16_set(0x40, a);
-    a &= 0x300; c0a_lda(a);
-    SetM8(1);
-    c->a = (uint16_t)((c->a << 8) | (c->a >> 8)); SetNZ8((uint8_t)c->a);
-    SetM8(0);
-    ram16_set(0x42, c->a);
-    a = ind16(0x6A, 0); c0a_lda(a);
-    a &= 0xFFFC; c0a_lda(a);
-    a |= ram16(0x42); c0a_lda(a);
-    ind16_set(0x6A, 0, a);
-    a = ram16(0x40); c0a_lda(a);
-    a &= 0xFF; c0a_lda(a);
-    c0a_ldy(0x14); OBJ_SET(0x14, a);
-    c->x++; SetNZ16(c->x); c->x++; SetNZ16(c->x);
-    a = PeekLong16(0xC5EB09 + c->x); c0a_lda(a);
-    a &= 0xFF; c0a_lda(a);
-    c0a_ldy(0x1C); OBJ_SET(0x1C, a);
-    c0a_ldy(0x50); c0a_lda(4); OBJ_SET(0x50, 4);
-    c0a_lda(0); c0a_ldy(0x56); OBJ_SET(0x56, 0);
-    c0a_ldy(4); a = OBJ(4); c0a_lda(a); c0a_bitz(0x100);
-    if (a & 0x100) {
-        c0a_lda(2); c0a_ldy(0x56); OBJ_SET(0x56, 2);
-    }
-    c0a_ldy(0x0E); a = OBJ(0x0E); c0a_lda(a);
-    a |= 0x3000; c0a_lda(a);
-    a &= 0x3FFF; c0a_lda(a);
-    OBJ_SET(0x0E, a);
-    c0a_ldy(0x0C); c0a_lda(0); OBJ_SET(0x0C, 0);
-    c0a_ldy(0x6E); OBJ_SET(0x6E, 0);
-    c0a_ldy(0xBE); a = OBJ(0xBE); c0a_lda(a);
-    a &= 0x3FFF; c0a_lda(a);
-    OBJ_SET(0xBE, a);
-    t = 0; (void)t;
-    Ret_RTL();
-}
-
-/* C0:843E  Picks the object's facing (+$5E) from the stage mode and its position, and
- * sets the matching speed table entry in +$6A. */
-static void C0A_Sub843E(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a;
-    a = ram16(0xB9); c0a_lda(a);
-    if (!(a & 0x8000)) { CallLong(0xC13322); Ret_RTL(); return; }
-    c0a_ldy(0x5E); a = OBJ(0x5E); c0a_lda(a);
-    ram16_set(0x40, a);
-    if (!a) {
-        c0a_lda(8);
-        OBJ_SET(0x5E, 8);
-        ram16_set(0x40, 8);
-    }
-    c0a_ldy(0xC2);
-    SetM8(1); c0a_lda8(ind8(0x6A, 0xC2)); SetM8(0);
-    a = c->a & 0xFF; c0a_lda(a);
-    if (a) ram16_set(0x40, a);
-    c0a_ldx(0x10);
-    c0a_ldy(0x18); a = OBJ(0x18); c0a_lda(a);
-    c0a_cmpf(a, 0xD7);
-    if (a >= 0xD7) goto L8493;
-    c0a_ldx(8);
-    c0a_cmpf(a, 0x28);
-    if (a < 0x28) goto L8493;
-    c0a_ldx(2);
-    c0a_ldy(0x10); a = OBJ(0x10); c0a_lda(a);
-    c0a_cmpf(a, 0x19);
-    if (a < 0x19) goto L849F;
-    c0a_ldx(4);
-    c0a_cmpf(a, 0xE7);
-    if (a >= 0xE7) goto L849F;
-    goto L84A9;
-L8493:
-    a = ram16(0x40); c0a_lda(a);
-    a &= 0x18; c0a_lda(a);
-    if (!a) { c->a = c->x; SetNZ16(c->a); }
-    ram16_set(0x40, c->a);
-    goto L84A9;
-L849F:
-    a = ram16(0x40); c0a_lda(a);
-    a &= 6; c0a_lda(a);
-    if (!a) { c->a = c->x; SetNZ16(c->a); }
-    ram16_set(0x40, c->a);
-L84A9:
-    c0a_ldy(0x5E);
-    a = ram16(0x40); c0a_lda(a);
-    OBJ_SET(0x5E, a);
-    c->x = a; SetNZ16(a);
-    a = PeekLong16(0xC5EAE5 + c->x); c0a_lda(a);
-    c0a_ldy(0x6A); OBJ_SET(0x6A, a);
     Ret_RTL();
 }
 
@@ -3283,24 +2785,16 @@ static void C0A_Nmi(void)
 
 #define HOOKS_C0A \
     { 0xC0362B, "C0A_Sub362B", C0A_Sub362B, FM | FX, 0, 0 }, \
-    { 0xC03686, "C0A_Sub3686", C0A_Sub3686, FM | FX, 0, 0 }, \
-    { 0xC002AB, "C0A_Sub02AB", C0A_Sub02AB, FM | FX, 0, 0 }, \
-    { 0xC00445, "C0A_Sub0445", C0A_Sub0445, FM | FX, 0, 0 }, \
-    { 0xC0055A, "C0A_Sub055A", C0A_Sub055A, FM | FX, 0, 0 }, \
-    { 0xC08230, "C0A_Sub8230", C0A_Sub8230, FM | FX, 0, 0 }, \
     { 0xC05741, "C0A_Sub5741", C0A_Sub5741, FM | FX, 0, 0 }, \
     { 0xC04337, "C0A_BattleTile", C0A_BattleTile, FM | FX, 0, 0 }, \
-    { 0xC0986A, "C0A_Sub986A", C0A_Sub986A, FM | FX, 0, 0 }, \
     { 0xC01D63, "C0A_Sub1D63", C0A_Sub1D63, FM | FX, 0, 0 }, \
     { 0xC01FB5, "C0A_Sub1FB5", C0A_Sub1FB5, FM | FX, 0, 0 }, \
     { 0xC01F79, "C0A_Sub1F79", C0A_Sub1F79, 0, 0, 0 }, \
     { 0xC01D7A, "C0A_Sub1D7A", C0A_Sub1D7A, FM | FX, 0, 0 }, \
     { 0xC01DCB, "C0A_Sub1DCB", C0A_Sub1DCB, FM | FX, 0, 0 }, \
-    { 0xC09712, "C0A_Sub9712", C0A_Sub9712, FM | FX, 0, 0 }, \
     { 0xC01E1D, "C0A_Sub1E1D", C0A_Sub1E1D, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V }, \
     { 0xC065F1, "C0A_Sub65F1", C0A_Sub65F1, FM | FX, 0, 0 }, \
     { 0xC036E6, "C0A_Sub36E6", C0A_Sub36E6, FM | FX, 0, 0 }, \
-    { 0xC09615, "C0A_Sub9615", C0A_Sub9615, FM | FX, 0, 0 }, \
     { 0xC05A73, "C0A_Sub5A73", C0A_Sub5A73, FM | FX, 0, 0 }, \
     { 0xC05B23, "C0A_Sub5B23", C0A_Sub5B23, FM | FX, 0, 0 }, \
     { 0xC05DA7, "C0A_Sub5DA7", C0A_Sub5DA7, FM | FX, 0, 0 }, \
@@ -3322,7 +2816,6 @@ static void C0A_Nmi(void)
     { 0xC0CC97, "C0A_SubCC97", C0A_SubCC97, FM | FX, 0, 0 }, \
     { 0xC0CE32, "C0A_SubCE32", C0A_SubCE32, FM | FX, 0, 0 }, \
     { 0xC0C990, "C0A_SubC990", C0A_SubC990, FM | FX, 0, 0 }, \
-    { 0xC08282, "C0A_Sub8282", C0A_Sub8282, FM | FX, 0, 0 }, \
     { 0xC0F52B, "C0A_SubF52B", C0A_SubF52B, FM | FX, 0, 0 }, \
     { 0xC0FDEF, "C0A_SubFDEF", C0A_SubFDEF, FM | FX, 0, 0 }, \
     { 0xC0C88B, "C0A_SubC88B", C0A_SubC88B, FM | FX, 0, 0 }, \
@@ -3338,7 +2831,6 @@ static void C0A_Nmi(void)
     { 0xC05762, "C0A_Rtl5762", C0A_SubRtl, 0, 0, 0 }, \
     { 0xC06615, "C0A_Rtl6615", C0A_SubRtl, 0, 0, 0 }, \
     { 0xC03747, "C0A_Rtl3747", C0A_SubRtl, 0, 0, 0 }, \
-    { 0xC08281, "C0A_Rtl8281", C0A_SubRtl, 0, 0, 0 }, \
     { 0xC06301, "C0A_Rtl6301", C0A_SubRtl, 0, 0, 0 }, \
     { 0xC06302, "C0A_Sub6302", C0A_Sub6302, 0, 0, 0 }, \
     { 0xC06743, "C0A_Sub6743", C0A_Sub6743, FM | FX, 0, 0 }, \
@@ -3354,7 +2846,6 @@ static void C0A_Nmi(void)
     { 0xC06658, "C0A_Sub6658", C0A_Sub6658, FM | FX, 0, 0 }, \
     { 0xC0DDF7, "C0A_SubDDF7", C0A_SubDDF7, FM | FX, 0, 0 }, \
     { 0xC0CBF2, "C0A_SubCBF2", C0A_SubCBF2, FM | FX, 0, 0 }, \
-    { 0xC08302, "C0A_Sub8302", C0A_Sub8302, FX, 0, 0 }, \
     { 0xC03E78, "C0A_Sub3E78", C0A_Sub3E78, FM | FX, 0, 0 }, \
     { 0xC03E8A, "C0A_Sub3E8A", C0A_Sub3E8A, FM | FX, 0, 0 }, \
     { 0xC0804C, "C0A_Sub804C", C0A_Sub804C, FM | FX, 0, 0 }, \
@@ -3409,11 +2900,8 @@ static void C0A_Nmi(void)
     { 0xC07F7D, "C0A_Sub7F7D", C0A_Sub7F7D, FM | FX, 0, 0 }, \
     { 0xC07FC2, "C0A_Sub7FC2", C0A_Sub7FC2, FM | FX, 0, 0 }, \
     { 0xC08007, "C0A_Sub8007", C0A_Sub8007, FM | FX, 0, 0 }, \
-    { 0xC097A0, "C0A_Sub97A0", C0A_Sub97A0, FM | FX, 0, 0 }, \
     { 0xC02F0A, "C0A_Sub2F0A", C0A_Sub2F0A, FM | FX, 0, 0 }, \
     { 0xC02F1B, "C0A_Sub2F1B", C0A_Sub2F1B, FM | FX, 0, 0 }, \
-    { 0xC083C2, "C0A_Sub83C2", C0A_Sub83C2, FM | FX, 0, 0 }, \
-    { 0xC0843E, "C0A_Sub843E", C0A_Sub843E, FM | FX, 0, 0 }, \
     { 0x00FD83, "C0A_Rti", C0A_Rti, 0, 0, 0 }, \
     HOOKS_C0A_GEN \
     { 0x00FD84, "C0A_Nmi", C0A_Nmi, 0, 0, 0 },

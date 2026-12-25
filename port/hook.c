@@ -1097,6 +1097,15 @@ static void fuzz_profile_moving_bomb(uint8_t *w, const char *name)
 #undef CELL_AHEAD
 }
 
+/* A dead player's things on the field (field_items.cpp): some in line, some put already, free cells or
+ * none, some of them taken since. */
+static void fuzz_field_line(uint8_t *w)
+{
+    unsigned n = rnd() % 12, put = rnd() % 4;
+    for (unsigned i = 0; i < n; i++) put16(w, 0x3B48 + 2 * i, i < put ? 0xFFFE : rnd() % 14);
+    put16(w, 0x3B48 + 2 * n, 0xFFFF);
+}
+
 /* A player's frame (player_update.cpp, player_walls.cpp): it stands near a cell's middle among walls,
  * soft blocks and bombs that lie or roll, on its way in one or two directions; stunned, dying, on a
  * shuttle or out of time now and then. */
@@ -1121,7 +1130,10 @@ static void fuzz_profile_player_update(uint8_t *w, const char *name)
         unsigned dx = ((c - cell) >> 1) & 0x1F, dy = ((c >> 7) - (cell >> 7)) & 0xF;
         if (dx == 0x10 || dy == 8) { put16(w, 0x1C000 + c, 0); put16(w, 0x1D000 + c, 0); }
     }
-    uint16_t here = rnd() % 4 ? 0 : rnd() % 4 ? 0x43 : 0xC1;
+    /* items: something to pick up everywhere (codes without a handler would jump to nowhere) */
+    static const uint8_t items[] = { 0, 2, 4, 6, 8, 0xA, 0xA, 0xA, 0xC, 0xE, 0x20, 0x22, 0x24, 0x26, 0x28, 0x2A, 0x2C, 0x2E, 0x40, 0x42, 0x44, 0x46, 0x4A, 0x4C, 0x4E };
+    for (unsigned a = 0x1A000; a < 0x1A800; a += 2) put16(w, a, 0x1600 | items[rnd() % sizeof items]);
+    uint16_t here = rnd() & 1 ? 0 : rnd() & 1 ? 0x44 : rnd() % 4 ? 0x43 : 0xC1;
     put16(w, 0x1C000 + cell, here); put16(w, 0x1D000 + cell, here == 0xC1 ? here : 0);
     fuzz_put_at(w, o, cell, rnd() % 8);
     uint8_t pad = pads[rnd() % 10];
@@ -1136,6 +1148,12 @@ static void fuzz_profile_player_update(uint8_t *w, const char *name)
     put16(o, 0x62, 0x0F00); put16(w, 0x8F7E, rnd() % 3 ? 0xDC : 0x90);
     put16(o, 0x9A, rnd() & 0xF00); put16(o, 0xBE, rnd());
     for (unsigned a = 0x14; a < 0x40; a += 2) if (a != 0x18 && a != 0x1A && rnd() % 4) put16(o, a, 0);
+    /* its things (they go back onto the field when it has finished dying: the last word of the free cells'
+     * area says whether their list wraps round) */
+    for (unsigned a = 0xE0; a < 0x100; a++) if (rnd() & 1) o[a] = a == 0xF5 ? rnd() % 7 : rnd() % 5;
+    if (rnd() % 8 == 0) { put16(o, 0x52, 0x800); put16(o, 0x0C, 0x0FFF); put16(o, 0x60, 0); }
+    put16(w, 0x1E7FE, rnd() & 1 ? 0xFFFF : rnd() & 0x7FFF); put16(w, 0x400, rnd());
+    fuzz_field_line(w);
     o[0xF0] = rnd() % 9; o[0xFA] = rnd() % 4 == 0; o[0xFB] = rnd() % 4 == 0; o[0xFF] = rnd() % 4 != 0;
 
     /* bombs that lie around it, one that rolls, blocks that dissolve */
@@ -1158,12 +1176,59 @@ static void fuzz_profile_player_update(uint8_t *w, const char *name)
     put16(w, 0x10040, 0xFFFF);
 }
 
+static void fuzz_profile_field_items(uint8_t *w)
+{
+    static const uint16_t stages[] = { 0, 1, 4, 5, 8, 8 }, tiles[] = { 0, 0, 0, 0x17, 0x44, 1, 0x43, 0x80 };
+    put16(w, 0xB9, 0x8000); put16(w, 0x1A, stages[rnd() % 6]); put16(w, 0x400, rnd());
+    fuzz_field_line(w);
+    for (unsigned i = 0; i < 0x80; i++) {
+        uint16_t cell = fuzz_cell();
+        put16(w, 0x1E000 + 2 * i, rnd() % 10 == 0 ? 0x900 : cell); put16(w, 0x1C000 + cell, tiles[rnd() % 8]);
+    }
+    if (rnd() % 8 == 0) put16(w, 0x1E000, 0xFFFF);
+    int all = rnd() % 6 == 0;
+    for (unsigned i = 0; i < 14; i++) put16(w, 0xF200 + 0x100 * i, all || rnd() & 1 ? 0x9000 : 0);
+}
+
+/* An object by its kind (object_kinds.cpp) and a player thrown off a cell that has turned solid
+ * (player_pushed_off.cpp): anywhere on the field, on its way or still standing, over tiles of all sorts. */
+static void fuzz_profile_object_kind(uint8_t *w, const char *name)
+{
+    static const uint8_t tiles[] = { 0, 0x43, 0x80, 0xC2, 0xC1, 0xC1, 0xC6, 0xC6, 0xC8, 0xD0, 0xFB, 0x44 };
+    static const uint16_t dirs[] = { 0, 2, 4, 8, 0x10 };
+    int kind = strcmp(name, "ObjectKindUpdate") ? 0 : rnd() % 6;
+    if (kind == 1 || kind == 2) { fuzz_profile_moving_bomb(w, kind == 1 ? "BombMoves" : "ItemFlies"); return; }
+    if (kind == 3) {
+        fuzz_profile_moving_bomb(w, "BombMoves");
+        uint8_t *o = w + (w[0x6A] | w[0x6B] << 8);
+        put16(o, 0x7E, 0x300); put16(o, 0x52, 0); put16(w, 0x4A, o[0x10] | o[0x11] << 8);
+        if (rnd() & 1) put16(w, 0x1C000 + (o[0xA8] | o[0xA9] << 8), rnd() & 1 ? 0x01 : 0x44);
+        unsigned n = rnd() % 5;
+        for (unsigned i = 0; i < 0x20; i++) for (unsigned k = 0; k < 16; k += 2) put16(w, 0x10000 + 16 * i + k, i < n ? rnd() & 0x7FE : 0xFFFF);
+        return;
+    }
+    fuzz_profile_player_update(w, !strcmp(name, "PlayerLeavesSolidCell") ? "PlayerUpdateStage" : "PlayerUpdateBattle");
+    uint8_t *o = w + (w[0x6A] | w[0x6B] << 8);
+    put16(o, 0, 0x8000 | rnd() % 16); put16(o, 0x7E, kind == 4 ? 0x90 : 0);
+    put16(o, 0x52, (uint16_t[]){ 0, 0, 2, 1, 9, 0x809, 0x809 }[rnd() % 7]);
+    put16(o, 2, rnd() % 6 == 0 ? 0x8000 : rnd() & 0x1000); o[0xB4] = tiles[rnd() % sizeof tiles];
+    put16(o, 0x5E, dirs[rnd() % 5]); o[0xC2] = rnd() & 1 ? 0 : dirs[1 + rnd() % 4]; o[0x42] = rnd() & 8;
+    if (rnd() % 3 == 0) put16(o, 0x18, rnd() & 1 ? rnd() % 0x30 : 0xD0 + rnd() % 0x20);
+    if (rnd() % 3 == 0) put16(o, 0x10, rnd() & 1 ? rnd() % 0x20 : 0xE0 + rnd() % 0x20);
+    if (rnd() % 3 == 0) put16(w, 0x1A000 + (o[0xAA] | (o[0xAB] & 7) << 8), 0);
+    o[0xEF] = (uint8_t[]){ 0, 1, 3, 0x80, 0xFF }[rnd() % 5]; o[0xB9] = rnd() % 3;
+    put16(o, 4, rnd() & 0x1E1); o[0xF5] = rnd() % 7; if (rnd() & 1) o[0xF5] &= 1;
+    put16(o, 0xFC, rnd() % 4); o[0xF9] = rnd() % 44; put16(w, 0x5D3C, rnd() & 1 ? 0xFF : 0x1FF);
+}
+
 static void fuzz_profile(Snes *s, const Hook *h)
 {
     uint8_t *w = s->wram;
     s_fuzz_x = -1;
     if (!strcmp(h->name, "BombButtons") || !strcmp(h->name, "BombReturned") || !strcmp(h->name, "BombClearMarks")) { fuzz_profile_bomb_buttons(w, h->name); return; }
     if (!strcmp(h->name, "BombMoves") || !strcmp(h->name, "ItemFlies") || !strcmp(h->name, "BombSkipsHoles") || !strcmp(h->name, "PlayerKnockDown") || !strcmp(h->name, "PlayerThrowsOffDisease")) { fuzz_profile_moving_bomb(w, h->name); return; }
+    if (!strcmp(h->name, "ObjectKindUpdate") || !strcmp(h->name, "PlayerSuffers") || !strcmp(h->name, "PlayerStopsInCell") || !strcmp(h->name, "PlayerPushedOff") || !strcmp(h->name, "PlayerLeavesSolidCell")) { fuzz_profile_object_kind(w, h->name); return; }
+    if (!strcmp(h->name, "FieldItemsNext")) { fuzz_profile_field_items(w); return; }
     if (!strncmp(h->name, "PlayerUpdate", 12)) { fuzz_profile_player_update(w, h->name); return; }
     if (!strncmp(h->name, "Blocks", 6)) { fuzz_profile_blocks(w, h->name); return; }
     if (!strncmp(h->name, "Sun", 3)) { fuzz_profile_boss(s, h); return; }

@@ -216,6 +216,17 @@ const DeadRange g_dead_scratch[] = {
     { 0x5C80, 0x5C81, DEAD_PLAYER_UPDATE, "the sides that are shut (C0:B505-B62C)" },
     { 0x5CA8, 0x5CA9, DEAD_PLAYER_UPDATE, "the direction of a push (C0:ACD4)" },
     { 0x5E2E, 0x5E2F, DEAD_PLAYER_UPDATE, "the cell of the block it pushes (C0:AC4B)" },
+    { 0x5CAA, 0x5CAD, DEAD_MOVING_BOMB, "the pushed block's cell and graphics index (C0:9543, 958B)" },
+    /* a player thrown off its cell (player_pushed_off.cpp) */
+    { 0x40, 0x45, DEAD_PUSHED_OFF, "the way it goes, the cell centre (C0:843E, 83C2, EE1C)" },
+    { 0x48, 0x4F, DEAD_PUSHED_OFF, "the position looked up (C0:BEA6)" },
+    /* field items (field_items.cpp) */
+    { 0x20, 0x21, DEAD_FIELD_ITEMS, "slots left of the search (C1:2EF9)" },
+    { 0x40, 0x45, DEAD_FIELD_ITEMS, "the list's fill, the cell looked at, the cell centre (C0:9712, EE1C)" },
+    { 0x48, 0x51, DEAD_FIELD_ITEMS, "the position looked up, the number put (C0:A515, 963E)" },
+    { 0x7F, 0x81, DEAD_FIELD_ITEMS, "the slot looked at (C1:2EF9)" },
+    { 0x85, 0x87, DEAD_FIELD_ITEMS, "the slot taken (C1:2EF9)" },
+    { 0x5E42, 0x5E43, DEAD_FIELD_ITEMS, "the cell; nothing reads it (C0:963E)" },
 };
 const int g_ndead_scratch = sizeof g_dead_scratch / sizeof g_dead_scratch[0];
 

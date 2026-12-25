@@ -19,6 +19,9 @@ public:
     static int update_all();
     // C0:AC6E  Whether the block on `cell` is dissolving.
     static bool on(uint16_t cell);
+    // C0:958B  A pushed block that stopped in a flame dissolves. (`looked_at` is the pixel position looked
+    // up last, which the original takes for the graphics index it compares with.)
+    static void start_pushed(uint16_t cell, uint16_t gfx, uint16_t looked_at);
 
 private:
     explicit DissolvingBlock(uint32_t base) : base_(base) {}

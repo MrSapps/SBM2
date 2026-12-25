@@ -2,7 +2,6 @@
 // shuttle platform ($9C / $DC), the track block ($9D / $DD), the lift-off ($9E / $DE), the furnace
 // ($9F / $DF), a sliding push block ($A2 / $E2) and the bomb a furnace spits out ($A3 / $E3).
 #include "bombs.hpp"
-#include "bridge.hpp"
 #include "enemies.hpp"
 #include "enemy_fields.hpp"
 #include "rom.hpp"

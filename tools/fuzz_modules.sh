@@ -81,7 +81,8 @@ HOOKS=(
   ScreenMode,ScreenShowWorld,ScreenScroll,ScreenOpenWindow,ScreenFadeUp,PadsUpdate,RandomNextFrame   # screen, pads, random
   SpritesClear,SpritesDrawAll,SpritesDrawPlayer,SpritesDrawEnemy,SpritesShareOutSlots,SpritesSortDrawList   # sprites
   ObjectMove,ObjectDrift,ObjectFlash,ObjectWrap,ObjectWrapOnScreen,ObjectHeading,ObjectUpdateCell,ObjectTrackDirection,ObjectChooseAnim,ObjectAnimate,ObjectRestartOwnAnim,ObjectAnimateOwn,ObjectStartFrom,ObjectListCreate,ObjectListReset,ObjectListRebuild,ObjectListBattle,ObjectListPlayers,ObjectListHeadings,ObjectListFirst   # objects
-  PlayerUpdateBattle,PlayerUpdateStage                             # player (the walls)
+  PlayerSuffers,PlayerStopsInCell,PlayerPushedOff,PlayerLeavesSolidCell,ObjectKindUpdate   # player (its disease, thrown off a cell), the dispatch by kind
+  PlayerUpdateBattle,PlayerUpdateStage,FieldItemsNext              # player (the walls, the items), field items
   HudPauseText,HudBattlePanels,HudBattleClock,HudStageClock,HudScore,HudScoreGlyphs,HudClockTick,HudBattleLength   # hud
   MatchReset,MatchCrownLastWinner,MatchSwapDiseases,MatchCheckBattleOver,MatchCheckStageOver   # match
   Sound11,Sound12,Sound1B,Sound1C,Sound1D,Sound0C,Sound2F,Sound13,Sound30

@@ -47,6 +47,8 @@ public:
     void update() const;
     // C0:93F6  An item that flies, until it lies on a cell.
     void update_debris() const;
+    // C0:94B4  A pushed block that slides on, until something stops it.
+    void slide_block() const;
     // C0:8D6A  It comes down on players: they are knocked down, or it bounces off the bomb they hold up.
     // Whether it hit one.
     bool hits_players() const;
@@ -84,6 +86,8 @@ private:
     bool follow_path() const;
     void fall() const;
     bool goes_off() const;
+    void clear_item() const;
+    void settle_block() const;
     void burn_fuse() const;
     bool somebody_ahead(uint16_t to) const;
     void mind_the_way() const;

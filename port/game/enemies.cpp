@@ -4,6 +4,7 @@
 #include "bosses.hpp"
 #include "bridge.hpp"
 #include "dead_scratch.h"
+#include "object_kinds.hpp"
 #include "object_list.hpp"
 #include "rom.hpp"
 #include "sound.hpp"
@@ -2758,7 +2759,7 @@ bool update_objects() {
                       !(wram::u16(kStageProgress) & 0x8000);
         if (!frozen) {
             if (!(e.u16(Object::Kind) & kIsEnemy)) {
-                bridge::update_other_object(p, index);
+                object_kinds::update_in_stage(e);
                 continue;
             }
             if (e.u16(Object::Flags) & kDormantFlag) {

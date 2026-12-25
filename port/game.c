@@ -124,7 +124,7 @@ StageTile Stage_TileUnder(uint16_t x, uint16_t y);
 void Thrown_Scatter(void), Thrown_Debris(void);
 void Bombs_ClearBlastMarks(void), Thrown_Update(void), Thrown_UpdateDebris(void), Thrown_SkipMissingFloor(void), Player_KnockDown(void), Player_ThrowOffDisease(void), Player_BombReturned(void), Player_BombButtons(void), Player_HitCheck(void), Player_Die(void);
 void Object_TileUpdate(void), Object_StopX(void), Object_StopY(void);
-void Player_UpdateInBattle(void), Player_UpdateInStage(void), Player_MotionUpdate(void), Player_SaveMotion(void), Player_ApplyInput(void);
+void FieldItems_PutNext(void), ObjectKinds_Update(void), Player_Suffer(void), Player_StopInCell(void), Player_PushOff(void), Player_LeaveSolidCell(void), Player_UpdateInBattle(void), Player_UpdateInStage(void), Player_MotionUpdate(void), Player_SaveMotion(void), Player_ApplyInput(void);
 
 /* --- WRAM --- */
 #define TileMap          0x7FC000   /* 2 bytes per cell, rows $80 apart */
@@ -1241,6 +1241,12 @@ const Hook g_hooks[] = {
     /* port/game/player.cpp: BombPlace, TooManyBombs, ObjectOnPlayerCell, BombAtPlayer and
      * BombSetRange are only reached from it */
     { 0xC0A474, "PlayerUpdateBattle", Player_UpdateInBattle, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC03686, "PlayerSuffers", Player_Suffer, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0456D, "PlayerStopsInCell", Player_StopInCell, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0838C, "PlayerPushedOff", Player_PushOff, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC13D83, "PlayerLeavesSolidCell", Player_LeaveSolidCell, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC08230, "ObjectKindUpdate", ObjectKinds_Update, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC09615, "FieldItemsNext", FieldItems_PutNext, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC15489, "PlayerUpdateStage", Player_UpdateInStage, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC02945, "BombButtons", Player_BombButtons, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC0E432, "BombReturned", Player_BombReturned, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },

@@ -14,70 +14,6 @@ static uint16_t st_ldy(uint16_t y)
     return c->a;
 }
 
-/* lda [$6A],y with an 8-bit accumulator, then rep #$20 and and #$00FF. */
-static uint16_t st_ldy8(uint16_t y)
-{
-    Cpu *c = g_cpu;
-    c->y = y;
-    c->a = ind8(0x6A, y);
-    SetNZ16(c->a);
-    return c->a;
-}
-
-/* C1:3D8D  Active player-type object landing check: clears bit 12 of +2 when
- * not moving, otherwise runs the helpers and restarts the movement. */
-static void sub_C13D8D(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a;
-    a = st_ldy(2);
-    if (!(a & 0x8000)) {
-        a = st_ldy(0x52);
-        if (a & 0x08) goto go;
-        c->y = 0xB4;
-        a = ind8(0x6A, 0xB4);
-        c->a = (c->a & 0xFF00) | a;
-        if (a & 0x80) {
-            a = st_ldy(0x52);
-            if (!(a & 1)) { CallLong(0xC0838C); goto go; }
-        }
-    }
-    a = st_ldy(2);
-    ind16_set(0x6A, 2, a & 0xEFFF);
-    c->a = a & 0xEFFF;
-    Ret_RTL();
-    return;
-go:
-    CallLong(0xC13F4F);
-    CallLong(0xC13F07);
-    a = st_ldy8(0xB4);
-    if (a & 0x80) { Ret_RTL(); return; }
-    cmp16(a, 0x43);
-    SetFlag(FC, fc);
-    if (a == 0x43) { Ret_RTL(); return; }
-    CallLong(0xC0456D);
-    a = st_ldy(0x5E);
-    c->y = 0x6A; ind16_set(0x6A, 0x6A, a);
-    a = st_ldy(0x56);
-    c->y = 0x50; ind16_set(0x6A, 0x50, a);
-    c->y = 0x52; c->a = 0; ind16_set(0x6A, 0x52, 0);
-    a = st_ldy(0x0E);
-    a = (a | 0x3000) & 0x3FFF;
-    c->a = a;
-    ind16_set(0x6A, 0x0E, a);
-    Ret_RTL();
-}
-
-/* C1:3D83  Runs sub_C13D8D for an active object. */
-static void sub_C13D83(void)
-{
-    Cpu *c = g_cpu;
-    c->a = ind16(0x6A, 0);
-    SetNZ16(c->a);
-    if (c->a & 0x8000) CallLong(0xC13D8D);
-    Ret_RTL();
-}
-
 /* C1:210C  Collects up to 128 cells (scanning from 0, wrapping at $1000) whose
  * tile is 0 into the list $7FE100. */
 static void sub_C1210C(void)
@@ -1317,8 +1253,6 @@ static void sub_C10EC8(void)
     { 0xC1368C, "sub_C1368C", sub_C1368C, FM | FX, 0, 0 }, \
     { 0xC13830, "sub_C13830", sub_C13830, FM | FX, 0, 0 }, \
     { 0xC137EF, "sub_C137EF", sub_C137EF, FM | FX, 0, 0 }, \
-    { 0xC13D8D, "sub_C13D8D", sub_C13D8D, FM | FX, 0, 0 }, \
-    { 0xC13D83, "sub_C13D83", sub_C13D83, FM | FX, 0, 0 }, \
     { 0xC1210C, "sub_C1210C", sub_C1210C, FM | FX, 0, 0 }, \
     { 0xC10B2C, "sub_C10B2C", sub_C10B2C, FM | FX, 0, 0 }, \
     { 0xC10A04, "sub_C10A04", sub_C10A04, FM | FX, 0, 0 }, \

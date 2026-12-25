@@ -94,37 +94,6 @@ static void regs_from_list(uint32_t list, uint16_t base)
 static void sub_C10087(void) { regs_from_list(0xC5FBCD, 0x4200); }
 static void sub_C100A2(void) { regs_from_list(0xC5FB4F, 0x2100); }
 
-/* C1:121B8  Picks a random cell holding tile $C2 that is not yet in the list
- * $7E3C48 (pairs cell/payload, FFFF-terminated) and appends (cell, $50). */
-static void sub_C121B8(void)
-{
-    uint16_t cell, x;
-    for (;;) {
-        CallLong(0xC00CAA);              /* RandomPerFrame */
-        cell = ram16(0x7FE000 + (ram16(0x000400) & 0xFE));
-        cmp16(PeekLong16(TileMap + cell), 0xC2);
-        if (PeekLong16(TileMap + cell) != 0xC2) continue;
-        ram16_set(0x52, cell);
-        x = 0;
-        int again = 0;
-        for (;;) {
-            uint16_t e = ram16(0x7E3C48 + x);
-            if (e & 0x8000) break;
-            cmp16(e, cell);
-            if (e == cell) { again = 1; break; }
-            x += 2;
-        }
-        if (!again) break;
-    }
-    ram16_set(0x7E3C48 + x, cell);
-    ram16_set(0x7E3C48 + x + 2, ram16(0x50));
-    ram16_set(0x7E3C48 + x + 4, 0xFFFF);
-    g_cpu->a = 0xFFFF; g_cpu->x = x + 4;
-    SetNZ16(0xFFFF);
-    SetFlag(FC, fc);
-    Ret_RTL();
-}
-
 /* C1:2DDF  Fills the new object [$85] from the level record [$82] (position,
  * type-dependent graphics word, route pointer). */
 static void sub_C12DDF_core(void)
@@ -193,17 +162,6 @@ static void sub_C10DE8(void)
     SetFlag(FC, w >> 15);
     c->y = 0x6A; c->a = (uint16_t)(w << 1); c->x = (uint16_t)(ram16(0x1A) << 1);
     SetFlag(FN, 0); SetFlag(FZ, 0);          /* last flag op: ldy #$6A */
-    Ret_RTL();
-}
-
-/* C1:0EEE  Decodes the cell run list at C5:A002 (BlastCellType = 0). */
-static void sub_C10EEE(void)
-{
-    ram16_set(BlastCellType, 0);
-    ram8_set(0x7C, 0x02); ram8_set(0x7D, 0xA0); ram8_set(0x7E, 0xC5);
-    ram16_set(0x4E, 0);
-    CallLong(0xC02024);                  /* DecodeRunsAt7C */
-    CallLong(0xC0207C);
     Ret_RTL();
 }
 
@@ -543,232 +501,6 @@ static void sub_C133CD(void)
     Ret_RTL();
 }
 
-/* C1:3B07  Copies the player-1 button-config ($7E80E0..) into $7E5ECE.. (or,
- * with bit 11 of Player1 set, a fixed pair); several bytes cleared. */
-static void sub_C13B07(void)
-{
-    g_cpu->y = 0;
-    for (int i = 0; i < 16; i++) ram16_set(0x7E5ECE + 2 * i, 0);
-    if (ram16(Player1) & 0x0800) {
-        uint8_t b = ram8(0x7E80E1);
-        ram8_set(0x7E5ECF, b); ram8_set(0x7E5EDF, b);
-        b = ram8(0x7E80E2);
-        ram8_set(0x7E5ED0, b); ram8_set(0x7E5EE0, b);
-        ram8_set(0x7E5ECE, 1); ram8_set(0x7E5EDE, 1);
-        g_cpu->a = (ram16(Player1) & 0xFF00) | 1; g_cpu->x = 0x20;
-        SetFlag(FN, 0); SetFlag(FZ, 0);
-        Ret_RTL();
-        return;
-    }
-    for (int i = 0; i < 16; i++) ram16_set(0x7E5ECE + 2 * i, ram16(0x7E80E0 + 2 * i));
-    ram8_set(0x7E5EDE, ram8(0x7E5ECE));
-    ram8_set(0x7E5EDF, ram8(0x7E5ECF));
-    ram8_set(0x7E5EE0, ram8(0x7E5ED0));
-    static const uint16_t z[] = { 0x5ED2, 0x5EE3, 0x5EE4, 0x5EE5, 0x5EE6, 0x5EE7, 0x5EEA, 0x5EEB };
-    for (unsigned i = 0; i < sizeof z / sizeof z[0]; i++) ram8_set(0x7E0000 + z[i], 0);
-    g_cpu->a = ram16(0x7E5ECE + 0x1E) & 0xFF00; g_cpu->x = 0x20;
-    SetFlag(FN, 0); SetFlag(FZ, 1);
-    Ret_RTL();
-}
-
-/* C1:3B9B  First call: $7E5DCC bit 15 set and the saved copy ($7E5ECE) goes
- * back to $7E80E0; otherwise sets the bit and loads default player values
- * (password index >= 5: 2/6/5, else 1/1/0). */
-static void sub_C13B9B(void)
-{
-    uint16_t a = ram16(0x7E5DCC);
-    if (a & 0x8000) {
-        for (int i = 0; i < 16; i++) ram16_set(0x7E80E0 + 2 * i, ram16(0x7E5ECE + 2 * i));
-        g_cpu->y = 0;
-        Ret_RTL();
-        return;
-    }
-    ram16_set(0x7E5DCC, a | 0x8000);
-    cmp16(ram16(0x1C6A), 5);
-    SetFlag(FC, fc);
-    if (fc) {
-        ram8_set(0x7E80E2, 5); ram8_set(0x7E80F2, 5);
-        ram8_set(0x7E80E1, 6); ram8_set(0x7E80F1, 6);
-        ram8_set(0x7E80E0, 2); ram8_set(0x7E80F0, 2);
-        ram8_set(0x7E80F3, 1); ram8_set(0x7E80FE, 1);
-    } else {
-        ram8_set(0x7E80E2, 0); ram8_set(0x7E80F2, 0);
-        ram8_set(0x7E80E1, 1); ram8_set(0x7E80F1, 1);
-        ram8_set(0x7E80E0, 1); ram8_set(0x7E80F0, 1);
-    }
-    Ret_RTL();
-}
-
-/* Stage window record (ROM, 16 bytes at src): scroll origin, limits ($7E5D2C-36).
- * Leaves carry/overflow of the last sbc in fc/fv. */
-static void window_load(uint32_t src)
-{
-    ram8_set(0x6A, src & 0xFF); ram8_set(0x6B, (src >> 8) & 0xFF); ram8_set(0x6C, (src >> 16) & 0xFF);
-    uint16_t w = ind16(0x6A, 4);
-    ram16_set(StageOriginX, w); ram16_set(0x7E5EFF, w);
-    w = ind16(0x6A, 6);
-    ram16_set(StageOriginY, w); ram16_set(0x7E5EF9, w);
-    ram16_set(0x7E5D2C, ind16(0x6A, 8));
-    ram16_set(0x7E5D2E, ind16(0x6A, 0xA));
-    w = ind16(0x6A, 0xC);
-    ram16_set(0x7E5D30, w);
-    uint16_t r = sbc16(w, 0x100, 1);
-    if (r & 0x8000) r = 0;
-    ram16_set(0x7E5D34, r);
-    w = ind16(0x6A, 0xE);
-    ram16_set(0x7E5D32, w);
-    r = sbc16(w, 0x100, 1);
-    if (r & 0x8000) r = 0;
-    ram16_set(0x7E5D36, r);
-    g_cpu->y = 0xE; g_cpu->a = r;
-    SetFlag(FN, 0); SetFlag(FZ, r == 0);
-}
-
-/* C1:3A13  The window of the second table entry (C5:DB74). */
-static void sub_C13A13(void)
-{
-    window_load(0xC5DB74);
-    store_cv();
-    Ret_RTL();
-}
-
-/* C1:3978  Loads the stage's scroll window; when it is small (limits < $108
- * x $E8) also marks $7E5DE8 and loads the fixed window. */
-static void sub_C13978(void)
-{
-    uint16_t k = idx3(ram16(0x1A));
-    uint32_t src = PeekLong8(0xC5DE21 + k) | (uint32_t)PeekLong8(0xC5DE21 + k + 1) << 8 |
-                   (uint32_t)PeekLong8(0xC5DE21 + k + 2) << 16;
-    window_load(src);
-    g_cpu->x = k + 2;
-    ram16_set(0x7E5DE8, 0);
-    g_cpu->a = ram16(0x7E5D30);
-    cmp16(ram16(0x7E5D30), 0x108);
-    SetNZ16((uint16_t)(ram16(0x7E5D30) - 0x108));
-    if (!fc) {
-        g_cpu->a = ram16(0x7E5D32);
-        cmp16(ram16(0x7E5D32), 0xE8);
-        SetNZ16((uint16_t)(ram16(0x7E5D32) - 0xE8));
-        if (!fc) {
-            ram16_set(0x7E5DE8, 0xFFFF);
-            window_load(0xC5DB74);
-        }
-    }
-    store_cv();
-    Ret_RTL();
-}
-
-/* C1:3ACC  Stages of world digit >= 6: object $7E8000 gets tweaked fields. */
-static void sub_C13ACC(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t s = ram16(0x1A) & 0xF;
-    c->a = s;
-    SetNZ16((uint16_t)(s - 6));
-    SetFlag(FC, s >= 6);
-    if (s >= 6) {
-        ram16_set(0x7E806A, 0x1C);
-        ram16_set(0x7E800E, (ram16(0x7E800E) | 0x3000) & 0x3FFF);
-        ram16_set(0x7E800C, 0);
-        ram16_set(0x7E806E, 0);
-        uint16_t a = ram16(0x7E8004) & 0xFFDF;
-        ram16_set(0x7E8004, a);
-        c->a = a;
-        SetNZ16(a);
-    }
-    Ret_RTL();
-}
-
-/* C1:3A7C  Player-1 start: defaults, tweaks, and the start position from the
- * stage's window record -> $7E8010/18 and $7E5D38/3A. */
-static void sub_C13A7C(void)
-{
-    CallLong(0xC13B9B);
-    CallLong(0xC13ACC);
-    uint16_t k = idx3(ram16(0x1A));
-    ram8_set(0x6A, PeekLong8(0xC5DE21 + k));
-    ram8_set(0x6B, PeekLong8(0xC5DE21 + k + 1));
-    ram8_set(0x6C, PeekLong8(0xC5DE21 + k + 2));
-    uint16_t v = adc16(ind16(0x6A, 0), 8, 0);
-    v = sbc16(v, ram16(StageOriginX), 1);
-    ram16_set(0x7E8010, v); ram16_set(0x7E5D38, v);
-    v = adc16(ind16(0x6A, 2), 8, 0);
-    v = sbc16(v, ram16(StageOriginY), 1);
-    ram16_set(0x7E8018, v); ram16_set(0x7E5D3A, v);
-    g_cpu->y = 2; g_cpu->a = v; g_cpu->x = k + 2;
-    store_cv();
-    Ret_RTL();
-}
-
-/* C1:56EC  Stage start: timer from the stage table, HUD glyph words, and a
- * long list of per-stage variables cleared; PPU window/colour regs zeroed. */
-static void sub_C156EC(void)
-{
-    ram16_set(0x7E5D3C, 0x01FF);
-    ram16_set(0x7E5D3E, 0x01FF);
-    ram16_set(0x7E5D42, ram16(0x1A));
-    ram16_set(0x7E5C44, 0x10);
-    uint16_t f = ram16(0xB9) | 1;
-    ram16_set(0xB9, f);
-    if (f & 0x1000) {
-        ram16_set(0xB9, 0x9000);
-        ram16_set(0x1A, ram16(0x7E5C6E));
-        ram16_set(0x7E5D42, ram16(0x7E5C6E));
-    }
-    ram16_set(0xB9, ram16(0xB9) & 0xB7FF);
-    ram16_set(0x16, 0);
-    ram16_set(0xC0, 0);
-    ram16_set(0x7E5C56, 0xFFFF);
-    uint16_t m = PeekLong16(0xC1CED6 + (uint16_t)(ram16(0x1A) << 1));
-    ram16_set(0x7E5E10, m);
-    ram16_set(0x7E5C54, m);
-    ram16_set(0x7E5E12, 0);
-    ram16_set(0x7E5E14, 0);
-    ram16_set(0x7E5E0A, PeekLong16(0xC5D432 + (uint16_t)(m << 1)));
-    SetFlag(FC, m >> 15);
-    ram16_set(0x7E5E0C, 0x288F);
-    ram16_set(0x7E5E0E, 0x288F);
-    static const uint16_t z[] = { 0x5CB4, 0x5CB6, 0x5CCE, 0x5CE0, 0x5CE4, 0x5CBE, 0x5D0E, 0x5D12,
-        0x5D14, 0x5D54, 0x5D56, 0x5D58, 0x5D60, 0x5D70, 0x5D78, 0x5D0C, 0x5D7E, 0x5E20, 0x5E22,
-        0x5E24, 0x5E2C, 0x5E30, 0x5E32, 0x5E36, 0x5E38, 0x5E3A, 0x5E3E, 0x5E40, 0x5E48 };
-    for (unsigned i = 0; i < sizeof z / sizeof z[0]; i++) ram16_set(0x7E0000 + z[i], 0);
-    ppu_w(0x2123, 0); ppu_w(0x2124, 0); ppu_w(0x2125, 0);
-    ppu_w(0x212E, 0); ppu_w(0x212F, 0);
-    ram8_set(0x30, 0); ram8_set(0x38, 0); ram8_set(0x3A, 0);
-    ppu_w(0x420C, 0);
-    static const uint16_t o[] = { 0x5CDE, 0x5CE2, 0x5CF2, 0x5CF4, 0x5CF6, 0x5CF8, 0x5CC4, 0x5CC6 };
-    for (unsigned i = 0; i < sizeof o / sizeof o[0]; i++) ram16_set(0x7E0000 + o[i], 0xFFFF);
-    g_cpu->a = 0xFFFF; g_cpu->x = (uint16_t)(m << 1); SetNZ16(0xFFFF);   /* callers push A and X */
-    Ret_RTL();
-}
-
-/* C1:2166  Random stage setup of the hidden-block list (stages of digit < 7):
- * for each word of the stage's ROM list picks a random $C2 cell (C1:21B8). */
-static void sub_C12166(void)
-{
-    if ((ram16(0x1A) & 0xF) >= 7) { g_cpu->a = ram16(0x1A) & 0xF; SetNZ16((uint16_t)((ram16(0x1A) & 0xF) - 7)); SetFlag(FC, 1); Ret_RTL(); return; }
-    CallLong(0xC12139);                  /* FindTileC2 */
-    CallLong(0xC1210C);                  /* FindEmptyCells */
-    ram16_set(0x7E3C48, 0xFFFF);
-    uint16_t k = idx3(ram16(0x1A));
-    ram8_set(0x97, PeekLong8(0xC5D5DA + k));
-    ram8_set(0x98, PeekLong8(0xC5D5DA + k + 1));
-    ram8_set(0x99, PeekLong8(0xC5D5DA + k + 2));
-    ram16_set(0x5E, 0);
-    g_cpu->x = k + 2;
-    for (;;) {
-        uint16_t w = ind16(0x97, 0);
-        g_cpu->a = w;
-        if (w == 0xFFFF) break;
-        ram16_set(0x50, w);
-        CallLong(0xC00CAA);              /* RandomPerFrame */
-        CallLong(0xC121B8);
-        ram16_set(0x97, ram16(0x97) + 2);
-    }
-    SetFlag(FC, 1); SetFlag(FZ, 1); SetFlag(FN, 0);
-    Ret_RTL();
-}
-
 /* C1:278C  First free ($7F2000 + $100 n, n < 40) bomb slot -> $7C; carry set
  * when none. */
 static void AllocBombSlot(void)
@@ -1087,109 +819,6 @@ static void sub_C10B76(void)
     Ret_RTL();
 }
 
-/* Sets $70-$72 from three ROM bytes at src (the music/sample pointer). */
-static void snd_ptr_set(uint32_t src)
-{
-    ram8_set(0x70, PeekLong8(src));
-    ram8_set(0x71, PeekLong8(src + 1));
-    ram8_set(0x72, PeekLong8(src + 2));
-}
-
-/* C1:0399  Stage-start music of the stage's world digit (table C5:D560). */
-static void sub_C10399(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t w = PeekLong16(0xC5D560 + (uint16_t)((ram16(0x1A) & 0xF) << 1));
-    c->a = w;
-    uint16_t x = idx3(w);
-    snd_ptr_set(0xC5D58C + x);
-    c->x = x + 2;
-    SetFlag(FC, 0);
-    c->a = (w & 0xFF00) | PeekLong8(0xC5D58C + x + 2);
-    CallLong(0xC3A385);
-    c->a = 1;
-    ram16_set(0x40, 1); ram16_set(0x42, 0);
-    CallLong(0xC3A4B5);
-    Ret_RTL();
-}
-
-/* C1:0E8D  Music for the stage's world (table C5:D580). */
-static void sub_C10E8D(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t w = PeekLong16(0xC5D580 + (uint16_t)((ram16(0x1A) & 0xF0) >> 3));
-    c->a = w;
-    uint16_t x = idx3(w);
-    snd_ptr_set(0xC5D58C + x);
-    c->x = x + 2;
-    SetFlag(FC, 0);
-    c->a = (w & 0xFF00) | PeekLong8(0xC5D58C + x + 2);
-    CallLong(0xC3A385);
-    c->a = 1;
-    ram16_set(0x40, 1); ram16_set(0x42, 0);
-    CallLong(0xC3A4B5);
-    Ret_RTL();
-}
-
-/* C1:0319  Start-of-stage music: worlds 6 and 7 use fixed sound pointers
- * (command 1), the others the C5:D580 table (command 3). */
-static void sub_C10319(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t s = ram16(0x1A) & 0xF;
-    cmp16(s, 6);
-    uint16_t cmd;
-    if (s == 6 || (cmp16(s, 7), s == 7)) {
-        uint32_t pp = s == 6 ? 0xC3A2DF : 0xC3A2EB;   /* immediate bytes, not ROM data */
-        ram8_set(0x70, pp & 0xFF); ram8_set(0x71, (pp >> 8) & 0xFF); ram8_set(0x72, pp >> 16);
-        c->a = 0xC3;
-        SetFlag(FC, 1);
-        cmd = 1;
-    } else {
-        uint16_t w = PeekLong16(0xC5D580 + (uint16_t)((ram16(0x1A) & 0xF0) >> 3));
-        c->a = w;
-        uint16_t x = idx3(w);
-        snd_ptr_set(0xC5D58C + x);
-        c->x = x + 2;
-        SetFlag(FC, 0);
-        c->a = (w & 0xFF00) | PeekLong8(0xC5D58C + x + 2);
-        cmd = 3;
-    }
-    CallLong(0xC3A385);
-    c->a = cmd;
-    ram16_set(0x40, cmd); ram16_set(0x42, 0);
-    CallLong(0xC3A4B5);
-    Ret_RTL();
-}
-
-/* C1:3C17  Stage start tail: sound state, player start, battle defaults. */
-static void sub_C13C17(void)
-{
-    Cpu *c = g_cpu;
-    CallLong(0xC01D7A);
-    CallLong(0xC01D63);
-    uint16_t f = ram16(0xB9);
-    c->a = f;
-    if (f & 0x1000) {
-        ram16_set(0xB9, 0x9000);
-        c->a = 0x9000;
-        CallLong(0xC13A7C);
-        CallLong(0xC10245);
-        Ret_RTL();
-        return;
-    }
-    CallLong(0xC13A7C);
-    ram8_set(0x7E80F6, 0);
-    ram16_set(0x7E805E, 0);
-    ram16_set(0x7E8004, ram16(0x7E8004) & 0xFFFC);
-    ram16_set(0x7E810C, 0x0FFF); ram16_set(0x7E820C, 0x0FFF); ram16_set(0x7E830C, 0x0FFF);
-    static const uint16_t o[] = { 0x8110, 0x8210, 0x8310, 0x8118, 0x8218, 0x8318 };
-    for (unsigned i = 0; i < 6; i++) ram16_set(0x7E0000 + o[i], 0x01FF);
-    c->a = 0x01FF; SetFlag(FN, 0); SetFlag(FZ, 0);
-    Ret_RTL();
-}
-
-
 /* C1:0CE6  Battle-mode intro/loop (stage digit != 7): sets up the intro
  * objects, then runs frames (C0:0C36, C1:0D73, C1:0E6C) until +$7E85C0 bit 2.
  * Two NMI waits of one frame each; a continuation routine: it is entered at
@@ -1261,8 +890,6 @@ static void sub_C10CE6(void)
  * the task pointer at $7F0000,x (X = task index, 16 bit). ---- */
 
 static void anim_draw(void) { CallLong(0xCC73ED); }   /* jsl AnimDrawFrame */
-/* CC:26E3 / CC:26E4  Animation object task: draw the frame. */
-static void sub_CC26E3(void) { anim_draw(); Ret_RTL(); }
 
 /* The mechanically generated hooks gen_xxxxxx (HOOKS_C1A_GEN), translated from the ROM at
  * build time by tools/sbm2/gen_c1a.py; not kept in git. */
@@ -1270,31 +897,15 @@ static void sub_CC26E3(void) { anim_draw(); Ret_RTL(); }
 
 #define HOOKS_C1A \
     HOOKS_C1A_GEN \
-    { 0xCC26E3, "sub_CC26E3", sub_CC26E3, 0, 0, 0 }, \
-    { 0xCC26E4, "sub_CC26E4", sub_CC26E3, 0, 0, 0 }, \
     { 0xC10CE6, "sub_C10CE6", sub_C10CE6, FM | FX, 0, NO_SHADOW }, \
     { 0xC10D01, "sub_C10CE6@D01", sub_C10CE6, 0, 0, NO_SHADOW }, \
-    { 0xC10D19, "sub_C10CE6@D19", sub_C10CE6, 0, 0, NO_SHADOW }, \
-    { 0xC10D27, "sub_C10CE6@D27", sub_C10CE6, 0, 0, NO_SHADOW }, \
-    { 0xC10D2B, "sub_C10CE6@D2B", sub_C10CE6, 0, 0, NO_SHADOW }, \
-    { 0xC10D2F, "sub_C10CE6@D2F", sub_C10CE6, 0, 0, NO_SHADOW }, \
-    { 0xC10D33, "sub_C10CE6@D33", sub_C10CE6, 0, 0, NO_SHADOW }, \
-    { 0xC10D37, "sub_C10CE6@D37", sub_C10CE6, 0, 0, NO_SHADOW }, \
-    { 0xC10D3B, "sub_C10CE6@D3B", sub_C10CE6, 0, 0, NO_SHADOW }, \
-    { 0xC10D4E, "sub_C10CE6@D4E", sub_C10CE6, 0, 0, NO_SHADOW }, \
-    { 0xC10D5B, "sub_C10CE6@D5B", sub_C10CE6, 0, 0, NO_SHADOW }, \
-    { 0xC10D5F, "sub_C10CE6@D5F", sub_C10CE6, 0, 0, NO_SHADOW }, \
-    { 0xC10D63, "sub_C10CE6@D63", sub_C10CE6, 0, 0, NO_SHADOW }, \
-    { 0xC10D72, "sub_C10CE6@D72", sub_C10CE6, 0, 0, NO_SHADOW }, \
     { 0xC10C73, "sub_C10C73", sub_C10C73, FM | FX, 0, 0 }, \
     { 0xC10CAF, "sub_C10CAF", sub_C10CAF, FM | FX, 0, IGN_REGS | IGN_C | IGN_V }, \
     { 0xC10156, "sub_C10156", sub_C10156, FM | FX, 0, 0 }, \
     { 0xC10087, "sub_C10087", sub_C10087, 0, 0, 0 }, \
     { 0xC100A2, "sub_C100A2", sub_C100A2, 0, 0, 0 }, \
-    { 0xC121B8, "sub_C121B8", sub_C121B8, FM | FX, 0, 0 }, \
     { 0xC12DDF, "sub_C12DDF", sub_C12DDF, FM | FX, 0, 0 }, \
     { 0xC10DE8, "sub_C10DE8", sub_C10DE8, FM | FX, 0, 0 }, \
-    { 0xC10EEE, "sub_C10EEE", sub_C10EEE, FM | FX, 0, 0 }, \
     { 0xC10C3C, "sub_C10C3C", sub_C10C3C, FM | FX, 0, 0 }, \
     { 0xC12EC4, "FindFreeObject", FindFreeObjectHook, FM | FX, 0, 0 }, \
     { 0xC12B7C, "sub_C12B7C", sub_C12B7C, FM | FX, 0, 0 }, \
@@ -1307,14 +918,6 @@ static void sub_CC26E3(void) { anim_draw(); Ret_RTL(); }
     { 0xC12B33, "sub_C12B33", sub_C12B33, FM | FX, 0, 0 }, \
     { 0xC12ABF, "SpawnExitGateObject", SpawnExitGateObject, FM | FX, 0, 0 }, \
     { 0xC133CD, "sub_C133CD", sub_C133CD, FM | FX, 0, 0 }, \
-    { 0xC13B07, "sub_C13B07", sub_C13B07, FM | FX, 0, 0 }, \
-    { 0xC13B9B, "sub_C13B9B", sub_C13B9B, FM | FX, 0, 0 }, \
-    { 0xC13A13, "sub_C13A13", sub_C13A13, FM | FX, 0, 0 }, \
-    { 0xC13978, "sub_C13978", sub_C13978, FM | FX, 0, 0 }, \
-    { 0xC13ACC, "sub_C13ACC", sub_C13ACC, FM | FX, 0, 0 }, \
-    { 0xC13A7C, "sub_C13A7C", sub_C13A7C, FM | FX, 0, 0 }, \
-    { 0xC156EC, "sub_C156EC", sub_C156EC, FM | FX, 0, 0 }, \
-    { 0xC12166, "sub_C12166", sub_C12166, FM | FX, 0, 0 }, \
     { 0xC1278C, "AllocBombSlot", AllocBombSlot, FM | FX, 0, 0 }, \
     { 0xC127B2, "sub_C127B2", sub_C127B2, FM | FX, 0, 0 }, \
     { 0xC1355A, "sub_C1355A", sub_C1355A, FM | FX, 0, 0 }, \
@@ -1334,8 +937,4 @@ static void sub_CC26E3(void) { anim_draw(); Ret_RTL(); }
     { 0xC12A93, "sub_C12A93", sub_C12A93, FM | FX, 0, 0 }, \
     { 0xC10734, "sub_C10734", sub_C10734, FM | FX, 0, 0 }, \
     { 0xC10B76, "sub_C10B76", sub_C10B76, FM | FX, 0, 0 }, \
-    { 0xC10399, "sub_C10399", sub_C10399, FM | FX, 0, 0 }, \
-    { 0xC10E8D, "sub_C10E8D", sub_C10E8D, FM | FX, 0, 0 }, \
-    { 0xC10319, "sub_C10319", sub_C10319, FM | FX, 0, 0 }, \
-    { 0xC13C17, "sub_C13C17", sub_C13C17, FM | FX, 0, 0 }, \
     { 0xC13517, "sub_C13517", sub_C13517, FM | FX, 0, 0 },

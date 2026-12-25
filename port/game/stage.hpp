@@ -65,42 +65,13 @@ public:
     static void find_gate();
 };
 
-// Stage setup: the decoders that fill the cell maps from the stage data.
-// What an expansion to the scratch map leaves behind.
-struct Expanded { uint16_t offset, last, data_end; bool carry; };
-
+// Stage setup (the rest of it is in stage_setup.hpp).
 class Setup {
 public:
-    // C0:F5AF  The cell codes of TileMap lose their upper byte; copied to the cell list
-    // (TileItemList), and +1 to the scratch map.
-    // Returns the last cell code (what the routine leaves in A).
-    static uint16_t tile_layers_init();
     // C1:2139  Lists the TileMap cells holding tile $C2 into TileItemList (128 entries).
-    // Returns the last cell listed (X is its list slot, Y the cell).
-    struct Listed { uint16_t slot, cell; };
-    static Listed list_c2_tiles();
-    // C0:F6E5  TileMap and the graphics map from the cell list and the tileset at [$76].
-    // Returns what the routine leaves in A (the last graphics word), X (its map offset) and Y.
-    struct Built { uint16_t a, x, y; };
-    static Built build_cell_maps();
-    // C0:F2A0  Run-length data at the pointer in [$7F] + $4E, into the scratch map at BlastCellType.
-    static Expanded decode_cell_runs();
-    // C0:2024  The same from the pointer in [$7C], with a row-count header.
-    static Expanded decode_runs_at_7c();
+    static void list_c2_tiles();
     // CC:7D95  Run-length data at [$6D] into $7F2000; [$6D] ends past the data.
     static uint16_t unpack_runs(bool* carry);   // the last word written
-};
-
-// The cell bit maps at $7F6000: per 8 x 8 pixel cell, which bits of the object pattern it already
-// holds. C0:F085 / C0:F14E build 16 row pairs of masks from the pattern at $7F6100 / $7F6300 (each
-// mask is merged into two cells by C0:F117, which only these two call).
-class CellBitmaps {
-public:
-    enum class Set { A, B };   // A: pattern $7F6100, start cell $4C;  B: pattern $7F6300, start cell $4A
-    // C0:F085 / C0:F14E  X and Y are those of the last merge; the carry and overflow those of the
-    // last address add.
-    struct Built { uint16_t a, x, y; bool carry, overflow; };
-    static Built build(Set which, uint16_t x_in, uint16_t y_in);
 };
 
 }  // namespace stage
@@ -115,14 +86,7 @@ extern "C" void Stage_FindItem(void);
 extern "C" void Stage_FindGoldPanels(void);
 extern "C" void Stage_CheckGoldPanels(void);
 extern "C" void Stage_FindExitGate(void);
-extern "C" void Stage_TileLayersInit(void);
-extern "C" void Stage_ListC2Tiles(void);
-extern "C" void Stage_BuildCellMaps(void);
-extern "C" void Stage_DecodeCellRuns(void);
-extern "C" void Stage_DecodeRunsAt7C(void);
 extern "C" void Stage_UnpackRuns(void);
-extern "C" void Stage_CellBitmapsA(void);
-extern "C" void Stage_CellBitmapsB(void);
 // The register contracts without the return, for the routines of game.c that still do the same
 // work inline: CellCentre with the cell in A, find with the code in $94 and the list at [$97].
 

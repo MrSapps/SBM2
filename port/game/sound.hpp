@@ -56,6 +56,7 @@ enum class Effect : uint8_t {
     CueAccepted = 0x6F,      // a record is queued with its countdown (CC:5xxx)
     CueCountdownEnd = 0x70,  // that countdown ran out
     CueCountdown = 0x53,     // and every frame of it
+    CueEndingPicture = 0x5E, // the ending: the last story picture is done, the wheel scene starts (CC:815D with $1E)
     BossBlast = 0x4F,    // a boss's death blast (CC:815D with 15)
     BossHurt = 0x50,     // a boss is hit (CC:815D with 16)
     SunFlare = 0x71,     // the sun's flare bursts (CC:815D with $31)

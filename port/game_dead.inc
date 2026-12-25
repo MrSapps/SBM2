@@ -50,6 +50,8 @@ const DeadRange g_dead_scratch[] = {
     { 0x40, 0x41, DEAD_STAGE_CELLS, "the cell counter of the map builders (C0:F6E5, C1:2139); not the decoders': UnpackRuns's caller counts VRAM addresses in $40" },
     { 0x42, 0x45, DEAD_STAGE_SETUP, "graphics map offsets and the run marker of the decoders (C0:F6E5, F2A0, 2024, CC:7D95)" },
     { 0x46, 0x49, DEAD_STAGE_SETUP, "row and word counters of the run decoders (C0:F2A0, 2024, CC:7D95); $4A and $4E are the callers'" },
+    { 0xBC, 0xBD, DEAD_STAGE_SETUP, "the run marker and the cell count of the decoders (C0:F2A0, 2024, F672, F840), their only readers" },
+    { 0x5BF2, 0x5BF3, DEAD_STAGE_ITEMS, "the blocks still to go (C0:F50D)" },
     { 0x79, 0x7B, DEAD_STAGE_SETUP, "the tileset's graphics table pointer (C0:F6E5)" },
     { 0x58, 0x5F, DEAD_STAGE, "its row / column counters" },
     /* palette (palette.cpp: the stage's colours and the players') */
@@ -277,6 +279,8 @@ const DeadRange g_dead_scratch[] = {
     { 0x40, 0x45, DEAD_MENU_DRAW, "the tile word, the loop counters and the VRAM word of the menu drawers (CC:661F, 7A64-7BC3); every caller sets $44 before a block" },
     { 0x6A, 0x6C, DEAD_MENU_DRAW, "the pointer into the rows' pictures and the tile bytes, left advanced (CC:661F, 69C1, 7A9E, 7BC3)" },
     { 0x6D, 0x72, DEAD_MENU_LISTS, "the tile table of the block lists and the list's own pointer, left advanced (CC:7A64, 7B8B)" },
+    { 0x40, 0x43, DEAD_SCENE_GRAPHICS, "the VRAM word, the row and column counters of the scenes' graphics loaders (CC:7C4B, 613A)" },
+    { 0x6D, 0x6F, DEAD_SCENE_GRAPHICS, "the bank pointer of the VRAM bank loader, left advanced (CC:7C4B)" },
     { 0x6D, 0x6F, DEAD_MENU_PADS, "the pointer into the table of the winner's pad (CC:75EB)" },
 };
 const int g_ndead_scratch = sizeof g_dead_scratch / sizeof g_dead_scratch[0];

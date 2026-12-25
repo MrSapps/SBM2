@@ -13,7 +13,6 @@ nsd CC0C0C
 nsd CCE3E1
 extra C10000
 extra C10143
-extra C10245
 extra C104B8
 extra C104EE
 extra C104F1
@@ -23,14 +22,10 @@ extra C107CB
 extra C107D7
 extra C10978
 extra C109A1
-extra C109A8
-extra C109AB
 extra C10BE5
 extra C10D11
 extra C10D14
 extra C10D3F
-extra C10D46
-extra C10D49
 extra C10F81
 extra C10F9B
 extra C10FE4
@@ -173,7 +168,6 @@ extra C1C983
 extra C1C98E
 extra C1CA2A
 extra CC003C
-extra CC004C
 extra CC0157
 extra CC0A2E
 extra CC0BB6
@@ -202,16 +196,9 @@ extra CC3350
 extra CC346C
 extra CC7D41
 extra CC7D4C
-extra CC7D4F
 extra CCE3E1
 extra CCE3EC
-extra CCE3EF
-extra CC004F
 extra CC0120
-extra CC0177
-extra CC017A
-extra CC2777
-extra CC277A
 extra C10404
 native CC97F0        # bosses.cpp (sun setup; its tile uploads wait for a frame: Sun_Setup resumes at their returns)
 native C12811
@@ -288,6 +275,7 @@ native C103D2 C1043E   # blocks.cpp (a bomb on an animated cell)
 native C10761 C107CA   # blocks.cpp (the dust)
 native C12200 C12268   # blocks.cpp (the item under a block)
 native CC36AA CC37B4   # scenes.cpp: the story screens' set-up, run and leave (CC:36AA-37B4)
+native CC37B5 CC41D4   # ending.cpp (CC:37B5-41D4)
 native CC41D5 CC6489   # scenes.cpp: continue, tie, results, champion, lottery, stage preview (CC:41D5-6489)
 native CCA90B CCB33E        # bosses.cpp (the death blast, the 2-8 boss and what it throws)
 native C1B389 C1B7E3        # enemies_hunters.cpp ($95)

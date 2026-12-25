@@ -56,6 +56,7 @@ void Sound_Cmd(void), Sound_CmdRaw(void), Sound_CmdVolume(void), Sound_CmdFade(v
     Scenes_TitleBackRun(void), Scenes_TitleBackSprite1(void), Scenes_TitleBackSprite2(void), Scenes_TitleCursor(void), Scenes_TitleCursorMove(void), Scenes_TitleCursorMoving(void), Scenes_TitleCursorOpen(void), Scenes_TitleDemo(void), Scenes_TitleHold(void), Scenes_TitleHoldWaited(void), Scenes_TitleLeave(void), Scenes_TitleLogo1(void), Scenes_TitleLogo2(void), Scenes_TitleLogo3(void), Scenes_TitleLogo4(void), Scenes_TitleLogo5(void), Scenes_TitleLogoRun(void), Scenes_TitleMenu(void), Scenes_TitleOpen(void), Scenes_TitleOpenWaited(void), Scenes_TitleReady(void), Scenes_TitleReopen(void), Scenes_TitleRestart(void), Scenes_TitleSecretCode(void), Scenes_TitleSettle(void),
     Scenes_StageStart(void), Scenes_StageRestart(void), Scenes_StageRestartSetup(void),
     Scenes_StoryOpenEarly(void), Scenes_StorySetUp(void), Scenes_StoryRun(void), Scenes_StoryLeave(void),
+    Scenes_BackdropScroll(void), Scenes_EndingOpen(void), Scenes_EndingPictureHold(void), Scenes_EndingPictureShimmer(void), Scenes_EndingWheelOpen(void), Scenes_EndingEmblemOpen(void), Scenes_EndingEmblem(void), Scenes_EndingWheelSpin(void), Scenes_EndingWheelFade(void), Scenes_EndingCreditsOpen(void), Scenes_EndingCreditsWait(void), Scenes_EndingCreditsType(void), Scenes_EndingCreditsZoom(void), Scenes_EndingCreditsFade(void), Scenes_EndingCastOpen(void), Scenes_EndingCast(void), Scenes_EndingCastLaunch(void), Scenes_EndingCastFly(void), Scenes_EndingPhotoOpen(void), Scenes_EndingPhotoHold(void), Scenes_EndingPhotoFade(void), Scenes_EndingEpilogueOpen(void), Scenes_EndingEpilogue(void), Scenes_EndingMarkOpen(void), Scenes_EndingMark(void),
     Scenes_PreviewChange(void), Scenes_PreviewBlur(void), Scenes_PreviewUpload(void), Scenes_PreviewPalette(void), Scenes_PreviewScroll(void), Scenes_PreviewSharpen(void),
     Scenes_LotteryOpen(void), Scenes_LotterySpin(void), Scenes_LotteryStop(void), Scenes_LotteryWait(void), Scenes_LotteryRoll(void), Scenes_LotteryRolled(void), Scenes_LotteryBlink(void), Scenes_LotteryLeave(void), Scenes_LotteryArrow(void), Scenes_LotteryButtonsOpen(void), Scenes_LotteryButtons(void), Scenes_PrizeOpen(void), Scenes_PrizeLit(void),
     Scenes_ChampionOpen(void), Scenes_ChampionPlay(void), Scenes_ChampionShow(void), Scenes_ChampionLeave(void), Scenes_BannerStep(void), Scenes_BackdropScriptStep(void), Scenes_CopyTileRows(void), Scenes_ChampionCheer(void), Scenes_ChampionBomber1(void), Scenes_ChampionBomber2(void), Scenes_ChampionBomber3(void), Scenes_ChampionBomber4(void), Scenes_ConfettiOpen(void), Scenes_ConfettiFall(void),
@@ -107,11 +108,13 @@ void Match_Reset(void), Match_CrownLastWinner(void), Match_SwapDiseases(void), M
 /* port/game/hud.cpp */
 void Hud_PauseText(void), Hud_BattlePanels(void), Hud_BattleClock(void), Hud_StageClock(void), Hud_DrawScore(void),
     Hud_UpdateScore(void), Hud_ClockTick(void), Hud_ShowBattleLength(void);
-/* port/game/menu.cpp, port/game/scene_tasks.cpp */
+/* port/game/menu.cpp, scene_tasks.cpp, scene_graphics.cpp */
 void Menu_OptionFirst(void), Menu_OptionSecond(void), Menu_OptionThird(void), Menu_OptionPointers(void), Menu_Pads(void),
     Menu_ListPlain(void), Menu_ListSmall(void), Menu_MoveX(void), Menu_MoveY(void), Menu_MoveXMirrored(void),
     SceneTasks_AnimStart(void), SceneTasks_AnimDrawFrame(void), SceneTasks_AnimDrawPieces(void), SceneTasks_FindRecord(void),
-    SceneTasks_Insert(void), SceneTasks_InsertDefault(void), SceneTasks_Clear(void);
+    SceneTasks_Insert(void), SceneTasks_InsertDefault(void), SceneTasks_Clear(void),
+    SceneGraphics_LoadPalettes(void), SceneGraphics_LoadBanks(void), SceneGraphics_UploadBank(void), SceneGraphics_ClearScroll(void),
+    SceneGraphics_WriteRegisters(void), SceneGraphics_UnpackNibbles(void), SceneGraphics_CopyRows(void);
 /* port/game/sprites.cpp */
 void Sprites_Clear(void), Sprites_DrawAll(void), Sprites_DrawPlayer(void), Sprites_DrawEnemy(void), Sprites_ShareOutPlayerSlots(void),
     Sprites_SortDrawList(void);
@@ -126,7 +129,7 @@ void Stage_CellBitmapsA(void), Stage_CellBitmapsB(void);
 typedef struct { uint16_t tile, cell; int carry; } StageTile;
 StageTile Stage_TileUnder(uint16_t x, uint16_t y);
 void Thrown_Scatter(void), Thrown_Debris(void);
-void Bombs_ClearBlastMarks(void), Thrown_Update(void), Thrown_UpdateDebris(void), Thrown_SkipMissingFloor(void), Player_KnockDown(void), Player_ThrowOffDisease(void), Player_BombReturned(void), Player_BombButtons(void), Player_StandOnSpring(void), Player_FlyOffSpring(void), Player_MindTheBelts(void), Player_FeelArenaFloor(void), Player_GoOnInArena(void), Player_Jump(void), BattleArena_Update(void), BattleFrame_UpdateObjects(void), ComputerPlayer_Think(void), StageFrame_UpdatePlayer(void), Player_HitCheck(void), Player_Die(void);
+void Bombs_ClearBlastMarks(void), Thrown_Update(void), Thrown_UpdateDebris(void), Thrown_SkipMissingFloor(void), Player_KnockDown(void), Player_ThrowOffDisease(void), Player_BombReturned(void), Player_BombButtons(void), Player_StandOnSpring(void), Player_FlyOffSpring(void), Player_MindTheBelts(void), Player_FeelArenaFloor(void), Player_GoOnInArena(void), Player_Jump(void), BattleArena_Update(void), BattleFrame_UpdateObjects(void), Stage_ThinOutBlocks(void), Stage_HideItems(void), Stage_LoadObjectTiles(void), Stage_LoadIntroTiles(void), Stage_LoadBackground(void), Stage_BuildField(void), TileRuns_ExpandObjects(void), Stage_ResetForStage(void), Stage_ResetForBattle(void), Stage_LoadWindow(void), Stage_PlacePlayer(void), Stage_PlacePlayersForBattle(void), Stage_KeepKit(void), Stage_PlayMusic(void), Stage_PlayIntroMusic(void), Stage_PlayBattleMusic(void), ComputerPlayer_Think(void), StageFrame_UpdatePlayer(void), Player_HitCheck(void), Player_Die(void);
 void Object_TileUpdate(void), Object_StopX(void), Object_StopY(void);
 void FieldItems_PutNext(void), ObjectKinds_Update(void), Player_Suffer(void), Player_StopInCell(void), Player_PushOff(void), Player_LeaveSolidCell(void), Player_UpdateInBattle(void), Player_UpdateInStage(void), Player_MotionUpdate(void), Player_SaveMotion(void), Player_ApplyInput(void);
 
@@ -138,24 +141,9 @@ void FieldItems_PutNext(void), ObjectKinds_Update(void), Player_Suffer(void), Pl
 #define TileGfxMap2      0x7FB000
 #define StageOriginX     0x7E5F01
 #define StageOriginY     0x7E5EFB
-#define GoldPanels       0x7E5B56   /* 8-byte entries: +0 state, +2 cell, +4 gfx */
-#define Exit_PanelState  0x7E5D94
-#define BlastStopped     0x7E5DAE
-#define BlastHitSpecial  0x7E5E46
 #define Player1          0x7E8000
-#define PasswordDigits   0x7F0028   /* 4 digits, one per word */
-#define PasswordResult   0x7F0030
-#define PasswordIndex    0x001C6A
-#define Lives            0x001C6C
-#define ScoreHundreds    0x7E5DEE   /* score / 100 */
-#define Exit_Blocked     0x7E5D70
-#define ExitGateCell     0x7E5D72
 
 /* Direct page (all hooks run with D = 0). */
-#define dp_TileX     0x4A
-#define dp_TileY     0x4C
-#define dp_TileIndex 0x4E
-#define dp_PlayerCell 0x5E
 
 /* Player object (+$100 per player). */
 enum { OBJ_STATE60 = 0x60, OBJ_CELL = 0xA8 };
@@ -192,8 +180,6 @@ static uint8_t cmp8(uint8_t a, uint8_t b) { fc = a >= b; return a - b; }
  * +$88 added to the attr byte, +$06 palette (bits 1-3 of attr) unless
  * negative, +$04 bit 6 = hidden, +$52 bit 4 (with scene $1A&$0F = 7) and
  * scene group $40 force priority bits. */
-#define OamBuffer 0x7E2200      /* 4 bytes per slot */
-#define OamHigh   0x7E2400      /* 2 bits per slot */
 
 static uint32_t dp_ptr(uint8_t dp) { return ram16(dp) | (uint32_t)ram8(dp + 2) << 16; }
 static uint8_t ind8(uint8_t dp, uint16_t y) { return PeekLong8(dp_ptr(dp) + y); }
@@ -223,7 +209,6 @@ static void xcmp(uint16_t a, uint16_t b) { SetNZ16(cmp16(a, b)); SetFlag(FC, fc)
  * exploding, 12 frozen?, 11 alt anim, 7/6/0 fuse control, 5 no tile, 0-4 anim
  * set), +$02 gfx index, +$04 fuse, +$07 range, +$08/+$09 anim timer/frame,
  * +$0A cell, +$0C attr. BombList ($7E2960): live bombs, $FFFF-terminated. */
-#define BombList 0x7E2960
 
 
 
@@ -455,8 +440,6 @@ static void MainLoopFrame(void)
 
 
 /* --- object list (the magnets live in port/game/magnet.cpp) --- */
-#define ObjectList       0x7E2620   /* object pointers, $FFFF-terminated (words) */
-#define ObjectCells      0x7E26A0   /* the cell of each object in ObjectList */
 
 /* C1:7000  Zeroes the $100 bytes of the object at [$85]. */
 static void ObjectClear(void)
@@ -466,8 +449,6 @@ static void ObjectClear(void)
 
 /* --- stage setup helpers --- */
 #define Scratch6000      0x7F6000
-#define TileItemList     0x7FE000   /* cell lists the stage setup builds (words) */
-#define NormalGameFlagDP 0xBC       /* (reused as the run marker below) */
 #define BlastCellType    0x7E5BEE   /* (reused as a destination offset below) */
 
 /* --- animated sprites (menus, ending; bank $7F state at X) ---
@@ -479,8 +460,6 @@ static void ObjectClear(void)
  * (x, y, tile, attr + size bit 5). OAM is written at the pointer in $7F4000
  * (+4 per piece, wrapping inside a page like the original's byte increments)
  * and the high bits at $7E2400 + (cursor & $1F0) / 16. */
-#define AnimBase 0x7F0000
-#define OamCursor 0x7F4000
 
 /* --- animated tiles: 32-byte entries at [$7F] (long pointer, $FF ends) ---
  * +0 flags (bit 7: a transfer is due, bit 1: paused, bit 0: has a hook),
@@ -737,6 +716,8 @@ static void ObjClearFracXY(void)
 /* --- object movement and enemy hurt (object at [$6A]) --- */
 #define IGN_REGS (IGN_A | IGN_X | IGN_Y | IGN_NZ)
 #define MENU_IGN 0
+/* The ending's tasks are run only by the scene dispatcher (CC:0120), which reloads A and reads only X. */
+#define ENDING_IGN (IGN_A | IGN_Y | IGN_NZ | IGN_C | IGN_V)
 
 /* --- per-work-item routine files (kept apart so they can be written in parallel) --- */
 #include "game_enemies.inc"
@@ -827,6 +808,13 @@ const Hook g_hooks[] = {
     { 0xCC791F, "ClearRecords",     SceneTasks_Clear,          FX, 0, 0 },
     { 0xCC7810, "RecInsert",        SceneTasks_Insert,         FX, 0, 0 },
     { 0xCC780A, "RecInsertDefault", SceneTasks_InsertDefault,  FX, 0, 0 },
+    { 0xCC7C1A, "ScenePalettes",    SceneGraphics_LoadPalettes,   FX, 0, 0 },
+    { 0xCC7C4B, "SceneBanks",       SceneGraphics_LoadBanks,      0,  0, 0 },
+    { 0xCC7CC2, "SceneBankUpload",  SceneGraphics_UploadBank,     0,  0, 0 },
+    { 0xCC7784, "SceneClearScroll", SceneGraphics_ClearScroll,    0,  0, 0 },
+    { 0xCC7DED, "SceneRegisters",   SceneGraphics_WriteRegisters, FX, 0, 0 },
+    { 0xCC6105, "SceneNibbles",     SceneGraphics_UnpackNibbles,  FX, 0, 0 },
+    { 0xCC613A, "SceneRows",        SceneGraphics_CopyRows,       FX, 0, 0 },
     { 0xC020FA, "SpritesClear",      Sprites_Clear,         FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     { 0xC10F10, "SpritesDrawAll",    Sprites_DrawAll,       FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     { 0xC09C7B, "SpritesDrawPlayer", Sprites_DrawPlayer,    FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
@@ -901,6 +889,21 @@ const Hook g_hooks[] = {
     { 0xC046E3, "PlayerOnSpring", Player_StandOnSpring, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC05A73, "PlayerOffSpring", Player_FlyOffSpring, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC06376, "PlayerMindsBelts", Player_MindTheBelts, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0F50D, "StageThinBlocks", Stage_ThinOutBlocks, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC156EC, "StageReset", Stage_ResetForStage, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC00D55, "BattleReset", Stage_ResetForBattle, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC13978, "StageWindow", Stage_LoadWindow, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC13C17, "StagePlacePlayer", Stage_PlacePlayer, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC01B9B, "BattlePlacePlayers", Stage_PlacePlayersForBattle, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC13B07, "StageKeepKit", Stage_KeepKit, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC10319, "StageMusic", Stage_PlayMusic, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC10E8D, "StageIntroMusic", Stage_PlayIntroMusic, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC10399, "BattleMusic", Stage_PlayBattleMusic, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC01EE8, "StageLoadTiles", Stage_LoadObjectTiles, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC10EEE, "StageIntroTiles", Stage_LoadIntroTiles, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0F1E0, "StageLoadBackground", Stage_LoadBackground, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0F3E4, "StageBuildField", Stage_BuildField, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC01CEA, "StageHideItems", Stage_HideItems, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC01E1D, "BattleFrame", BattleFrame_UpdateObjects, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC0C54B, "ComputerPlayer", ComputerPlayer_Think, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC036E6, "BattleArena", BattleArena_Update, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
@@ -1115,14 +1118,10 @@ const Hook g_hooks[] = {
     { 0xCCE36E, "CCE36E",         Boss_AnchorSpritesDefault, 0, 0, 0 },
     { 0xCCA538, "BossContactP1",  Boss_TouchPlayer,  FX, 0, 0 },
     { 0xC0EE1C, "CellCentreXY",      Stage_CellCentre,      FM | FX, 0, 0 },
-    { 0xC0F5AF, "TileLayersInit",    Stage_TileLayersInit,    FM | FX, 0, 0 },
-    { 0xC12139, "FindTileC2",        Stage_ListC2Tiles,        FM | FX, 0, 0 },
-    { 0xC0F2A0, "DecodeCellRuns",    Stage_DecodeCellRuns,    FM | FX, 0, IGN_V },
-    { 0xC0F6E5, "BuildCellMaps",     Stage_BuildCellMaps,     FX, 0, 0 },
     { 0xCC7D95, "UnpackRuns",        Stage_UnpackRuns,        FX, 0, 0 },
     { 0xC1340A, "TileAnimNextDma",   TileAnimNextDma,   FM | FX, 0, 0 },
     { 0xC13367, "TileAnimTick",      TileAnimTick,      FM | FX, 0, 0 },
-    { 0xC02024, "DecodeRunsAt7C",    Stage_DecodeRunsAt7C,    FM | FX, 0, IGN_V },
+    { 0xC02024, "ExpandObjectTiles", TileRuns_ExpandObjects, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC15888, "UploadGfxRow",      UploadGfxRow,      FM | FX, 0, 0 },
     { 0xC161E8, "EnemyDispatch",     Enemy_Dispatch,     FX,      0, IGN_REGS | IGN_C | IGN_V },
     { 0xCCE7AF, "ScanEntries",       ScanEntries,       FX,      0, 0 },

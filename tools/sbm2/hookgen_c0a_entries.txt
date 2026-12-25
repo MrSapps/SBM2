@@ -7,14 +7,6 @@
 # port/game_c0a.inc up to blank lines.  Entries replaced by native modules are left out
 # (C03055 C03163 C03185 C0319A C031EB C03583; C0154B: core.cpp).
 round 5
-C01EE8
-C00D55
-C01B9B
-C02007
-C0190D
-C01AF3
-C01A38
-C019CB
 00FA14
 00FA33
 00FA44

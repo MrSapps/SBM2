@@ -80,8 +80,8 @@ GAME_INC := $(filter-out $(GAME_GEN),$(wildcard port/game_*.inc)) $(GAME_GEN)
 GAME_CXX_SRC := $(wildcard port/game/*.cpp)
 GAME_CXX_OBJ := $(patsubst port/game/%.cpp,build/port/cxxobj/%.o,$(GAME_CXX_SRC))
 # What a file includes is written beside its object (-MMD), so an edit recompiles only what it touches;
-# ccache is used where it is installed.
-CCACHE := $(shell command -v ccache 2>/dev/null)
+# ccache is used where it is installed (or give another one: CCACHE=PROGRAM in the environment).
+CCACHE ?= $(shell command -v ccache 2>/dev/null)
 build/port/cxxobj/%.o: port/game/%.cpp
 	@mkdir -p build/port/cxxobj
 	$(CCACHE) $(CXX) -O2 -g -std=c++17 -Wall -Wextra -fno-exceptions -fno-rtti -MMD -MP -Iport -Iport/game -c -o $@ $<

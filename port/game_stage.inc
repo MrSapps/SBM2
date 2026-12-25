@@ -14,28 +14,6 @@ static uint16_t st_ldy(uint16_t y)
     return c->a;
 }
 
-/* C1:210C  Collects up to 128 cells (scanning from 0, wrapping at $1000) whose
- * tile is 0 into the list $7FE100. */
-static void sub_C1210C(void)
-{
-    uint16_t d40 = 0, d42 = 0, x = 0;
-    for (;;) {
-        x = d42 & 0xFFF;
-        if (PeekLong16(TileMap + x) == 0) {
-            ram16_set(0x7FE100 + d40, x);
-            d40 += 2;
-            if (d40 >= 0x100) break;
-        }
-        d42 += 2;
-    }
-    ram16_set(0x40, d40);
-    ram16_set(0x42, d42);
-    g_cpu->a = d40; g_cpu->x = d40 - 2; g_cpu->y = x;
-    SetNZ16(d40 - 0x100);
-    SetFlag(FC, 1);
-    Ret_RTL();
-}
-
 /* Pause-button test for one pad: state byte $st (frame count of the press in
  * the low 5 bits, must be 1), raw pad word $joy, toggle bit `mask` of $7E5E36
  * (the held-start latch). Returns carry set when start was newly pressed. */
@@ -593,7 +571,6 @@ static void sub_C10EC8(void)
     { 0xC1239D, "Check8FPanels", Check8FPanels, FM | FX, 0, 0 }, \
     { 0xC123ED, "sub_C123ED", sub_C123ED, FM | FX, 0, 0 }, \
     { 0xC12413, "KillAllType8F", KillAllType8F, FM | FX, 0, 0 }, \
-    { 0xC19661, "sub_C19661", Enemy_CatchPlayer, FM | FX, 0, 0 }, \
     { 0xC1334B, "sub_C1334B", sub_C1334B, FM | FX, 0, 0 }, \
     { 0xC1581C, "sub_C1581C", sub_C1581C, FM | FX, 0, 0 }, \
     { 0xC1226F, "sub_C1226F", sub_C1226F, FM | FX, 0, 0 }, \
@@ -604,7 +581,6 @@ static void sub_C10EC8(void)
     { 0xC1368C, "sub_C1368C", sub_C1368C, FM | FX, 0, 0 }, \
     { 0xC13830, "sub_C13830", sub_C13830, FM | FX, 0, 0 }, \
     { 0xC137EF, "sub_C137EF", sub_C137EF, FM | FX, 0, 0 }, \
-    { 0xC1210C, "sub_C1210C", sub_C1210C, FM | FX, 0, 0 }, \
     { 0xC10B2C, "sub_C10B2C", sub_C10B2C, FM | FX, 0, 0 }, \
     { 0xC10A04, "sub_C10A04", sub_C10A04, FM | FX, 0, 0 }, \
     { 0xC10A4E, "sub_C10A4E", sub_C10A4E, FM | FX, 0, 0 }, \

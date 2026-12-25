@@ -5,6 +5,7 @@
 
 #include "menu.hpp"
 #include "rom.hpp"
+#include "scene_graphics.hpp"
 #include "scene_tasks.hpp"
 #include "sound.hpp"
 #include "wram.hpp"
@@ -623,6 +624,13 @@ void insert_default_task() {
     wram::u8(0x40) = scene_task::TaskList::kDefaultPriority;   // (the priority comes in $40)
     scene_task::leave_inserted(scene_task::TaskList::insert(wram::ptr24(kDpScript), g_cpu->x));
 }
+// The graphics loaders (scene_graphics.cpp), with the registers the originals leave.
+void load_banks() { scene_graphics::Loader::load_banks(); scene_graphics::leave_banks(); }
+void load_palettes() { scene_graphics::leave_palettes(scene_graphics::Loader::load_palettes()); }
+void clear_scroll() { scene_graphics::Loader::clear_scroll(); scene_graphics::leave_scroll(); }
+void write_registers() { scene_graphics::leave_registers(scene_graphics::Loader::write_registers()); }
+void unpack_nibbles() { scene_graphics::leave_nibbles(scene_graphics::Loader::unpack_nibbles(wram::ptr24(kDpScript))); }
+void copy_rows() { scene_graphics::Loader::copy_rows(wram::ptr24(kDpScript)); scene_graphics::leave_rows(); }
 void clear_tasks() {
     scene_task::TaskList::clear();
     scene_task::leave_cleared(g_cpu->x);
@@ -881,9 +889,7 @@ constexpr uint8_t kFirstSceneLook = 0x20, kEmblemLook = 0x30;
 constexpr uint16_t kEmblemX = 0x88, kEmblemY = 0x80;
 
 // TODO(scenes): the helpers move into the graphics-loading, record and sound modules.
-constexpr uint32_t kLoadVramBanks = 0xCC7C4B, kLoadPalettes = 0xCC7C1A,
-                   kClearScroll = 0xCC7784, kWriteRegTable = 0xCC7DED,
-                   kVramNibbleUnpack = 0xCC6105, kVramCopyBytes = 0xCC613A, kFadeSlotSetup = 0xCCE998,
+constexpr uint32_t kFadeSlotSetup = 0xCCE998,
                    kSongPackUpload = 0xC3A385, kSoundCmdRaw = 0xCC814E;
 
 // A task and the fields the intro keeps in it.
@@ -944,11 +950,11 @@ void insert_fade_task() { insert_task(kScriptDefaultRecord); }
 
 void load_scene_graphics(const uint32_t (&g)[3]) {
     pass_pointer(g[0], 0x70);
-    CallLong(kLoadVramBanks);
+    load_banks();
     pass_pointer(g[1], 0x70);
-    CallLong(kLoadPalettes);
+    load_palettes();
     draw_block_list(g[2]);
-    CallLong(kClearScroll);
+    clear_scroll();
 }
 
 void intro_open() {
@@ -1056,15 +1062,15 @@ void intro_banner_open() {
     SetM8(1);
     WriteLong8(kObjectSelectReg, kBannerObjects);
     pass_pointer(kBannerBanks, 0x70);
-    CallLong(kLoadVramBanks);
+    load_banks();
     pass_pointer(kBannerTiles);
-    CallLong(kVramNibbleUnpack);
+    unpack_nibbles();
     pass_pointer(kBannerMap);
-    CallLong(kVramCopyBytes);
+    copy_rows();
     insert_task(0xCC0BB7);
     pass_pointer(kBannerPalettes, 0x70);
-    CallLong(kLoadPalettes);
-    CallLong(kClearScroll);
+    load_palettes();
+    clear_scroll();
     SetM8(0);
     wram::u16(kBackdropScrollY) = kBannerScrollY;
     insert_task(kFadeTask);
@@ -1124,7 +1130,7 @@ void banner_end(const SceneTask &t, uint16_t next) {
     SetNZ16(zoom);
     if (!ticked_out(t.timer())) return;
     clear_tasks();
-    CallLong(kWriteRegTable);
+    write_registers();
     t.set_code(next);
 }
 
@@ -1343,14 +1349,14 @@ void end_frame_wait() {
 
 void load_title_graphics() {
     pass_pointer(kTitleGraphics[0], 0x70);
-    CallLong(kLoadVramBanks);
+    load_banks();
     pass_pointer(kTitleGraphics[1], 0x70);
-    CallLong(kLoadPalettes);
+    load_palettes();
     draw_block_list(kTitleGraphics[2]);
     SetM8(1);
     g_cpu->a &= 0xFF00;
     WriteLong8(kColourMathReg, 0);
-    CallLong(kClearScroll);
+    clear_scroll();
 }
 
 void insert_title_tasks() {
@@ -1605,7 +1611,7 @@ void title_menu() {
 void title_demo() {
     const SceneTask t(g_cpu->x);
     if (!ticked_out(t.timer())) return;
-    CallLong(kWriteRegTable);
+    write_registers();
     clear_tasks();
     load_a16(kDemoStage);
     wram::u16(wram::addr::CurrentStage) = kDemoStage;
@@ -1627,7 +1633,7 @@ void title_leave() {
     const uint16_t row = wram::u16(kMenuSelection + g_cpu->x);
     g_cpu->a = row;
     SetNZ16(row);
-    CallLong(kWriteRegTable);
+    write_registers();
     clear_tasks();
     if (row == 0) {
         load_a16(kBattleStage);
@@ -1913,12 +1919,12 @@ void story_set_up() {
     play_music(kStorySongPack, kStoryMusic);
     CallLong(kScreenOff);
     pass_pointer(kStoryGraphics[0], 0x70);
-    CallLong(kLoadVramBanks);
+    load_banks();
     pass_pointer(kStoryGraphics[1], 0x70);
-    CallLong(kLoadPalettes);
+    load_palettes();
     draw_block_list(kStoryGraphics[2]);
     insert_task(kFadeTask);
-    CallLong(kClearScroll);
+    clear_scroll();
     SetM8(0);
     t.counter() = kStoryFrames;
     t.set_code(kStoryRunCode);
@@ -2239,15 +2245,15 @@ void continue_open() {
     play_music(kStorySongPack, kContinueMusic);
     CallLong(kScreenOff);
     pass_pointer(kContinueGraphics[0], 0x70);
-    CallLong(kLoadVramBanks);
+    load_banks();
     pass_pointer(kContinueGraphics[1], 0x70);
-    CallLong(kLoadPalettes);
+    load_palettes();
     draw_block_list(kContinueGraphics[2]);
     SetM8(0);
     wram::u16(kMenuLast) = 1;
     wram::u16(kMenuFirst) = 0;
     load_a16(0);
-    CallLong(kClearScroll);
+    clear_scroll();
     insert_task(kFadeTask);
     SetM8(0);
     t.counter() = kContinueFrames;
@@ -3100,13 +3106,13 @@ void champion_open() {
     CallLong(kMusicFade);
     CallLong(kScreenOff);
     pass_pointer(kChampionBanks, 0x70);
-    CallLong(kLoadVramBanks);
+    load_banks();
     pass_pointer(kChampionMap, 0x6D);
     CallLong(kUnpackRuns);
     pass_pointer(kChampionPalettes, 0x70);
-    CallLong(kLoadPalettes);
+    load_palettes();
     draw_block_list(kChampionBlocks, true);
-    CallLong(kClearScroll);
+    clear_scroll();
     SetM8(0);
     wram::u16(kLayerScrollX) = kChampionScroll;
     wram::u16(kBackdropScroll) = kChampionScroll;
@@ -3339,7 +3345,7 @@ void champion_leave() {
     SetNZ16(lottery);
     clear_tasks();
     if (lottery) return t.set_code(kLotteryCode);
-    CallLong(kWriteRegTable);
+    write_registers();
     t.set_code(kBattleMenuCode2);
 }
 
@@ -3607,7 +3613,6 @@ constexpr uint32_t kArrowScript = 0xC77F29, kButtonsScript = 0xC77F20;
 constexpr uint32_t kPadNewAny = 0x7F402C;                 // buttons newly pressed, any pad
 constexpr uint32_t kPrizeKept[2] = { 0x7E5C42, 0x001CB1 }, kChampionKept[2] = { 0x001CAF, 0x7E5C3C };
 constexpr uint8_t kPrizeLook = 0x02, kPrizeLitLook = 0x00;
-constexpr uint32_t kNibbleUnpack = 0xCC6105, kCopyTileMap = 0xCC613A;
 
 // The lottery task's fields.
 constexpr uint16_t kSpin = 0x30, kAngle = 0x32;              // while the wheel turns
@@ -3629,17 +3634,17 @@ void lottery_open() {
     CallLong(kMusicFade);
     CallLong(kScreenOff);
     pass_pointer(kLotteryBanks, 0x70);
-    CallLong(kLoadVramBanks);
+    load_banks();
     pass_pointer(kLotteryTiles);
-    CallLong(kNibbleUnpack);
+    unpack_nibbles();
     pass_pointer(kLotteryMap);
-    CallLong(kCopyTileMap);
+    copy_rows();
     pass_pointer(kLotteryPalettes, 0x70);
-    CallLong(kLoadPalettes);
+    load_palettes();
     load_a16(0);
     wram::u16(kBackdropColour) = 0;
     insert_task(kFadeTask);
-    CallLong(kClearScroll);
+    clear_scroll();
     SetM8(1);
     g_cpu->a = (g_cpu->a & 0xFF00) | kBannerBgMode;
     WriteLong8(kBgModeReg, kBannerBgMode);
@@ -3871,7 +3876,7 @@ void lottery_leave() {
     const uint16_t champion = and16(winner(), 3);
     for (const uint32_t at : kChampionKept) wram::u16(at) = champion;
     clear_tasks();
-    CallLong(kWriteRegTable);
+    write_registers();
     t.set_code(kBattleMenuCode2);
 }
 

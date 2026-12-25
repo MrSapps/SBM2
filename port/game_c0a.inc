@@ -13,7 +13,7 @@ static void c0a_lda(uint16_t v) { g_cpu->a = v; SetNZ16(v); }
 static void c0a_lda8(uint8_t v) { g_cpu->a = (g_cpu->a & 0xFF00) | v; SetNZ8(v); }
 static void c0a_bitz(uint16_t m) { SetFlag(FZ, !(g_cpu->a & m)); }
 static void c0a_cmp(uint16_t a, uint16_t b) { fc = a >= b; SetNZ16((uint16_t)(a - b)); }
-static uint16_t c0a_swap(uint16_t v) { return (uint16_t)(v << 8 | v >> 8); }
+
 #define C0A_WRAP(name, core) \
     static void name(void) { load_cv(); core(); store_cv(); Ret_RTL(); }
 
@@ -61,71 +61,6 @@ static void c0a_362B_core(void)
     }
 }
 C0A_WRAP(C0A_Sub362B, c0a_362B_core)
-
-/* C0:1D63  $7F0000 and $7E3D88: $100 words = $FFFF. */
-static void C0A_Sub1D63(void)
-{
-    Cpu *c = g_cpu;
-    for (int i = 0; i < 0x100; i++) { ram16_set(0x7F0000 + 2 * i, 0xFFFF); ram16_set(0x7E3D88 + 2 * i, 0xFFFF); }
-    c->a = 0xFFFF; c->x = 0x200; c->y = 0;
-    SetNZ16(0);
-    Ret_RTL();
-}
-
-/* C0:1FB5  Copies $80 words from the stage's two table pointers (C5:D9A2 / C5:D9B9, by
- * world) to $7F7100 and $7F7300. */
-static void C0A_Sub1FB5(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t x = (ram16(0x1A) & 0xF0) >> 2;
-    ram8_set(0x97, PeekLong8(0xC5D9A2 + x));     ram8_set(0x94, PeekLong8(0xC5D9B9 + x));
-    ram8_set(0x98, PeekLong8(0xC5D9A2 + x + 1)); ram8_set(0x95, PeekLong8(0xC5D9B9 + x + 1));
-    ram8_set(0x99, PeekLong8(0xC5D9A2 + x + 2)); ram8_set(0x96, PeekLong8(0xC5D9B9 + x + 2));
-    uint16_t a = 0;
-    for (int i = 0; i < 0x80; i++) {
-        a = ind16(0x97, 2 * i);
-        ram16_set(0x7F7100 + 2 * i, a);
-        a = ind16(0x94, 2 * i);
-        ram16_set(0x7F7300 + 2 * i, a);
-    }
-    ram16_set(0x40, 0);
-    SetFlag(FC, 0);
-    c->a = a; c->x = 0x100; c->y = 0x100;
-    SetNZ16(0);
-    SetM8(0);
-    Ret_RTL();
-}
-
-/* C0:1F79  Copies $20 words from C7:0100 to $7F6C00 and from C7:0140 to $7F6E00. */
-static void C0A_Sub1F79(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a = 0;
-    ram8_set(0x97, 0x00); ram8_set(0x94, 0x40); ram8_set(0x98, 0x01);
-    ram8_set(0x95, 0x01); ram8_set(0x99, 0xC7); ram8_set(0x96, 0xC7);
-    for (int i = 0; i < 0x20; i++) {
-        a = PeekLong16(0xC70100 + 2 * i);
-        ram16_set(0x7F6C00 + 2 * i, a);
-        a = PeekLong16(0xC70140 + 2 * i);
-        ram16_set(0x7F6E00 + 2 * i, a);
-    }
-    ram16_set(0x40, 0);
-    c->a = a; c->x = 0x40; c->y = 0x40;
-    SetNZ16(0);
-    SetM8(0);
-    Ret_RTL();
-}
-
-/* C0:1D7A  Clears the first word of the 40 bomb objects at $7F2000 + $100 n. */
-static void C0A_Sub1D7A(void)
-{
-    Cpu *c = g_cpu;
-    for (int n = 0; n < 0x28; n++) ram16_set(0x7F2000 + 0x100 * n, 0);
-    c->a = 0x2800; c->x = 0x2800; c->y = 0;
-    SetFlag(FC, 0); SetFlag(FV, 0);
-    SetNZ16(0);
-    Ret_RTL();
-}
 
 /* C0:1DCB  A = n: X = Y = 3 n (0 if n = 0), $40 = n. */
 static void C0A_Sub1DCB(void)
@@ -295,89 +230,8 @@ static void C0A_ScriptJump(void)
     JumpLong(ram8(0x7F) | ram8(0x80) << 8 | (uint32_t)ram8(0x81) << 16);
 }
 
-/* C0:F708  Builds the cell maps from the decoded run list ($7FE000) through the tile
- * ($7C) and graphics ($79) pointers: TileMap gets one byte per cell, TileGfxMap two
- * (in four 32x32 blocks, two halves each, with separate write cursors $42 and $44). */
-static void C0A_SubF708(void)
-{
-    Cpu *c = g_cpu;
-    uint32_t p79 = dp_ptr(0x79), p7c = dp_ptr(0x7C);
-    uint16_t d40 = 0, d42 = 0, d44 = 0x0800;
-    uint16_t x = 0, y = 0, a = 0;
-    for (int blk = 0; blk < 2; blk++) {
-        for (int row = 0; row < 32; row++) {
-            for (int half = 0; half < 2; half++) {
-                uint16_t *cur = half ? &d44 : &d42;
-                for (int i = 0; i < 32; i++) {
-                    uint16_t w = ram16(0x7FE000 + d40) & 0x03FF;
-                    ram8_set(TileMap + d40, PeekLong8(p7c + w));
-                    y = (uint16_t)(w << 1);
-                    a = PeekLong16(p79 + y);
-                    x = *cur;
-                    ram16_set(TileGfxMap + x, a);
-                    *cur += 2;
-                    d40 += 2;
-                }
-            }
-        }
-        if (blk == 0) { d42 = 0x1000; d44 = 0x1800; }
-    }
-    ram16_set(0x40, d40); ram16_set(0x42, d42); ram16_set(0x44, d44);
-    ram16_set(0x46, 0); ram16_set(0x4E, 0);
-    c->a = a; c->x = x; c->y = y;
-    SetFlag(FC, 0);
-    SetNZ16(0);
-    Ret_RTL();
-}
-
 /* C0:C990  Blast reaction of the moving object (unless +$BE bit 14), when its cell is in
  * a blast: C0:C9A8..; sets bit $C000 on +$BE and picks a handler from $58. */
-/* C0:F52B  Scatters random cell restores over the tiles of type 2 along the blast list. */
-static void C0A_SubF52B(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a;
-    for (;;) {
-        a = ram16(BlastCellType); c0a_lda(a); ram16_set(0x4A, a);
-        a = ram16(0x7E5BF0); c0a_lda(a); ram16_set(0x4C, a);
-        CallLong(0xC0BFE2);
-        c->y = c->a; SetNZ16(c->y);
-        c->a = c->x; SetNZ16(c->a);
-        ram16_set(0x7E5BFC, c->a);
-        c->a = c->y; SetNZ16(c->a);
-        a = c->a & 0x3F; c0a_lda(a);
-        c0a_cmpf(a, 2);
-        if (a == 2) {
-            a = ram16(BlastCellType); c0a_lda(a); ram16_set(0x4A, a);
-            a = ram16(0x7E5BF0); c0a_lda(a); ram16_set(0x4C, a);
-            CallLong(0xC0A515);
-            a = ram16(0x46); c0a_lda(a);
-            ram16_set(0x7E5BFA, a);
-            CallLong(0xC00CAA);
-            a = ram16(0x000400); c0a_lda(a);
-            c0a_cmpf(a, 0x80);
-            if (a >= 0x80) {
-                a = ram16(0x7E5BFC); c0a_lda(a); ram16_set(0x42, a);
-                a = ram16(0x7E5BFA); c0a_lda(a); ram16_set(0x44, a);
-                CallLong(0xC0DDF7);
-                a = ram16(0x7E5BF2);
-                a--; c0a_lda(a);
-                if (!a) { Ret_RTL(); return; }
-                ram16_set(0x7E5BF2, a);
-                continue;
-            }
-        }
-        a = ram16(BlastCellType); c0a_lda(a);
-        a = c0a_add(a, 0x10); c0a_lda(a);
-        a &= 0xF0; c0a_lda(a);
-        ram16_set(BlastCellType, a);
-        if (a) continue;
-        a = ram16(0x7E5BF0); c0a_lda(a);
-        a = c0a_add(a, 0x10); c0a_lda(a);
-        a &= 0xF0; c0a_lda(a);
-        ram16_set(0x7E5BF0, a);
-    }
-}
 
 /* C0:FDEF  Per-frame upload and scroll registers (skipped in mode $1000 with $C0 set). */
 static void C0A_SubFDEF(void)
@@ -453,77 +307,7 @@ static void C0A_SubDDF7(void)
     Ret_RTL();
 }
 
-/* ---- stage-effect tile changes (C0:3Axx - 3Exx) ---- */
-static uint16_t c0a_asl(uint16_t a)
-{
-    SetFlag(FC, a >> 15);
-    a = (uint16_t)(a << 1);
-    c0a_lda(a);
-    return a;
-}
-
 /* ---- direction scans of the moving object (C0:D0E7 - D441) ---- */
-
-/* The result slots in the order the pickers test them. */
-static const struct { uint32_t addr; uint16_t bit; } c0a_dirslot[4] = {
-    { 0x7E5DCE, 0x0400 }, { 0x7E5DD0, 0x0800 }, { 0x7E5DD2, 0x0200 }, { 0x7E5DD4, 0x0100 } };
-
-/* C0:1CEA  Stage 1 random placement: fills $7E:3C48 with 64 empty words, then for each
- * entry of the list at C5:F225 + 4 * stage picks random free slots. */
-static void C0A_Sub1CEA(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a;
-    a = ram16(0xB9); c0a_lda(a);
-    if (!(a & 0x8000)) { CallLong(0xC12166); Ret_RTL(); return; }
-    a = ram16(0x1A); c0a_lda(a);
-    a = c0a_asl(a); a = c0a_asl(a);
-    c->x = a; SetNZ16(a);
-    SetM8(1);
-    for (int i = 0; i < 3; i++) {
-        c0a_lda8(PeekLong8(0xC5F225 + c->x));
-        ram8_set(0x6A + i, (uint8_t)c->a);
-        if (i < 2) { c->x++; SetNZ16(c->x); }
-    }
-    SetM8(0);
-    c0a_ldy(0x40);
-    c0a_ldx(0);
-    c0a_lda(0x8000);
-    do {
-        ram16_set(0x7E3C48 + c->x, 0x8000);
-        c->x += 2; SetNZ16(c->x);
-        c->y--; SetNZ16(c->y);
-    } while (c->y);
-    c0a_lda(0xFFFF);
-    ram16_set(0x7E3C48 + c->x, 0xFFFF);
-    ram16_set(0x4E, 0);
-L1D2B:
-    ram16_set(0x4A, 0);
-L1D2D:
-    CallLong(0xC00CAA);
-    a = ram16(0x0400); c0a_lda(a);
-    a &= 0x3F; c0a_lda(a);
-    a = c0a_asl(a);
-    c->x = a; SetNZ16(a);
-    a = ram16(0x7E3C48 + c->x); c0a_lda(a);
-    if (!(a & 0x8000)) goto L1D2D;
-    ram16_set(0x4C, c->x);
-    c->x = ram16(0x4E); SetNZ16(c->x);
-    c->y = ram16(0x4E); SetNZ16(c->y);
-    a = ind16(0x6A, c->y); c0a_lda(a);
-    if (a & 0x8000) { Ret_RTL(); return; }
-    c0a_cmpf(a, ram16(0x4A));
-    if (a == ram16(0x4A)) {
-        ram16_set(0x4E, ram16(0x4E) + 1);
-        ram16_set(0x4E, ram16(0x4E) + 1);
-        goto L1D2B;
-    }
-    ram16_set(0x4A, ram16(0x4A) + 1);
-    a = PeekLong16(0xC5F205 + c->x); c0a_lda(a);
-    c->x = ram16(0x4C); SetNZ16(c->x);
-    ram16_set(0x7E3C48 + c->x, a);
-    goto L1D2D;
-}
 
 /* C0:2F0A  $6A/$6C = the saved object pointer at $7E:5BFE. */
 static void C0A_Sub2F0A(void)
@@ -584,175 +368,21 @@ static void C0A_Sub2F1B(void)
 #define GXDP(v) ((uint32_t)(uint16_t)(v))
 static inline uint8_t gx_r8(uint32_t a) { return ReadLong8(a & 0xFFFFFF); }
 static inline uint16_t gx_r16(uint32_t a) { return gx_r8(a) | (uint16_t)gx_r8(a + 1) << 8; }
-static inline uint32_t gx_r24(uint32_t a) { return gx_r16(a) | (uint32_t)gx_r8(a + 2) << 16; }
+
 static inline void gx_w8(uint32_t a, uint8_t v) { WriteLong8(a & 0xFFFFFF, v); }
 static inline void gx_w16(uint32_t a, uint16_t v) { gx_w8(a, (uint8_t)v); gx_w8(a + 1, (uint8_t)(v >> 8)); }
-static inline void gx_nzx8(uint16_t v) { SetNZ8((uint8_t)v); }
-static inline void gx_nzx16(uint16_t v) { SetNZ16(v); }
 
 static inline void gx_lda8(uint8_t v) { g_cpu->a = (g_cpu->a & 0xFF00) | v; SetNZ8(v); }
 static inline void gx_lda16(uint16_t v) { g_cpu->a = v; SetNZ16(v); }
-static inline void gx_ldx8(uint8_t v) { g_cpu->x = v; SetNZ8(v); }
-static inline void gx_ldx16(uint16_t v) { g_cpu->x = v; SetNZ16(v); }
-static inline void gx_ldy8(uint8_t v) { g_cpu->y = v; SetNZ8(v); }
-static inline void gx_ldy16(uint16_t v) { g_cpu->y = v; SetNZ16(v); }
-static inline void gx_ora8(uint8_t v) { Cpu *c = g_cpu; uint8_t r = (uint8_t)c->a | v; c->a = (c->a & 0xFF00) | r; SetNZ8(r); }
-static inline void gx_ora16(uint16_t v) { Cpu *c = g_cpu; c->a |= v; SetNZ16(c->a); }
-static inline void gx_and8(uint8_t v) { Cpu *c = g_cpu; uint8_t r = (uint8_t)c->a & v; c->a = (c->a & 0xFF00) | r; SetNZ8(r); }
-static inline void gx_and16(uint16_t v) { Cpu *c = g_cpu; c->a &= v; SetNZ16(c->a); }
-static inline void gx_eor8(uint8_t v) { Cpu *c = g_cpu; uint8_t r = (uint8_t)c->a ^ v; c->a = (c->a & 0xFF00) | r; SetNZ8(r); }
-static inline void gx_eor16(uint16_t v) { Cpu *c = g_cpu; c->a ^= v; SetNZ16(c->a); }
-static inline void gx_cmpg(uint16_t r, uint16_t v, int b8)
-{
-    int t = b8 ? (r & 0xFF) - (v & 0xFF) : r - v;
-    SetFlag(FC, t >= 0);
-    if (b8) SetNZ8((uint8_t)t); else SetNZ16((uint16_t)t);
-}
-static inline void gx_cmp8(uint8_t v) { gx_cmpg(g_cpu->a, v, 1); }
-static inline void gx_cmp16(uint16_t v) { gx_cmpg(g_cpu->a, v, 0); }
-static inline void gx_cpx8(uint8_t v) { gx_cmpg(g_cpu->x, v, 1); }
-static inline void gx_cpx16(uint16_t v) { gx_cmpg(g_cpu->x, v, 0); }
-static inline void gx_cpy8(uint8_t v) { gx_cmpg(g_cpu->y, v, 1); }
-static inline void gx_cpy16(uint16_t v) { gx_cmpg(g_cpu->y, v, 0); }
-static inline void gx_bit8(uint8_t v)
-{
-    Cpu *c = g_cpu;
-    c->p = (c->p & ~(FN | FV | FZ)) | (v & (FN | FV)) | (((uint8_t)c->a & v) ? 0 : FZ);
-}
-static inline void gx_bit16(uint16_t v)
-{
-    Cpu *c = g_cpu;
-    c->p = (c->p & ~(FN | FV | FZ)) | (v >> 8 & (FN | FV)) | ((c->a & v) ? 0 : FZ);
-}
-static inline void gx_bitimm8(uint8_t v) { SetFlag(FZ, !((uint8_t)g_cpu->a & v)); }
-static inline void gx_bitimm16(uint16_t v) { SetFlag(FZ, !(g_cpu->a & v)); }
-static inline void gx_adc8(uint8_t v)
-{
-    Cpu *c = g_cpu;
-    int a = c->a & 0xFF, r = a + v + (c->p & FC);
-    SetFlag(FV, (~(a ^ v) & (a ^ r) & 0x80) != 0);
-    SetFlag(FC, r > 0xFF);
-    c->a = (c->a & 0xFF00) | (uint8_t)r;
-    SetNZ8((uint8_t)r);
-}
-static inline void gx_adc16(uint16_t v)
-{
-    Cpu *c = g_cpu;
-    int a = c->a, r = a + v + (c->p & FC);
-    SetFlag(FV, (~(a ^ v) & (a ^ r) & 0x8000) != 0);
-    SetFlag(FC, r > 0xFFFF);
-    c->a = (uint16_t)r;
-    SetNZ16((uint16_t)r);
-}
-static inline void gx_sbc8(uint8_t v) { gx_adc8((uint8_t)~v); }
-static inline void gx_sbc16(uint16_t v) { gx_adc16((uint16_t)~v); }
 
-/* read-modify-write value helpers: return the new value */
-static inline uint16_t gx_asl_g(uint16_t v, int b8)
-{
-    SetFlag(FC, v & (b8 ? 0x80 : 0x8000));
-    v = (uint16_t)(v << 1);
-    if (b8) SetNZ8((uint8_t)v); else SetNZ16(v);
-    return b8 ? (uint8_t)v : v;
-}
-static inline uint16_t gx_lsr_g(uint16_t v, int b8)
-{
-    if (b8) v &= 0xFF;
-    SetFlag(FC, v & 1);
-    v >>= 1;
-    if (b8) SetNZ8((uint8_t)v); else SetNZ16(v);
-    return v;
-}
-static inline uint16_t gx_rol_g(uint16_t v, int b8)
-{
-    uint16_t in = g_cpu->p & FC;
-    SetFlag(FC, v & (b8 ? 0x80 : 0x8000));
-    v = (uint16_t)(v << 1 | in);
-    if (b8) SetNZ8((uint8_t)v); else SetNZ16(v);
-    return b8 ? (uint8_t)v : v;
-}
-static inline uint16_t gx_ror_g(uint16_t v, int b8)
-{
-    uint16_t in = (g_cpu->p & FC) ? (b8 ? 0x80 : 0x8000) : 0;
-    if (b8) v &= 0xFF;
-    SetFlag(FC, v & 1);
-    v = (uint16_t)(v >> 1 | in);
-    if (b8) SetNZ8((uint8_t)v); else SetNZ16(v);
-    return v;
-}
 static inline uint16_t gx_inc_g(uint16_t v, int b8) { v++; if (b8) { SetNZ8((uint8_t)v); return (uint8_t)v; } SetNZ16(v); return v; }
-static inline uint16_t gx_dec_g(uint16_t v, int b8) { v--; if (b8) { SetNZ8((uint8_t)v); return (uint8_t)v; } SetNZ16(v); return v; }
-static inline uint8_t gx_asl8(uint8_t v) { return gx_asl_g(v, 1); }
-static inline uint16_t gx_asl16(uint16_t v) { return gx_asl_g(v, 0); }
-static inline uint8_t gx_lsr8(uint8_t v) { return gx_lsr_g(v, 1); }
-static inline uint16_t gx_lsr16(uint16_t v) { return gx_lsr_g(v, 0); }
-static inline uint8_t gx_rol8(uint8_t v) { return gx_rol_g(v, 1); }
-static inline uint16_t gx_rol16(uint16_t v) { return gx_rol_g(v, 0); }
-static inline uint8_t gx_ror8(uint8_t v) { return gx_ror_g(v, 1); }
-static inline uint16_t gx_ror16(uint16_t v) { return gx_ror_g(v, 0); }
-static inline uint8_t gx_inc8(uint8_t v) { return gx_inc_g(v, 1); }
+
 static inline uint16_t gx_inc16(uint16_t v) { return gx_inc_g(v, 0); }
-static inline uint8_t gx_dec8(uint8_t v) { return gx_dec_g(v, 1); }
-static inline uint16_t gx_dec16(uint16_t v) { return gx_dec_g(v, 0); }
-static inline uint8_t gx_tsb8(uint8_t v) { SetFlag(FZ, !((uint8_t)g_cpu->a & v)); return v | (uint8_t)g_cpu->a; }
-static inline uint16_t gx_tsb16(uint16_t v) { SetFlag(FZ, !(g_cpu->a & v)); return v | g_cpu->a; }
-static inline uint8_t gx_trb8(uint8_t v) { SetFlag(FZ, !((uint8_t)g_cpu->a & v)); return v & ~(uint8_t)g_cpu->a; }
-static inline uint16_t gx_trb16(uint16_t v) { SetFlag(FZ, !(g_cpu->a & v)); return v & ~g_cpu->a; }
-/* accumulator forms */
-static inline void gx_asla8(void) { g_cpu->a = (g_cpu->a & 0xFF00) | gx_asl_g(g_cpu->a, 1); }
-static inline void gx_asla16(void) { g_cpu->a = gx_asl_g(g_cpu->a, 0); }
-static inline void gx_lsra8(void) { g_cpu->a = (g_cpu->a & 0xFF00) | gx_lsr_g(g_cpu->a, 1); }
-static inline void gx_lsra16(void) { g_cpu->a = gx_lsr_g(g_cpu->a, 0); }
-static inline void gx_rola8(void) { g_cpu->a = (g_cpu->a & 0xFF00) | gx_rol_g(g_cpu->a, 1); }
-static inline void gx_rola16(void) { g_cpu->a = gx_rol_g(g_cpu->a, 0); }
-static inline void gx_rora8(void) { g_cpu->a = (g_cpu->a & 0xFF00) | gx_ror_g(g_cpu->a, 1); }
-static inline void gx_rora16(void) { g_cpu->a = gx_ror_g(g_cpu->a, 0); }
-static inline void gx_inca8(void) { g_cpu->a = (g_cpu->a & 0xFF00) | gx_inc_g(g_cpu->a, 1); }
-static inline void gx_inca16(void) { g_cpu->a = gx_inc_g(g_cpu->a, 0); }
-static inline void gx_deca8(void) { g_cpu->a = (g_cpu->a & 0xFF00) | gx_dec_g(g_cpu->a, 1); }
-static inline void gx_deca16(void) { g_cpu->a = gx_dec_g(g_cpu->a, 0); }
-/* transfers */
-static inline void gx_tax8(void) { g_cpu->x = g_cpu->a & 0xFF; SetNZ8((uint8_t)g_cpu->x); }
+
 static inline void gx_tax16(void) { g_cpu->x = g_cpu->a; SetNZ16(g_cpu->x); }
-static inline void gx_tay8(void) { g_cpu->y = g_cpu->a & 0xFF; SetNZ8((uint8_t)g_cpu->y); }
-static inline void gx_tay16(void) { g_cpu->y = g_cpu->a; SetNZ16(g_cpu->y); }
-static inline void gx_txa8(void) { g_cpu->a = (g_cpu->a & 0xFF00) | (g_cpu->x & 0xFF); SetNZ8((uint8_t)g_cpu->a); }
-static inline void gx_txa16(void) { g_cpu->a = g_cpu->x; SetNZ16(g_cpu->a); }
-static inline void gx_tya8(void) { g_cpu->a = (g_cpu->a & 0xFF00) | (g_cpu->y & 0xFF); SetNZ8((uint8_t)g_cpu->a); }
-static inline void gx_tya16(void) { g_cpu->a = g_cpu->y; SetNZ16(g_cpu->a); }
-static inline void gx_xba(void) { Cpu *c = g_cpu; c->a = (uint16_t)(c->a << 8 | c->a >> 8); SetNZ8((uint8_t)c->a); }
+
 /* stack */
 static inline void gx_push8(uint16_t v) { Push8((uint8_t)v); }
-static inline void gx_push16(uint16_t v) { Push8((uint8_t)(v >> 8)); Push8((uint8_t)v); }
-static inline uint16_t gx_pull8(uint16_t a) { uint8_t v = Pull8(); SetNZ8(v); return (a & 0xFF00) | v; }
-static inline uint16_t gx_pull16(uint16_t a) { (void)a; uint16_t v = Pull8(); v |= (uint16_t)Pull8() << 8; SetNZ16(v); return v; }
-static inline uint16_t gx_pull8x(void) { return Pull8(); }
-static inline uint16_t gx_pull16x(void) { uint16_t v = Pull8(); v |= (uint16_t)Pull8() << 8; return v; }
-/* block moves: dest bank dst, source bank src; A+1 bytes */
-static inline void gx_mvn(uint8_t src, uint8_t dst)
-{
-    Cpu *c = g_cpu;
-    c->db = dst;
-    for (;;) {
-        WriteLong8((uint32_t)dst << 16 | c->y, ReadLong8((uint32_t)src << 16 | c->x));
-        c->x++; c->y++; c->a--;
-        if (c->a == 0xFFFF) break;
-    }
-}
-static inline void gx_mvp(uint8_t src, uint8_t dst)
-{
-    Cpu *c = g_cpu;
-    c->db = dst;
-    for (;;) {
-        WriteLong8((uint32_t)dst << 16 | c->y, ReadLong8((uint32_t)src << 16 | c->x));
-        c->x--; c->y--; c->a--;
-        if (c->a == 0xFFFF) break;
-    }
-}
-
-
-
-
 
 /* The mechanically generated hooks G_xxxxxx (HOOKS_C0A_GEN), translated from the ROM at
  * build time by tools/sbm2/hookgen.py --c0a from tools/sbm2/hookgen_c0a_entries.txt; not
@@ -836,23 +466,16 @@ static void C0A_Nmi(void)
 
 #define HOOKS_C0A \
     { 0xC0362B, "C0A_Sub362B", C0A_Sub362B, FM | FX, 0, 0 }, \
-    { 0xC01D63, "C0A_Sub1D63", C0A_Sub1D63, FM | FX, 0, 0 }, \
-    { 0xC01FB5, "C0A_Sub1FB5", C0A_Sub1FB5, FM | FX, 0, 0 }, \
-    { 0xC01F79, "C0A_Sub1F79", C0A_Sub1F79, 0, 0, 0 }, \
-    { 0xC01D7A, "C0A_Sub1D7A", C0A_Sub1D7A, FM | FX, 0, 0 }, \
     { 0xC01DCB, "C0A_Sub1DCB", C0A_Sub1DCB, FM | FX, 0, 0 }, \
     { 0xC05F45, "C0A_Sub5F45", C0A_Sub5F45, FM | FX, 0, 0 }, \
     { 0xC3A5CE, "C0A_SubC3A5CE", C0A_SubC3A5CE, 0, 0, 0 }, \
     { 0xC3A602, "C0A_SubC3A5CE@602", C0A_SubC3A5CE, 0, 0, NO_SHADOW }, \
     { 0xC3A624, "C0A_SubC3A5CE@624", C0A_SubC3A5CE, 0, 0, NO_SHADOW }, \
     { 0xC0FD80, "C0A_ScriptJump", C0A_ScriptJump, 0, 0, 0 }, \
-    { 0xC0F708, "C0A_SubF708", C0A_SubF708, FM | FX, 0, 0 }, \
-    { 0xC0F52B, "C0A_SubF52B", C0A_SubF52B, FM | FX, 0, 0 }, \
     { 0xC0FDEF, "C0A_SubFDEF", C0A_SubFDEF, FM | FX, 0, 0 }, \
     { 0x00FA27, "C0A_SubFA27", C0A_SubFA27, FM | FX, 0, 0 }, \
     { 0x00FA39, "C0A_SubFA39", C0A_SubFA39, FM | FX, 0, 0 }, \
     { 0xC0DDF7, "C0A_SubDDF7", C0A_SubDDF7, FM | FX, 0, 0 }, \
-    { 0xC01CEA, "C0A_Sub1CEA", C0A_Sub1CEA, FM | FX, 0, 0 }, \
     { 0xC02F0A, "C0A_Sub2F0A", C0A_Sub2F0A, FM | FX, 0, 0 }, \
     { 0xC02F1B, "C0A_Sub2F1B", C0A_Sub2F1B, FM | FX, 0, 0 }, \
     { 0x00FD83, "C0A_Rti", C0A_Rti, 0, 0, 0 }, \

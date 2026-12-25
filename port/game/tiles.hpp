@@ -63,5 +63,8 @@ constexpr uint16_t BigBonus = 0x164C, BonusE = 0x164E;   // (points)
 namespace game_mode {
 constexpr uint16_t Battle = 0x8000;
 constexpr uint16_t TeamBattle = 0x2000;    // (a battle of two teams)
+constexpr uint16_t Demo = 0x1000;
+constexpr uint16_t MapHeld = 0x0800;       // the map does not scroll
+constexpr uint16_t Plays = 0x0001;
 constexpr uint16_t BombsWait = 0x4000;     // bombs without TicksInPause stop ticking
 }  // namespace game_mode

@@ -83,10 +83,13 @@ HOOKS=(
   PlayerSuffers,PlayerStopsInCell,PlayerPushedOff,PlayerLeavesSolidCell,ObjectKindUpdate   # player (its disease, thrown off a cell), the dispatch by kind
   BattleArena,PlayerOnArenaFloor,PlayerInArena,PlayerJumps         # battle_arena, player_arena, crowd
   ComputerPlayer,BattleFrame                                       # computer_player, battle_frame
+  StageLoadTiles,StageIntroTiles,StageLoadBackground,StageBuildField   # stage_setup, tile_runs
+  StageThinBlocks,StageHideItems                                   # stage_items
+  StageReset,BattleReset,StageWindow,StagePlacePlayer,BattlePlacePlayers,StageKeepKit   # stage_reset, stage_window, player_start
   StagePlayerFrame,PlayerOnSpring,PlayerOffSpring,PlayerMindsBelts # stage_frame, stage_world, player (the floor, springs, belts)
   PlayerUpdateBattle,PlayerUpdateStage,FieldItemsNext              # player (the walls, the items), field items
   HudPauseText,HudBattlePanels,HudBattleClock,HudStageClock,HudScore,HudScoreGlyphs,HudClockTick,HudBattleLength   # hud
-  MenuOptionFirst,MenuOptionSecond,MenuOptionThird,MenuOptionPointers,MenuPads,MenuListPlain,MenuListSmall,MenuCursorMove,OptionsTask,MenuMoveX,MenuMoveY,MenuMoveXMirrored,AnimStart,AnimDrawPieces,FindRecord,ClearRecords,RecInsert,RecInsertDefault   # menu, scenes, scene_tasks
+  MenuOptionFirst,MenuOptionSecond,MenuOptionThird,MenuOptionPointers,MenuPads,MenuListPlain,MenuListSmall,MenuCursorMove,OptionsTask,MenuMoveX,MenuMoveY,MenuMoveXMirrored,AnimStart,AnimDrawPieces,FindRecord,ClearRecords,RecInsert,RecInsertDefault,ScenePalettes,SceneBanks,SceneBankUpload,SceneClearScroll,SceneRegisters,SceneNibbles,SceneRows   # menu, scenes, scene_tasks, scene_graphics
   MatchReset,MatchCrownLastWinner,MatchSwapDiseases,MatchCheckBattleOver,MatchCheckStageOver   # match
   Sound11,Sound12,Sound1B,Sound1C,Sound1D,Sound0C,Sound2F,Sound13,Sound30
   CheckPassword,PasswordDigitStep,PasswordRedrawMove,DrawPasswordDigits,DrawDigitRow   # scenes
@@ -103,6 +106,7 @@ HOOKS=(
   ResultsOpenTeam,ResultsOpen,ResultsTally,TallyPair,CountAllTrophies,ResultsWait,ResultsLeave,WinnerOpen,WinnerRise,WinnerFall,WinnerLanded,TrophiesOpen,TrophiesTeam,TrophiesSingle,TrophiesDraw,SparkOpen,SparkRun1,SparkRun2,SparkLast,Panel1,Panel2,Panel3,Panel4,PanelRun,Accelerate   # scenes (battle results)
   ChampionOpen,ChampionPlay,ChampionShow,ChampionLeave,BannerStep,BackdropScriptStep,CopyTileRows,ChampionCheer,ChampionBomber1,ChampionBomber2,ChampionBomber3,ChampionBomber4,ChampionBomberRun,ChampionTeamRun,ConfettiOpen,ConfettiFall   # scenes (champion)
   LotteryOpen,LotterySpin,LotteryStop,LotteryWait,LotteryRoll,LotteryRolled,LotteryBlink,LotteryLeave,LotteryArrow,LotteryArrowRun,LotteryButtonsOpen,LotteryButtons,PrizeOpen,PrizeLit   # scenes (lottery)
+  BackdropScroll,EndingOpen,EndingPictureHold,EndingPictureShimmer,EndingWheelOpen,EndingEmblemOpen,EndingEmblem,EndingWheelSpin,EndingWheelFade,EndingCreditsOpen,EndingCreditsWait,EndingCreditsType,EndingCreditsZoom,EndingCreditsFade,EndingCastOpen,EndingCast,EndingCastLaunch,EndingCastFly,EndingPhotoOpen,EndingPhotoHold,EndingPhotoFade,EndingEpilogueOpen,EndingEpilogue,EndingMarkOpen,EndingMark   # scenes (the ending)
   PreviewChange,PreviewBlur,PreviewPalette,PreviewScroll,PreviewSharpen   # scenes (stage preview; not PreviewUpload: it waits for a frame)
 )
 fail=0

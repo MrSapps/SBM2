@@ -12,11 +12,13 @@ constexpr uint16_t kScreenDisplay = 0x2100;            // INIDISP
 constexpr uint8_t kForcedBlank = 0x80;
 constexpr uint16_t kVramMode = 0x2115;                 // VMAIN
 constexpr uint8_t kStepOnHighByte = 0x80;
+constexpr uint8_t kStepOnLowByte = 0x00;
 constexpr uint16_t kVramAddress = 0x2116;              // VMADDL / VMADDH
 constexpr uint16_t kVramData = 0x2118;                 // VMDATAL / VMDATAH
 constexpr uint16_t kDmaStart = 0x420B;                 // MDMAEN
 constexpr uint16_t kDmaChannels = 0x4300;              // channel n: $43n0-$43n6
 constexpr uint8_t kToVramWords = 0x01;                 // DMAP: two registers (low, high), A-bus stepping
+constexpr uint8_t kFixedToVramLowBytes = 0x08;         // the same, one register ($2118)
 constexpr uint8_t kFixedToVramWords = 0x09;            // the same from a fixed A-bus address
 constexpr uint8_t kVramDataPort = 0x18;                // BBAD: $2118
 
@@ -97,6 +99,11 @@ void Vram::clear_all() {
     dma_to_vram(DmaChannel::Sprites, kFixedToVramWords, kClearAll);
 }
 
+void Vram::clear_low_bytes(uint16_t word_address, uint16_t bytes) {
+    wram::u8(kZeroByte) = 0;
+    dma_to_vram(DmaChannel::Scene, kFixedToVramLowBytes, {word_address, kZeroByte, bytes});
+}
+
 void Vram::clear_layer3_map() {
     set_vram_address(kLayer3Map);
     for (uint16_t i = 0; i < kLayer3MapWords; i++) {
@@ -108,6 +115,12 @@ void Vram::clear_layer3_map() {
 void Vram::seek(uint16_t word_address) { set_vram_address(word_address); }
 
 void Vram::set_word_increment() { reg(kVramMode, kStepOnHighByte); }
+void Vram::set_byte_increment() { reg(kVramMode, kStepOnLowByte); }
+void Vram::write_low_byte(uint8_t low) { reg(kVramData, low); }
+void Vram::copy_for_scene(const VramCopy &c) {
+    set_word_increment();
+    dma_to_vram(DmaChannel::Scene, kToVramWords, c);
+}
 
 void Vram::write_word(uint8_t low, uint8_t high) {
     reg(kVramData, low);

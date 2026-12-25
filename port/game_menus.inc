@@ -7,11 +7,6 @@
 /* --- helpers (menus) --- */
 static void mn_push16(uint16_t v) { Push8(v >> 8); Push8(v & 0xFF); }
 static uint16_t mn_pull16(void) { uint16_t lo = Pull8(); return lo | (uint16_t)Pull8() << 8; }
-/* DB-relative absolute (lda.w / sta.w) accesses */
-static uint32_t mn_db(uint16_t off) { return ((uint32_t)g_cpu->db << 16) | off; }
-static uint16_t mn_r16(uint16_t off) { return ReadLong16(mn_db(off)); }
-static void mn_w8(uint16_t off, uint8_t v) { WriteLong8(mn_db(off), v); }
-static void mn_w16(uint16_t off, uint16_t v) { WriteLong16(mn_db(off), v); }
 
 /* CC:03E1  jml [$6A]: jumps to the 24-bit address in the pointer at $6A. */
 static void JumpThroughPtr(void)
@@ -352,6 +347,31 @@ static void DrawCreditsBlock(void)
     { 0xCC36AA, "StorySetUp", Scenes_StorySetUp, 0, 0, 0 }, \
     { 0xCC372E, "StoryRun", Scenes_StoryRun, 0, 0, 0 }, \
     { 0xCC3780, "StoryLeave", Scenes_StoryLeave, 0, 0, 0 }, \
+    { 0xCC37B5, "BackdropScroll", Scenes_BackdropScroll, 0, 0, 0 }, \
+    { 0xCC37CB, "EndingOpen", Scenes_EndingOpen, 0, 0, ENDING_IGN }, \
+    { 0xCC3843, "EndingPictureHold", Scenes_EndingPictureHold, 0, 0, ENDING_IGN }, \
+    { 0xCC388F, "EndingPictureShimmer", Scenes_EndingPictureShimmer, 0, 0, ENDING_IGN }, \
+    { 0xCC38E3, "EndingWheelOpen", Scenes_EndingWheelOpen, 0, 0, ENDING_IGN }, \
+    { 0xCC39E3, "EndingEmblemOpen", Scenes_EndingEmblemOpen, 0, 0, ENDING_IGN }, \
+    { 0xCC3A0D, "EndingEmblem", Scenes_EndingEmblem, 0, 0, ENDING_IGN }, \
+    { 0xCC3AAA, "EndingWheelSpin", Scenes_EndingWheelSpin, 0, 0, ENDING_IGN }, \
+    { 0xCC3AF3, "EndingWheelFade", Scenes_EndingWheelFade, 0, 0, ENDING_IGN }, \
+    { 0xCC3B1F, "EndingCreditsOpen", Scenes_EndingCreditsOpen, 0, 0, ENDING_IGN }, \
+    { 0xCC3C32, "EndingCreditsWait", Scenes_EndingCreditsWait, 0, 0, ENDING_IGN }, \
+    { 0xCC3C63, "EndingCreditsType", Scenes_EndingCreditsType, 0, 0, ENDING_IGN }, \
+    { 0xCC3D86, "EndingCreditsZoom", Scenes_EndingCreditsZoom, 0, 0, ENDING_IGN }, \
+    { 0xCC3E05, "EndingCreditsFade", Scenes_EndingCreditsFade, 0, 0, ENDING_IGN }, \
+    { 0xCC3E7A, "EndingCastOpen", Scenes_EndingCastOpen, 0, 0, ENDING_IGN }, \
+    { 0xCC3E94, "EndingCast", Scenes_EndingCast, 0, 0, ENDING_IGN }, \
+    { 0xCC3F17, "EndingCastLaunch", Scenes_EndingCastLaunch, 0, 0, ENDING_IGN }, \
+    { 0xCC3FAA, "EndingCastFly", Scenes_EndingCastFly, 0, 0, ENDING_IGN }, \
+    { 0xCC400C, "EndingPhotoOpen", Scenes_EndingPhotoOpen, 0, 0, ENDING_IGN }, \
+    { 0xCC408C, "EndingPhotoHold", Scenes_EndingPhotoHold, 0, 0, ENDING_IGN }, \
+    { 0xCC40CF, "EndingPhotoFade", Scenes_EndingPhotoFade, 0, 0, ENDING_IGN }, \
+    { 0xCC40F3, "EndingEpilogueOpen", Scenes_EndingEpilogueOpen, 0, 0, ENDING_IGN }, \
+    { 0xCC4165, "EndingEpilogue", Scenes_EndingEpilogue, 0, 0, ENDING_IGN }, \
+    { 0xCC4181, "EndingMarkOpen", Scenes_EndingMarkOpen, 0, 0, ENDING_IGN }, \
+    { 0xCC41BC, "EndingMark", Scenes_EndingMark, 0, 0, ENDING_IGN }, \
     { 0xCC41D5, "ContinueOpen", Scenes_ContinueOpen, FX, 0, 0 }, \
     { 0xCC42F1, "ContinueChoose", Scenes_ContinueChoose, FX, 0, 0 }, \
     { 0xCC4362, "ContinueFade", Scenes_ContinueFade, 0, 0, 0 }, \

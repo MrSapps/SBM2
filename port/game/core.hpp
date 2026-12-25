@@ -18,6 +18,7 @@ namespace core {
 enum class DmaChannel : uint8_t {
     Map = 2,        // the map rows of a frame (C0:F60E)
     Sprites = 3,    // the sprite tile buffer, and the clear of all VRAM (C0:211A, C0:154B)
+    Scene = 0,      // the scenes' bank uploads (CC:7CC2)
     Upload = 7,     // the general copy (C0:1514)
 };
 
@@ -46,9 +47,19 @@ public:
     static void write_word(uint16_t word) { write_word(uint8_t(word), uint8_t(word >> 8)); }
     // The address then steps by one word after each word written (VMAIN, step on the high byte).
     static void set_word_increment();
+    // The address steps after each low byte written instead (VMAIN 0): for the loads of single bytes.
+    static void set_byte_increment();
+    static void write_low_byte(uint8_t low);
+    // CC:7CC2  A copy on the scenes' own channel, the data port stepping a word at a time.
+    static void copy_for_scene(const VramCopy &c);
     // Set while the sprite tile buffer waits to go up ($BB; C0:211A sends it): the NMI has no time left
     // for more.
     static bool sprite_tiles_pending();
+
+    // CC:3E41  A row of the text layer wiped: `bytes` zero bytes (the byte left in $40) go to the low bytes of
+    // the words from `word_address` on (a fixed-source DMA; the caller has set the address to step on the
+    // low byte).
+    static void clear_low_bytes(uint16_t word_address, uint16_t bytes);
 
     // C0:154B  Clears all of VRAM: a fixed-source DMA of the zero byte left in $40.
     static void clear_all();

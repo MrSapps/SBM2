@@ -55,5 +55,6 @@ void SceneGraphics_UploadBank(void);      // CC:7CC2  (source $6A, word address 
 void SceneGraphics_ClearScroll(void);     // CC:7784
 void SceneGraphics_WriteRegisters(void);  // CC:7DED
 void SceneGraphics_UnpackNibbles(void);   // CC:6105  (source $6A)
+void SceneGraphics_UploadBlock(void);     // CC:7D41  2 KB in the next frame's blanking (source $6A, word address $40)
 void SceneGraphics_CopyRows(void);        // CC:613A  (source $6A)
 }

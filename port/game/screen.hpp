@@ -28,6 +28,8 @@ public:
     static void close_window();
     // C0:0C36  A play frame of the fade-up: every third frame a step brighter.
     static void fade_up_step();
+    // At full brightness.
+    static bool is_lit();
 };
 
 }  // namespace core

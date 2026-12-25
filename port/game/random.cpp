@@ -34,17 +34,5 @@ void Random::next_frame() {
 
 }  // namespace core
 
-// Hook adapter: C0:0CAA. A is the next player's offset, X where the number went, Y the number.
-extern "C" void Core_RandomNextFrame(void) {
-    core::Random::next_frame();
-    const uint16_t next = wram::u16(core::kNextPlayer);
-    const uint16_t player = (next - core::kPlayerStep) & core::kPlayerMask;
-    dead_scratch_poison(DEAD_RANDOM);
-    g_cpu->a = next;
-    g_cpu->x = uint16_t(player + core::kPlayerRandom);
-    g_cpu->y = wram::u16(wram::addr::RandomWord);
-    SetNZ16(next);
-    SetFlag(FC, 0);
-    SetFlag(FV, 0);
-    Ret_RTL();
-}
+// Hook adapter: C0:0CAA.
+extern "C" void Core_RandomNextFrame(void) { core::Random::next_frame(); Ret_RTL(); }

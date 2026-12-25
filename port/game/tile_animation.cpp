@@ -3,6 +3,7 @@
 
 #include <initializer_list>
 
+#include "hardware.hpp"
 #include "wram.hpp"
 
 extern "C" {
@@ -44,12 +45,9 @@ constexpr uint8_t kWorkBank = 0x7E;
 constexpr uint32_t kFuseCells = addr::FuseCells;
 constexpr uint16_t kFuseEntry = 4, kBurntOut = 0x0E, kBattleMode = 0x8000;
 
-// The PPU and DMA registers (written through the data bank, as the routine does).
-constexpr uint16_t kDmaMode = 0x4300, kDmaPort = 0x4301, kDmaSource = 0x4302, kDmaSourceBank = 0x4304,
-                   kDmaSize = 0x4305, kDmaStart = 0x420B, kVramAddress = 0x2116;
-constexpr uint8_t kToVramWords = 0x01, kVramDataPort = 0x18, kChannel0 = 0x01;
+constexpr uint16_t kVramAddress = 0x2116;
+constexpr uint8_t kToVramWords = 0x01, kVramDataPort = 0x18;
 
-void reg(uint16_t r, uint8_t v) { WriteLong8(uint32_t(g_cpu->db) << 16 | r, v); }
 
 // C1:33CD  The record is held, and no longer due; outside battles the fuses are burnt out.
 void burn_out(uint32_t record) {
@@ -63,16 +61,8 @@ void burn_out(uint32_t record) {
 }
 
 void send_part(uint32_t part) {
-    reg(kDmaMode, kToVramWords);
-    reg(kDmaPort, kVramDataPort);
-    reg(kVramAddress, wram::u8(part));
-    reg(kVramAddress + 1, wram::u8(part + 1));
-    reg(kDmaSource, wram::u8(part + 2));
-    reg(kDmaSource + 1, wram::u8(part + 3));
-    reg(kDmaSourceBank, wram::u8(part + 4));
-    reg(kDmaSize, kPartSize);
-    reg(kDmaSize + 1, 0);
-    reg(kDmaStart, kChannel0);
+    hw::write16(kVramAddress, wram::u16(part));
+    hw::run({0, kToVramWords, kVramDataPort, wram::ptr24(part + 2), kPartSize});
 }
 
 }  // namespace

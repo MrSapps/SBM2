@@ -49,17 +49,14 @@ uint16_t Map::gfx_index_at(uint16_t x, uint16_t y) {
 
 CellCentre Map::centre(uint16_t cell) {
     uint16_t x = uint16_t(((cell & kCellColumns) << 3) - wram::u16(addr::StageOriginX) + kCentreX) & kScreenMask;
-    uint16_t before = uint16_t(((cell & kCellRows) >> 3) - wram::u16(addr::StageOriginY));
-    uint16_t y = uint16_t(before + kCentreY) & kScreenMask;
-    // the carry and overflow of the last add (the y position before masking, plus 7)
-    uint32_t sum = uint32_t(before) + kCentreY;
-    return {x, y, sum > 0xFFFF, (~(before ^ kCentreY) & (before ^ sum) & 0x8000) != 0};
+    uint16_t y = uint16_t(((cell & kCellRows) >> 3) - wram::u16(addr::StageOriginY) + kCentreY) & kScreenMask;
+    return {x, y};
 }
 
 TileUnder Map::tile_under(uint16_t x, uint16_t y) {
     uint16_t index = cell_index(x, y);
     uint16_t cell = cell_at(x, y);
-    return {index, cell, wram::tile(cell), (index & kCellColumns) >= kColumnsPerHalf};
+    return {index, cell, wram::tile(cell)};
 }
 
 void Map::restore(uint16_t cell, uint16_t gfx_index) {
@@ -90,37 +87,17 @@ enum PanelOff : uint32_t { PanelState = 0, PanelCell = 2 };
 
 }  // namespace
 
-Exit::Checked Exit::check_gold_panels() {
-    Checked r;
-    uint16_t panels = wram::u16(addr::GoldPanels);
-    if (panels & kAllDone) { r.a = panels; return r; }
-    uint16_t state = wram::u16(addr::Exit_PanelState);
-    if (state & kAllDone) { r.a = state; return r; }
-    bool second_mode = state & 1;
-    wram::u16(0x97) = uint16_t(addr::GoldPanels);
-    wram::u8(0x99) = uint8_t(addr::GoldPanels >> 16);
-    uint32_t p = addr::GoldPanels;
-    for (;; p += kPanelEntry) {
-        uint16_t entry = wram::u16(p + PanelState);
-        if (entry == kNone) break;
-        r.compared = true; r.cmp_lhs = entry; r.cmp_rhs = kNone;
-        if (second_mode) {
-            if (!(entry & 1)) { r.a = entry; r.z_set = true; return r; }
-        } else {
-            uint16_t cell = wram::u16(p + PanelCell);
-            uint16_t tile = wram::tile(cell);
-            r.sets_xy = true; r.x = cell; r.y = PanelCell;
-            r.a = tile; r.cmp_lhs = tile; r.cmp_rhs = kPanelDoneTile;
-            if (tile != kPanelDoneTile) return r;
-        }
-        wram::u16(0x97) = uint16_t(p + kPanelEntry);
-        r.advanced = true;
+void Exit::check_gold_panels() {
+    if (wram::u16(addr::GoldPanels) & kAllDone) return;
+    const uint16_t state = wram::u16(addr::Exit_PanelState);
+    if (state & kAllDone) return;
+    const bool second_mode = state & 1;
+    for (uint32_t p = addr::GoldPanels; wram::u16(p + PanelState) != kNone; p += kPanelEntry) {
+        const bool done = second_mode ? wram::u16(p + PanelState) & 1
+                                      : wram::tile(wram::u16(p + PanelCell)) == kPanelDoneTile;
+        if (!done) return;
     }
-    r.compared = true; r.cmp_lhs = kNone; r.cmp_rhs = kNone;      // (the loop ended on the end entry)
-    r.a = state | kAllDone;
-    r.finished = true;
-    wram::u16(addr::Exit_PanelState) = r.a;
-    return r;
+    wram::u16(addr::Exit_PanelState) = state | kAllDone;
 }
 
 namespace {
@@ -198,101 +175,33 @@ constexpr uint32_t kGfxOut = 0x46, kColumnOut = 0x48;
 constexpr uint32_t kWantedCode = 0x94, kListPtr = 0x97, kListSize = 0x50;
 constexpr uint32_t kCentreCell = 0x40, kCentreXOut = 0x42, kCentreYOut = 0x44;
 
-void flags_c_v(bool c, bool v) { SetFlag(FC, c); SetFlag(FV, v); }
-
 }  // namespace
 
-static void Stage_TileAtCore(void);
-static void Stage_CellCentreCore(void);
-
 extern "C" void Stage_TileAt(void) {
-    Stage_TileAtCore();
-    Ret_RTL();
-}
-
-static void Stage_TileAtCore(void) {
-    uint16_t x = wram::u16(kPixelX), y = wram::u16(kPixelY);
-    stage::TileUnder t = stage::Map::tile_under(x, y);
+    const stage::TileUnder t = stage::Map::tile_under(wram::u16(kPixelX), wram::u16(kPixelY));
     wram::u16(kCellOut) = t.index;
-    g_cpu->x = t.cell;
-    g_cpu->a = t.tile;
-    SetNZ16(t.tile);
-    flags_c_v(t.right_half, false);
+    Ret_RTL();
 }
 
 extern "C" void Stage_GfxIndexAt(void) {
-    using namespace stage;
-    uint16_t x = wram::u16(kPixelX), y = wram::u16(kPixelY);
-    uint16_t idx = Map::gfx_index_at(x, y);
-    wram::u16(kCellOut) = uint16_t(wram::u16(wram::addr::StageOriginY) + y) & 0x3F0;
-    wram::u16(kColumnOut) = uint16_t(wram::u16(wram::addr::StageOriginX) + x) & 0x3F0;
-    wram::u16(kGfxOut) = idx;
-    g_cpu->a = idx;
-    SetNZ16(idx);
-    flags_c_v(false, false);
+    wram::u16(kGfxOut) = stage::Map::gfx_index_at(wram::u16(kPixelX), wram::u16(kPixelY));
     Ret_RTL();
-}
-
-static void Stage_CellCentreCore(void) {
-    uint16_t cell = g_cpu->a;
-    stage::CellCentre c = stage::Map::centre(cell);
-    wram::u16(kCentreCell) = cell;
-    wram::u16(kCentreXOut) = c.x;
-    wram::u16(kCentreYOut) = c.y;
-    flags_c_v(c.carry, c.overflow);
-    g_cpu->a = c.y;
-    SetNZ16(c.y);
-}
-
-extern "C" StageTile Stage_TileUnder(uint16_t x, uint16_t y) {
-    stage::TileUnder t = stage::Map::tile_under(x, y);
-    return {t.tile, t.cell, t.right_half};
 }
 
 extern "C" void Stage_CellCentre(void) {
-    Stage_CellCentreCore();
+    const stage::CellCentre c = stage::Map::centre(g_cpu->a);
+    wram::u16(kCentreXOut) = c.x;
+    wram::u16(kCentreYOut) = c.y;
     Ret_RTL();
 }
 
-extern "C" void Stage_FindCore(int floor_layer) {
-    using namespace stage;
-    uint16_t n = Map::find(floor_layer ? Layer::Floor : Layer::Tile, wram::u16(kWantedCode),
-                           wram::ptr24(kListPtr));
-    wram::u16(kListSize) = n;
-    g_cpu->a = kListEnd;
-    g_cpu->y = n;
-    g_cpu->x = Map::cell_at(0x1F0, 0x1F0);     // (left at the last cell it looked at)
-    SetNZ16(n);
-    flags_c_v(false, false);
-    dead_scratch_poison(DEAD_STAGE);
-}
-
-extern "C" void Stage_FindTile(void) {
-    Stage_FindCore(0);
+static void find(stage::Layer layer) {
+    wram::u16(kListSize) = stage::Map::find(layer, wram::u16(kWantedCode), wram::ptr24(kListPtr));
     Ret_RTL();
 }
-
-extern "C" void Stage_FindItem(void) {
-    Stage_FindCore(1);
-    Ret_RTL();
-}
-
-extern "C" void Stage_CheckGoldPanels(void) {
-    auto r = stage::Exit::check_gold_panels();
-    g_cpu->a = r.a;
-    if (r.sets_xy) { g_cpu->x = r.x; g_cpu->y = r.y; }
-    if (r.compared) {
-        uint16_t d = uint16_t(r.cmp_lhs - r.cmp_rhs);
-        SetFlag(FC, r.cmp_lhs >= r.cmp_rhs);
-        if (r.advanced) SetFlag(FV, 0);        // (a compare leaves V; the address add before it cleared it)
-        SetNZ16(d);
-        if (r.z_set) SetFlag(FZ, 1);
-        if (r.finished) SetNZ16(r.a);
-    } else {
-        SetNZ16(r.a);
-    }
-    Ret_RTL();
-}
+extern "C" void Stage_FindTile(void) { find(stage::Layer::Tile); }
+extern "C" void Stage_FindItem(void) { find(stage::Layer::Floor); }
+extern "C" void Stage_CheckGoldPanels(void) { stage::Exit::check_gold_panels(); Ret_RTL(); }
 
 #define STAGE_SETUP_ADAPTER(NAME, CALL) \
     extern "C" void NAME(void) { stage::Setup::CALL(); dead_scratch_poison(DEAD_STAGE_SETUP); Ret_RTL(); }

@@ -1,6 +1,7 @@
 // The switch panels: see switch_panels.hpp.
 #include "switch_panels.hpp"
 
+#include "enemies.hpp"
 #include "stage.hpp"
 #include "wram.hpp"
 
@@ -24,7 +25,6 @@ constexpr uint32_t kKindOffset = 0x7E, kHitPointsOffset = 0x43;
 constexpr uint16_t kPanelKind = 0x8F;
 constexpr uint32_t kCurrentObject = 0x6A, kObjectBank = 0x6C, kLoopIndex = 0x40;   // (the callees read the first two)
 constexpr uint8_t kObjectBankValue = 0x7E;
-constexpr uint32_t kEnemyHurt = 0xC15110, kEnemyDying = 0xC150EE;
 
 }  // namespace
 
@@ -55,9 +55,9 @@ void SwitchPanels::strike_all() {
         wram::u16(kCurrentObject) = object;
         if (wram::u16(0x7E0000u + object + kKindOffset) != kPanelKind) continue;
         wram::u8(0x7E0000u + object + kHitPointsOffset) = 0;
-        SetM8(0);
-        CallLong(kEnemyHurt);
-        CallLong(kEnemyDying);
+        const enemy::Enemy e(object);
+        e.hurt();
+        e.start_dying();
     }
 }
 

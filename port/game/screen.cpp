@@ -5,6 +5,7 @@
 
 #include "dead_scratch.h"
 #include "frame_wait.hpp"
+#include "hardware.hpp"
 #include "match.hpp"
 #include "palette.hpp"
 #include "tiles.hpp"
@@ -59,8 +60,6 @@ constexpr LayerMix kFirstBackground = {0x17, 0x15, 0x02, 0x42, 0xE0};
 constexpr LayerMix kSecondBackground = {0x17, 0x16, 0x02, 0x41, 0xE0};
 constexpr uint16_t kSecondBackgroundX = 0x0100;        // it is the map's other half
 
-void reg(uint16_t r, uint8_t v) { WriteLong8(uint32_t(g_cpu->db) << 16 | r, v); }
-void reg_twice(uint16_t r, uint16_t v) { reg(r, uint8_t(v)); reg(r, uint8_t(v >> 8)); }
 
 void mix_layers(const LayerMix &m) {
     WriteLong8(kMainLayers, m.main);
@@ -108,7 +107,7 @@ void Screen::set_mode(uint16_t mode) {
     for (uint8_t i = 0;; i++) {
         const uint8_t r = wram::rom8(kModeRegisters + i);
         if (r == 0xFF) break;
-        reg(kFirstPpuRegister + r, wram::rom8(kModeValues + value++));
+        hw::write(kFirstPpuRegister + r, wram::rom8(kModeValues + value++));
     }
 }
 
@@ -125,12 +124,12 @@ void Screen::show_world() {
 
 bool Screen::write_scroll() {
     if (wram::u16(addr::GameModeFlags) & kModeHoldsMap) return false;
-    reg_twice(kLayer1Y, wram::u16(kLayer1YPos));
-    reg_twice(kLayer1X, wram::u16(kLayer1XPos));
-    reg_twice(kLayer2Y, uint16_t(wram::u16(addr::StageOriginY) - 1));
-    reg_twice(kLayer2X, wram::u16(addr::StageOriginX));
-    reg_twice(kLayer3Y, wram::u16(kLayer3YPos));
-    reg_twice(kLayer3X, wram::u16(kLayer3XPos));
+    hw::write_twice(kLayer1Y, wram::u16(kLayer1YPos));
+    hw::write_twice(kLayer1X, wram::u16(kLayer1XPos));
+    hw::write_twice(kLayer2Y, uint16_t(wram::u16(addr::StageOriginY) - 1));
+    hw::write_twice(kLayer2X, wram::u16(addr::StageOriginX));
+    hw::write_twice(kLayer3Y, wram::u16(kLayer3YPos));
+    hw::write_twice(kLayer3X, wram::u16(kLayer3XPos));
     return true;
 }
 
@@ -139,32 +138,34 @@ void Screen::open_window() {
     // (the last byte copied is the first of what follows: the original copies words, a byte apart)
     for (uint16_t i = 0; i <= kWindowBytes; i++) wram::u8(kWindowBuffer + i) = wram::rom8(kWindowEdges + i);
 
-    reg(kWindowLayers12, 0x33);
-    reg(kWindowLayers34, 0x00);
-    reg(kWindowSprites, 0x03);
-    reg(kMainWindows, 0x13);
-    reg(kSubWindows, 0x13);
+    hw::write(kWindowLayers12, 0x33);
+    hw::write(kWindowLayers34, 0x00);
+    hw::write(kWindowSprites, 0x03);
+    hw::write(kMainWindows, 0x13);
+    hw::write(kSubWindows, 0x13);
     if (wram::u8(kLineTables) & kChannel1) return;
-    reg(kDmaChannel1 + 0, kPairsFromPointers);
-    reg(kDmaChannel1 + 1, kWindow1Port);
-    reg(kDmaChannel1 + 2, uint8_t(kWindowLines));
-    reg(kDmaChannel1 + 3, uint8_t(kWindowLines >> 8));
-    reg(kDmaChannel1 + 4, uint8_t(kWindowLines >> 16));
-    reg(kDmaChannel1 + 7, uint8_t(kWindowBuffer >> 16));
+    hw::write(kDmaChannel1 + 0, kPairsFromPointers);
+    hw::write(kDmaChannel1 + 1, kWindow1Port);
+    hw::write(kDmaChannel1 + 2, uint8_t(kWindowLines));
+    hw::write(kDmaChannel1 + 3, uint8_t(kWindowLines >> 8));
+    hw::write(kDmaChannel1 + 4, uint8_t(kWindowLines >> 16));
+    hw::write(kDmaChannel1 + 7, uint8_t(kWindowBuffer >> 16));
     wram::u8(kLineTables) |= kChannel1;
 }
 
 void Screen::close_window() {
     for (uint16_t r : {kWindowLayers12, kWindowLayers34, kWindowSprites, kWindow1Left, kWindow2Left,
                        kWindowLogicLayers, kWindowLogicSprites, kMainWindows, kSubWindows})
-        reg(r, 0x00);
-    reg(kWindow1Right, 0xFF);
-    reg(kWindow2Right, 0xFF);
+        hw::write(r, 0x00);
+    hw::write(kWindow1Right, 0xFF);
+    hw::write(kWindow2Right, 0xFF);
     wram::u8(kLineTables) = 0;
 }
 
+bool Screen::is_lit() { return (wram::u8(kBrightness) & 0x0F) == kFullBrightness; }
+
 void Screen::fade_up_step() {
-    if ((wram::u8(kBrightness) & 0x0F) == kFullBrightness) return;
+    if (is_lit()) return;
     if (++wram::u16(kFadeWait) < kFadeStepFrames) return;
     ++wram::u8(kBrightness);
 }

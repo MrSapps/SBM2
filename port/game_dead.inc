@@ -123,6 +123,8 @@ const DeadRange g_dead_scratch[] = {
     { 0x7F, 0x81, DEAD_DISPATCH, "the jump vector of the type routine (C1:61E8)" },
     { 0x40, 0x45, DEAD_CHASE, "the cell and its centre of a chaser's step, detour and turns (C1:8843-8EA9); not the probed cell ($46, LastCellTested: real state, C1:64D6 reads it)" },
     { 0x40, 0x45, DEAD_WALK, "the cell and its pixel centre of a walker's step (C1:77AD, 8074, 9BFB via C0:EE1C), the neighbour scan's cell (C1:6571), a look's step, cell and range (C1:8AF9): left by the native type routines unwritten" },
+    { 0x68, 0x69, DEAD_SIGHT, "the list position of the look for a bomb layer in the cell (C1:813D), set and read there only" },
+    { 0xA6, 0xA8, DEAD_SIGHT, "the pointer to the object that look is at (C1:813D), set and read there only" },
     { 0x50, 0x51, DEAD_SIGHT, "the direction a look for the player noted (C1:8AF9, 9325-942A): only the routine that looked reads it" },
     /* sprites (sprites.cpp) */
     { 0x40, 0x4F, DEAD_SPRITES, "a piece's offset, attributes, high bits and tile copy (C0:9DBB-A0B8)" },

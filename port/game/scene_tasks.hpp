@@ -2,7 +2,7 @@
 // record in bank $7F (the code it runs, its place in the list, its position, and the animation it shows).
 //
 // Replaces CC:7810 and 780A (a task is inserted into the list by its priority), CC:78F0 (a task is found by
-// its code), CC:791F (the list is emptied), CC:72C0 (an animation starts), CC:73ED (a frame is drawn into
+// its code), CC:78B5 (a task ends), CC:791F (the list is emptied), CC:72C0 (an animation starts), CC:73ED (a frame is drawn into
 // the sprite buffer and its delay counted down) and CC:72EA (the same without the frame stepping).
 //
 // The screens (scenes.cpp) call the classes. The adapters at the bottom are for the screens that are not
@@ -29,6 +29,8 @@ public:
     static std::optional<uint16_t> insert(uint32_t code, uint8_t priority, uint16_t parent);
     // CC:780A  The same with the priority nearly every task has.
     static std::optional<uint16_t> insert(uint32_t code, uint16_t parent) { return insert(code, kDefaultPriority, parent); }
+    // CC:78B5  The task is taken out of the list and its record is free again.
+    static void remove(uint16_t record);
     // CC:791F  Every record emptied, the list holding only its head and tail.
     static void clear();
 };

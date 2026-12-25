@@ -4,6 +4,7 @@
 #include <initializer_list>
 
 #include "dead_scratch.h"
+#include "hardware.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
 
@@ -271,21 +272,12 @@ void clear() {
     }
 }
 
-void upload() {
-    constexpr uint16_t kSpriteAddress = 0x2102, kDmaChannel4 = 0x4340, kDmaStart = 0x420B;
-    constexpr uint8_t kToOneRegister = 0x00, kSpritePort = 0x04, kChannel4 = 0x10;
+void upload(unsigned dma_channel) {
+    constexpr uint16_t kSpriteAddress = 0x2102;
+    constexpr uint8_t kToOneRegister = 0x00, kSpritePort = 0x04;
     constexpr uint16_t kBytes = kBufferSlots * 4 + kBufferSlots / 4;   // (the last ones: x bit 8 and the size)
-    const auto reg = [](uint16_t r, uint8_t v) { WriteLong8(uint32_t(g_cpu->db) << 16 | r, v); };
-    reg(kSpriteAddress, 0);
-    reg(kSpriteAddress + 1, 0);
-    reg(kDmaChannel4 + 0, kToOneRegister);
-    reg(kDmaChannel4 + 1, kSpritePort);
-    reg(kDmaChannel4 + 2, uint8_t(addr::OamBuffer));
-    reg(kDmaChannel4 + 3, uint8_t(addr::OamBuffer >> 8));
-    reg(kDmaChannel4 + 4, uint8_t(addr::OamBuffer >> 16));
-    reg(kDmaChannel4 + 5, uint8_t(kBytes));
-    reg(kDmaChannel4 + 6, uint8_t(kBytes >> 8));
-    reg(kDmaStart, kChannel4);
+    hw::write16(kSpriteAddress, 0);
+    hw::run({uint8_t(dma_channel), kToOneRegister, kSpritePort, addr::OamBuffer, kBytes});
 }
 
 void draw_player(const Object &o) {

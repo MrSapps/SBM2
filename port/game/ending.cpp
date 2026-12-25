@@ -2,6 +2,7 @@
 #include "core.hpp"
 #include "menu.hpp"
 #include "scene_graphics.hpp"
+#include "scene_screen.hpp"
 #include "scene_tasks.hpp"
 #include "sound.hpp"
 #include "wram.hpp"
@@ -388,7 +389,7 @@ void ending_wheel_turn(const EndingTask &t) {
     }
     wram::u16(0x40) = zoom;
     wram::u16(0x42) = t.angle();
-    CallLong(kSetWheel);
+    scene_screen::turn_plane(wram::u16(0x40), wram::u16(0x42));
     SetM8(0);
     // slower the further it is: zoom / 8 below $100, / 16 below $200, / 32 below $400, else / 64
     unsigned shifts = 3;
@@ -547,7 +548,8 @@ bool ending_cast_run() {
     const EndingTask t(g_cpu->x);
     insert_task(kEndingCastTask);
     if (!ticked_out(t.wait())) return false;
-    JumpLong(kDeleteTask);
+    scene_task::TaskList::remove(g_cpu->x);
+    Ret_RTL();
     return true;
 }
 

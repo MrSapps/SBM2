@@ -336,17 +336,4 @@ extern "C" void Hud_StageClock(void) { hud::Clock::draw_in_stage(); finish(); } 
 extern "C" void Hud_DrawScore(void) { hud::Score::draw(); finish(DEAD_HUD_WORDS); }             // C1:1AAE
 extern "C" void Hud_UpdateScore(void) { hud::Score::update_glyphs(); finish(DEAD_HUD_SPLIT); }  // C1:1BA3
 extern "C" void Hud_ClockTick(void) { hud::Clock::tick(); finish(DEAD_HUD_SPLIT); }             // C1:1C1A
-// C1:19EE  The battle's start (C0:0D55) goes on with what the routine leaves in A, X and the flags: X is
-// the minutes' map word, A the last one it stored (a battle without a limit: the setting itself, equal to
-// what it was compared with).
-extern "C" void Hud_ShowBattleLength(void) {
-    const bool unlimited = wram::u16(hud::kClockSetting) == hud::kNoLimitInBattle;
-    hud::Clock::show_battle_length();
-    Cpu *c = g_cpu;
-    c->a = wram::u16(unlimited ? hud::kClockSetting : hud::kClockGlyphs + 2);
-    if (!unlimited) c->x = wram::u16(hud::kClockGlyphs);
-    SetNZ16(c->a);
-    SetFlag(FZ, unlimited);
-    SetFlag(FC, 1);
-    finish();
-}
+extern "C" void Hud_ShowBattleLength(void) { hud::Clock::show_battle_length(); finish(); }       // C1:19EE

@@ -6,9 +6,7 @@
 # Entries after the first block were found with --closure (call targets of generated code that
 # unhooked_calls.py listed). C3:A5xx are the SPC handshake loops (APU port polls, native).
 nsd CC03F4
-nsd CC3365
 nsd C1408B
-nsd C10D14
 nsd CC0C0C
 extra C10000
 extra C10143
@@ -19,10 +17,7 @@ extra C1050E
 extra C10519
 extra C107CB
 extra C107D7
-extra C10BE5
 extra C10D11
-extra C10D14
-extra C10D3F
 extra C10F81
 extra C10F9B
 extra C10FE4
@@ -47,9 +42,6 @@ extra C120F9
 extra C122F3
 extra C127EE
 extra C127FF
-extra C129E0
-extra C129EF
-extra C12A3F
 extra C12F0E
 extra C12F8A
 extra C12FC2
@@ -165,7 +157,6 @@ extra C1C983
 extra C1C98E
 extra C1CA2A
 extra CC003C
-extra CC0157
 extra CC0A2E
 extra CC0BB6
 extra CC0BF6
@@ -179,20 +170,8 @@ extra CC1293
 extra CC12BB
 extra CC156A
 extra CC15EE
-extra CC1CE0
-extra CC1D38
-extra CC1D43
-extra CC1D6D
 extra CC261A
 extra CC26E8
-extra CC273E
-extra CC2AEE
-extra CC2C7E
-extra CC313B
-extra CC3350
-extra CC346C
-extra CC7D41
-extra CC7D4C
 extra CC0120
 extra C10404
 native CC97F0        # bosses.cpp (sun setup; its tile uploads wait for a frame: Sun_Setup resumes at their returns)
@@ -224,6 +203,7 @@ native C17011 C171F9 # enemies.cpp (... the throw, the pick-up)
 native C171FA C17754 # enemies.cpp (the bombs a mini-boss plays)
 native C17755 C1836D # enemies.cpp (the mini-boss hunts)
 
+native CC003C CC0156   # scene_loop.cpp
 native C0FA00 C0FD7F   # game_flow.cpp
 native C3A303 C3A657   # sound.cpp: the SPC upload and queue (C3:A303-A657)
 native CC9A85        # bosses.cpp (sun)
@@ -267,9 +247,20 @@ native C120E6
 native C120F9
 native CC03F4 CC0C0B   # scenes.cpp: the intro (CC:03F4-0C0B)
 native CC0C0C CC15F4   # scenes.cpp: the title screen (CC:0C0C-15F4)
+native CC0157 CC03F3   # scene_start.cpp
+native CC165C CC1D6D   # password_screen.cpp, menu_input.cpp
+native CC1D6E CC2398   # battle_menu.cpp, menu_input.cpp
+native CC273E CC28F5   # scene_start.cpp
+native CC28FC CC2D22   # character_colours.cpp
+native CC2D5F CC36A9   # story_map.cpp
+native CC724F CC72BF   # scene.cpp (the fades)
+native CC78B5 CC78EF   # scene_tasks.cpp (a task ends)
+native CC7981          # scene.cpp (a task that does nothing)
+native CC7CFC CC7D94   # scene.cpp, scene_graphics.cpp
+native CC7F0B CC814D   # scene_screen.cpp (the plane's matrix)
+native CCEB8E          # scene.cpp (a task that does nothing)
 native CC2399 CC26E8   # scenes.cpp: the stage select screen (CC:2399-26E8)
 native CC26E9 CC2721   # scenes.cpp: starting the stage (CC:26E9-2721)
-native CC356E CC35D7   # scenes.cpp: the story screen of worlds 1-2 (CC:356E)
 native C103D2 C1043E   # blocks.cpp (a bomb on an animated cell)
 native C10761 C107CA   # blocks.cpp (the dust)
 native C12200 C12268   # blocks.cpp (the item under a block)
@@ -297,6 +288,12 @@ native C13E11 C13F06        # moving_bomb.cpp (pits, walls that send it back)
 native C11386 C119ED   # hud.cpp (the battle panels: the wins, the crowns, the pictures)
 native C11DE6 C11E53   # hud.cpp (the clock's infinity sign)
 native C1232C C12450        # switch_panels.cpp (the switch panels' check; C12335, the gold panels', is stage.cpp)
+native C10CE6 C10E8C        # stage_intro.cpp
+native C10EC8 C10EED        # stage_intro.cpp (its palette)
+native C10B76 C10CE5        # hurry_up.cpp, extra_objects.cpp (the clock's warning object, the extra objects)
+native C10734 C10760        # lasting_throw.cpp
+native C127B2 C127D4        # next_stage.cpp
+native C129E0 C12A92        # enemy_stun.cpp (a stunned enemy, its partner)
 native C1334B C13516        # tile_animation.cpp (the animated tiles, with their NMI copy)
 native C13547 C13559        # tile_animation.cpp (the list emptied)
 native C1368C C13872        # scroll.cpp (the camera)

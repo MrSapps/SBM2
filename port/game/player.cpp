@@ -380,18 +380,6 @@ void Player::die() const {
     u16(off::Ctrl) = (u16(off::Ctrl) | ctrl::NewAnimation) & ctrl::Mask;
 }
 
-void die_registers(const Player &p) {
-    Cpu *c = g_cpu;
-    uint16_t hazard = wram::u16(0x7E5D5A);
-    uint16_t ctrl = p.u16(off::Ctrl);
-    c->a = ctrl;
-    c->x = hazard == 1 ? 0x1C : 0x1E;
-    c->y = off::Ctrl;
-    SetNZ16(ctrl);
-    SetFlag(FC, hazard >= 1);
-    SetM8(0);
-}
-
 }  // namespace player
 
 // ---------------------------------------------------------------------------------------------
@@ -421,12 +409,8 @@ extern "C" void Player_HitCheck(void) {
     Ret_RTL();
 }
 
-// C0:A675 is also entered by a jump from other routines (its RTL returns to theirs), so its
-// registers are the original's.
 extern "C" void Player_Die(void) {
-    player::Player p(wram::u16(0x6A));
-    p.die();
-    player::die_registers(p);
-    dead_scratch_poison(DEAD_THROWN);
+    player::Player(wram::u16(0x6A)).die();
+    SetM8(0);
     Ret_RTL();
 }

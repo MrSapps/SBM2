@@ -10,9 +10,12 @@
 #include "boss_engine.hpp"
 #include "core.hpp"
 #include "enemies.hpp"
+#include "extra_objects.hpp"
 #include "field_items.hpp"
 #include "frame_wait.hpp"
+#include "hardware.hpp"
 #include "hud.hpp"
+#include "hurry_up.hpp"
 #include "match.hpp"
 #include "object_list.hpp"
 #include "pads.hpp"
@@ -67,8 +70,6 @@ constexpr uint32_t kBattleScreenOff = 0xC0FAC2, kBattleFrame = 0xC0FB18, kBattle
 // Routines that may wait, and the scenes the flow goes on to.
 constexpr uint32_t kStageIntro = 0xC10CE6, kPause = 0xC10971, kBossEngine = 0xCCEAC4, kFadeOut = 0xC00BD6;
 constexpr uint32_t kTitleScene = 0xCC0157, kScenesAfterStage = 0xCC273E;
-// Not converted yet: the arrival of the battle's players and their marks.
-constexpr uint32_t kBattleArrival = 0xC10C3C, kBattleMarks = 0xC10CAF;
 
 // Direct page.
 constexpr uint32_t kBattleGoesOn = 0xBE;               // the end of a battle waits for this
@@ -91,14 +92,13 @@ constexpr uint16_t kScreenDisplay = 0x2100;
 constexpr uint8_t kScreenOff = 0x80, kScreenOffBright = 0x8F;
 constexpr uint32_t kCpuStart = 0xC5FBCD, kPpuStart = 0xC5FB4F;   // (ROM) pairs of register and value
 
-void reg(uint16_t r, uint8_t v) { WriteLong8(uint32_t(g_cpu->db) << 16 | r, v); }
 
 void write_start_values(uint32_t pairs, uint16_t first_register) {
     constexpr uint8_t kEnd = 0xFF;
-    for (; wram::rom8(pairs) != kEnd; pairs += 2) reg(first_register + wram::rom8(pairs), wram::rom8(pairs + 1));
+    for (; wram::rom8(pairs) != kEnd; pairs += 2) hw::write(first_register + wram::rom8(pairs), wram::rom8(pairs + 1));
 }
 
-void screen_off() { reg(kScreenDisplay, kScreenOff); }
+void screen_off() { hw::write(kScreenDisplay, kScreenOff); }
 
 void clear_screen() {
     screen_off();
@@ -160,10 +160,10 @@ void GameFlow::power_on() {
     c->p = FI;
     c->sp = kStackTop;
     c->db = 0;
-    reg(kNmiEnable, 0);
-    reg(kLineTablesOn, 0);
-    reg(kDmaStart, 0);
-    reg(kScreenDisplay, kScreenOffBright);
+    hw::write(kNmiEnable, 0);
+    hw::write(kLineTablesOn, 0);
+    hw::write(kDmaStart, 0);
+    hw::write(kScreenDisplay, kScreenOffBright);
     std::memset(g_ram, 0, kAllMemory);
     start_over();
 }
@@ -325,11 +325,11 @@ void GameFlow::begin_battle_frame() {
     Screen::show_world();
     read_pads();
     blocks::regrowth::update();
-    CallLong(kBattleArrival);
+    stage::HurryUp::tick();
     blocks::closing_arena::update();
     battle_arena::update_frame();
     battle_frame::update_objects();
-    CallLong(kBattleMarks);
+    stage::ExtraObjects::run();
     blocks::update_dissolving();
     bombs::update_all();
     blocks::closing_arena::sweep_blast_marks();

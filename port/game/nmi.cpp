@@ -3,6 +3,7 @@
 
 #include "boss_engine.hpp"
 #include "core.hpp"
+#include "hardware.hpp"
 #include "hud.hpp"
 #include "palette.hpp"
 #include "screen.hpp"
@@ -26,9 +27,8 @@ constexpr uint32_t kFrameHigh = 0x34;                  // counts on when NmiFram
 constexpr uint32_t kLineTables = 0x38;                 // which HDMA channels run during the picture
 constexpr uint32_t kSceneShown = 0xC0;                 // a scene is on the screen, not the play field
 
-void reg(uint16_t r, uint8_t v) { WriteLong8(uint32_t(g_cpu->db) << 16 | r, v); }
 
-void start_line_tables() { reg(kLineTablesOn, wram::u8(kLineTables)); }
+void start_line_tables() { hw::write(kLineTablesOn, wram::u8(kLineTables)); }
 
 // A scene of the demo mode uploads by itself.
 bool scene_uploads() { return wram::u16(addr::GameModeFlags) == game_mode::Demo && wram::u16(kSceneShown); }
@@ -75,12 +75,12 @@ void VerticalBlank::repeat_frame() {
 
 void VerticalBlank::run() {
     ReadLong8(kNmiFlag);                               // (reading it clears it)
-    reg(kScreenDisplay, kScreenOff);
-    reg(kLineTablesOn, 0);
+    hw::write(kScreenDisplay, kScreenOff);
+    hw::write(kLineTablesOn, 0);
     if (!wram::u16(addr::NmiOff)) {
         if (wram::u16(addr::LogicDone)) send_frame();
         else repeat_frame();
-        reg(kScreenDisplay, wram::u8(kBrightness));
+        hw::write(kScreenDisplay, wram::u8(kBrightness));
         sound::Queue::pump();
     }
     ++wram::u16(addr::NmiCount);

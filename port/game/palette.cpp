@@ -2,8 +2,10 @@
 #include "palette.hpp"
 
 #include "dead_scratch.h"
+#include "hardware.hpp"
 #include "player.hpp"
 #include "tiles.hpp"
+#include "special_cells.hpp"
 #include "wram.hpp"
 
 namespace core {
@@ -38,7 +40,6 @@ constexpr uint16_t kLightIsOn = 0x0001, kLightIsOff = 0x0002;
 constexpr uint16_t kTeamBattle = 0x2000;                // GameModeFlags
 constexpr uint16_t kLevel7 = 6;                         // the level that has colours of its own
 constexpr uint16_t kLightSwitchStage = 0x05;            // world 0, level 6: no game reaches it
-constexpr uint32_t kInitSwitchFlag = 0xC12609;
 
 constexpr uint32_t kCharacterOf = 0x7E5C44;             // a word a player: the character it plays
 constexpr uint16_t kGoldenBomber = 0x0100;              // player flag: won the last battle
@@ -52,10 +53,8 @@ constexpr int kExitColour = 0x5F;
 constexpr uint16_t kExitBright = 0x7D83, kExitDark = 0x00BF;
 constexpr uint16_t kExitBlinkFrames = 1, kSickBlinkFrames = 3;
 
-// PPU / DMA registers (written through the data bank).
-constexpr uint16_t kColourAddress = 0x2121, kColourData = 0x2122, kDmaStart = 0x420B, kDmaChannel5 = 0x4350;
+constexpr uint16_t kColourAddress = 0x2121, kColourData = 0x2122;   // (PPU registers)
 
-void reg(uint16_t r, uint8_t v) { WriteLong8(uint32_t(g_cpu->db) << 16 | r, v); }
 
 wram::Ref<uint16_t> colour(int index) { return wram::u16(kColours + index * 2u); }
 
@@ -136,7 +135,7 @@ void load_world_stage() {
 // C0:1467-1497  An unused stage with a light switch like world 5's: it starts dark.
 void load_light_switch() {
     if (stage() != kLightSwitchStage) return;
-    CallLong(kInitSwitchFlag);
+    stage::find_light_switch();
     if (!(wram::u16(addr::SwitchState) & 0x8000)) copy_rows(kLightRow, kLightsOutColours, kLightRows);
 }
 
@@ -178,21 +177,14 @@ void animate_player(int n) {
 
 void Palette::upload() {
     constexpr uint16_t kBytes = kRows * kRowBytes;
-    constexpr uint8_t kToOneRegister = 0x00, kColourPort = 0x22, kChannel5 = 0x20;
-    reg(kColourAddress, 0);
-    reg(kDmaChannel5 + 0, kToOneRegister);
-    reg(kDmaChannel5 + 1, kColourPort);
-    reg(kDmaChannel5 + 2, uint8_t(kColours));
-    reg(kDmaChannel5 + 3, uint8_t(kColours >> 8));
-    reg(kDmaChannel5 + 4, uint8_t(kColours >> 16));
-    reg(kDmaChannel5 + 5, uint8_t(kBytes));
-    reg(kDmaChannel5 + 6, uint8_t(kBytes >> 8));
-    reg(kDmaStart, kChannel5);
+    constexpr uint8_t kToOneRegister = 0x00, kColourPort = 0x22, kChannel = 5;
+    hw::write(kColourAddress, 0);
+    hw::run({kChannel, kToOneRegister, kColourPort, kColours, kBytes});
 }
 
 void Palette::clear_screen_colours() {
-    reg(kColourAddress, 0);
-    for (int i = 0; i < kRows * kRowBytes; i++) reg(kColourData, 0);
+    hw::write(kColourAddress, 0);
+    for (int i = 0; i < kRows * kRowBytes; i++) hw::write(kColourData, 0);
 }
 
 void Palette::load_stage() {

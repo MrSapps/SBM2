@@ -200,25 +200,7 @@ uint16_t Object::update_tile() const {
 // ---------------------------------------------------------------------------------------------
 // Hook adapters (game.c); the object is in [$6A].
 
-void leave_tile_update_registers(uint16_t before, uint16_t cell) {
-    Cpu *c = g_cpu;
-    c->a = cell;
-    c->x = cell;
-    c->y = Object::Cell;
-    SetNZ16(Object::Cell);
-    SetFlag(FC, cell >= before);
-    SetFlag(FV, false);
-    SetM8(0);
-}
-
-extern "C" void Object_TileUpdate(void) {
-    Object o(wram::u16(0x6A));
-    uint16_t before = o.u16(Object::Cell);
-    uint16_t cell = o.update_tile();
-    dead_scratch_poison(DEAD_OBJECTS);
-    leave_tile_update_registers(before, cell);
-    Ret_RTL();
-}
+extern "C" void Object_TileUpdate(void) { Object(wram::u16(0x6A)).update_tile(); SetM8(0); Ret_RTL(); }
 
 extern "C" void Object_StartFrom(void) {   // C0:2196: the record's address in [$70]
     Object(wram::u16(0x6A)).start_from(wram::ptr24(0x70), wram::u16(0x1C));
@@ -227,74 +209,26 @@ extern "C" void Object_StartFrom(void) {   // C0:2196: the record's address in [
     Ret_RTL();
 }
 
-extern "C" void Object_StopX(void) {
-    Object(wram::u16(0x6A)).stop_x();
-    g_cpu->a = 0;
-    g_cpu->y = 0x26;
-    SetNZ16(0x26);
-    Ret_RTL();
-}
+extern "C" void Object_StopX(void) { Object(wram::u16(0x6A)).stop_x(); Ret_RTL(); }
+extern "C" void Object_StopY(void) { Object(wram::u16(0x6A)).stop_y(); Ret_RTL(); }
 
-extern "C" void Object_StopY(void) {
-    Object(wram::u16(0x6A)).stop_y();
-    g_cpu->a = 0;
-    g_cpu->y = 0x2E;
-    SetNZ16(0x2E);
-    Ret_RTL();
-}
-
-void leave_near_centre_registers(const Object &o, uint16_t tolerance) {
-    Cpu *c = g_cpu;
-    stage::CellCentre at = stage::Map::centre(o.u16(Object::Cell));
-    for (uint16_t field : {Object::X, Object::Y}) {
-        uint16_t position = o.u16(field), centre = field == Object::X ? at.x : at.y;
-        uint16_t d = uint16_t(position - centre);
-        SetFlag(FV, ((position ^ centre) & (position ^ d) & 0x8000) != 0);
-        if (d & 0x8000) d = uint16_t(-d);
-        c->a = d;
-        c->y = field;
-        SetNZ16(uint16_t(d - tolerance));
-        if (d >= tolerance) {
-            SetFlag(FC, 0);
-            return;
-        }
-    }
-    SetFlag(FC, 1);
-}
-
+// C1:9BFB  The answer is the carry; the tolerance is in $52.
 extern "C" void Object_NearCellCentre(void) {
-    // (The answer is the carry: near_cell_centre() with the registers the original left.)
-    Object o(wram::u16(0x6A));
-    // (The asm callers may read the cell centre the original left in $40-$45.)
-    uint16_t cell = o.u16(Object::Cell);
-    stage::CellCentre at = stage::Map::centre(cell);
-    wram::u16(0x40) = cell;
-    wram::u16(0x42) = at.x;
-    wram::u16(0x44) = at.y;
-    // (C1:9BFB only reads the tolerance in $52: its callers keep their own $52 and $5E across it.)
-    leave_near_centre_registers(o, wram::u16(0x52));
+    SetFlag(FC, Object(wram::u16(0x6A)).near_cell_centre(wram::u16(0x52)));
     Ret_RTL();
 }
 
-// C1:C6D6 / C1:C6CE for the belts and the falls: the position is its cell's centre / it stops there.
-extern "C" void Object_SnapToCell(void) {
-    Object o(wram::u16(0x6A));
-    uint16_t cell = o.u16(Object::Cell);
-    stage::CellCentre at = stage::Map::centre(cell);
-    wram::u16(0x40) = cell;
-    wram::u16(0x42) = at.x;
-    wram::u16(0x44) = at.y;
+// C1:C6D6  The position is its cell's centre; C1:C6CE  and it stops there.
+static void snap(const Object &o) {
+    const stage::CellCentre at = stage::Map::centre(o.u16(Object::Cell));
     o.u16(Object::X) = at.x;
     o.u16(Object::Y) = at.y;
-    g_cpu->a = at.y;
-    g_cpu->y = Object::Y;
-    SetNZ16(at.y);
-    Ret_RTL();
 }
-
+extern "C" void Object_SnapToCell(void) { snap(Object(wram::u16(0x6A))); Ret_RTL(); }
 extern "C" void Object_StopOnCell(void) {
-    Object o(wram::u16(0x6A));
+    const Object o(wram::u16(0x6A));
     o.stop_y();
     o.stop_x();
-    Object_SnapToCell();
+    snap(o);
+    Ret_RTL();
 }

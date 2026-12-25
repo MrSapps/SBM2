@@ -132,22 +132,3 @@ private:
 
     uint16_t p_;
 };
-
-// The registers C0:BEA6 leaves for its asm callers: A = X = the cell, Y = the Cell offset, carry =
-// the cell did not go back, no overflow, 16-bit accumulator. `before` is the cell it was on.
-void leave_tile_update_registers(uint16_t before, uint16_t cell);
-// The registers C1:9BFB leaves: A = the distance from the centre on the axis that decided it
-// (x, then y), Y = that axis' position offset, N/Z from its compare with the tolerance, carry =
-// near, V from the subtraction; X stays.
-void leave_near_centre_registers(const Object &o, uint16_t tolerance);
-
-// Hook-table adapters (game.c): C0:BEA6, C0:8D3A, C0:8D52 with the object in [$6A].
-extern "C" void Object_TileUpdate(void);
-extern "C" void Object_StopX(void);
-extern "C" void Object_StopY(void);
-
-// Hook adapter (game.c): C1:9BFB with the object in [$6A] and the tolerance in [$52]; carry set when
-// it is near the middle of its cell.
-extern "C" void Object_NearCellCentre(void);
-extern "C" void Object_SnapToCell(void);
-extern "C" void Object_StopOnCell(void);

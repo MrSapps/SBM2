@@ -52,10 +52,6 @@ constexpr uint16_t Held = 0x0001;         // the fuse does not run (unless Ticks
 // The four sides of a blast.
 enum class Side { Up, Down, Left, Right };
 
-// Carry and overflow as the asm routines leave them, for the hook adapters of routines that asm
-// callers still use.
-struct AsmFlags { bool c = false, v = false; };
-
 // One cell of a flame list: {graphics index, TileMap cell, segment type}.
 class FlameEntry {
 public:
@@ -117,10 +113,8 @@ public:
     // C0:E2F7  The bomb's blast stops showing in BlastMap (its cell and the cells of its flames).
     void clear_blast_map() const { mark_blast(false); }
 
-    // C0:323F-3423  Work out the blast on one side while the bomb is being placed. Returns the
-    // last cell the flame looked at (none if it was stopped before the first). `flags` (only the
-    // asm callers look at it) takes the carry and overflow the routine leaves behind.
-    std::optional<uint16_t> extend(Side s, AsmFlags *flags = nullptr) const;
+    // C0:323F-3423  Work out the blast on one side while the bomb is being placed.
+    void extend(Side s) const;
 
 private:
     // C0:EA83  Start exploding: each side's flame list is cut where the flame hits something.
@@ -162,9 +156,8 @@ void barrel_explodes(uint16_t cell, uint16_t gfx, uint16_t attr);
 
 // C0:3185  The bomb's own BlastMap cell is lit; returns the tile of the cell.
 uint16_t light_cell(Bomb b);
-// C1:07CB  With BlastHitSpecial set, every cell of the list at C5:E55C is lit in BlastMap;
-// returns the number of cells (or -1 when BlastHitSpecial is clear).
-int light_special_cells();
+// C1:07CB  With BlastHitSpecial set, every cell of the list at C5:E55C is lit in BlastMap.
+void light_special_cells();
 
 }  // namespace bombs
 

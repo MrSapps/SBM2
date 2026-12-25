@@ -16,7 +16,6 @@ HYB=build/port/hybrid
 LIGHT=(
   BlastExtendUp,BlastExtendDown,BlastExtendLeft,BlastExtendRight   # bombs
   BombsUpdate,BombCellLit,BlastHitLights                           # bombs
-  MenuCursorStep,PasswordCursorStep,CursorStepUnique,DrawPasswordCursor   # scenes (cursor words come through pointers)
 )
 HOOKS=(
   BombButtons,BombReturned,BombClearMarks,BombMoves,ItemFlies,BombSkipsHoles,PlayerKnockDown,PlayerThrowsOffDisease,PlayerHitCheck,PlayerDie                              # player
@@ -92,24 +91,26 @@ HOOKS=(
   StagePlayerFrame,PlayerOnSpring,PlayerOffSpring,PlayerMindsBelts # stage_frame, stage_world, player (the floor, springs, belts)
   PlayerUpdateBattle,PlayerUpdateStage,FieldItemsNext              # player (the walls, the items), field items
   HudPauseText,HudBattlePanels,HudBattleClock,HudStageClock,HudScore,HudScoreGlyphs,HudClockTick,HudBattleLength   # hud
-  MenuOptionFirst,MenuOptionSecond,MenuOptionThird,MenuOptionPointers,MenuPads,MenuListPlain,MenuListSmall,MenuCursorMove,OptionsTask,MenuMoveX,MenuMoveY,MenuMoveXMirrored,AnimStart,AnimDrawPieces,FindRecord,ClearRecords,RecInsert,RecInsertDefault,ScenePalettes,SceneBanks,SceneBankUpload,SceneClearScroll,SceneRegisters,SceneNibbles,SceneRows   # menu, scenes, scene_tasks, scene_graphics
+  MenuOptionFirst,MenuOptionSecond,MenuOptionThird,MenuOptionPointers,MenuPads,MenuListPlain,MenuListSmall,MenuMoveX,MenuMoveY,MenuMoveXMirrored,AnimStart,AnimDrawPieces,FindRecord,ClearRecords,RecInsert,RecInsertDefault,ScenePalettes,SceneBanks,SceneBankUpload,SceneClearScroll,SceneRegisters,SceneNibbles,SceneRows   # menu, scenes, scene_tasks, scene_graphics
   MatchReset,MatchCrownLastWinner,MatchSwapDiseases,MatchCheckBattleOver,MatchCheckStageOver   # match
   Sound11,Sound12,Sound1B,Sound1C,Sound1D,Sound0C,Sound2F,Sound13,Sound30
-  CheckPassword,PasswordDigitStep,PasswordRedrawMove,DrawPasswordDigits,DrawDigitRow   # scenes
-  ListCursorStepHorizontal,ListCursorStepVertical,OptionRowStep,OptionRowStepFloor,OptionRowStepFloorB,RecordCountStep   # scenes
   CellMapsA,CellMapsB                                # stage (cell bit maps)
   IntroBannerHold,IntroBannerOpen,IntroBannerZoom,IntroEmblemOpen,IntroEmblemRun,IntroEmblemSecond,IntroFade,IntroOpen,IntroReturnA,IntroReturnB,IntroReturnC,IntroSecondFade,IntroSecondOpen,IntroSecondRun,IntroSecondSprite1,IntroSecondSprite2,IntroSecondSprite3,IntroSecondSprite4,IntroSecondSprite5,IntroSkip,IntroSkipHold,IntroSprite1,IntroSprite2,IntroSprite3,IntroSprite4,IntroSprite5,IntroSpriteDrift,IntroSpriteShow,IntroSpriteWait,IntroWait   # scenes
   BlocksDissolve,BlocksAnimate,BlocksListGrowing,BlocksGrow,BlocksCloseArena,BlocksListArena,BlocksSweepArena   # blocks
   TitleOpen,TitleOpenWaited,TitleRestart,TitleReopen,TitleSettle,TitleHold,TitleHoldWaited,TitleReady,TitleBackSprite1,TitleBackSprite2,TitleBackRun,TitleLogo1,TitleLogo2,TitleLogo3,TitleLogo4,TitleLogo5,TitleLogoRun,TitleMenu,TitleDemo,TitleLeave,TitleSecretCode,TitleCursorOpen,TitleCursor,TitleCursorMove,TitleCursorMoving   # scenes
   StageSelectOpen,StageSelectChoose,StageSelectConfirm,StageSelectFlash,StageSelectLeave,StageSelectArrowsAppear,StageSelectArrows,StageSelectDrawFrame,ArrowAStart,ArrowAShown,ArrowBStart,ArrowBShown,AnimDrawFrame   # scenes
   StageStart,StageRestart,StageRestartSetup   # scenes (stage start)
-  StoryOpenEarly,StorySetUp,StoryRun,StoryLeave   # scenes (story screens)
   ContinueOpen,ContinueChoose,ContinueFade,ContinueLeave,ChoiceDraw,ContinueTitle,ContinueTitleWait,ContinueAnswerEnd,ContinueAnswer,ContinueRise   # scenes (continue screen)
+  SceneFadeIn,SceneFadeOut,PasswordOpen,PasswordBegin,PasswordEnter,PasswordAccepted,PasswordSecret,PasswordLeave,PasswordSign1,PasswordSign2,PasswordSign3,PasswordSign4,PasswordSign,PasswordSignWrong,PasswordSignRight,PasswordSignStays   # scene, password_screen
+  BattleMenuOpen,BattleMenuDrawPointers,BattleMenuDrawPlayers,BattleMenuDrawTeams,BattleMenuDrawRules,BattleMenuMatch,BattleMenuShowTeams,BattleMenuTeams,BattleMenuShowPlayers,BattleMenuPlayers,BattleMenuOpenRules,BattleMenuShowRules,BattleMenuRules   # battle_menu
+  StoryMapOpenFirst,StoryMapWatchFirst,StoryMapLeaveFirst,StoryMapOpenAfterWorld1,StoryMapOpenAfterWorld2,StoryMapOpenAfterWorld3,StoryMapOpenAfterWorld4,StoryMapWatch,StoryMapLeave,StoryMapCastle1Burns,StoryMapCastle1,StoryMapCastle2Burns,StoryMapCastle2,StoryMapCastle3Burns,StoryMapCastle3,StoryMapCastle4Burns,StoryMapCastle4,StoryMapCastle5Burns,StoryMapCastle5,StoryMapCastle,StoryMapWayTo1,StoryMapWayTo2,StoryMapWayTo3,StoryMapWayTo4,StoryMapWayTo5,StoryMapWay,StoryMapFire,StoryMapBlastStart,StoryMapBlast,StoryMapCastle1Lights,StoryMapCastle2Lights,StoryMapCastle5Lights   # story_map
   TieOpen,TieWait,TieLeave,TieBomber1,TieBomber2,TieBomber3,TieBomber4,TieBomberTurn,TieBomberFly   # scenes (a battle without a winner)
   ResultsOpenTeam,ResultsOpen,ResultsTally,TallyPair,CountAllTrophies,ResultsWait,ResultsLeave,WinnerOpen,WinnerRise,WinnerFall,WinnerLanded,TrophiesOpen,TrophiesTeam,TrophiesSingle,TrophiesDraw,SparkOpen,SparkRun1,SparkRun2,SparkLast,Panel1,Panel2,Panel3,Panel4,PanelRun,Accelerate   # scenes (battle results)
   ChampionOpen,ChampionPlay,ChampionShow,ChampionLeave,BannerStep,BackdropScriptStep,CopyTileRows,ChampionCheer,ChampionBomber1,ChampionBomber2,ChampionBomber3,ChampionBomber4,ChampionBomberRun,ChampionTeamRun,ConfettiOpen,ConfettiFall   # scenes (champion)
   LotteryOpen,LotterySpin,LotteryStop,LotteryWait,LotteryRoll,LotteryRolled,LotteryBlink,LotteryLeave,LotteryArrow,LotteryArrowRun,LotteryButtonsOpen,LotteryButtons,PrizeOpen,PrizeLit   # scenes (lottery)
   TileAnimUpdate,TileAnimTick,TileAnimNextDma,TileAnimClear,TileAnimSend   # tile_animation
+  StageIntroPlace,StageIntroPalette,StageIntroSlide,StageIntroDraw   # stage_intro
+  HurryUpCheck,HurryUpTick,ExtraObjectsList,ExtraObjectsRun,LastingThrowKeepFuse,NextStageAdvance,EnemyStunBegin,EnemyStunBeginUnlink,EnemyStunStrikePartner   # hurry_up, extra_objects, lasting_throw, next_stage, enemy_stun
   SwitchPanelsCheck,SwitchPanelsCheckLit,SwitchPanelsFinish,SwitchPanelsStrikeAll   # switch_panels
   CameraFollow,CameraFollowX,CameraFollowY,CameraDrift,CameraApplyStep   # scroll
   BackdropScroll,EndingOpen,EndingPictureHold,EndingPictureShimmer,EndingWheelOpen,EndingEmblemOpen,EndingEmblem,EndingWheelSpin,EndingWheelFade,EndingCreditsOpen,EndingCreditsWait,EndingCreditsType,EndingCreditsZoom,EndingCreditsFade,EndingCastOpen,EndingCast,EndingCastLaunch,EndingCastFly,EndingPhotoOpen,EndingPhotoHold,EndingPhotoFade,EndingEpilogueOpen,EndingEpilogue,EndingMarkOpen,EndingMark   # scenes (the ending)

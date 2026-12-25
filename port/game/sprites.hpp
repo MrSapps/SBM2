@@ -11,8 +11,8 @@ namespace sprites {
 
 // C0:20FA  Every sprite off the screen, every slot free.
 void clear();
-// C0:209F  In the NMI: the sprite buffer to the PPU's sprite memory.
-void upload();
+// C0:209F  The sprite buffer to the PPU's sprite memory (in the NMI; the scenes have a channel of their own).
+void upload(unsigned dma_channel = 4);
 // C1:0F10  All live objects, the front ones first.
 void draw_all();
 // C1:4DBB  An enemy or an effect that is in use and not hidden: tiles from its own base tile.

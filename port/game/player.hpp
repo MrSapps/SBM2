@@ -208,13 +208,6 @@ private:
     uint16_t p_;
 };
 
-// C0:C2CE as the asm callers see it: the same work, and the registers the original leaves.
-// `v_before` is the overflow flag it was called with.
-void apply_input_for_asm(const Player &p, bool v_before);
-// The registers C0:A675 leaves for its asm callers (also entered by a jump): A = the control word,
-// X = $1C / $1E by the hazard kind, Y = its offset, carry = a hazard.
-void die_registers(const Player &p);
-
 }  // namespace player
 
 // Hook-table adapters (game.c); the player is in [$6A].

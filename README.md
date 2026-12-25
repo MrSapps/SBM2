@@ -46,19 +46,12 @@ of every logic frame (each exit from an NMI wait loop, e.g. `$CC:0054`).
 `build/port/verify` with no arguments lists its options (instruction history,
 write watch, per-frame timing, per-instruction clocks).
 
-Ported routines live in `port/game.c` and replace the ROM code at their
-address through `port/hook.c`. `make verify-hybrid` runs two machines in
+Ported routines live in `port/game/` (C++); the table in `port/game.c` says which
+ROM address each replaces, and `port/hook.c` runs them there. `make verify-hybrid` runs two machines in
 frame-step mode (one NMI per wait loop, no timing), one interpreted and one
-with the C routines, and compares them after every logic frame;
+with the ported routines, and compares them after every logic frame;
 `HYBRID_FLAGS=-c` also checks every native call against the interpreter
 (registers, flags, WRAM), `-N` disables the hooks, `-o/-x NAME` picks them.
-
-Some hooks are instruction-by-instruction translations of the ROM, so they
-are not in git: the build writes `port/game_c1a_gen.inc`
-(`tools/sbm2/gen_c1a.py`) and `port/game_c0a_gen.inc`
-(`tools/sbm2/hookgen.py --c0a`, entries in `tools/sbm2/hookgen_c0a_entries.txt`)
-from `baserom.sfc` (this directory or a parent, or `$SBM2_ROM`) before
-`game.c` compiles. Both generators have `--check`. Never commit those files.
 
 Mesen runs can be replayed there: `bot/inputlog.lua` logs every pad read and
 NMI from power-on (`.inputs`; savestates get a sidecar with the log up to

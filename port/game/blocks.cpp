@@ -28,7 +28,7 @@ inline uint16_t growing_block_gfx(uint16_t offset) { return wram::rom16(0xC5E386
 inline uint16_t regrowth_delay(uint16_t random) { return wram::rom16(0xC5E366u + random); }
 // The closing arena: the order its places are filled in, the pictures of a falling block (kLanded: the
 // last one was shown), and the floor cells of arena 3 that change.
-constexpr uint8_t kLastPlace = 0xFF, kPlayersOnly = 0xFE;
+constexpr uint8_t kLastPlace = 0xFF, kSecretOnly = 0xFE;
 constexpr uint16_t kLanded = 0x8000;
 inline uint8_t closing_place(uint16_t i) { return wram::rom8(0xC5E1C9u + i); }
 inline uint16_t falling_block_gfx(uint16_t i) { return wram::rom16(0xC5E25Au + uint16_t(i << 1)); }
@@ -460,7 +460,7 @@ constexpr uint16_t kNeverFilled = 0x4C;         // a tile no block falls on
 constexpr uint32_t kTimeLimit = 0x7E5C54;
 constexpr uint16_t kNoTimeLimit = 4;
 constexpr uint32_t kTensOfSeconds = 0x7E5E06, kSeconds = 0x7E5E08;
-constexpr uint32_t kPlayersIn = 0x1C68;
+constexpr uint32_t kSecretFound = 0x1C68;        // (password_screen.cpp) the secret password was entered
 
 constexpr uint16_t kFloorStage = 2;             // the arena whose floor changes too
 constexpr uint32_t kFloorState = 0x7E5E3C;
@@ -528,8 +528,8 @@ bool pick_place() {
         const uint8_t place = rom::closing_place(wram::u16(kNextPlace));
         ++wram::u16(kNextPlace);
         if (place == rom::kLastPlace) return false;
-        if (place == rom::kPlayersOnly) {       // the rest is for battles somebody plays in
-            if (!wram::u16(kPlayersIn)) return false;
+        if (place == rom::kSecretOnly) {       // the arena closes further only with the secret password
+            if (!wram::u16(kSecretFound)) return false;
             continue;
         }
         wram::u16(kCell) = wram::u16(kPlaceCells + place * 2u);

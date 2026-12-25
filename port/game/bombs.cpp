@@ -386,79 +386,33 @@ void Bomb::mark_blast(bool lit) const {
 // ---------------------------------------------------------------------------------------------
 // Placing a bomb: work out the blast
 
-namespace {
-// 16-bit arithmetic with the 65816's carry and overflow.
-struct Alu {
-    AsmFlags f;
-    uint16_t adc(uint16_t a, uint16_t b, int carry_in) {
-        uint32_t r = uint32_t(a) + b + carry_in;
-        f.c = r > 0xFFFF;
-        f.v = (~(a ^ b) & (a ^ r) & 0x8000) != 0;
-        return uint16_t(r);
-    }
-    uint16_t sbc(uint16_t a, uint16_t b) { return adc(a, uint16_t(~b), 1); }
-    void cmp(uint16_t a, uint16_t b) { f.c = a >= b; }
-};
-}  // namespace
-
-std::optional<uint16_t> Bomb::extend(Side s, AsmFlags *flags) const {
-    // How the asm steps along: up subtracts and down adds (setting carry and overflow), left and
-    // right just count (leaving them alone).
-    enum class Math { Sub, Add, Count };
-    struct Step { int16_t gfx, cell; uint16_t segment, end; bool top_check; Math math; };
+void Bomb::extend(Side s) const {
+    struct Step { int16_t gfx, cell; uint16_t segment, end; };
     static constexpr Step kSteps[] = {
-        {-0x40, -0x80, 5, 1, true, Math::Sub},    // up
-        {0x40, 0x80, 5, 2, false, Math::Add},     // down
-        {-2, -2, 6, 3, false, Math::Count},       // left
-        {2, 2, 6, 4, false, Math::Count},         // right
+        {-0x40, -0x80, 5, 1},    // up
+        {0x40, 0x80, 5, 2},      // down
+        {-2, -2, 6, 3},          // left
+        {2, 2, 6, 4},            // right
     };
     const Step &d = kSteps[int(s)];
     bool stopped = false;                       // a wall, item or bomb ended the flame earlier
-    std::optional<uint16_t> last_cell;
-    uint16_t special = u16(addr::BlastHitSpecial);
-    uint16_t gfx_pos = gfx();
-    uint16_t at = cell();
-    FlameEntry e = flame(s);
-    FlameEntry last = e;
-    Alu alu;
-    if (flags) alu.f = *flags;
-    alu.adc(ptr(), list_offset(s), 0);
+    uint16_t gfx_pos = gfx(), at = cell();
+    FlameEntry e = flame(s), last = e;
     for (int i = 0; i < flame_length(); i++, e = e.next()) {
-        if (i) alu.adc(uint16_t(ptr() + list_offset(s) + 6 * (i - 1)), 6, 0);
-        if (d.math == Math::Sub) {
-            gfx_pos = alu.sbc(gfx_pos, uint16_t(-d.gfx));
-            at = alu.sbc(at, uint16_t(-d.cell));
-        } else if (d.math == Math::Add) {
-            gfx_pos = alu.adc(gfx_pos, uint16_t(d.gfx), 0);
-            at = alu.adc(at, uint16_t(d.cell), 0);
-        } else {
-            gfx_pos += d.gfx;
-            at += d.cell;
-        }
-        e.gfx() = gfx_pos;
-        e.cell() = at;
+        e.gfx() = gfx_pos += d.gfx;
+        e.cell() = at += d.cell;
         e.segment() = d.segment;
         last = e;
         if (stopped) continue;                  // (later entries are still written)
-        last_cell = at;
-        if (d.top_check) {
-            alu.cmp(at, kWrappedAboveMap);
-            if (at >= kWrappedAboveMap) continue;
-        }
-        uint16_t t = wram::tile(at);
-        bool wall = t & tile::Solid;
-        if (!wall) { alu.cmp(t, tile::Item); wall = t == tile::Item; }
-        if (!wall) { alu.cmp(t, tile::BombTicking); wall = t == tile::BombTicking; }
-        if (wall) { stopped = true; continue; }
-        alu.cmp(wram::cell_item(at), cell_item::Special);
-        if (wram::cell_item(at) == cell_item::Special) special = 0xFFFF;
+        if (s == Side::Up && at >= kWrappedAboveMap) continue;
+        const uint16_t t = wram::tile(at);
+        stopped = (t & tile::Solid) || t == tile::Item || t == tile::BombTicking;
+        if (stopped) continue;
+        if (wram::cell_item(at) == cell_item::Special) u16(addr::BlastHitSpecial) = 0xFFFF;
         wram::blast_map(at) = kReached;
     }
     last.segment() = d.end;
     u16(addr::BlastStopped) = stopped ? 0xFFFF : 0;
-    u16(addr::BlastHitSpecial) = special;
-    if (flags) *flags = alu.f;
-    return last_cell;
 }
 
 uint16_t light_cell(Bomb b) {
@@ -466,11 +420,9 @@ uint16_t light_cell(Bomb b) {
     return wram::tile(b.cell());
 }
 
-int light_special_cells() {
-    if (!u16(addr::BlastHitSpecial)) return -1;
-    int n = 0;
-    for (; rom::stage5_note_cell(n) != 0xFFFF; n++) wram::blast_map(rom::stage5_note_cell(n)) = kReached;
-    return n;
+void light_special_cells() {
+    if (!u16(addr::BlastHitSpecial)) return;
+    for (int n = 0; rom::stage5_note_cell(n) != 0xFFFF; n++) wram::blast_map(rom::stage5_note_cell(n)) = kReached;
 }
 
 }  // namespace bombs
@@ -484,48 +436,16 @@ extern "C" void Bombs_BombsUpdate(void) {
     Ret_RTL();
 }
 
-// BlastExtend*: [$7C] = the bomb. A = the end segment, Y = 4; X is the last cell looked at (left
-// alone when the blast was already stopped).
-static void extend_hook(bombs::Side side, uint16_t end_segment) {
-    Cpu *c = g_cpu;
-    bombs::AsmFlags flags{GetFlag(FC) != 0, GetFlag(FV) != 0};
-    auto last = bombs::Bomb(wram::u16(0x7C)).extend(side, &flags);
-    c->a = end_segment;
-    c->y = 4;
-    if (last) c->x = *last;
-    SetNZ16(end_segment);
-    SetFlag(FC, flags.c);
-    SetFlag(FV, flags.v);
-    dead_scratch_poison(DEAD_EXTEND);
-    Ret_RTL();
-}
-extern "C" void Bombs_ExtendUp(void) { extend_hook(bombs::Side::Up, 1); }
-extern "C" void Bombs_ExtendDown(void) { extend_hook(bombs::Side::Down, 2); }
-extern "C" void Bombs_ExtendLeft(void) { extend_hook(bombs::Side::Left, 3); }
-extern "C" void Bombs_ExtendRight(void) { extend_hook(bombs::Side::Right, 4); }
+// The bomb is in [$7C].
+static bombs::Bomb current_bomb() { return bombs::Bomb(wram::u16(0x7C)); }
+extern "C" void Bombs_ExtendUp(void) { current_bomb().extend(bombs::Side::Up); Ret_RTL(); }
+extern "C" void Bombs_ExtendDown(void) { current_bomb().extend(bombs::Side::Down); Ret_RTL(); }
+extern "C" void Bombs_ExtendLeft(void) { current_bomb().extend(bombs::Side::Left); Ret_RTL(); }
+extern "C" void Bombs_ExtendRight(void) { current_bomb().extend(bombs::Side::Right); Ret_RTL(); }
+extern "C" void Bombs_CellLit(void) { bombs::light_cell(current_bomb()); Ret_RTL(); }           // C0:3185
+extern "C" void Bombs_LightSpecial(void) { bombs::light_special_cells(); Ret_RTL(); }          // C1:07CB
 
-// C0:3185 (also called from the CC bank): A = the tile, X = cell, Y = $0A, flags of tile - $0E.
-extern "C" void Bombs_CellLit(void) {
-    Cpu *c = g_cpu;
-    bombs::Bomb b(wram::u16(0x7C));
-    uint16_t cell = b.cell();
-    uint16_t t = bombs::light_cell(b);
-    c->x = cell; c->y = bombs::off::Cell; c->a = t;
-    SetNZ16(uint16_t(t - 0x0E));
-    SetFlag(FC, t >= 0x0E);
-    Ret_RTL();
-}
-
-// C1:07CB
-extern "C" void Bombs_LightSpecial(void) {
-    Cpu *c = g_cpu;
-    int n = bombs::light_special_cells();
-    if (n < 0) { c->a = 0; SetNZ16(0); }
-    else { c->a = 0xFFFF; c->x = uint16_t(2 * n); SetNZ16(0); SetFlag(FC, 1); }
-    Ret_RTL();
-}
-
-// C0:E303: the kick is the last caller; it goes on with registers of its own.
+// C0:E303
 extern "C" void Bombs_ClearBlastMarks(void) {
     bombs::Bomb(wram::u16(0x82)).clear_blast_map();
     dead_scratch_poison(DEAD_BLAST_CLEAR);

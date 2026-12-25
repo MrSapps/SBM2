@@ -3,9 +3,15 @@
 #include "dead_scratch.h"
 #include <initializer_list>
 
+#include "character_colours.hpp"
+#include "core.hpp"
 #include "menu.hpp"
+#include "menu_input.hpp"
+#include "password_screen.hpp"
 #include "rom.hpp"
+#include "scene.hpp"
 #include "scene_graphics.hpp"
+#include "scene_screen.hpp"
 #include "scene_tasks.hpp"
 #include "sound.hpp"
 #include "wram.hpp"
@@ -14,501 +20,51 @@ extern "C" {
 #include "hook.h"
 }
 
-// Names of the password-screen routines (bank CC), from the asm:
-//   CC:1926 CheckPassword        look up the entered digits, result to $7F0030 + X   (native here)
-//   CC:19E0 PasswordDigitStep    up/down changes the digit under the cursor          (native here)
-//   CC:1A9C PasswordRedrawMove   move sound, then the redraw below                   (native here)
-//   CC:1AA0 DrawPasswordDigits   draws the entry row                                 (native here)
-//   CC:1ABA DrawDigitRow         draws a row through the tables in [$76] and [$7C]   (native here)
-//   CC:1A90 PasswordDigitCells   table: the digit words at $7F0028..$7F002E
-//   CC:1B2A/1B32 digit VRAM words (entry row / saved row), CC:1B3A/1B4A their tile tables
-//   CC:1B5A PasswordCursorStep   left/right between digits                           (native, slice 1)
-//   CC:1BD7 DrawPasswordCursor   the four cursor tiles, one animated                 (native here)
-
 namespace scenes {
 namespace {
 
-// Shared scene state (WRAM; the names are the scene code's own).
+// Shared scene state.
 constexpr uint32_t kPadNew = 0x7F402E;         // buttons newly pressed this frame
-constexpr uint32_t kPadHeld = 0x7F4034;
-constexpr uint32_t kRepeatDelay = 0x7F404E;    // frames until a held direction repeats
-constexpr uint32_t kCursorFirst = 0x7F4020;    // the lowest value the cursor may take
-constexpr uint32_t kCursorLast = 0x7F401E;     // the highest
-constexpr uint32_t kFrame = 0x7F4006;          // frame counter (the password cursor animates every 8th)
-constexpr uint16_t kFirstRepeat = 0x24;        // frames before the first repeat after a press
-constexpr uint16_t kNextRepeat = 0x20;         // and between repeats
-constexpr uint16_t kAnimationPeriodMask = 7;
-
-constexpr uint32_t kCharacterChoices = 0x1CB7; // the four players' picks in the battle setup
+constexpr uint32_t kCursorFirst = 0x7F4020, kCursorLast = 0x7F401E;
+constexpr uint32_t kFrame = 0x7F4006;
+constexpr uint32_t kRepeatDelay = 0x7F404E;
+constexpr uint32_t kCursorPointer = 0x70;      // (direct page: the word a screen edits)
+constexpr uint32_t kDrawOffset = 0x46;
 constexpr unsigned kPlayers = 4;
-constexpr uint16_t kCharacters = 15;
-
-// The password screen.
-constexpr uint32_t kDigitRepeatTimer = 0x7F0024;    // the digit spinner's own repeat timer
-constexpr uint16_t kDigitRepeatNext = 8;
-constexpr uint32_t kEntryRowVram = 0xCC1B2A, kEntryRowTiles = 0xCC1B3A;
-constexpr unsigned kDigitBase = 10;                 // digits 0-9
-constexpr uint32_t kRowFlagTable = 0xCC680A;        // per row (4): pointer to its flag word
-constexpr uint16_t kRowFlagMask = 0x1F;
-constexpr uint32_t kPasswordCodes = 0xCC0000;       // 11 stored codes, 4 bytes each
-constexpr uint32_t kDigitWords = 0x7F0028;          // the entered digits, one per word
-constexpr uint32_t kSavedDigits = 0x001C60;         // the same digits as the scene saves them (4 words)
-constexpr uint32_t kPasswordMatch = 0x001C6A;       // which stored code matched
-constexpr uint32_t kCursorSlotVram = 0xCC1C43;      // VRAM word address of each of the four cursor tiles
-constexpr uint32_t kCursorFrameTile = 0xCC1C4B;     // the tile-table index of each cursor frame
-constexpr uint32_t kTileWords = 0xC7C89A;           // tile words by index
-constexpr uint16_t kCursorFrames = 4;               // animation frames; frame 4 is the unselected look
-constexpr uint16_t kCursorFrameShift = 3;           // one frame per 8 game frames
+constexpr uint32_t kDigitWords = wram::addr::PasswordDigits, kSavedDigits = 0x001C60;   // (password_screen.cpp)
 constexpr uint32_t kVramIncrementReg = 0x2115, kVramAddressReg = 0x2116, kVramDataReg = 0x2118;
 constexpr uint8_t kVramIncrementOnHighByte = 0x80;
-
-// The scene keeps the address of the word it edits in a 24-bit direct page pointer.
-constexpr uint32_t kCursorPointer = 0x70;
-constexpr uint32_t kDrawOffset = 0x46;                 // added to the VRAM addresses of a column the screen draws
-constexpr uint32_t kChoicePointer = 0x6D;
-constexpr uint32_t kValuePointer = 0x73;
 constexpr uint32_t kCountWord = 0x1CCD;               // the count CC:61AA steps
 constexpr uint16_t kCountDrawOffset = 0x0410;         // where its column is drawn (menu::CountColumn)
 constexpr uint16_t kRecordCodeAfterCount = 0x6295;    // where the task record continues (bank CC)
 constexpr uint8_t kRecordCodeBank = 0xCC;
 
-}  // namespace
-
-RepeatingPad::Result RepeatingPad::poll(uint16_t both, uint16_t lower) const {
-    const uint16_t pressed = wram::u16(kPadNew);
-    if (!(pressed & both)) {
-        const uint16_t delay = wram::u16(timing_.timer);
-        if (delay) {
-            wram::u16(timing_.timer) = uint16_t(delay - 1);
-            return {Poll::Waiting, uint16_t(delay - 1)};
-        }
-        const uint16_t held = wram::u16(kPadHeld);
-        if (!(held & both)) return {Poll::Idle, held};
-        wram::u16(timing_.timer) = timing_.next;
-        return {held & lower ? Poll::Lower : Poll::Higher, held};
-    }
-    wram::u16(timing_.timer) = timing_.first;
-    return {pressed & lower ? Poll::Lower : Poll::Higher, pressed};
-}
-
-MenuCursor::Step MenuCursor::step(Axis axis) const {
-    using Poll = RepeatingPad::Poll;
-    const uint16_t lower = uint16_t(axis == Axis::Vertical ? Pad::Up : Pad::Left);
-    const uint16_t both = axis == Axis::Vertical ? (Pad::Up | Pad::Down) : (Pad::Left | Pad::Right);
-    const RepeatingPad::Result input = RepeatingPad({kRepeatDelay, kFirstRepeat, kNextRepeat}).poll(both, lower);
-    if (input.poll == Poll::Waiting) return {Step::Kind::Repeating, input.value};
-    if (input.poll == Poll::Idle) return {Step::Kind::Idle, input.value};
-    const bool towards_lower = input.poll == Poll::Lower;
-    const uint16_t at = PeekLong16(cursor_);
-    const uint16_t end = wram::u16(towards_lower ? kCursorFirst : kCursorLast);
-    if (at == end) return {Step::Kind::AtLimit, at};
-    const uint16_t to = uint16_t(towards_lower ? at - 1 : at + 1);
-    WriteLong16(cursor_, to);
-    return {Step::Kind::Moved, to};
-}
-
-OptionRows::Outcome OptionRows::step() const {
-    using Poll = RepeatingPad::Poll;
-    const RepeatingPad::Result input =
-        RepeatingPad({kRepeatDelay, kFirstRepeat, kNextRepeat}).poll(Pad::Left | Pad::Right, uint16_t(Pad::Left));
-    if (input.poll == Poll::Waiting || input.poll == Poll::Idle) return {input, false};
-
-    const uint16_t row = PeekLong16(wram::ptr24(cursor_));
-    const uint16_t entry = uint16_t(row * 3);
-    const uint16_t highest = PeekLong8(PeekLong24(wram::ptr24(highest_) + entry));
-    const uint32_t value_at = PeekLong24(wram::ptr24(values_) + entry);
-    const uint16_t value = PeekLong16(value_at);
-    // Whether the row may take 0 (read through the flag table, only for rows that have a floor).
-    auto zero_allowed = [&]() {
-        const uint32_t flag_at = PeekLong24(kRowFlagTable + 3u * (row & 3));
-        return (PeekLong16(flag_at) & kRowFlagMask) == 1;
-    };
-    uint16_t to;
-    if (input.poll == Poll::Higher) {
-        if (value != highest) to = uint16_t(value + 1);
-        else to = rule_ == Rule::FloorFromFlag && !zero_allowed() ? 1 : 0;
-    } else if (value == 0) {
-        to = highest;
-    } else if (rule_ == Rule::FloorFromFlag && value == 1) {
-        to = zero_allowed() ? 0 : highest;
-    } else {
-        to = uint16_t(value - 1);
-    }
-    WriteLong16(value_at, to);
-    return {input, true};
-}
-
-unsigned step_choice_to_unused(uint32_t choice) {
-    auto next = [](uint16_t v) { return uint16_t(v + 1 >= kCharacters ? 0 : v + 1); };
-    WriteLong16(choice, next(PeekLong16(choice)));
-    for (;;) {
-        // (counted on what the choice reads back as: a word the bus does not store stays as it is)
-        const uint16_t value = PeekLong16(choice);
-        unsigned holders = 0;
-        for (unsigned player = 0; player < kPlayers; player++)
-            if (PeekLong16(kCharacterChoices + 2 * player) == value) holders++;
-        if (holders < 2) return holders;
-        WriteLong16(choice, next(value));
-    }
-}
-
-PasswordScreen::Lookup PasswordScreen::look_up() {
-    Lookup r{false, kStoredCodes, 0};
-    for (unsigned entry = 0; entry < kStoredCodes; entry++) {
-        unsigned digit = 0;
-        for (; digit < kDigits; digit++) {
-            unsigned at = entry * kDigits + digit;
-            r.last_byte = at;
-            if (PeekLong8(kPasswordCodes + at) != wram::u8(kDigitWords + 2 * digit)) break;
-        }
-        if (digit == kDigits) {
-            r.found = true;
-            r.entry = entry;
-            return r;
-        }
-    }
-    return r;
-}
-
-void PasswordScreen::clear_entry() {
-    for (unsigned digit = 0; digit < kDigits; digit++) {
-        wram::u16(kDigitWords + 2 * digit) = 0;
-        wram::u16(kSavedDigits + 2 * digit) = 0;
-    }
-}
-
-uint16_t PasswordScreen::draw_cursor(unsigned selected) {
-    const uint8_t db = g_cpu->db;
-    auto reg = [db](uint32_t r, uint8_t v) { WriteLong8(uint32_t(db) << 16 | r, v); };
-    reg(kVramIncrementReg, kVramIncrementOnHighByte);
-    uint16_t tile = 0;
-    for (unsigned slot = 0; slot < 4; slot++) {
-        const uint16_t vram = PeekLong16(kCursorSlotVram + 2 * slot);
-        reg(kVramAddressReg, uint8_t(vram));
-        reg(kVramAddressReg + 1, uint8_t(vram >> 8));
-        const unsigned frame = slot == selected ? (wram::u16(kFrame) >> kCursorFrameShift) % kCursorFrames : kCursorFrames;
-        tile = PeekLong16(kTileWords + 2u * PeekLong8(kCursorFrameTile + frame));
-        reg(kVramDataReg, uint8_t(tile));
-        reg(kVramDataReg + 1, uint8_t(tile >> 8));
-    }
-    return tile;
-}
-
-unsigned PasswordScreen::draw_row(uint32_t vram, uint32_t tiles) {
-    const uint8_t db = g_cpu->db;
-    auto reg = [db](uint32_t r, uint8_t v) { WriteLong8(uint32_t(db) << 16 | r, v); };
-    reg(kVramIncrementReg, kVramIncrementOnHighByte);
-    unsigned digit = 0;
-    for (unsigned slot = 0; slot < kDigits; slot++) {
-        const uint16_t at = PeekLong16(vram + 2 * slot);
-        reg(kVramAddressReg, uint8_t(at));
-        reg(kVramAddressReg + 1, uint8_t(at >> 8));
-        digit = wram::u16(kDigitWords + 2 * slot) & 0xF;
-        const uint16_t tile = PeekLong16(kTileWords + 2u * PeekLong8(tiles + digit));
-        reg(kVramDataReg, uint8_t(tile));
-        reg(kVramDataReg + 1, uint8_t(tile >> 8));
-    }
-    return digit;
-}
-
-unsigned PasswordScreen::draw_digits() { return draw_row(kEntryRowVram, kEntryRowTiles); }
-
-}  // namespace scenes
-
-// --- hook adapters ---------------------------------------------------------------------------
-
-namespace scenes {
-namespace {
-
-// CC:1BD7 as the routine leaves the registers: A = 4, X kept (N/Z from it), C set.
-void draw_password_cursor() {
-    Cpu *c = g_cpu;
-    SetM8(0);
-    const uint16_t last_tile = PasswordScreen::draw_cursor(PeekLong16(wram::ptr24(kCursorPointer)));
-    // Left behind as the original does (the last tile word and the slot count): no replay reads them.
-    wram::u16(0x40) = last_tile;
-    wram::u16(0x42) = 4;
-    c->a = 4;
-    SetNZ16(c->x);
-    SetFlag(FC, 1);
-}
-
-// A cursor step as the routines leave the registers: A and N/Z from what the step looked at.
-using Redraw = void (*)();
-void step_cursor(MenuCursor::Axis axis, Redraw redraw) {
-    using Kind = MenuCursor::Step::Kind;
-    Cpu *c = g_cpu;
-    SetM8(0);
-    MenuCursor cursor(wram::ptr24(kCursorPointer));
-    const MenuCursor::Step s = cursor.step(axis);
-    // A screen with a drawn cursor redraws it every 8th frame while nothing happens.
-    auto idle = [&]() {
-        uint16_t phase = wram::u16(kFrame) & kAnimationPeriodMask;
-        c->a = phase;
-        SetNZ16(phase);
-        if (phase == 0) redraw();
-    };
-    c->a = s.value;
-    switch (s.kind) {
-    case Kind::Repeating:
-        SetNZ16(s.value);
-        if (redraw) idle();
-        break;
-    case Kind::Idle:
-        SetNZ16(s.value);
-        SetFlag(FZ, 1);
-        if (redraw) idle();
-        break;
-    case Kind::AtLimit:
-        SetNZ16(0);
-        SetFlag(FC, 1);
-        break;
-    case Kind::Moved:
-        if (redraw) redraw();
-        sound::send_effect(sound::Effect::MenuMove);
-        break;
-    }
-}
-void cursor_step(MenuCursor::Axis axis, Redraw redraw) {
-    step_cursor(axis, redraw);
-    Ret_RTL();
-}
-
-// The row the cursor stands on, and the pointer columns of the screens that draw one (the offset the
-// screen keeps in $46 moves the whole column).
-uint16_t cursor_row() { return PeekLong16(wram::ptr24(kCursorPointer)); }
-void redraw_choice() {                                                                                  // CC:44EE
-    menu::ChoiceColumn::draw(cursor_row());
-    menu::leave_rows_drawn(menu::ChoiceColumn::kRows);
-}
-// (V is that of the last row's cell + offset)
-bool pointer_sum_overflows(uint16_t cell, uint16_t offset) {
-    const uint32_t sum = uint32_t(cell) + offset;
-    return (~(cell ^ offset) & (cell ^ sum) & 0x8000) != 0;
-}
-void redraw_list_pointer() {                                                                            // CC:6C2B
-    const uint16_t offset = wram::u16(kDrawOffset);
-    menu::PointerColumn::draw(menu::PointerColumn::Where::List, offset, cursor_row());
-    menu::leave_rows_drawn(menu::PointerColumn::kRows, false,
-                           pointer_sum_overflows(rom::list_pointer_cell(menu::PointerColumn::kRows - 1), offset));
-}
-void redraw_menu_pointer() {                                                                            // CC:6B07
-    const uint16_t offset = wram::u16(kDrawOffset);
-    menu::PointerColumn::draw(menu::PointerColumn::Where::Menu, offset, cursor_row());
-    menu::leave_rows_drawn(menu::PointerColumn::kRows, false,
-                           pointer_sum_overflows(rom::menu_pointer_cell(menu::PointerColumn::kRows - 1), offset));
-}
-
-}  // namespace
-}  // namespace scenes
-
-extern "C" void Scenes_MenuCursorStep(void) { scenes::cursor_step(scenes::MenuCursor::Axis::Vertical, nullptr); }
-extern "C" void Scenes_PointerCursorStep(void) { scenes::cursor_step(scenes::MenuCursor::Axis::Vertical, scenes::redraw_menu_pointer); }   // CC:6A8A
-extern "C" void Scenes_PasswordCursorStep(void) { scenes::cursor_step(scenes::MenuCursor::Axis::Horizontal, scenes::draw_password_cursor); }
-
-extern "C" void Scenes_CursorStepUnique(void) {
-    Cpu *c = g_cpu;
-    SetM8(0);
-    unsigned holders = scenes::step_choice_to_unused(wram::ptr24(scenes::kChoicePointer));
-    wram::u16(0x42) = uint16_t(holders);     // scratch the routine leaves for its callers
-    c->a = uint16_t(holders);
-    SetNZ16(uint16_t(holders - 2));
-    SetFlag(FC, 0);
-    Ret_RTL();
-}
-
-extern "C" void Scenes_DrawPasswordCursor(void) {
-    scenes::draw_password_cursor();
-    Ret_RTL();
-}
-
-namespace scenes {
-namespace {
-
-// What CC:1ABA leaves in the registers: A = 4, Y = the last digit, X kept (N/Z from it), C set, V clear.
-void finish_digit_row(unsigned last_digit) {
-    Cpu *c = g_cpu;
-    SetM8(0);
-    c->a = 4;
-    c->y = uint16_t(last_digit);
-    SetNZ16(c->x);
-    SetFlag(FC, 1);
-    SetFlag(FV, 0);    // (the cell address sum, CLC ADC, leaves overflow clear)
-}
-
-// The scratch the password routines used (cursor tables and temporaries): nobody reads it after.
-void drop_scratch() { dead_scratch_poison(DEAD_SCENES); }
-
-}  // namespace
-}  // namespace scenes
-
-// CC:1ABA  The tables come in [$76] (VRAM words) and [$7C] (tile indices).
-extern "C" void Scenes_DrawDigitRow(void) {
-    const unsigned last = scenes::PasswordScreen::draw_row(wram::ptr24(0x76), wram::ptr24(0x7C));
-    scenes::finish_digit_row(last);
-    scenes::drop_scratch();
-    Ret_RTL();
-}
-
-extern "C" void Scenes_DrawPasswordDigits(void) {
-    scenes::finish_digit_row(scenes::PasswordScreen::draw_digits());
-    scenes::drop_scratch();
-    Ret_RTL();
-}
-
-extern "C" void Scenes_PasswordRedrawMove(void) {
-    sound::send_effect(sound::Effect::MenuMove);
-    scenes::finish_digit_row(scenes::PasswordScreen::draw_digits());
-    scenes::drop_scratch();
-    Ret_RTL();
-}
-
-// CC:19E0  Up and down change the digit under the cursor ([$70] & 3): up counts 0-9 and wraps, down
-// counts back; holding repeats after the short delay.
-extern "C" void Scenes_PasswordDigitStep(void) {
-    using scenes::PasswordScreen;
-    using Poll = scenes::RepeatingPad::Poll;
-    Cpu *c = g_cpu;
-    SetM8(0);
-    constexpr uint16_t both = scenes::Pad::Up | scenes::Pad::Down;
-    const auto input = scenes::RepeatingPad({scenes::kDigitRepeatTimer, scenes::kFirstRepeat, scenes::kDigitRepeatNext})
-                           .poll(both, uint16_t(scenes::Pad::Down));
-    if (input.poll == Poll::Waiting || input.poll == Poll::Idle) {
-        c->a = input.value;
-        SetNZ16(input.value);
-        if (input.poll == Poll::Idle) SetFlag(FZ, 1);
-        Ret_RTL();
-        return;
-    }
-    const uint32_t word = scenes::kDigitWords + 2 * (PeekLong16(wram::ptr24(scenes::kCursorPointer)) & 3);
-    const uint16_t digit = wram::u16(word);
-    uint16_t to;
-    if (input.poll == Poll::Higher) {
-        SetFlag(FC, digit >= 9);
-        to = PasswordScreen::digit_up(digit);
-    } else {
-        to = PasswordScreen::digit_down(digit);
-    }
-    wram::u16(word) = to;
-    sound::send_effect(sound::Effect::MenuMove);
-    scenes::finish_digit_row(PasswordScreen::draw_digits());
-    scenes::drop_scratch();
-    Ret_RTL();
-}
-
-// CC:1926  The code the player entered is looked up; the result (1 = valid, 2 = invalid) goes to
-// the record of the caller in X.
-extern "C" void Scenes_CheckPassword(void) {
-    using scenes::PasswordScreen;
-    Cpu *c = g_cpu;
-    SetM8(0);
-    const PasswordScreen::Lookup found = PasswordScreen::look_up();
-    wram::u16(0x46) = uint16_t(found.entry);        // (the search counter; the menu drawing adds $46 as an offset)
-    if (found.found) {
-        wram::u16(scenes::kPasswordMatch) = uint16_t(found.entry);
-        wram::u16(wram::addr::PasswordResult + c->x) = 1;
-        c->a = 1;
-        c->y = uint16_t(found.last_byte);
-        sound::send_effect(sound::Effect::MenuConfirm);
-    } else {
-        wram::u16(wram::addr::PasswordResult + c->x) = 2;
-        c->a = 2;
-        sound::send_effect(sound::Effect::PasswordRejected);
-        PasswordScreen::clear_entry();
-        scenes::finish_digit_row(PasswordScreen::draw_digits());
-    }
-    scenes::drop_scratch();
-    Ret_RTL();
-}
-
-// CC:4471 / CC:6BAE  Two list screens' cursors (left/right, up/down) with the cursor column drawn by
-// the screen's own routine.
-extern "C" void Scenes_ListCursorStepHorizontal(void) {
-    scenes::cursor_step(scenes::MenuCursor::Axis::Horizontal, scenes::redraw_choice);
-}
-extern "C" void Scenes_ListCursorStepVertical(void) {
-    scenes::cursor_step(scenes::MenuCursor::Axis::Vertical, scenes::redraw_list_pointer);
-}
-
-namespace scenes {
-namespace {
-
-// A value-step adapter's tail: what the routine leaves when nothing changed (the repeat delay still
-// running, or nothing held), the same as the cursor steps.
-void leave_unchanged(const RepeatingPad::Result &input) {
-    g_cpu->a = input.value;
-    SetNZ16(input.value);
-    if (input.poll == RepeatingPad::Poll::Idle) SetFlag(FZ, 1);
-}
-
-void option_row_step(OptionRows::Rule rule, menu::OptionPictures::Where pictures) {
-    SetM8(0);
-    const OptionRows::Outcome o = OptionRows(kCursorPointer, kChoicePointer, kValuePointer, rule).step();
-    if (!o.changed) {
-        leave_unchanged(o.input);
-    } else {
-        const menu::OptionPictures::Rows rows = {wram::ptr24(kChoicePointer), wram::ptr24(kValuePointer)};
-        menu::OptionPictures::draw(pictures, rows, wram::u16(kDrawOffset));
-        menu::leave_rows_drawn(menu::OptionPictures::kRows, true);
-        sound::send_effect(sound::Effect::MenuMove);
-    }
-    dead_scratch_poison(DEAD_SCENES);
-    Ret_RTL();
-}
-
-}  // namespace
-}  // namespace scenes
-
-extern "C" void Scenes_OptionRowStep(void) { scenes::option_row_step(scenes::OptionRows::Rule::Wrap, menu::OptionPictures::Where::Plain); }
-extern "C" void Scenes_OptionRowStepFloor(void) { scenes::option_row_step(scenes::OptionRows::Rule::FloorFromFlag, menu::OptionPictures::Where::Plain); }
-extern "C" void Scenes_OptionRowStepFloorB(void) { scenes::option_row_step(scenes::OptionRows::Rule::FloorFromFlag, menu::OptionPictures::Where::Shifted); }
-
-// CC:61AA  A count held at $1CCD, 0 to the shared highest value ($7F401E), wrapping; it moves with
-// left/right at once each frame (delay 1). The screen's task record then switches to CC:6295
-// and keeps its old code pointer at +$38.
-namespace scenes {
-namespace {
+// CC:61AA  The count goes up and down with right and left, round and round, a step a frame. The screen's task then
+// goes on at CC:6295 and keeps its old code at +$38.
 void step_record_count() {
     using Poll = RepeatingPad::Poll;
-    Cpu *c = g_cpu;
+    const Poll input = RepeatingPad({kRepeatDelay, 1, 1}).poll(Pad::Left | Pad::Right, uint16_t(Pad::Left)).poll;
     SetM8(0);
-    wram::u16(kCursorPointer) = kCountWord;
-    wram::u8(kCursorPointer + 2) = 0;
-    const auto input = RepeatingPad({kRepeatDelay, 1, 1})
-                           .poll(Pad::Left | Pad::Right, uint16_t(Pad::Left));
-    if (input.poll == Poll::Waiting || input.poll == Poll::Idle) {
-        leave_unchanged(input);
-        return;
-    }
+    if (input == Poll::Waiting || input == Poll::Idle) return;
     const uint16_t highest = wram::u16(kCursorLast);
-    const uint16_t value = PeekLong16(kCountWord);
-    uint16_t to;
-    if (input.poll == Poll::Higher) to = value == highest ? 0 : uint16_t(value + 1);
-    else to = value == 0 ? highest : uint16_t(value - 1);
-    WriteLong16(kCountWord, to);
-    wram::u16(kCursorPointer) = kCountWord;
-    wram::u8(kCursorPointer + 2) = 0;
-    wram::u16(kDrawOffset) = kCountDrawOffset;
-    menu::CountColumn::draw(kCountDrawOffset, to);
-    menu::leave_rows_drawn(menu::CountColumn::kArrows);
-    SetM8(0);
-    const uint16_t record = c->x;
-    wram::u16(0x7F0038 + record) = wram::u16(0x7F0000 + record);
-    wram::u8(0x7F003A + record) = wram::u8(0x7F0002 + record);
-    wram::u16(0x7F0000 + record) = kRecordCodeAfterCount;
-    wram::u8(0x7F0002 + record) = kRecordCodeBank;
-    c->a = 0x6200 | kRecordCodeBank;
-    SetM8(1);
-    SetNZ8(kRecordCodeBank);
+    auto count = wram::u16(kCountWord);
+    if (input == Poll::Higher) count = count == highest ? uint16_t(0) : uint16_t(count + 1);
+    else count = count == 0 ? highest : uint16_t(count - 1);
+    menu::CountColumn::draw(kCountDrawOffset, count);
+    const scene::Task t(g_cpu->x);
+    t.u16(0x38) = uint16_t(t.u16(0));
+    t.u8(0x3A) = uint8_t(t.u8(2));
+    t.go_on_at(kRecordCodeAfterCount);
+}
+
+// The task that runs is over (its adapter returns nothing more).
+void end_task() {
+    scene_task::TaskList::remove(g_cpu->x);
+    Ret_RTL();
 }
 
 }  // namespace
 }  // namespace scenes
-
-extern "C" void Scenes_RecordCountStep(void) {
-    scenes::step_record_count();
-    Ret_RTL();
-}
 
 // --- the stage select screen (CC:2399-26E8) ------------------------------------------------------
 //
@@ -1334,6 +890,8 @@ void begin_frame_wait(uint32_t loop) {
     JumpLong(loop);
 }
 
+void draw_credits();
+
 // After the wait: `pla; plx; rep #$30; jsl DrawCreditsBlock`.
 void end_frame_wait() {
     g_cpu->a = pull16();
@@ -1341,7 +899,18 @@ void end_frame_wait() {
     g_cpu->x = pull16();
     SetNZ16(g_cpu->x);
     rep30();
-    CallLong(kDrawCredits);
+    draw_credits();
+}
+
+// CC:0F9F  The makers' names under the title: five rows of eight tiles.
+void draw_credits() {
+    constexpr uint32_t kTiles = 0xCBE7E2, kMapWords = 0xCBE9E2;
+    constexpr uint16_t kCell = 0x4134, kRowCells = 0x20;
+    for (unsigned row = 0; row < 5; row++) {
+        core::Vram::seek(uint16_t(kCell + row * kRowCells));
+        for (unsigned i = 0; i < 8; i++)
+            core::Vram::write_word(wram::rom16(kMapWords + 2u * wram::rom8(kTiles + 16 * row + i)));
+    }
 }
 
 void load_title_graphics() {
@@ -1559,7 +1128,8 @@ void title_menu() {
     SetNZ16(0);
     SetFlag(FC, 0);
     SetFlag(FV, 0);
-    CallLong(kMenuCursorStep);
+    MenuCursor(wram::ptr24(kCursorPointer)).run(MenuCursor::Axis::Vertical, nullptr);
+    SetM8(0);
     SetM8(0);
     uint16_t idle = wram::u16(kIdleCounter);
     g_cpu->a = idle;
@@ -1812,7 +1382,7 @@ bool title_cursor_moving() {
     t.task().sprite_y() = cursor_row_y(wram::u16(0x40));
     draw_frame();
     if (!GetFlag(FC)) return false;
-    JumpLong(kAnimWrapped);
+    end_task();
     return true;
 }
 
@@ -1879,27 +1449,11 @@ extern "C" void Scenes_StageStart(void) { scenes::start_stage(scenes::StageEntry
 extern "C" void Scenes_StageRestart(void) { scenes::start_stage(scenes::StageEntry::Restart); }
 extern "C" void Scenes_StageRestartSetup(void) { scenes::start_stage(scenes::StageEntry::RestartSetUp); }
 
-// --- the story screens (CC:356E-37B4) ---------------------------------------------------------------
-//
-// Between worlds the game shows a story screen: a backdrop that scrolls up while the scene's sprite tasks
-// play, until its timer runs out or Start/A is pressed; then it fades and the next stage starts (CC:26E9).
-// CC:273E picks the screen through the table at CC:28A9, by the world the game enters. Names, from the asm:
-//   CC:356E StoryOpenEarly     worlds 1-2: six scene tasks (CC:31A0 2EDB 2F57 3028 3088 2FC8), then the set-up
-//   CC:35D8 / 362F / 3675      worlds 3, 4, 5: their own tasks (still interpreted: no replay reaches them)
-//   CC:36AA StorySetUp         the music, the graphics, a fade in; 384 frames
-//   CC:372E StoryRun           the backdrop scrolls (CC:37B5); Start/A or the timer: music down, fade out
-//   CC:3780 StoryLeave         when the fade's 64 frames have run: the stage starts (next code CC:26E9)
 namespace scenes {
 namespace {
 
-constexpr uint16_t kStoryEarlyTasks[] = { 0x31A0, 0x2EDB, 0x2F57, 0x3028, 0x3088, 0x2FC8 };
 constexpr uint32_t kStorySongPack = 0xC3A267;
-constexpr uint8_t kStoryMusic = 1;
-constexpr uint32_t kStoryGraphics[3] = { 0xCC70FD, 0xCC7069, 0xCC7024 };   // banks, palettes, blocks
-constexpr uint16_t kStoryFrames = 0x0180, kStoryFadeFrames = 0x40;
-constexpr uint16_t kStoryRunCode = 0x372E, kStoryLeaveCode = 0x3780, kStageStartCode = 0x26E9,
-                   kIdleTaskCode = 0x135C;
-constexpr uint32_t kStoryScroll = 0xCC37B5;    // the backdrop: one line up every other frame
+constexpr uint16_t kIdleTaskCode = 0x135C, kStageStartCode = 0x26E9;
 
 void play_music(uint32_t song_pack, uint8_t music) {
     pass_pointer(song_pack, 0x70);
@@ -1910,63 +1464,8 @@ void play_music(uint32_t song_pack, uint8_t music) {
     CallLong(kSoundCmdRaw);
 }
 
-void story_set_up() {
-    const Task t(g_cpu->x);
-    CallLong(kScreenOff);
-    play_music(kStorySongPack, kStoryMusic);
-    CallLong(kScreenOff);
-    pass_pointer(kStoryGraphics[0], 0x70);
-    load_banks();
-    pass_pointer(kStoryGraphics[1], 0x70);
-    load_palettes();
-    draw_block_list(kStoryGraphics[2]);
-    insert_task(kFadeTask);
-    clear_scroll();
-    SetM8(0);
-    t.counter() = kStoryFrames;
-    t.set_code(kStoryRunCode);
-}
-
-template <size_t N>
-void story_open(const uint16_t (&tasks)[N]) {
-    for (const uint16_t code : tasks) insert_task(0xCC0000u | code);
-    story_set_up();
-}
-
-void story_run() {
-    const Task t(g_cpu->x);
-    CallLong(kStoryScroll);
-    if (fading()) return;
-    if (!skip_pressed() && !ticked_out(t.counter())) return;
-    SetM8(0);
-    t.counter() = kStoryFadeFrames;
-    g_cpu->a = kStoryFadeFrames;
-    SetNZ16(kStoryFadeFrames);
-    CallLong(kMusicVolume);
-    insert_fade_task();
-    t.set_code(kStoryLeaveCode);
-}
-
-void story_leave() {
-    const Task t(g_cpu->x);
-    CallLong(kStoryScroll);
-    if (!ticked_out(t.counter())) return;
-    t.next_code() = kStageStartCode;
-    SetM8(1);
-    t.next_code_bank() = kCodeBank;
-    t.set_code(kIdleTaskCode);
-}
-
 }  // namespace
 }  // namespace scenes
-
-extern "C" void Scenes_StoryOpenEarly(void) {
-    scenes::story_open(scenes::kStoryEarlyTasks);
-    Ret_RTL();
-}
-extern "C" void Scenes_StorySetUp(void) { scenes::story_set_up(); Ret_RTL(); }
-extern "C" void Scenes_StoryRun(void) { scenes::story_run(); Ret_RTL(); }
-extern "C" void Scenes_StoryLeave(void) { scenes::story_leave(); Ret_RTL(); }
 
 // --- the stage preview changing (CC:6295-6489) ------------------------------------------------------
 //
@@ -2108,7 +1607,9 @@ void preview_palette() {
     SetNZ16(at);
     SetFlag(FC, 0);
     SetFlag(FV, 0);
-    CallLong(kSetPalette);
+    scene::copy_colours(PeekLong24(0xCC0000u | at), 0xC0);
+    scene::copy_colours(PeekLong24(0xCC0000u | uint16_t(at + 3)), 0xE0);
+    SetM8(0);
     t.set_code(kPreviewScrollCode);
 }
 
@@ -2262,19 +1763,20 @@ void continue_open() {
     SetFlag(FV, ((stage ^ 0x10) & (stage ^ diff) & 0x8000) != 0);
     SetFlag(FC, 0);
     const uint16_t code = uint16_t((diff & 0x70) >> 2);
-    pass_pointer(kPasswordCodes);
+    pass_pointer(password_screen::kPasswords);
     SetM8(0);
     uint16_t digit = 0;
-    for (unsigned k = 0; k < PasswordScreen::kDigits; k++) {
-        digit = PeekLong8(kPasswordCodes + code + k);
+    for (unsigned k = 0; k < password_screen::kDigits; k++) {
+        digit = PeekLong8(password_screen::kPasswords + code + k);
         wram::u16(kDigitWords + 2 * k) = digit;
         wram::u16(kSavedDigits + 2 * k) = digit;
     }
-    g_cpu->y = uint16_t(code + PasswordScreen::kDigits - 1);
+    g_cpu->y = uint16_t(code + password_screen::kDigits - 1);
     g_cpu->a = digit;
     pass_pointer(kSavedRowTiles, 0x7C);
     pass_pointer(kSavedRowVram, 0x76);
-    CallLong(kDrawDigitRow);
+    password_screen::draw_digits(wram::ptr24(0x76), wram::ptr24(0x7C));
+    SetM8(0);
     insert_task(0xCC0000u | kContinueTitleCode);
     t.set_code(kContinueChooseCode);
 }
@@ -2317,7 +1819,8 @@ void continue_choose() {
     const uint16_t cursor = add16(g_cpu->x, 0x32);
     wram::u16(kCursorPointer) = cursor;
     g_cpu->a = cursor;
-    CallLong(kListCursorStep);
+    MenuCursor(wram::ptr24(kCursorPointer)).run(MenuCursor::Axis::Horizontal, menu::ChoiceColumn::draw);
+    SetM8(0);
 }
 
 void continue_fade() {
@@ -2416,7 +1919,7 @@ bool continue_rise() {
     if (!(y & 0x8000)) return false;
     cmp16(y, kRiseGone);
     if (y >= kRiseGone) return false;
-    JumpLong(kDeleteTask);
+    end_task();
     return true;
 }
 
@@ -2490,8 +1993,10 @@ void tie_open() {
     SetM8(0);
     t.counter() = kTieFrames;
     for (const uint16_t code : kTieBomberCodes) insert_task(0xCC0000u | code);
-    CallLong(kPlayerPanels);
-    if (team_battle()) CallLong(kTeamColours);
+    character_colours::set_large_sprites(character_colours::Of::Characters);
+    SetM8(0);
+    if (team_battle()) character_colours::set_large_sprites(character_colours::Of::Teams);
+    SetM8(0);
     t.set_code(kTieWaitCode);
 }
 
@@ -2554,7 +2059,7 @@ bool tie_bomber_fly() {
     menu::leave_moved(menu::TaskPosition(g_cpu->x).move_x(t.field16(kBomberSpeed)));
     draw_frame();
     if (!ticked_out(t.field16(kBomberFramesLeft))) return false;
-    JumpLong(kDeleteTask);
+    end_task();
     return true;
 }
 
@@ -2691,8 +2196,9 @@ void results_open(bool team) {
         results_tally();
     }
     for (const uint16_t code : kPanelTasks) insert_task(0xCC0000u | code);
-    CallLong(kResultsPanels);
-    CallLong(team ? kResultsNamesTeam : kResultsNames);
+    character_colours::set_names(character_colours::Of::Characters);
+    character_colours::set_small_sprites(team ? character_colours::Of::Teams : character_colours::Of::Characters);
+    SetM8(0);
     t.set_code(kResultsWaitCode);
 }
 
@@ -2949,7 +2455,7 @@ void spark_open() {
 bool spark_last() {
     draw_frame();
     if (!GetFlag(FC)) return false;
-    JumpLong(kDeleteTask);
+    end_task();
     return true;
 }
 
@@ -3113,8 +2619,9 @@ void champion_open() {
     SetM8(0);
     wram::u16(kLayerScrollX) = kChampionScroll;
     wram::u16(kBackdropScroll) = kChampionScroll;
-    CallLong(kChampionPanels);
-    CallLong(kPlayerPanels);
+    character_colours::set_backgrounds();
+    character_colours::set_large_sprites(character_colours::Of::Characters);
+    SetM8(0);
     insert_confetti(t);
     for (const uint16_t code : kChampionTasks) insert_task(0xCC0000u | code);
     insert_confetti(t);
@@ -3669,7 +3176,7 @@ void lottery_spin() {
     wram::u16(0x40) = t.field16(kSpin);
     wram::u16(0x42) = t.field16(kAngle);
     g_cpu->a = t.field16(kAngle);
-    CallLong(kSetWheel);
+    scene_screen::turn_plane(wram::u16(0x40), wram::u16(0x42));
     SetM8(0);
     // the faster it turns, the more it slows: speed / 8 below $100, / 16 below $200, / 32 below $400, else / 64
     uint16_t speed = t.field16(kSpin);
@@ -3735,7 +3242,7 @@ void lottery_stop() {
     wram::u16(0x40) = kSpinStop;
     load_a16(0);
     wram::u16(0x42) = 0;
-    CallLong(kSetWheel);
+    scene_screen::turn_plane(wram::u16(0x40), wram::u16(0x42));
     SetM8(0);
     wram::u16(kBackdropColour) = PeekLong16(kLotteryColour);
     t.field16(kRollWait) = kArrowWait;
@@ -3884,7 +3391,7 @@ bool lottery_buttons() {
     g_cpu->a = length;
     cmp16(length, kRollSlow);
     if (length >= kRollSlow) {
-        JumpLong(kDeleteTask);
+        end_task();
         return true;
     }
     draw_frame();
@@ -3958,46 +3465,3 @@ extern "C" void Scenes_LotteryButtonsOpen(void) {
 extern "C" void Scenes_LotteryButtons(void) { if (!scenes::lottery_buttons()) Ret_RTL(); }
 extern "C" void Scenes_PrizeOpen(void) { scenes::prize_open(); Ret_RTL(); }
 extern "C" void Scenes_PrizeLit(void) { scenes::prize_lit(); Ret_RTL(); }
-
-// --- the option screens' list task (CC:1F52) -------------------------------------------------------
-//
-// The first of the option screens shows a list (its cursor is the word at $1CC7). Every 4th frame the
-// backdrop's scroll count goes up; unless the screen is busy (fading), Start or A takes the row the
-// cursor is on (the last row goes to the screen's end, any other one to the next list) and the cursor
-// steps with up / down.
-namespace scenes {
-namespace {
-
-constexpr uint32_t kScreenBusy = 0x7F4004;           // set while the screen fades: no input
-constexpr uint32_t kListCursor = 0x1CC7;
-constexpr uint16_t kBackdropPeriodMask = 3;
-constexpr uint16_t kConfirm = Pad::Start | Pad::A;
-constexpr uint16_t kLastRow = 2;
-constexpr uint16_t kNextListCode = 0x20BE, kLeaveCode = 0x1FCA;
-
-void options_task() {
-    const Task t(g_cpu->x);
-    SetM8(0);
-    uint16_t held = wram::u16(kFrame) & kBackdropPeriodMask;   // (what A holds when the busy flag is read)
-    if (!held) held = ++wram::u16(kBackdropScroll);
-    SetM8(1);   // (the busy flag is read as a byte)
-    const uint8_t busy = wram::u8(kScreenBusy);
-    g_cpu->a = uint16_t(held & 0xFF00) | busy;
-    SetNZ8(busy);
-    if (busy) return;
-    SetM8(0);
-    if (wram::u16(kPadNew) & kConfirm) {
-        t.set_code(wram::u16(kListCursor) == kLastRow ? kLeaveCode : kNextListCode);
-        sound::send_effect(sound::Effect::MenuConfirm);
-        return;
-    }
-    wram::u16(kCursorPointer) = kListCursor;
-    wram::u8(kCursorPointer + 2) = 0;
-    wram::u16(kDrawOffset) = 0;
-    step_cursor(MenuCursor::Axis::Vertical, redraw_menu_pointer);
-}
-
-}  // namespace
-}  // namespace scenes
-
-extern "C" void Scenes_OptionsTask(void) { scenes::options_task(); Ret_RTL(); }

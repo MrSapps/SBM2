@@ -1,103 +1,10 @@
-/* Routines translated by the menus work item (see docs/port-parallel.md).
- * Functions first, then a macro listing the hook table entries, e.g.
- *   #define HOOKS_MENUS \
- *     { 0xC1xxxx, "Name", Name, FM | FX, 0, IGN_REGS },
- * Included by game.c after the shared helpers, so obj_r/obj_w/ppu_w/adc16 ... are visible. */
-
-/* --- helpers (menus) --- */
-static void mn_push16(uint16_t v) { Push8(v >> 8); Push8(v & 0xFF); }
-static uint16_t mn_pull16(void) { uint16_t lo = Pull8(); return lo | (uint16_t)Pull8() << 8; }
-
-/* CC:03E1  jml [$6A]: jumps to the 24-bit address in the pointer at $6A. */
-static void JumpThroughPtr(void)
-{
-    JumpLong(ram16(0x6A) | (uint32_t)ram8(0x6C) << 16);
-}
-
-static uint16_t mn_sext(uint16_t v)   /* ora #$FF00; bit #$80; bne; and #$FF */
-{
-    v |= 0xFF00;
-    if (!(v & 0x80)) v &= 0xFF;
-    return v;
-}
-
-/* CC:7235  Screen off: $2100 = $80 and its shadow $30 = $80. */
-static void ScreenOff(void)
-{
-    Cpu *c = g_cpu;
-    SetM8(1);
-    ppu_w(0x2100, 0x80);
-    ram8_set(0x30, 0x80);
-    c->a = (c->a & 0xFF00) | 0x80;
-    SetNZ8(0x80);
-    Ret_RTL();
-}
-
-/* CC:7241  Screen brightness from the fade level $7F4003 -> $30 and $2100. */
-static void ScreenApplyFade(void)
-{
-    Cpu *c = g_cpu;
-    SetM8(1);
-    uint8_t v = ram8(0x7F4003);
-    ram8_set(0x30, v);
-    ppu_w(0x2100, v);
-    c->a = (c->a & 0xFF00) | v;
-    SetNZ8(v);
-    Ret_RTL();
-}
-
-
-/* CC:0F9F  Copies 5 rows of 8 tile numbers (bytes at CB:E7E2, stride 16) to
- * VRAM from word $4134 (+$20 per row), mapped through the word table CB:E9E2. */
-static void DrawCreditsBlock(void)
-{
-    Cpu *c = g_cpu;
-    const uint16_t keepx = c->x;
-    SetM8(0);
-    mn_push16(keepx);
-    ram16_set(0x46, 0x4134);
-    ram16_set(0x6A, 0xE7E2);
-    ram8_set(0x6C, 0xCB);
-    ram16_set(0x44, 5);
-    uint16_t A = 0;
-    do {
-        ppu_w(0x2116, ram8(0x46));
-        ppu_w(0x2117, ram8(0x47));
-        ram16_set(0x42, 8);
-        do {
-            uint16_t i = (ind16(0x6A, 0) & 0xFF) << 1;
-            uint16_t t = PeekLong16(0xCBE9E2 + i);
-            ram16_set(0x40, t);
-            ram16_set(0x6A, ram16(0x6A) + 1);
-            ppu_w(0x2118, t & 0xFF);
-            ppu_w(0x2119, t >> 8);
-            ram16_set(0x42, ram16(0x42) - 1);
-        } while (ram16(0x42) != 0);
-        ram16_set(0x6A, adc16(ram16(0x6A), 8, 0));
-        A = adc16(ram16(0x46), 0x20, 0);
-        ram16_set(0x46, A);
-        ram16_set(0x44, ram16(0x44) - 1);
-    } while (ram16(0x44) != 0);
-    (void)mn_pull16();
-    c->a = A;
-    c->x = keepx;
-    SetNZ16(keepx);
-    SetFlag(FC, fc);
-    SetFlag(FV, fv);
-    Ret_RTL();
-}
-
+/* The hook rows of the menus and scenes that are still in scenes.cpp (game.c includes them). */
 #define HOOKS_MENUS \
-    { 0xCC03E1, "JumpThroughPtr",   JumpThroughPtr,   0,  0, 0 }, \
-    { 0xCC223A, "CursorStepUnique", Scenes_CursorStepUnique, 0,  0, 0 }, \
     { 0xC3A4B5, "SoundQueuePush",   Sound_QueuePush,  FX, 0, 0 }, \
     { 0xCC815D, "SoundCmd",         Sound_Cmd,        0,  0, 0 }, \
     { 0xC3A436, "SoundQueuePump",   Sound_QueuePump,  0,  0, IGN_NZ | IGN_C | IGN_V }, \
     { 0xC3A303, "SoundUploadBoot",  Sound_UploadBoot, 0,  0, 0 }, \
     { 0xC3A385, "SoundUploadPack",  Sound_UploadPack, FX, 0, 0 }, \
-    { 0xCC7235, "ScreenOff",        ScreenOff,        0,  0, 0 }, \
-    { 0xCC7241, "ScreenApplyFade",  ScreenApplyFade,  0,  0, 0 }, \
-    { 0xCC15F5, "MenuCursorStep",   Scenes_MenuCursorStep, 0,  0, 0 }, \
     { 0xCC03F4, "IntroOpen", Scenes_IntroOpen, 0, 0, NO_SHADOW }, \
     { 0xCC04D0, "IntroWait", Scenes_IntroWait, 0, 0, TASK_IGN }, \
     { 0xCC0529, "IntroFade", Scenes_IntroFade, 0, 0, TASK_IGN }, \
@@ -175,10 +82,6 @@ static void DrawCreditsBlock(void)
     { 0xCC26E9, "StageStart", Scenes_StageStart, 0, 0, TASK_IGN }, \
     { 0xCC26FC, "StageRestart", Scenes_StageRestart, 0, 0, TASK_IGN }, \
     { 0xCC270F, "StageRestartSetup", Scenes_StageRestartSetup, 0, 0, TASK_IGN }, \
-    { 0xCC356E, "StoryOpenEarly", Scenes_StoryOpenEarly, 0, 0, TASK_IGN }, \
-    { 0xCC36AA, "StorySetUp", Scenes_StorySetUp, 0, 0, TASK_IGN }, \
-    { 0xCC372E, "StoryRun", Scenes_StoryRun, 0, 0, TASK_IGN }, \
-    { 0xCC3780, "StoryLeave", Scenes_StoryLeave, 0, 0, TASK_IGN }, \
     { 0xCC37B5, "BackdropScroll", Scenes_BackdropScroll, 0, 0, 0 }, \
     { 0xCC37CB, "EndingOpen", Scenes_EndingOpen, 0, 0, TASK_IGN }, \
     { 0xCC3843, "EndingPictureHold", Scenes_EndingPictureHold, 0, 0, TASK_IGN }, \
@@ -284,8 +187,6 @@ static void DrawCreditsBlock(void)
     { 0xCC63C9, "PreviewPalette", Scenes_PreviewPalette, 0, 0, TASK_IGN }, \
     { 0xCC6401, "PreviewScroll", Scenes_PreviewScroll, FX, 0, TASK_IGN }, \
     { 0xCC6449, "PreviewSharpen", Scenes_PreviewSharpen, 0, 0, TASK_IGN }, \
-    { 0xCC1B5A, "PasswordCursorStep", Scenes_PasswordCursorStep, 0, 0, 0 }, \
-    { 0xCC0F9F, "DrawCreditsBlock", DrawCreditsBlock, FX, 0, 0 }, \
     { 0xCC814E, "SoundCmdRaw", Sound_CmdRaw, 0, 0, 0 }, \
     { 0xCC816F, "SoundCmdVol", Sound_CmdVolume, 0, 0, 0 }, \
     { 0xCC8182, "SoundCmdFade", Sound_CmdFade, 0, 0, 0 }, \

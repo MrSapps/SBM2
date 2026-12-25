@@ -7,6 +7,8 @@ namespace stage {
 
 // C1:2451
 void find_special_cells();
+// C1:2609  The light switch of world 5, in either position.
+void find_light_switch();
 // C1:226F
 void clear_blast_map();
 

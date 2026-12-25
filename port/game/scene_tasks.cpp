@@ -162,6 +162,13 @@ std::optional<uint16_t> TaskList::insert(uint32_t code, uint8_t priority, uint16
     return at;
 }
 
+void TaskList::remove(uint16_t at) {
+    const uint16_t previous = wram::u16(record(at, kPrevious)), next = wram::u16(record(at, kNext));
+    wram::u16(record(previous, kNext)) = next;
+    wram::u16(record(next, kPrevious)) = previous;
+    for (uint32_t i = 0; i < 4; i++) wram::u8(record(at) + i) = 0;   // (the code and the priority; the links stay)
+}
+
 void TaskList::clear() {
     for (uint16_t at = 0; at < kListEnd; at++) wram::u8(kRecords + at) = 0;
     const struct { uint16_t at, previous, next; uint8_t priority; } ends[] = {

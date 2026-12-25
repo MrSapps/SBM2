@@ -196,89 +196,6 @@ void Player::update_motion() const {
     else apply_input();
 }
 
-// ---------------------------------------------------------------------------------------------
-// What C0:C2CE leaves in the registers. Callers in asm (C0:01EE and everything above it) hand the
-// registers on, so the adapter leaves what the last instruction of the original left. The routine
-// ends in whichever slide step ran last, so the leftovers are worked out from the speeds as they
-// stand when the slide starts.
-namespace {
-
-struct Carry { bool c, v; };
-
-// The 16-bit add / subtract with carry, as the processor does them.
-uint16_t adc16(uint16_t a, uint16_t b, Carry &f) {
-    uint32_t r = uint32_t(a) + b + (f.c ? 1 : 0);
-    f.v = (~(a ^ b) & (a ^ r) & 0x8000) != 0;
-    f.c = r > 0xFFFF;
-    return uint16_t(r);
-}
-uint16_t sbc16(uint16_t a, uint16_t b, Carry &f) { return adc16(a, uint16_t(~b), f); }
-
-// What one axis of C0:C34D leaves: A = the high word of the new speed (or of the sum), Y = where
-// that word lives, the carry and overflow of the last add or subtract, and N/Z of the last
-// instruction that set them: the add when the speed grew, else the load of the offset the high
-// word is stored through (so never zero or negative).
-struct AxisEnd { uint16_t a, y; Carry f; bool flags_from_a; };
-
-AxisEnd slide_axis_end(const Player &p, const SlideAxis &a) {
-    uint16_t grows = (p.u16(off::State) & a.dir_bit) ? a.grow_far : a.grow_near;
-    uint16_t speed_hi = p.u16(a.speed), speed_lo = p.u16(a.speed_frac);
-    uint16_t step_hi = p.u16(a.step), step_lo = p.u16(a.step_frac);
-    Carry f{false, false};
-    if (p.u16(off::Wanted) & grows) {
-        adc16(step_lo, speed_lo, f);
-        return {adc16(step_hi, speed_hi, f), a.speed, f, true};
-    }
-    f.c = true;
-    sbc16(speed_lo, step_lo, f);
-    uint16_t hi = sbc16(speed_hi, step_hi, f);
-    if (hi & 0x8000) {                      // through zero: worked out again the other way round
-        f.c = true;
-        sbc16(step_lo, speed_lo, f);
-        hi = sbc16(step_hi, speed_hi, f);
-    }
-    return {hi, a.speed, f, false};
-}
-
-constexpr uint16_t kStepYLow = 0x32;        // where the y part of the slide looks last
-
-}  // namespace
-
-// C0:C2CE with the registers of the original (`v_before` is the overflow flag it was called with).
-void apply_input_for_asm(const Player &p, bool v_before) {
-    Cpu *c = g_cpu;
-    uint16_t stage = wram::u16(kCurrentStage);
-    if (stage == kStageEased) {                         // `lda stage / cmp #1`, then it returns
-        c->a = stage;
-        SetNZ16(0);
-        SetFlag(FC, true);
-        return;
-    }
-    p.pick_speed();
-    p.steer();
-    // The registers once PlayerPickSpeed has run: X is the table index plus 2; the carry is the
-    // compare's, or the shift's (clear) when it looked the level up.
-    uint16_t level = p.speed_level();
-    Carry f{p.rides() && stage > kStageEased, v_before};      // (the stage is not 1 here)
-    c->x = uint16_t(level * 4 + 2);
-    bool slides_x = p.u16(0x20) | p.u16(0x22), slides_y = p.u16(0x30) | p.u16(0x32);
-    if (slides_x) f = slide_axis_end(p, kSlideX).f;
-    if (slides_y) {
-        AxisEnd end = slide_axis_end(p, kSlideY);
-        c->a = end.a;
-        c->y = end.y;
-        SetNZ16(end.flags_from_a ? end.a : end.y);
-        f = end.f;
-    } else {
-        c->a = 0;
-        c->y = kStepYLow;
-        SetNZ16(0);
-    }
-    p.slide();
-    SetFlag(FC, f.c);
-    SetFlag(FV, f.v);
-}
-
 }  // namespace player
 
 // ---------------------------------------------------------------------------------------------
@@ -298,7 +215,7 @@ extern "C" void Player_SaveMotion(void) {
 }
 
 extern "C" void Player_ApplyInput(void) {
-    player::apply_input_for_asm(player::Player(wram::u16(0x6A)), GetFlag(FV));
+    player::Player(wram::u16(0x6A)).apply_input();
     dead_scratch_poison(DEAD_MOTION);
     SetM8(0);
     Ret_RTL();

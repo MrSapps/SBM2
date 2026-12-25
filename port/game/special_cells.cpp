@@ -53,12 +53,16 @@ void find_gold_panels() {
 
 }  // namespace
 
+void find_light_switch() {
+    const CellList light_switch(addr::SwitchState);
+    if (!light_switch.fill(Tile::LightSwitch)) light_switch.fill(Tile::LightSwitchOn);
+}
+
 void find_special_cells() {
     constexpr uint32_t kTrapFloors = 0x7E5AD4, kWorld4Switches = 0x7E5AC4;
     constexpr uint16_t kWorlds2And3 = 0x20, kWorlds4And5 = 0x40;
     const uint16_t stage = wram::u16(addr::CurrentStage);
-    const CellList light_switch(addr::SwitchState);
-    if (!light_switch.fill(Tile::LightSwitch)) light_switch.fill(Tile::LightSwitchOn);
+    find_light_switch();
     CellList(kTrapFloors).fill(Tile::TrapFloor);
     find_gold_panels();
     if (stage & kWorlds2And3) {

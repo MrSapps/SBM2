@@ -374,14 +374,21 @@ One full check per batch; fuzz and a quick check per slice.
 - **B. Stage setup.** `stage_setup` (C0:F05B-F815, 1CEA-2007, DDF7), `stage_objects` (C1:2B33-2F2E, 2ABF),
   `stage_lists` (C1:2451-2675, 210C-21B8), `stage_start` (C1:3978-3C17, 56EC, 0319, 0399, 0E8D),
   `battle_setup` (C0:0D55, 190D-1B9B).
-- **C. Stage frame leftovers.** `scroll`, the switch panels (C1:232C-2413), `tile_animation` (done), `stage_clear` (0E6C, 0D73, 0EC8, 0DE8), the stage intro 0CE6.
+- **C. Stage frame leftovers.** `scroll`, the switch panels (C1:232C-2413), `tile_animation` (done), the stage intro (0CE6; done).
 - **D. Boss engine.** Done.
 - **E. Scenes.** Loaders, ending, task scheduler; take the register plumbing out of `scenes.cpp` and split it
-  by screen; the generated CC code and `game_cc.inc`. Extend the fuzz profiles first: the menu runs cover little.
+  by screen; the generated CC code and `game_cc.inc` are done;
+  what is left is `scenes.cpp` and `ending.cpp`. Extend the fuzz profiles first: the menu runs cover little.
 - **F. NMI.** Done.
-- **G. FrameLoop.** The flow outside the scenes is done (`game_flow`). Left: the scenes' loop CC:003C, 0054 with
-  its task list. The SNES stack image and the wait's pc stay the only stored continuation (the twin compares
-  them, the bot copies the machine with memcpy), so no coroutines or threads.
+- **G. FrameLoop.** Done (`game_flow`, `scene_loop`). The SNES stack image and the wait's pc stay the only
+  stored continuation (the twin compares them, the bot copies the machine with memcpy): no coroutines, no
+  threads.
+
+**2026-12-25: nothing of the game is generated or interpreted any more.** `game.c` is the hook table and
+`game_dead.inc` the dead-scratch list; the other `port/game_*.inc` files are not compiled, and the build needs no
+ROM. `hybrid -X` on battle1, menus1-6 and a whole stage run reports only the empty routine a frame wait goes
+through (C1:00BD) and one branch after the title's wait (CC:0D15). What is left is form: `scenes.cpp` and `ending.cpp`
+(E), the size of `enemies.cpp` and `bosses.cpp` (A).
 
 Checker gaps to close on the way: the dead-scratch mask is one union for all hooks (mask by the hook's owner
 instead), and `sbm2 --check` hashes WRAM only (VRAM, OAM and CGRAM: `hybrid -c`, `-T -V`).
@@ -423,6 +430,18 @@ and the bot scenario pass.
 | `field_items.cpp` | a dead player's things back on the field of a battle (C0:9712, 97A0, 9615, 963E, 96B9) |
 | `stage_frame.cpp` | the player's part of a stage frame (C1:3CE7), the waits at the entrance (C1:3C7F, 3D54) |
 | `scroll.cpp` | the camera: the stage origin follows player 1 (C1:368C, 36A3, 3733), the sub-pixel offset (3830), the drift of world 5 (37EF) |
+| `scene.cpp` | what the scenes' tasks are written with (`scene::Task`), the fade tasks (CC:724F, 7290) |
+| `scene_start.cpp` | the title, what follows a stage or a battle, into a demo / game / battle (CC:0157-03E0, 273E-28F5) |
+| `story_map.cpp` | the map of the worlds, at the start and after each world (CC:2D5F-37C9) |
+| `password_screen.cpp` | CC:165C-1D6D |
+| `battle_menu.cpp`, `menu_input.cpp`, `battle_settings.hpp` | the menu before a battle (CC:1D6E-2398), the menus' cursors and values |
+| `character_colours.cpp` | the players' colours in the scenes (CC:28FC-2D22) |
+| `stage_intro.cpp` | a stage's introduction (C1:0CE6): its picture (0DE8, 0E6C), the slide (0D73), the palette (0EC8) |
+| `hurry_up.cpp` | the clock's warning object: made at 0:38 (C1:0B76, 0BCC), its frame (0C3C) |
+| `extra_objects.cpp` | the extra objects of a stage ($7EF000): listed (C1:0C73) and run (0CAF) |
+| `lasting_throw.cpp` | a battle bomb thrown with the lasting bit keeps a fuse of $38 (C1:0734) |
+| `next_stage.cpp` | the stage the game goes on to (C1:27B2) |
+| `enemy_stun.cpp` | a stunned enemy (C1:29EF, 29E0) and its partner struck down (2A3F) |
 | `switch_panels.cpp` | the switch panels' check (C1:232C, 239D), all lit (23ED), the enemies they strike (2413) |
 | `tile_animation.cpp` | the animated background tiles: the records' count (C1:3367), the next picture made ready (340A), the list emptied (3547), the frame's step (334B) and the NMI's two copies (348D) |
 | `stage_world.cpp` | what each world of the normal game does in a frame (C1:4281): colour cycles (42A5-4410), the furnace, its button and the fuses (4877-499B), the second shuttle (4A0F-4AD7), traps and crumbling floor (4B43-4D5E); setting up the magnets is in `magnet.cpp` |
@@ -443,6 +462,7 @@ and the bot scenario pass.
 | `boss_engine`, `boss_sprites`, `boss_heading` | CC:EAC4, EB31, E70A, E2AF, E3E1, E446, 2722; E49E, E4BE, DCA5; DED6, DF53 |
 | `nmi.cpp` | 00:FD84, 00:FD83, C0:FE20, FDEF and what only they called: C0:209F (`sprites::upload`), C1:581C, 5888 (`Vram`); its callees are plain calls |
 | `game_flow` | 00:FA00 - C0:FD7F, C1:0087, 00A2: reset, title, a stage's and a battle's start, frames and end; one hook entered at 16 places (`core::GameFlow`). `take_interrupts()` (frame_wait.hpp) marks where an interrupt that hit the logic or a load is taken |
+| `scene_loop`, `scene_screen` | CC:003C-0156 (`scene_loop`), 7235, 7241, 7731, 779A, 77CF: a frame of the menus and cutscenes, with its tasks |
 | `palette_fades`, `scene_random` | CC:E95E, E998, E7AF, E7D4, E88A, E90F; CC:5A92, 5A61 (the scenes use them too) |
 | `stage_items` | C0:F50D, 1CEA, C1:210C-21B8: soft blocks a battle takes away, what the blocks hide |
 | `stage_start.hpp` (`stage_reset`, `stage_window`, `stage_music`, `player_start`) | C1:56EC, C0:0D55, C1:3978, 3A13, 0319, 0399, 0E8D, 3C17, 3A7C-3B9B, 0245, C0:1B9B, 190D-1AF3, 1D63, 1D7A |

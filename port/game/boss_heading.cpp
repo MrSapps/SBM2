@@ -1,5 +1,5 @@
 // Where the player is, seen from a boss's record, in sixteenths of the circle: 0 is up, 4 right, 8 down.
-#include "bosses.hpp"
+#include "boss.hpp"
 
 #include "objects.hpp"
 #include "wram.hpp"

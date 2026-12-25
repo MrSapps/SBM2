@@ -3,6 +3,9 @@
 
 #include "core.hpp"
 #include "dead_scratch.h"
+#include "frame_wait.hpp"
+#include "hardware.hpp"
+#include "scene_screen.hpp"
 #include "stage.hpp"
 #include "wram.hpp"
 
@@ -49,9 +52,6 @@ public:
 private:
     uint8_t bank_;
 };
-
-// A video register, through the data bank as the loaders write them.
-void write_register(uint16_t reg, uint8_t v) { WriteLong8(uint32_t(g_cpu->db) << 16 | reg, v); }
 
 }  // namespace
 
@@ -104,7 +104,7 @@ uint8_t Loader::write_registers() {
     uint8_t reg = 0;
     for (unsigned at = 0; PeekLong8(kRegisterTable + at) != kTableEnd; at += 2) {
         reg = PeekLong8(kRegisterTable + at);
-        write_register(kPictureRegisters + reg, PeekLong8(kRegisterTable + at + 1));
+        hw::write(kPictureRegisters + reg, PeekLong8(kRegisterTable + at + 1));
     }
     return reg;
 }
@@ -223,5 +223,19 @@ extern "C" void SceneGraphics_UnpackNibbles(void) {
 extern "C" void SceneGraphics_CopyRows(void) {
     scene_graphics::Loader::copy_rows(wram::ptr24(0x6A));
     scene_graphics::leave_rows();
+    Ret_RTL();
+}
+
+extern "C" void SceneGraphics_UploadBlock(void) {
+    using namespace scene_graphics;
+    constexpr uint32_t kEntry = 0xCC7D41, kFrameWait = 0xCC7D4C;
+    constexpr uint16_t kBlockBytes = 0x0800;
+    if (g_entry_pc == kEntry) {
+        scene_screen::apply_fade();
+        return core::begin_frame_wait(kFrameWait);
+    }
+    core::end_frame_wait();
+    Vram::copy_for_scene({wram::u16(kVramWord), wram::ptr24(kSource), kBlockBytes});
+    SetM8(1);
     Ret_RTL();
 }

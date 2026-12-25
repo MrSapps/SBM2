@@ -51,29 +51,7 @@ verify: build/port/verify $(PORT_TRACE)
 
 # Hybrid port: interpreter vs interpreter + native routines, frame-step mode.
 HYBRID_SRC := port/hybrid.c port/native.c port/hook.c port/game.c port/snes.c port/cpu.c port/ppu.c
-# The mechanically generated hooks: translations of ROM code, made at build time from the ROM
-# (baserom.sfc in this directory or a parent, or $SBM2_ROM) and never committed (.gitignore).
-# Each generator skips the addresses hooked in the hand-written port files, so those are its
-# inputs; the generated files themselves are not (no cycle). A stamp per generator: when an
-# input changes the generator reruns (it rewrites its file only if the output changed, so
-# game.c is recompiled only then); the file's own rule only remakes a missing file.
-GAME_GEN := port/game_c0a_gen.inc port/game_c1a_gen.inc
-GEN_ROM := $(or $(SBM2_ROM),$(shell d="$$PWD"; while [ "$$d" != / ]; do [ -f "$$d/baserom.sfc" ] && { echo "$$d/baserom.sfc"; break; }; d=$$(dirname "$$d"); done))
-GEN_PORT := $(filter-out $(GAME_GEN),$(wildcard port/*.c port/*.inc))
-GEN_PY := tools/sbm2/opcodes.py tools/sbm2/trace.py
-build/gen/c1a.stamp: tools/sbm2/gen_c1a.py tools/sbm2/gen_c1a_lists.txt docs/port-round4/c1cc.txt $(GEN_PY) $(GEN_PORT) $(GEN_ROM)
-	@mkdir -p build/gen
-	SBM2_ROM=$(GEN_ROM) python3 -I tools/sbm2/gen_c1a.py
-	@touch $@
-build/gen/c0a.stamp: tools/sbm2/hookgen.py tools/sbm2/hookgen_c0a_entries.txt tools/sbm2/symbols.txt $(GEN_PY) $(GEN_PORT) $(GEN_ROM)
-	@mkdir -p build/gen
-	SBM2_ROM=$(GEN_ROM) python3 -I tools/sbm2/hookgen.py --c0a
-	@touch $@
-port/game_c1a_gen.inc: build/gen/c1a.stamp
-	@test -f $@ || SBM2_ROM=$(GEN_ROM) python3 -I tools/sbm2/gen_c1a.py
-port/game_c0a_gen.inc: build/gen/c0a.stamp
-	@test -f $@ || SBM2_ROM=$(GEN_ROM) python3 -I tools/sbm2/hookgen.py --c0a
-GAME_INC := $(filter-out $(GAME_GEN),$(wildcard port/game_*.inc)) $(GAME_GEN)
+GAME_INC := port/game_dead.inc
 # The structured game modules (port/game/*.cpp, docs/restructure-plan.md): compiled once, linked
 # into every target that has the game (hybrid, play, sbm2, agentrun). No exceptions / RTTI, so
 # no libstdc++ is needed.
@@ -85,13 +63,10 @@ CCACHE ?= $(shell command -v ccache 2>/dev/null)
 build/port/cxxobj/%.o: port/game/%.cpp
 	@mkdir -p build/port/cxxobj
 	$(CCACHE) $(CXX) -O2 -g -std=c++17 -Wall -Wextra -fno-exceptions -fno-rtti -MMD -MP -Iport -Iport/game -c -o $@ $<
-# The C side, one object per file for hybrid and sbm2 alike. (The generated files must be there before the first
-# compile has said who includes them.)
-build/port/cobj/%.o: port/%.c | $(GAME_GEN) build/port/gauss.h
+# The C side, one object per file for hybrid and sbm2 alike.
+build/port/cobj/%.o: port/%.c | build/port/gauss.h
 	@mkdir -p build/port/cobj
 	$(CCACHE) $(CC) $(CFLAGS) -D_DEFAULT_SOURCE -MMD -MP -Ibuild/port -c -o $@ $<
-# (mostly generated code, that goes as the port goes on: at -O2 it takes longer than everything else together)
-build/port/cobj/game.o: CFLAGS += -O1
 HYBRID_OBJ := $(patsubst port/%.c,build/port/cobj/%.o,$(HYBRID_SRC))
 build/port/hybrid: $(HYBRID_OBJ) $(GAME_CXX_OBJ)
 	$(CC) $(CFLAGS) -o $@ $(HYBRID_OBJ) $(GAME_CXX_OBJ)

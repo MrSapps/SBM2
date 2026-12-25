@@ -429,7 +429,7 @@ static void fuzz_profile_boss_callee(Snes *s, const Hook *h)
 /* The scene tasks of the CC bank (scenes.cpp) that draw their record's animation. */
 static int is_scene_task(const char *name)
 {
-    static const char *const prefixes[] = { "StageStart", "StageRestart", "Story", "Continue", "Choice", "Tie", "Results", "Tally",
+    static const char *const prefixes[] = { "StageStart", "StageRestart", "StoryMap", "SceneFade", "Password", "BattleMenu", "Continue", "Choice", "Tie", "Results", "Tally",
                                             "CountAll", "Winner", "Trophies", "Spark", "Panel", "Accelerate",
                                             "Champion", "Banner", "Backdrop", "CopyTile", "Confetti", "Lottery",
                                             "Prize", "Preview" };
@@ -1755,6 +1755,89 @@ static void fuzz_profile_camera(Snes *s, const Hook *h)
     put16(w, 0x1A, (rnd() % 3 ? 4 : rnd() % 6) << 4 | (rnd() % 4 == 0 ? 7 : rnd() % 8));
 }
 
+/* hurry_up.cpp: the clock at 0:38 or anywhere near, the warning's state, the object's slide near its end. */
+static void fuzz_profile_hurry_up(Snes *s, const Hook *h)
+{
+    uint8_t *w = s->wram;
+    (void)h;
+    static const uint16_t states[] = { 0, 0, 1, 0x8000, 0x8000, 0x8001 };
+    put16(w, 0x5E34, states[rnd() % 6]);
+    put16(w, 0x5E04, rnd() % 6 ? 0 : 1 + rnd() % 3);
+    put16(w, 0x5E06, rnd() % 4 ? 3 : rnd() % 6);
+    put16(w, 0x5E08, rnd() % 4 ? 8 : rnd() % 10);
+    put16(w, 0x5C54, rnd() % 6 ? rnd() % 4 : 4);
+    put16(w, 0xF010, rnd() % 2 ? 0x1A2 + 2 * (rnd() % 3) : 0x140 + rnd() % 0x100);
+    put16(w, 0xF000, rnd() % 2 ? 0x9000 : 0);
+}
+
+/* extra_objects.cpp: slots in use or not, their animation timers over or not; the script is the warning's. */
+static void fuzz_profile_extra_objects(Snes *s, const Hook *h)
+{
+    uint8_t *w = s->wram;
+    (void)h;
+    for (unsigned k = 0; k < 16; k++) {
+        uint8_t *o = w + 0xF000 + 0x100 * k;
+        memset(o, 0, 0x100);
+        if (rnd() % 3 == 0) continue;
+        put16(o, 0, 0x9000); put16(o, 4, 0x0C00); put16(o, 0x10, 0x140); put16(o, 0x18, 0x70);
+        put16(o, 0x0C, rnd() % 3 ? 0 : (rnd() % 2 ? 0x0FFF : 1 + rnd() % 3));
+        o[0x90] = 0x80; o[0x91] = 0x2C; o[0x92] = 0xC2;
+    }
+    put16(w, 0x2820, 0x1234);
+}
+
+/* lasting_throw.cpp: battle or not, a thrower with the lasting bit or not, a bomb record with any fuse. */
+static void fuzz_profile_lasting_throw(Snes *s, const Hook *h)
+{
+    uint8_t *w = s->wram;
+    (void)h;
+    put16(w, 0xB9, rnd() % 4 ? 0x8000 : 0);
+    put16(w, 0x6A, 0x8500); w[0x6C] = 0x7E;
+    put16(w, 0x8552, rnd() % 2 ? 0x0010 | (rnd() & 0x20) : rnd() & 0x2F);
+    unsigned bomb = 0x2000 + 0x100 * (rnd() % 8);
+    put16(w, 0x7C, bomb); w[0x7E] = 0x7F;
+    w[0x10000 + bomb + 4] = rnd() % 3 ? rnd() % 0x60 : 0x37 + rnd() % 3;
+}
+
+/* next_stage.cpp: any world and stage, and the numbers at the edges. */
+static void fuzz_profile_next_stage(Snes *s, const Hook *h)
+{
+    uint8_t *w = s->wram;
+    (void)h;
+    static const uint16_t edges[] = { 0x07, 0x17, 0x47, 0x57, 0x58, 0x5F, 0x0F, 0x4E, 0x56 };
+    put16(w, 0x1A, rnd() % 2 ? edges[rnd() % 9] : (rnd() % 6) << 4 | (rnd() % 16));
+}
+
+/* enemy_stun.cpp: an enemy and its partner, with random fields; the link points at the partner. */
+static void fuzz_profile_enemy_stun(Snes *s, const Hook *h)
+{
+    uint8_t *w = s->wram;
+    (void)h;
+    for (unsigned i = 0; i < 0x200; i++) w[0x8500 + i] = rnd();
+    put16(w, 0x6A, 0x8500); w[0x6C] = 0x7E;
+    put16(w, 0x8560, rnd() & 0xFFFF);
+    put16(w, 0x8562, 0x8600);
+}
+
+/* stage_intro.cpp: any stage, the screen often fully lit, the slide's progress and wait in their range, and
+ * the picture's object as the setup leaves it. */
+static void fuzz_profile_stage_intro(Snes *s, const Hook *h)
+{
+    uint8_t *w = s->wram;
+    (void)h;
+    w[0x1A] = (rnd() % 5) << 4 | (rnd() % 8);
+    w[0x30] = rnd() % 3 ? 0x0F | (rnd() & 0xF0) : rnd();
+    put16(w, 0x85C0, rnd() % 8);
+    put16(w, 0x85C2, 0x70 + rnd() % 0x20);
+    put16(w, 0x8510, rnd() % 4 ? 0x60 + rnd() % 0x180 : 0x1B0 + 0x10 * (rnd() % 3));
+    memset(w + 0x8500, 0, 0x100);
+    put16(w + 0x8500, 0, 0x9000); put16(w + 0x8500, 4, 0x0C00);
+    put16(w + 0x8500, 0x10, 0x140); put16(w + 0x8500, 0x18, 0x70);
+    unsigned stage = w[0x1A];
+    for (unsigned i = 0; i < 3; i++) w[0x8590 + i] = PeekLong8(0xC1D056 + 3 * stage + i);   /* its sprite script */
+    put16(w + 0x8500, 0x6A, PeekLong16(0xC1CF96 + 2 * stage) << 1);
+}
+
 /* switch_panels.cpp: a list of 1-4 panels on real cells, lit or not, their cells showing the lit tile or not
  * (the first entry's state may say none or all lit); the objects' list with the five players and up to three
  * enemies of kind $8F or another, standing on cells with hit points. */
@@ -1850,6 +1933,16 @@ static void fuzz_profile(Snes *s, const Hook *h)
         return;
     }
     if (!strncmp(h->name, "TileAnim", 8)) { fuzz_profile_tile_animation(s, h); return; }
+    if (!strcmp(h->name, "StageIntroPlace") || !strcmp(h->name, "StageIntroPalette")
+        || !strcmp(h->name, "StageIntroSlide") || !strcmp(h->name, "StageIntroDraw")) {
+        fuzz_profile_stage_intro(s, h);
+        return;
+    }
+    if (!strncmp(h->name, "HurryUp", 7)) { fuzz_profile_hurry_up(s, h); return; }
+    if (!strncmp(h->name, "ExtraObjects", 12)) { fuzz_profile_extra_objects(s, h); return; }
+    if (!strncmp(h->name, "LastingThrow", 12)) { fuzz_profile_lasting_throw(s, h); return; }
+    if (!strncmp(h->name, "NextStage", 9)) { fuzz_profile_next_stage(s, h); return; }
+    if (!strncmp(h->name, "EnemyStun", 9)) { fuzz_profile_enemy_stun(s, h); return; }
     if (!strncmp(h->name, "SwitchPanels", 12)) { fuzz_profile_switch_panels(s, h); return; }
     if (!strncmp(h->name, "Camera", 6)) { fuzz_profile_camera(s, h); return; }
     if (!strcmp(h->name, "FieldItemsNext")) { fuzz_profile_field_items(w); return; }
@@ -2027,7 +2120,7 @@ static void fuzz_profile(Snes *s, const Hook *h)
         return;
     }
     if (!strncmp(h->name, "Ending", 6)) { fuzz_profile_ending(s, h); return; }
-    if (!strncmp(h->name, "Menu", 4) || !strcmp(h->name, "OptionsTask")) { fuzz_profile_menu(s, h); return; }
+    if (!strncmp(h->name, "Menu", 4)) { fuzz_profile_menu(s, h); return; }
     if (!strncmp(h->name, "Scene", 5) && (!strcmp(h->name, "SceneBanks") || !strcmp(h->name, "ScenePalettes") || !strcmp(h->name, "SceneBankUpload") ||
         !strcmp(h->name, "SceneNibbles") || !strcmp(h->name, "SceneRows") || !strcmp(h->name, "SceneClearScroll") || !strcmp(h->name, "SceneRegisters"))) { fuzz_profile_scene_graphics(s, h); return; }
     if (!strcmp(h->name, "AnimStart") || !strcmp(h->name, "AnimDrawPieces") || !strcmp(h->name, "FindRecord") ||
@@ -2087,6 +2180,8 @@ static void fuzz_profile(Snes *s, const Hook *h)
         /* (also the stage-select tasks, which draw their record's animation) an animation record whose frame table and piece lists are in RAM (a random pointer would
          * land in unmapped space, where the interpreter reads open bus) */
         uint16_t rec = (uint16_t)(0x1000 + 0x40 * (rnd() % 8));
+        /* the password screen's own task is record 0, and its code says so in places */
+        if (!strncmp(h->name, "Password", 8) && strncmp(h->name, "PasswordSign", 12)) rec = 0;
         uint8_t *r = w + 0x10000 + rec, *tab = w + 0x16000;
         unsigned frames = 1 + rnd() % 3;
         for (unsigned f = 0; f < frames; f++) {
@@ -2120,6 +2215,35 @@ static void fuzz_profile(Snes *s, const Hook *h)
             r[0x10] = 0x00; r[0x11] = 0x64; r[0x12] = 0x7F;
             r[0x30] = 3 * (rnd() % 4); r[0x31] = 0;
             r[0x32] = rnd() % 3; r[0x33] = 0;
+        }
+        if (!strncmp(h->name, "Password", 8) || !strncmp(h->name, "BattleMenu", 10)) {
+            /* menus: few buttons, digits and choices in their range, the repeat timers often done */
+            static const uint16_t buttons[] = { 0, 0, 0, 0x0080, 0x1000, 0x8000, 0x0100, 0x0200, 0x0400, 0x0800, 0x2000 };
+            put16(w, 0x1402E, buttons[rnd() % 11]); put16(w, 0x14034, buttons[rnd() % 11]);
+            for (int k = 0; k < 4; k++) {
+                put16(w, 0x14032 + 6 * k, buttons[rnd() % 11]);
+                if (!strncmp(h->name, "Password", 8)) { put16(w, 0x10028 + 2 * k, rnd() % 10); put16(w, 0x1C60 + 2 * k, rnd() % 10); }
+                put16(w, 0x1CB7 + 2 * k, rnd() % 15);
+                put16(w, 0x14050 + 2 * k, rnd() % 3); put16(w, 0x5C4C + 2 * k, rnd() % 3);
+                w[0xCD + k] = rnd() & 1 ? 1 : 0x0E;
+            }
+            w[0xD1] = 0;
+            put16(w, 0x1404E, rnd() % 3); put16(w, 0x10024, rnd() % 3);
+            w[0x14004] = rnd() % 8 == 0;
+            put16(w, 0x14020, 0); put16(w, 0x1401E, 3);
+            put16(w, 0x1CC7, 1 + rnd() % 2); put16(w, 0x1CC9, rnd() % 4); put16(w, 0x1CCB, rnd() % 4);
+            for (int k = 0; k < 4; k++) put16(w, 0x1CA5 + 2 * k, rnd() % 3);
+            put16(w, 0x5C5A, rnd() % 5); put16(w, 0x5C58, rnd() % 5); put16(w, 0x5C54, rnd() % 5); put16(w, 0x5C5C, rnd() % 2);
+            put16(r, 0x32, rnd() % 4); put16(r, 0x30, rnd() % 3); put16(w, 0x10030, rnd() % 3);
+            put16(r, 0x20, rnd() % 3 ? 0x40 : 1 + rnd() % 3); put16(w, 0x1C6A, rnd() % 11);
+        } else if (!strncmp(h->name, "StoryMap", 8)) {
+            put16(w, 0x1402E, rnd() & 1 ? 0 : rnd()); w[0x14004] = rnd() % 4 == 0;
+            put16(r, 0x20, rnd() & 1 ? 1 : 0x335D); r[0x22] = 0xCC;
+            put16(r, 0x30, !strcmp(h->name, "StoryMapFire") ? 0x335D : rnd() % 0x82); r[0x32] = 0xCC; r[0x33] = 0;
+            if (!strcmp(h->name, "StoryMapWay")) put16(r, 0x32, rnd() % 0x44);
+            put16(r, 0x3A, 1 + rnd() % 0x40);
+        } else if (!strncmp(h->name, "SceneFade", 9)) {
+            w[0x14003] = rnd() % 0x11; w[0x14004] = rnd() & 3;
         }
         s_fuzz_x = rec;
         return;

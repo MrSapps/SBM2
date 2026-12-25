@@ -1,9 +1,5 @@
-/* Super Bomberman 2 routines ported to C. Each replaces the ROM routine at
- * its address (see hook.h); names follow tools/sbm2/symbols.txt.
- *
- * The routines keep the original's register and flag outputs, since callers
- * written in asm may read them; where that takes bookkeeping (carry and
- * overflow of the original's arithmetic) it is kept apart from the logic. */
+/* The table of the hooks: which routine of port/game/ replaces which ROM address (see hook.h), and what of the
+ * registers and flags at its end nothing reads. */
 #include "hook.h"
 #include "dead_scratch.h"
 
@@ -13,7 +9,7 @@ void Bombs_ExtendUp(void), Bombs_ExtendDown(void), Bombs_ExtendLeft(void), Bombs
 void Bombs_CellLit(void), Bombs_LightSpecial(void);
 /* port/game/sound.cpp */
 void Sound_QueuePush(void), Sound_QueuePump(void), Sound_UploadBoot(void), Sound_UploadPack(void);
-/* port/game/bosses.cpp */
+/* port/game/boss_hooks.cpp */
 void Boss_InsertChild(void), Boss_SpawnChild(void), Boss_Defeated(void), Boss_KeepAlive(void), Boss_HurtTick2(void),
     Boss_HurtTick(void), Boss_SenseFlames(void), Boss_SenseThrownBombs(void), Boss_MoveXFacing(void),
     Boss_AnchorSprites(void), Boss_AnchorSpritesDefault(void), Boss_TouchPlayer(void);
@@ -48,14 +44,14 @@ void SunGlow_Appear(void), SunGlow_Follow(void), SunGlow_Fade(void), SunFlare_Ap
 void Sound_Cmd(void), Sound_CmdRaw(void), Sound_CmdVolume(void), Sound_CmdFade(void), Sound_MenuMove(void), Sound_MenuConfirm(void),
     Sound_PasswordRejected(void), Sound_PasswordChecked(void), Sound_CueRecordStart(void), Sound_CuePasswordIdle(void),
     Sound_CueAccepted(void), Sound_CueCountdownEnd(void), Sound_CueCountdown(void);
-/* port/game/scenes.cpp */ void Scenes_MenuCursorStep(void), Scenes_PasswordCursorStep(void), Scenes_CursorStepUnique(void), Scenes_CheckPassword(void), Scenes_ListCursorStepHorizontal(void), Scenes_ListCursorStepVertical(void), Scenes_OptionRowStep(void), Scenes_OptionRowStepFloor(void), Scenes_OptionRowStepFloorB(void), Scenes_RecordCountStep(void), Scenes_PointerCursorStep(void), Scenes_OptionsTask(void),
+/* port/game/scenes.cpp */ void 
     Scenes_StageSelectOpen(void), Scenes_StageSelectChoose(void), Scenes_StageSelectConfirm(void),
     Scenes_StageSelectFlash(void), Scenes_StageSelectLeave(void), Scenes_StageSelectArrowsAppear(void),
     Scenes_StageSelectArrows(void), Scenes_DrawAnimFrame(void), Scenes_Return(void),
     Scenes_IntroBannerHold(void), Scenes_IntroBannerOpen(void), Scenes_IntroBannerZoom(void), Scenes_IntroEmblemOpen(void), Scenes_IntroEmblemRun(void), Scenes_IntroEmblemSecond(void), Scenes_IntroFade(void), Scenes_IntroOpen(void), Scenes_IntroSecondFade(void), Scenes_IntroSecondOpen(void), Scenes_IntroSecondRun(void), Scenes_IntroSecondSprite1(void), Scenes_IntroSecondSprite2(void), Scenes_IntroSecondSprite3(void), Scenes_IntroSecondSprite4(void), Scenes_IntroSecondSprite5(void), Scenes_IntroSkip(void), Scenes_IntroSkipHold(void), Scenes_IntroSprite1(void), Scenes_IntroSprite2(void), Scenes_IntroSprite3(void), Scenes_IntroSprite4(void), Scenes_IntroSprite5(void), Scenes_IntroSpriteDrift(void), Scenes_IntroSpriteShow(void), Scenes_IntroSpriteWait(void), Scenes_IntroWait(void),
     Scenes_TitleBackRun(void), Scenes_TitleBackSprite1(void), Scenes_TitleBackSprite2(void), Scenes_TitleCursor(void), Scenes_TitleCursorMove(void), Scenes_TitleCursorMoving(void), Scenes_TitleCursorOpen(void), Scenes_TitleDemo(void), Scenes_TitleHold(void), Scenes_TitleHoldWaited(void), Scenes_TitleLeave(void), Scenes_TitleLogo1(void), Scenes_TitleLogo2(void), Scenes_TitleLogo3(void), Scenes_TitleLogo4(void), Scenes_TitleLogo5(void), Scenes_TitleLogoRun(void), Scenes_TitleMenu(void), Scenes_TitleOpen(void), Scenes_TitleOpenWaited(void), Scenes_TitleReady(void), Scenes_TitleReopen(void), Scenes_TitleRestart(void), Scenes_TitleSecretCode(void), Scenes_TitleSettle(void),
     Scenes_StageStart(void), Scenes_StageRestart(void), Scenes_StageRestartSetup(void),
-    Scenes_StoryOpenEarly(void), Scenes_StorySetUp(void), Scenes_StoryRun(void), Scenes_StoryLeave(void),
+    
     Scenes_BackdropScroll(void), Scenes_EndingOpen(void), Scenes_EndingPictureHold(void), Scenes_EndingPictureShimmer(void), Scenes_EndingWheelOpen(void), Scenes_EndingEmblemOpen(void), Scenes_EndingEmblem(void), Scenes_EndingWheelSpin(void), Scenes_EndingWheelFade(void), Scenes_EndingCreditsOpen(void), Scenes_EndingCreditsWait(void), Scenes_EndingCreditsType(void), Scenes_EndingCreditsZoom(void), Scenes_EndingCreditsFade(void), Scenes_EndingCastOpen(void), Scenes_EndingCast(void), Scenes_EndingCastLaunch(void), Scenes_EndingCastFly(void), Scenes_EndingPhotoOpen(void), Scenes_EndingPhotoHold(void), Scenes_EndingPhotoFade(void), Scenes_EndingEpilogueOpen(void), Scenes_EndingEpilogue(void), Scenes_EndingMarkOpen(void), Scenes_EndingMark(void),
     Scenes_PreviewChange(void), Scenes_PreviewBlur(void), Scenes_PreviewUpload(void), Scenes_PreviewPalette(void), Scenes_PreviewScroll(void), Scenes_PreviewSharpen(void),
     Scenes_LotteryOpen(void), Scenes_LotterySpin(void), Scenes_LotteryStop(void), Scenes_LotteryWait(void), Scenes_LotteryRoll(void), Scenes_LotteryRolled(void), Scenes_LotteryBlink(void), Scenes_LotteryLeave(void), Scenes_LotteryArrow(void), Scenes_LotteryButtonsOpen(void), Scenes_LotteryButtons(void), Scenes_PrizeOpen(void), Scenes_PrizeLit(void),
@@ -63,7 +59,7 @@ void Sound_Cmd(void), Sound_CmdRaw(void), Sound_CmdVolume(void), Sound_CmdFade(v
     Scenes_ResultsOpenTeam(void), Scenes_ResultsOpen(void), Scenes_ResultsTally(void), Scenes_TallyPair(void), Scenes_CountAllTrophies(void), Scenes_ResultsWait(void), Scenes_ResultsLeave(void), Scenes_WinnerOpen(void), Scenes_WinnerRise(void), Scenes_WinnerFall(void), Scenes_TrophiesOpen(void), Scenes_TrophiesTeam(void), Scenes_TrophiesSingle(void), Scenes_TrophiesDraw(void), Scenes_SparkOpen(void), Scenes_SparkRun1(void), Scenes_SparkRun2(void), Scenes_SparkLast(void), Scenes_Panel1(void), Scenes_Panel2(void), Scenes_Panel3(void), Scenes_Panel4(void), Scenes_Accelerate(void),
     Scenes_TieOpen(void), Scenes_TieWait(void), Scenes_TieLeave(void), Scenes_TieBomber1(void), Scenes_TieBomber2(void), Scenes_TieBomber3(void), Scenes_TieBomber4(void), Scenes_TieBomberTurn(void), Scenes_TieBomberFly(void),
     Scenes_ContinueOpen(void), Scenes_ContinueChoose(void), Scenes_ContinueFade(void), Scenes_ContinueLeave(void), Scenes_ContinueTitle(void), Scenes_ContinueTitleWait(void), Scenes_ContinueAnswer(void), Scenes_ContinueRise(void),
-    Scenes_ArrowAStart(void), Scenes_ArrowAShown(void), Scenes_ArrowBStart(void), Scenes_ArrowBShown(void), Scenes_PasswordDigitStep(void), Scenes_PasswordRedrawMove(void), Scenes_DrawPasswordDigits(void), Scenes_DrawDigitRow(void), Scenes_DrawPasswordCursor(void);
+    Scenes_ArrowAStart(void), Scenes_ArrowAShown(void), Scenes_ArrowBStart(void), Scenes_ArrowBShown(void);
 /* port/game/enemies.cpp, objects.cpp */
 void Enemy_UpdateExtraLife(void), Enemy_UpdateBombEater(void), Enemy_UpdateIgniter(void), Enemy_UpdateShooter(void), Enemy_UpdateTeleporter(void), Enemy_UpdateRider(void), Enemy_UpdateCart(void), Enemy_UpdateShuttle(void), Enemy_UpdateTrackBlock(void), Enemy_UpdateLiftOff(void), Enemy_UpdateFurnace(void), Enemy_UpdatePushBlock(void), Enemy_UpdateSpatBomb(void), Enemy_UpdatePulledBomb(void), Enemy_UpdateKickedBomb(void), Enemy_UpdateWalkingBomb(void), Enemy_UpdateThrownBomb(void), Enemy_UpdateSunSpawner(void), Enemy_UpdateDropperSpawner(void), Enemy_UpdateBouncerSpawner(void), Enemy_UpdateRobotSpawner(void), Enemy_UpdateFinalSpawner(void);
 void Enemy_CellTaken(void), Enemy_UpdateGeneric(void), Enemy_ReadNeighbours(void), Enemy_PickRandomMove(void);
@@ -126,376 +122,68 @@ void Stage_FindGoldPanels(void), Stage_CheckGoldPanels(void), Stage_FindExitGate
 void Stage_TileLayersInit(void), Stage_ListC2Tiles(void), Stage_BuildCellMaps(void), Stage_DecodeCellRuns(void), Stage_DecodeRunsAt7C(void), Stage_UnpackRuns(void);
 void Stage_CellBitmapsA(void), Stage_CellBitmapsB(void);
 /* The stage lookup as a value (port/game/stage.cpp): no scratch word left behind. */
-typedef struct { uint16_t tile, cell; int carry; } StageTile;
-StageTile Stage_TileUnder(uint16_t x, uint16_t y);
 void Thrown_Scatter(void), Thrown_Debris(void);
-void Nmi_Handler(void), Nmi_UnusedVector(void), GameFlow_Step(void);
-void Bombs_ClearBlastMarks(void), Thrown_Update(void), Thrown_UpdateDebris(void), Thrown_SkipMissingFloor(void);
-void Player_KnockDown(void), Player_ThrowOffDisease(void), Player_BombReturned(void), Player_BombButtons(void);
-void Player_StandOnSpring(void), Player_FlyOffSpring(void), Player_MindTheBelts(void), Player_FeelArenaFloor(void);
-void Player_GoOnInArena(void), Player_Jump(void), BattleArena_Update(void), BattleFrame_UpdateObjects(void);
-void Stage_ThinOutBlocks(void), Stage_HideItems(void), Pause_Update(void), BossEngine_RunFrame(void);
-void BossEngine_UploadTiles(void), BossEngine_UploadPicture(void), BossEngine_EndInvulnerability(void), PaletteFades_Reset(void);
-void PaletteFades_Start(void), PaletteFades_Step(void), SceneRandom_Next(void), SceneRandom_Below(void);
-void SunFlash_Appear(void), SunFlash_First(void), SunFlash_Second(void), TouchMarker_Gone(void);
-void Stage_SpawnLevelObjects(void), Stage_PlaceExitGate(void), Stage_FindSpecialCells(void), Stage_ClearBlastMap(void);
-void Stage_LoadObjectTiles(void), Stage_LoadIntroTiles(void), Stage_LoadBackground(void), Stage_BuildField(void);
-void Stage_ResetForStage(void), Stage_ResetForBattle(void), Stage_LoadWindow(void), Stage_PlacePlayer(void);
-void Stage_PlacePlayersForBattle(void), Stage_KeepKit(void), Stage_PlayMusic(void), Stage_PlayIntroMusic(void);
-void Stage_PlayBattleMusic(void), ComputerPlayer_Think(void), StageFrame_UpdatePlayer(void), Player_HitCheck(void);
-void Player_Die(void), Camera_Follow(void), Camera_FollowX(void), Camera_FollowY(void);
-void Camera_Drift(void), Camera_ApplyStep(void), SwitchPanels_Check(void), SwitchPanels_CheckLit(void);
-void SwitchPanels_Finish(void), SwitchPanels_StrikeAll(void), TileAnimation_Update(void), TileAnimation_Tick(void);
-void TileAnimation_PrepareNext(void), TileAnimation_Clear(void), TileAnimation_Send(void);
+void Nmi_Handler(void), Nmi_UnusedVector(void), GameFlow_Step(void), SceneLoop_Step(void);
+void SceneScreen_TurnOff(void), SceneScreen_ApplyFade(void), SceneScreen_WriteScroll(void), SceneScreen_UploadSprites(void);
+void SceneScreen_ClearSprites(void), Bombs_ClearBlastMarks(void), Thrown_Update(void), Thrown_UpdateDebris(void);
+void Thrown_SkipMissingFloor(void), Player_KnockDown(void), Player_ThrowOffDisease(void), Player_BombReturned(void);
+void Player_BombButtons(void), Player_StandOnSpring(void), Player_FlyOffSpring(void), Player_MindTheBelts(void);
+void Player_FeelArenaFloor(void), Player_GoOnInArena(void), Player_Jump(void), BattleArena_Update(void);
+void BattleFrame_UpdateObjects(void), Stage_ThinOutBlocks(void), Stage_HideItems(void), Pause_Update(void);
+void BossEngine_RunFrame(void), BossEngine_UploadTiles(void), BossEngine_UploadPicture(void), BossEngine_EndInvulnerability(void);
+void PaletteFades_Reset(void), PaletteFades_Start(void), PaletteFades_Step(void), SceneRandom_Next(void);
+void SceneRandom_Below(void), SunFlash_Appear(void), SunFlash_First(void), SunFlash_Second(void);
+void TouchMarker_Gone(void), Stage_SpawnLevelObjects(void), Stage_PlaceExitGate(void), Stage_FindSpecialCells(void);
+void Stage_ClearBlastMap(void), Stage_LoadObjectTiles(void), Stage_LoadIntroTiles(void), Stage_LoadBackground(void);
+void Stage_BuildField(void), Stage_ResetForStage(void), Stage_ResetForBattle(void), Stage_LoadWindow(void);
+void Stage_PlacePlayer(void), Stage_PlacePlayersForBattle(void), Stage_KeepKit(void), Stage_PlayMusic(void);
+void Stage_PlayIntroMusic(void), Stage_PlayBattleMusic(void), ComputerPlayer_Think(void), StageFrame_UpdatePlayer(void);
+void Player_HitCheck(void), Player_Die(void), Camera_Follow(void), Camera_FollowX(void);
+void Camera_FollowY(void), Camera_Drift(void), Camera_ApplyStep(void), SwitchPanels_Check(void);
+void SwitchPanels_CheckLit(void), SwitchPanels_Finish(void), SwitchPanels_StrikeAll(void), TileAnimation_Update(void);
+void TileAnimation_Tick(void), TileAnimation_PrepareNext(void), TileAnimation_Clear(void), TileAnimation_Send(void);
+void StageIntro_Step(void), StageIntro_PlacePicture(void), StageIntro_LoadPalette(void), StageIntro_SlidePicture(void);
+void StageIntro_DrawPicture(void), HurryUp_Check(void), HurryUp_Tick(void), ExtraObjects_List(void);
+void ExtraObjects_Run(void), LastingThrow_KeepFuse(void), NextStage_Advance(void), EnemyStun_Begin(void);
+void EnemyStun_BeginUnlink(void), EnemyStun_StrikePartner(void);
 void Object_TileUpdate(void), Object_StopX(void), Object_StopY(void);
 void FieldItems_PutNext(void), ObjectKinds_Update(void), Player_Suffer(void), Player_StopInCell(void), Player_PushOff(void), Player_LeaveSolidCell(void), Player_UpdateInBattle(void), Player_UpdateInStage(void), Player_MotionUpdate(void), Player_SaveMotion(void), Player_ApplyInput(void);
 
-/* --- WRAM --- */
-#define TileMap          0x7FC000   /* 2 bytes per cell, rows $80 apart */
-#define CellItems        0x7FD000   /* per cell; $0E = special (guess) */
-#define BlastMap         0x7F8000   /* per cell, $FFFF = reached by a blast */
-#define TileGfxMap       0x7FA000   /* per-cell graphics codes (guess) */
-#define TileGfxMap2      0x7FB000
-#define StageOriginX     0x7E5F01
-#define StageOriginY     0x7E5EFB
-#define Player1          0x7E8000
-
-/* Direct page (all hooks run with D = 0). */
-
-/* Player object (+$100 per player). */
-enum { OBJ_STATE60 = 0x60, OBJ_CELL = 0xA8 };
-/* Bomb object ($7F2000 + $100 * n). */
-enum { BOMB_POS = 0x02, BOMB_RANGE = 0x07, BOMB_CELL = 0x0A };
-
-/* --- carry/overflow bookkeeping for exact flag outputs --- */
-static int fc, fv;
-
-static void load_cv(void) { fc = GetFlag(FC); fv = GetFlag(FV); }
-static void store_cv(void) { SetFlag(FC, fc); SetFlag(FV, fv); }
-
-static uint16_t adc16(uint16_t a, uint16_t b, int carry)
-{
-    uint32_t r = (uint32_t)a + b + carry;
-    fc = r > 0xFFFF;
-    fv = (~(a ^ b) & (a ^ r) & 0x8000) != 0;
-    return r;
-}
-
-/* cmp: carry = no borrow; returns the difference for N/Z. */
-static uint16_t cmp16(uint16_t a, uint16_t b) { fc = a >= b; return a - b; }
-
-/* --- multiply helpers and the RNG --- */
-
-
-
-/* --- password --- */
-
-/* --- object sprites ---
- * [$6A] = object, [$79] = sprite piece {dx, dy, tile, attr, ...}. Object
- * fields: +$80 OAM slot, +$82/+$84 screen x/y, +$86 tile + attr (word),
- * +$88 added to the attr byte, +$06 palette (bits 1-3 of attr) unless
- * negative, +$04 bit 6 = hidden, +$52 bit 4 (with scene $1A&$0F = 7) and
- * scene group $40 force priority bits. */
-
-static uint32_t dp_ptr(uint8_t dp) { return ram16(dp) | (uint32_t)ram8(dp + 2) << 16; }
-static uint8_t ind8(uint8_t dp, uint16_t y) { return PeekLong8(dp_ptr(dp) + y); }
-static uint16_t ind16(uint8_t dp, uint16_t y) { return PeekLong16(dp_ptr(dp) + y); }
-static void ind8_set(uint8_t dp, uint16_t y, uint8_t v) { WriteLong8(dp_ptr(dp) + y, v); }
-static void ind16_set(uint8_t dp, uint16_t y, uint16_t v) { WriteLong16(dp_ptr(dp) + y, v); }
-
-static void xbit(uint16_t v, uint16_t m) { SetFlag(FZ, !(v & m)); }
-static void xlda(uint16_t v) { g_cpu->a = v; SetNZ16(v); }
-static void xcmp(uint16_t a, uint16_t b) { SetNZ16(cmp16(a, b)); SetFlag(FC, fc); }
-
-
-/* --- map scans (stage setup) --- */
-
-/* --- enemies --- */
-
-/* --- input ---
- * $C3/$C4 pad 1 ($C3 word), $C5-$C8 pads 2-4 low/high, $CD-$CF pad present
- * bits, $C9/$CB multitap pads 3/4 serial, $D0/$D1 their present bits, $C2
- * multitap flags ($80 port 1, $40 port 2). Player +$6E = filtered pad. */
-
-
-/* --- exit --- */
-
-/* --- bombs ---
- * Bomb objects ($7F2000 + $100 * n), [$6A] while updated: +$00 state (bit 14
- * exploding, 12 frozen?, 11 alt anim, 7/6/0 fuse control, 5 no tile, 0-4 anim
- * set), +$02 gfx index, +$04 fuse, +$07 range, +$08/+$09 anim timer/frame,
- * +$0A cell, +$0C attr. BombList ($7E2960): live bombs, $FFFF-terminated. */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-/* --- bomb button --- */
-
-
-
-
-
-
-
-
-/* --- frame drivers --- */
-
-static uint16_t Pull16(void) { uint16_t lo = Pull8(); return lo | Pull8() << 8; }
-
-/* CC:0054  MainLoop (CC:003C) after its NMI wait: the scene/task driver for
- * everything outside the stage loop. Mode 7 registers from $7F400C-$7F4019,
- * frame counter $7F4006 (also $1C7A), input, then the task list at $7F0000
- * ($40 bytes each, +$00 entry point (24-bit), +$06 next index, $FFFF end;
- * the first entry is run before CC:7241), then CC:E7AF; $7F003C/$7F003E,
- * if set, is the next scene (jml), else back to the wait. */
-static void SceneTaskSetup(uint16_t x)
-{
-    Cpu *c = g_cpu;
-    c->x = x;
-    ram16_set(0x6A, ram16(0x7F0000 + x));
-    ram16_set(0x6B, ram16(0x7F0001 + x));
-    c->a = ram16(0x7F0001 + x);
-}
-
-static void MainLoopFrame(void)
-{
-    Cpu *c = g_cpu;
-    CO_BEGIN;
-    if (--c->x) { SetNZ16(c->x); JumpLong(0xCC004C); return; }
-    c->a = Pull16();
-    c->x = Pull16();
-    SetM8(0);
-    c->a &= 0xFF00;
-    WriteLong8(0x00420C, 0);
-    CO_CALL(0xCC7235, 0xCC0066);
-    {
-        static const struct { uint16_t reg, src; uint8_t two; } kMode7[] = {
-            { 0x211B, 0x4012, 1 }, { 0x211C, 0x4014, 1 }, { 0x211D, 0x4016, 1 },
-            { 0x211E, 0x4018, 1 }, { 0x211F, 0x400C, 1 }, { 0x2120, 0x400E, 1 },
-            { 0x211A, 0x4010, 0 },
-        };
-        for (int k = 0; k < 7; k++) {
-            WriteLong8(kMode7[k].reg, ram8(0x7F0000 | kMode7[k].src));
-            if (kMode7[k].two) WriteLong8(kMode7[k].reg, ram8(0x7F0001 | kMode7[k].src));
-        }
-        SetM8(0);
-        uint16_t f = ram16(0x7F4006) + 1;
-        ram16_set(0x7F4006, f);
-        ram16_set(0x001C7A, f);
-        c->a = f;
-        SetNZ16(f);
-    }
-    CO_CALL(0xCC779A, 0xCC00E3);
-    CO_CALL(0xCC77CF, 0xCC00E7);
-    SetM8(0);
-    ram16_set(0x7F4000, 0x2200);
-    ram8_set(0x7F4002, 0x7E);
-    c->a = 0x227E;
-    SetNZ8(0x7E);
-    SetM8(1);
-    CO_CALL(0xCC7731, 0xCC00FC);
-    CO_CALL(0xC01602, 0xCC0100);              /* InputUpdate */
-    CO_CALL(0xCC75EB, 0xCC0104);
-    SetM8(0);
-    SceneTaskSetup(0);
-    CO_CALL(0xCC03E1, 0xCC0119);    /* jml [$006A] */
-    CO_CALL(0xCC7241, 0xCC011D);
-    c->x = 0x40;
-    for (;;) {
-        SceneTaskSetup(c->x);
-        CO_CALL(0xCC03E1, 0xCC0132);
-        SetM8(0);
-        c->x = ram16(0x7F0006 + c->x);
-        c->a = c->x + 1;
-        SetNZ16(c->a);
-        if (c->a == 0) break;
-    }
-    CO_CALL(0xCCE7AF, 0xCC0140);
-    SetM8(0);
-    c->a = ram16(0x7F003C);
-    SetNZ16(c->a);
-    if (!c->a) { JumpLong(0xCC003C); return; }
-    ram16_set(0x6A, c->a);
-    c->a = ram16(0x7F003E);
-    ram16_set(0x6C, c->a);
-    SetNZ16(c->a);
-    JumpLong(ram16(0x6A) | (uint32_t)ram8(0x6C) << 16);   /* jml [$006A] */
-    CO_END;
-}
-
-
-
-
-
-
-
-
-
-
-
-
-/* --- object list (the magnets live in port/game/magnet.cpp) --- */
-
-/* C1:7000  Zeroes the $100 bytes of the object at [$85]. */
-static void ObjectClear(void)
-{
-    for (uint16_t y = 0; y < 0x100; y += 2) ind16_set(0x85, y, 0);
-}
-
-/* --- stage setup helpers --- */
-#define Scratch6000      0x7F6000
-#define BlastCellType    0x7E5BEE   /* (reused as a destination offset below) */
-
-/* --- animated sprites (menus, ending; bank $7F state at X) ---
- * State at $7F0000 + X: +8 long pointer to the frame table (4 bytes per
- * frame: pieces pointer (long), +3 = frames to show), +$0B frame count,
- * +$0C current frame, +$0D delay left, +$0E flags (bit 0: palette cycling,
- * bit 6: mirrored, bits 4-5 priority, bits 6-7 flips, bits 1-3 palette
- * added), +$11/+$14 screen x/y. Pieces: count byte, then 4 bytes each
- * (x, y, tile, attr + size bit 5). OAM is written at the pointer in $7F4000
- * (+4 per piece, wrapping inside a page like the original's byte increments)
- * and the high bits at $7E2400 + (cursor & $1F0) / 16. */
-
-/* --- animated tiles: 32-byte entries at [$7F] (long pointer, $FF ends) ---
- * +0 flags (bit 7: a transfer is due, bit 1: paused, bit 0: has a hook),
- * +1 the tile row, +2 frame time, +3 the time left, +4 the frame, the frame
- * table starting at +4 + frame... (+4 also reads the byte list at the entry). */
-
-/* --- NMI helpers: scroll registers and DMA setups (DB-relative like the originals) --- */
-static void ppu_w(uint16_t reg, uint8_t v) { WriteLong8(((uint32_t)g_cpu->db << 16) | reg, v); }
-
-/* CC:7731  BG scroll registers from $7F4022 (BG1 x -> $210D), $7F4024 - 1
- * (BG1 y -> $210E), $7F4026 (BG2 x -> $210F) and $7F4028 - 1 (BG2 y ->
- * $2110), low then high byte each. */
-static void WriteScrollRegs(void)
-{
-    Cpu *c = g_cpu;
-    static const struct { uint32_t src; uint16_t reg; uint16_t adj; } sc[4] = {
-        { 0x7F4022, 0x210D, 0 }, { 0x7F4024, 0x210E, 1 }, { 0x7F4026, 0x210F, 0 }, { 0x7F4028, 0x2110, 1 } };
-    uint16_t v = 0;
-    for (int i = 0; i < 4; i++) {
-        v = (uint16_t)(ram16(sc[i].src) - sc[i].adj);
-        ram16_set(0x40, v);
-        ppu_w(sc[i].reg, v & 0xFF);
-        ppu_w(sc[i].reg, v >> 8);
-    }
-    SetM8(1);
-    c->a = (uint16_t)((v & 0xFF00) | (v >> 8));
-    SetNZ8(v >> 8);
-    Ret_RTL();
-}
-
-/* CC:779A  DMA channel 0: $0220 bytes from $7E2200 to OAM ($2104) at OAM address 0. */
-static void DmaOam(void)
-{
-    ppu_w(0x2102, 0x00);
-    ppu_w(0x2103, 0x00);
-    ppu_w(0x4300, 0x00);
-    ppu_w(0x4302, 0x00);
-    ppu_w(0x4303, 0x22);
-    ppu_w(0x4304, 0x7E);
-    ppu_w(0x4301, 0x04);
-    ppu_w(0x4305, 0x20);
-    ppu_w(0x4306, 0x02);
-    ppu_w(0x420B, 0x01);
-    SetM8(1);
-    g_cpu->a = (g_cpu->a & 0xFF00) | 0x01;
-    SetNZ8(0x01);
-    Ret_RTL();
-}
-
-/* CC:77CF  DMA channel 0, fixed source: $0200 bytes from CC:7809 into WRAM
- * at $7E2200 (the OAM buffer's initial contents), by the WRAM port $2180. */
-static void DmaOamInit(void)
-{
-    ppu_w(0x2181, 0x00);
-    ppu_w(0x2182, 0x22);
-    ppu_w(0x2183, 0x7E);
-    ppu_w(0x4300, 0x08);
-    ppu_w(0x4302, 0x09);
-    ppu_w(0x4303, 0x78);
-    ppu_w(0x4304, 0xCC);
-    ppu_w(0x4301, 0x80);
-    ppu_w(0x4305, 0x00);
-    ppu_w(0x4306, 0x02);
-    ppu_w(0x420B, 0x01);
-    SetM8(1);
-    g_cpu->a = (g_cpu->a & 0xFF00) | 0x01;
-    SetNZ8(0x01);
-    Ret_RTL();
-}
-
-/* --- enemy walking (the framework most enemy types share; object at [$6A]) ---
- * Fields: +$14/+$16 and +$1C/+$1E x/y velocity (whole, fraction), +$46/+$48
- * speed, +$4A cell step (+-1, +-$80), +$4C target cell, +$4E wait,
- * +$6C direction (0 up, 2 down, 4 left, 6 right), +$A8 current cell,
- * +$C0 bit 15 = moving, +$C2..$C8 neighbour cells, +$D2..$D8 their tiles. */
-static void obj_w(uint16_t off, uint16_t v) { ind16_set(0x6A, off, v); }
-static uint16_t obj_r(uint16_t off) { return ind16(0x6A, off); }
-
-/* C1:63E8  Zeroes the position fractions (+$12/+$1A). */
-static void ObjClearFracXY(void)
-{
-    obj_w(0x12, 0); obj_w(0x1A, 0);
-    g_cpu->a = 0; g_cpu->y = 0x1A;
-    SetNZ16(0x1A);
-    Ret_RTL();
-}
-
-
-
-
-
-
-
-
-
-
-
-
-/* --- object movement and enemy hurt (object at [$6A]) --- */
 #define IGN_REGS (IGN_A | IGN_X | IGN_Y | IGN_NZ)
 #define MENU_IGN 0
-/* The scenes' tasks are run only by the dispatcher (CC:0120), which reloads A and reads only X. */
-#define TASK_IGN (IGN_A | IGN_Y | IGN_NZ | IGN_C | IGN_V)
+/* The scenes' tasks are run only by the dispatcher (CC:0120), which sets the widths, reloads A and reads only X. */
+#define TASK_IGN (IGN_A | IGN_Y | IGN_NZ | IGN_C | IGN_V | IGN_M)
 
-/* --- per-work-item routine files (kept apart so they can be written in parallel) --- */
-#include "game_enemies.inc"
-#include "game_menus.inc"
-#include "game_objects.inc"
-#include "game_stage.inc"
-#include "game_c1a.inc"
-#include "game_cc.inc"
 #include "game_dead.inc"
 
+/* the scenes' tasks: scene, scene_start, password_screen, battle_menu, story_map */
+void SceneStart_Step(void), SceneStart_Demo(void), SceneStart_NewGame(void), SceneStart_Battle(void);
+void Scene_FadeIn(void), Scene_FadeOut(void), Scene_Idle(void), SceneGraphics_UploadBlock(void);
+void Password_Open(void), Password_Begin(void), Password_Enter(void), Password_Accepted(void);
+void Password_Secret(void), Password_Leave(void), Password_Sign1(void), Password_Sign2(void);
+void Password_Sign3(void), Password_Sign4(void), Password_Sign(void), Password_SignWrong(void);
+void Password_SignRight(void), Password_SignStays(void), BattleMenu_Open(void), BattleMenu_DrawPointers(void);
+void BattleMenu_DrawPlayers(void), BattleMenu_DrawTeams(void), BattleMenu_DrawRules(void), BattleMenu_Match(void);
+void BattleMenu_ShowTeams(void), BattleMenu_Teams(void), BattleMenu_ShowPlayers(void), BattleMenu_Players(void);
+void BattleMenu_OpenRules(void), BattleMenu_ShowRules(void), BattleMenu_Rules(void), StoryMap_OpenFirst(void);
+void StoryMap_WatchFirst(void), StoryMap_LeaveFirst(void), StoryMap_OpenAfterWorld1(void), StoryMap_OpenAfterWorld2(void);
+void StoryMap_OpenAfterWorld3(void), StoryMap_OpenAfterWorld4(void), StoryMap_Watch(void), StoryMap_Leave(void);
+void StoryMap_Castle1Burns(void), StoryMap_Castle1(void), StoryMap_Castle2Burns(void), StoryMap_Castle2(void);
+void StoryMap_Castle3Burns(void), StoryMap_Castle3(void), StoryMap_Castle4Burns(void), StoryMap_Castle4(void);
+void StoryMap_Castle5Burns(void), StoryMap_Castle5(void), StoryMap_Castle(void), StoryMap_WayTo1(void);
+void StoryMap_WayTo2(void), StoryMap_WayTo3(void), StoryMap_WayTo4(void), StoryMap_WayTo5(void);
+void StoryMap_Way(void), StoryMap_Fire(void), StoryMap_BlastStart(void), StoryMap_Blast(void);
+void StoryMap_Castle1Lights(void), StoryMap_Castle2Lights(void), StoryMap_Castle5Lights(void), StoryMap_FireStart(void);
+
 const Hook g_hooks[] = {
-    { 0xC0BFE2, "MapTileAtXY",       Stage_TileAt,      FM | FX, 0, 0 },
-    { 0xC12335, "CheckGoldPanels",   Stage_CheckGoldPanels, FM | FX, 0, 0 },
+    { 0xC0BFE2, "MapTileAtXY",       Stage_TileAt,      FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC12335, "CheckGoldPanels",   Stage_CheckGoldPanels, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     /* port/game/bombs.cpp */
-    { 0xC0323F, "BlastExtendUp",     Bombs_ExtendUp,    FM | FX, 0, 0 },
-    { 0xC032E5, "BlastExtendDown",   Bombs_ExtendDown,  FM | FX, 0, 0 },
-    { 0xC03386, "BlastExtendLeft",   Bombs_ExtendLeft,  FM | FX, 0, 0 },
-    { 0xC03423, "BlastExtendRight",  Bombs_ExtendRight, FM | FX, 0, 0 },
-    { 0xCC1926, "CheckPassword",     Scenes_CheckPassword, FX,   0, 0 },
-    { 0xC0A515, "TileGfxIndexAtXY",  Stage_GfxIndexAt,  FM | FX, 0, 0 },
+    { 0xC0323F, "BlastExtendUp",     Bombs_ExtendUp,    FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC032E5, "BlastExtendDown",   Bombs_ExtendDown,  FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC03386, "BlastExtendLeft",   Bombs_ExtendLeft,  FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC03423, "BlastExtendRight",  Bombs_ExtendRight, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0A515, "TileGfxIndexAtXY",  Stage_GfxIndexAt,  FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     /* core.cpp: VRAM uploads (exact registers) */
     { 0xC01514, "VramCopy",          Core_VramCopy,          0,       0, 0 },
     { 0xC0150B, "VramCopyBlanked",   Core_VramCopyBlanked,   0,       0, 0 },
@@ -526,7 +214,7 @@ const Hook g_hooks[] = {
     { 0xC00C04, "ScreenFadeOut@2",   Core_ScreenFadeOut,    0,       0, NO_SHADOW },
     { 0xC00C2A, "ScreenFadeOut@3",   Core_ScreenFadeOut,    0,       0, NO_SHADOW },
     { 0xC01602, "PadsUpdate",        Core_PadsUpdate,       0,       0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    { 0xC00CAA, "RandomNextFrame",   Core_RandomNextFrame,  FM | FX, 0, 0 },
+    { 0xC00CAA, "RandomNextFrame",   Core_RandomNextFrame,  FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     /* match.cpp: called by the stage loops */
     { 0xC00D34, "MatchReset",        Match_Reset,           FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     { 0xC00B8A, "MatchCrownLastWinner", Match_CrownLastWinner, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
@@ -544,18 +232,92 @@ const Hook g_hooks[] = {
     { 0xC11AAE, "HudScore",         Hud_DrawScore,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC11BA3, "HudScoreGlyphs",   Hud_UpdateScore,       FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC11C1A, "HudClockTick",     Hud_ClockTick,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
-    { 0xC119EE, "HudBattleLength",  Hud_ShowBattleLength,  FM | FX, 0, 0 },   /* (C0:0D55 leaves its X) */
+    { 0xC119EE, "HudBattleLength",  Hud_ShowBattleLength,  FM | FX, 0, IGN_REGS | IGN_C | IGN_V },   /* (C0:0D55 leaves its X) */
     /* menu.cpp, scenes.cpp: the menu widgets the code generated from the CC bank calls (X is the task or the caller's;
      * no caller reads A, Y or the flags: every one loads what it needs next) */
     { 0xCC79CB, "MenuOptionFirst",   Menu_OptionFirst,    FX, 0, 0 },
     { 0xCC79FE, "MenuOptionSecond",  Menu_OptionSecond,   FX, 0, 0 },
     { 0xCC7A31, "MenuOptionThird",   Menu_OptionThird,    FX, 0, 0 },
     { 0xCC7982, "MenuOptionPointers", Menu_OptionPointers, FX, 0, 0 },
+    /* the scenes (CC bank) */
+    { 0xCC0157, "SceneStartTitle", SceneStart_Step, 0, 0, NO_SHADOW },
+    { 0xCC017F, "SceneStartTitleScreenOff", SceneStart_Step, 0, 0, NO_SHADOW },
+    { 0xCC273E, "SceneStartAfterStage", SceneStart_Step, 0, 0, NO_SHADOW },
+    { 0xCC277F, "SceneStartAfterStageScreenOff", SceneStart_Step, 0, 0, NO_SHADOW },
+    { 0xCC0204, "SceneStartDemo", SceneStart_Demo, 0, 0, NO_SHADOW },
+    { 0xCC02B0, "SceneStartNewGame", SceneStart_NewGame, 0, 0, NO_SHADOW },
+    { 0xCC02C4, "SceneStartBattle", SceneStart_Battle, 0, 0, NO_SHADOW },
+    { 0xCC724F, "SceneFadeIn", Scene_FadeIn, 0, 0, TASK_IGN },
+    { 0xCC7290, "SceneFadeOut", Scene_FadeOut, 0, 0, TASK_IGN },
+    { 0xCC7981, "SceneIdle", Scene_Idle, 0, 0, TASK_IGN },
+    { 0xCCEB8E, "BossIdle", Scene_Idle, 0, 0, TASK_IGN },
+    { 0xCC7D41, "SceneBlockUpload", SceneGraphics_UploadBlock, 0, 0, NO_SHADOW },
+    { 0xCC7D54, "SceneBlockUploaded", SceneGraphics_UploadBlock, 0, 0, NO_SHADOW },
+    { 0xCC165C, "PasswordOpen", Password_Open, 0, 0, TASK_IGN },
+    { 0xCC174D, "PasswordBegin", Password_Begin, 0, 0, TASK_IGN },
+    { 0xCC1767, "PasswordEnter", Password_Enter, 0, 0, TASK_IGN },
+    { 0xCC17FC, "PasswordAccepted", Password_Accepted, 0, 0, TASK_IGN },
+    { 0xCC188B, "PasswordSecret", Password_Secret, 0, 0, TASK_IGN },
+    { 0xCC1902, "PasswordLeave", Password_Leave, 0, 0, TASK_IGN },
+    { 0xCC1C53, "PasswordSign1", Password_Sign1, 0, 0, TASK_IGN },
+    { 0xCC1C6D, "PasswordSign2", Password_Sign2, 0, 0, TASK_IGN },
+    { 0xCC1C87, "PasswordSign3", Password_Sign3, 0, 0, TASK_IGN },
+    { 0xCC1CA1, "PasswordSign4", Password_Sign4, 0, 0, TASK_IGN },
+    { 0xCC1CDC, "PasswordSign", Password_Sign, 0, 0, TASK_IGN },
+    { 0xCC1D34, "PasswordSignWrong", Password_SignWrong, 0, 0, TASK_IGN },
+    { 0xCC1D3F, "PasswordSignRight", Password_SignRight, 0, 0, TASK_IGN },
+    { 0xCC1D69, "PasswordSignStays", Password_SignStays, 0, 0, TASK_IGN },
+    { 0xCC1D6E, "BattleMenuOpen", BattleMenu_Open, 0, 0, TASK_IGN },
+    { 0xCC1EDB, "BattleMenuDrawPointers", BattleMenu_DrawPointers, 0, 0, TASK_IGN },
+    { 0xCC1EF5, "BattleMenuDrawPlayers", BattleMenu_DrawPlayers, 0, 0, TASK_IGN },
+    { 0xCC1F0B, "BattleMenuDrawTeams", BattleMenu_DrawTeams, 0, 0, TASK_IGN },
+    { 0xCC1F21, "BattleMenuDrawRules", BattleMenu_DrawRules, 0, 0, TASK_IGN },
+    { 0xCC1F52, "BattleMenuMatch", BattleMenu_Match, 0, 0, TASK_IGN },
+    { 0xCC1FCA, "BattleMenuShowTeams", BattleMenu_ShowTeams, 0, 0, TASK_IGN },
+    { 0xCC2002, "BattleMenuTeams", BattleMenu_Teams, 0, 0, TASK_IGN },
+    { 0xCC20BE, "BattleMenuShowPlayers", BattleMenu_ShowPlayers, 0, 0, TASK_IGN },
+    { 0xCC20F6, "BattleMenuPlayers", BattleMenu_Players, 0, 0, TASK_IGN },
+    { 0xCC2286, "BattleMenuOpenRules", BattleMenu_OpenRules, 0, 0, TASK_IGN },
+    { 0xCC22D5, "BattleMenuShowRules", BattleMenu_ShowRules, 0, 0, TASK_IGN },
+    { 0xCC22F7, "BattleMenuRules", BattleMenu_Rules, 0, 0, TASK_IGN },
+    { 0xCC2D5F, "StoryMapOpenFirst", StoryMap_OpenFirst, 0, 0, TASK_IGN },
+    { 0xCC2E49, "StoryMapWatchFirst", StoryMap_WatchFirst, 0, 0, TASK_IGN },
+    { 0xCC2E9F, "StoryMapLeaveFirst", StoryMap_LeaveFirst, 0, 0, TASK_IGN },
+    { 0xCC356E, "StoryMapOpenAfterWorld1", StoryMap_OpenAfterWorld1, 0, 0, TASK_IGN },
+    { 0xCC35D8, "StoryMapOpenAfterWorld2", StoryMap_OpenAfterWorld2, 0, 0, TASK_IGN },
+    { 0xCC362F, "StoryMapOpenAfterWorld3", StoryMap_OpenAfterWorld3, 0, 0, TASK_IGN },
+    { 0xCC3675, "StoryMapOpenAfterWorld4", StoryMap_OpenAfterWorld4, 0, 0, TASK_IGN },
+    { 0xCC372E, "StoryMapWatch", StoryMap_Watch, 0, 0, TASK_IGN },
+    { 0xCC3780, "StoryMapLeave", StoryMap_Leave, 0, 0, TASK_IGN },
+    { 0xCC2EDB, "StoryMapCastle1Burns", StoryMap_Castle1Burns, 0, 0, TASK_IGN },
+    { 0xCC2EE6, "StoryMapCastle1", StoryMap_Castle1, 0, 0, TASK_IGN },
+    { 0xCC2F4C, "StoryMapCastle2Burns", StoryMap_Castle2Burns, 0, 0, TASK_IGN },
+    { 0xCC2F57, "StoryMapCastle2", StoryMap_Castle2, 0, 0, TASK_IGN },
+    { 0xCC2FBD, "StoryMapCastle3Burns", StoryMap_Castle3Burns, 0, 0, TASK_IGN },
+    { 0xCC2FC8, "StoryMapCastle3", StoryMap_Castle3, 0, 0, TASK_IGN },
+    { 0xCC301D, "StoryMapCastle4Burns", StoryMap_Castle4Burns, 0, 0, TASK_IGN },
+    { 0xCC3028, "StoryMapCastle4", StoryMap_Castle4, 0, 0, TASK_IGN },
+    { 0xCC307D, "StoryMapCastle5Burns", StoryMap_Castle5Burns, 0, 0, TASK_IGN },
+    { 0xCC3088, "StoryMapCastle5", StoryMap_Castle5, 0, 0, TASK_IGN },
+    { 0xCC30EE, "StoryMapCastle", StoryMap_Castle, 0, 0, TASK_IGN },
+    { 0xCC313C, "StoryMapWayTo1", StoryMap_WayTo1, 0, 0, TASK_IGN },
+    { 0xCC31A0, "StoryMapWayTo2", StoryMap_WayTo2, 0, 0, TASK_IGN },
+    { 0xCC3204, "StoryMapWayTo3", StoryMap_WayTo3, 0, 0, TASK_IGN },
+    { 0xCC3268, "StoryMapWayTo4", StoryMap_WayTo4, 0, 0, TASK_IGN },
+    { 0xCC32CC, "StoryMapWayTo5", StoryMap_WayTo5, 0, 0, TASK_IGN },
+    { 0xCC3330, "StoryMapWay", StoryMap_Way, 0, 0, TASK_IGN },
+    { 0xCC33B0, "StoryMapFire", StoryMap_Fire, 0, 0, TASK_IGN },
+    { 0xCC343D, "StoryMapBlastStart", StoryMap_BlastStart, 0, 0, TASK_IGN },
+    { 0xCC3468, "StoryMapBlast", StoryMap_Blast, 0, 0, TASK_IGN },
+    { 0xCC3473, "StoryMapCastle1Lights", StoryMap_Castle1Lights, 0, 0, TASK_IGN },
+    { 0xCC34DB, "StoryMapCastle2Lights", StoryMap_Castle2Lights, 0, 0, TASK_IGN },
+    { 0xCC3515, "StoryMapCastle5Lights", StoryMap_Castle5Lights, 0, 0, TASK_IGN },
+    { 0xCC3365, "StoryMapFireStart", StoryMap_FireStart, 0, 0, NO_SHADOW },
+    { 0xCC337D, "StoryMapFireStart@337D", StoryMap_FireStart, FX, FM, NO_SHADOW },
+    { 0xCC3395, "StoryMapFireStart@3395", StoryMap_FireStart, FX, FM, NO_SHADOW },
     { 0xCC75EB, "MenuPads",          Menu_Pads,           0,  0, MENU_IGN },
     { 0xCC7A64, "MenuListPlain",     Menu_ListPlain,      0,  0, (IGN_A | IGN_Y | IGN_NZ) },
     { 0xCC7B8B, "MenuListSmall",     Menu_ListSmall,      0,  0, (IGN_A | IGN_Y | IGN_NZ) },
-    { 0xCC6A8A, "MenuCursorMove",    Scenes_PointerCursorStep, 0, 0, MENU_IGN },
-    { 0xCC1F52, "OptionsTask",       Scenes_OptionsTask,  FX, 0, MENU_IGN },
     { 0xCC7E88, "MenuMoveX",         Menu_MoveX,          0,  0, MENU_IGN },
     { 0xCC7ED3, "MenuMoveY",         Menu_MoveY,          0,  0, MENU_IGN },
     { 0xCC7E75, "MenuMoveXMirrored", Menu_MoveXMirrored,  0,  0, MENU_IGN },
@@ -607,9 +369,9 @@ const Hook g_hooks[] = {
     { 0xC0F4A1, "BlocksListArena", Blocks_ListArena, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC0E076, "BlocksSweepArena", Blocks_SweepArena, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC0D843, "BlocksCloseArena", Blocks_UpdateClosingArena, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
-    { 0xC037E2, "FindTileInMap",     Stage_FindTile,     FM | FX, 0, 0 },
-    { 0xC03778, "FindItemInMap",     Stage_FindItem,     FM | FX, 0, 0 },
-    { 0xC15028, "EnemyDie",          Enemy_Die,         FM | FX, 0, 0 },
+    { 0xC037E2, "FindTileInMap",     Stage_FindTile,     FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC03778, "FindItemInMap",     Stage_FindItem,     FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC15028, "EnemyDie",          Enemy_Die,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0x00FA00, "FlowPowerOn",           GameFlow_Step, 0, 0, NO_SHADOW | EMU_OK },
     { 0xC0FA82, "FlowLeaveScenes",       GameFlow_Step, 0, 0, NO_SHADOW },
     { 0xC0FBD1, "FlowAfterBattle",       GameFlow_Step, 0, 0, NO_SHADOW },
@@ -626,25 +388,23 @@ const Hook g_hooks[] = {
     { 0xC0FB85, "FlowBattlePause",       GameFlow_Step, 0, 0, NO_SHADOW },
     { 0xC0FBB3, "FlowBattleFaded",       GameFlow_Step, 0, 0, NO_SHADOW },
     { 0xC0FBC6, "FlowBattleLeft",        GameFlow_Step, 0, 0, NO_SHADOW },
-    { 0xC0BEA6, "ObjTileUpdate",     Object_TileUpdate,     FM | FX, 0, 0 },
+    { 0xC0BEA6, "ObjTileUpdate",     Object_TileUpdate,     FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC0A5C9, "PlayerHitCheck",    Player_HitCheck,   FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    { 0xC0A675, "PlayerDie",         Player_Die,        FX,      0, IGN_V },
+    { 0xC0A675, "PlayerDie",         Player_Die,        FX,      0, IGN_REGS | IGN_C | IGN_V },
     /* port/game/thrown.cpp (its callers restore [$6A] and go on) */
     { 0xC0EE71, "ThrownDebris",      Thrown_Debris,     FX,      0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     { 0xC0A743, "ThrownScatter",     Thrown_Scatter,    FX,      0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    { 0xCC0054, "MainLoopFrame",     MainLoopFrame,     FM | FX, 0, NO_SHADOW },
+    { 0xCC003C, "SceneNextFrame",    SceneLoop_Step, 0, 0, NO_SHADOW },
+    { 0xCC0054, "SceneFrame",        SceneLoop_Step, 0, 0, NO_SHADOW },
+    { 0xCC0119, "SceneTaskRan",      SceneLoop_Step, 0, 0, NO_SHADOW },
+    { 0xCC0132, "SceneListTaskRan",  SceneLoop_Step, 0, 0, NO_SHADOW },
+    { 0xCC7235, "ScreenOff",         SceneScreen_TurnOff,       0, 0, 0 },
+    { 0xCC7241, "ScreenApplyFade",   SceneScreen_ApplyFade,     0, 0, 0 },
+    { 0xCC7731, "WriteScrollRegs",   SceneScreen_WriteScroll,   0, 0, 0 },
+    { 0xCC779A, "SceneSpritesSend",  SceneScreen_UploadSprites, 0, 0, 0 },
+    { 0xCC77CF, "SceneSpritesClear", SceneScreen_ClearSprites,  0, 0, 0 },
     /* MainLoopFrame continuations (return addresses of its CO_CALLs) */
-    { 0xCC0066, "MainLoopFrame@66",  MainLoopFrame,     0, 0, NO_SHADOW },
-    { 0xCC00E3, "MainLoopFrame@E3",  MainLoopFrame,     0, 0, NO_SHADOW },
-    { 0xCC00E7, "MainLoopFrame@E7",  MainLoopFrame,     0, 0, NO_SHADOW },
-    { 0xCC00FC, "MainLoopFrame@FC",  MainLoopFrame,     0, 0, NO_SHADOW },
-    { 0xCC0100, "MainLoopFrame@100", MainLoopFrame,     0, 0, NO_SHADOW },
-    { 0xCC0104, "MainLoopFrame@104", MainLoopFrame,     0, 0, NO_SHADOW },
-    { 0xCC0119, "MainLoopFrame@119", MainLoopFrame,     0, 0, NO_SHADOW },
-    { 0xCC011D, "MainLoopFrame@11D", MainLoopFrame,     0, 0, NO_SHADOW },
-    { 0xCC0132, "MainLoopFrame@132", MainLoopFrame,     0, 0, NO_SHADOW },
-    { 0xCC0140, "MainLoopFrame@140", MainLoopFrame,     0, 0, NO_SHADOW },
-    { 0xC14ED5, "EnemyTimerDone", Enemy_TimerDone, FM | FX, 0, 0 },
+    { 0xC14ED5, "EnemyTimerDone", Enemy_TimerDone, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     /* port/game/player.cpp: BombPlace, TooManyBombs, ObjectOnPlayerCell, BombAtPlayer and
      * BombSetRange are only reached from it */
     { 0xC0A474, "PlayerUpdateBattle", Player_UpdateInBattle, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
@@ -695,6 +455,23 @@ const Hook g_hooks[] = {
     { 0xC13733, "CameraFollowY",     Camera_FollowY,        FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC137EF, "CameraDrift",       Camera_Drift,          FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC13830, "CameraApplyStep",   Camera_ApplyStep,      FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC10CE6, "StageIntro",            StageIntro_Step, 0, 0, NO_SHADOW },
+    { 0xC10D19, "StageIntroScreenOff",   StageIntro_Step, 0, 0, NO_SHADOW },
+    { 0xC10D4E, "StageIntroFrame",       StageIntro_Step, 0, 0, NO_SHADOW },
+    { 0xC10D72, "StageIntroFaded",       StageIntro_Step, 0, 0, NO_SHADOW },
+    { 0xC10DE8, "StageIntroPlace",       StageIntro_PlacePicture, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC10EC8, "StageIntroPalette",     StageIntro_LoadPalette,  FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC10D73, "StageIntroSlide",       StageIntro_SlidePicture, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC10E6C, "StageIntroDraw",        StageIntro_DrawPicture,  FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC10B76, "HurryUpCheck",        HurryUp_Check,        FM | FX, 0, IGN_REGS | IGN_C | IGN_V },   /* (the clock's warning object, C1:0B76-0C72) */
+    { 0xC10C3C, "HurryUpTick",         HurryUp_Tick,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC10C73, "ExtraObjectsList",    ExtraObjects_List,    FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC10CAF, "ExtraObjectsRun",     ExtraObjects_Run,     FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC10734, "LastingThrowKeepFuse", LastingThrow_KeepFuse, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC127B2, "NextStageAdvance",    NextStage_Advance,    FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC129EF, "EnemyStunBegin",      EnemyStun_Begin,      FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC129E0, "EnemyStunBeginUnlink", EnemyStun_BeginUnlink, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC12A3F, "EnemyStunStrikePartner", EnemyStun_StrikePartner, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC13CE7, "StagePlayerFrame", StageFrame_UpdatePlayer, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },   /* (the stage frame's list calls it, C0:FCD1) */
     { 0xC13D83, "PlayerLeavesSolidCell", Player_LeaveSolidCell, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC08230, "ObjectKindUpdate", ObjectKinds_Update, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
@@ -708,16 +485,16 @@ const Hook g_hooks[] = {
     { 0xC12F6C, "BombSkipsHoles", Thrown_SkipMissingFloor, FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC084BB, "PlayerKnockDown", Player_KnockDown, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC0980D, "PlayerThrowsOffDisease", Player_ThrowOffDisease, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
-    { 0xC15624, "HarmlessTypeCheck", Enemy_HarmlessType, FM | FX, 0, 0 },
-    { 0xC1558E, "EnemyOnPlayerCell", Enemy_OnPlayerCell, FM | FX, 0, 0 },
-    { 0xC164FE, "EnemyNoteCells",    Enemy_NoteCells,    FM | FX, 0, 0 },
+    { 0xC15624, "HarmlessTypeCheck", Enemy_HarmlessType, FM | FX, 0, IGN_REGS | IGN_V },
+    { 0xC1558E, "EnemyOnPlayerCell", Enemy_OnPlayerCell, FM | FX, 0, IGN_REGS | IGN_V },
+    { 0xC164FE, "EnemyNoteCells",    Enemy_NoteCells,    FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC152C5, "ObjectsUpdate",     Enemy_ObjectsUpdate, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },   /* one caller, C0:FCD5; C1:0F10, next, takes no registers */
     /* port/game/bombs.cpp: the whole bomb/blast module behind this one entry (DEE7, DEEE, DF30,
      * E0F0 and E980 are only reached from it). Its callers, the stage loops, ignore A/X/Y/flags. */
     { 0xC0E0AA, "BombsUpdate",       Bombs_BombsUpdate, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    { 0xC107CB, "BlastHitLights",    Bombs_LightSpecial, FM | FX, 0, 0 },
-    { 0xC03185, "BombCellLit",       Bombs_CellLit,     FM | FX, 0, 0 },
-    /* The sun boss (bosses.cpp): the states are called by BossEngineTick (CC:EAC4, through
+    { 0xC107CB, "BlastHitLights",    Bombs_LightSpecial, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC03185, "BombCellLit",       Bombs_CellLit,     FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    /* The sun boss (boss_hooks.cpp): the states are called by BossEngineTick (CC:EAC4, through
      * JumpThroughPtr), which enters with M16 (rep #$20) and reads only X afterwards, then resets the
      * widths itself: entry FM, exit IGN_M. (Entering with a random M made the fuzz run the draw code 8-bit.) */
 #define BOSS_STATE (IGN_A | IGN_Y | IGN_NZ | IGN_C | IGN_V | IGN_M)
@@ -905,43 +682,37 @@ const Hook g_hooks[] = {
     { 0xCCA1A2, "SunHandRight", SunHand_Right, FM | FX, 0, BOSS_STATE },
     { 0xCCA1C2, "SunHandLeft", SunHand_Left, FM | FX, 0, BOSS_STATE },
     { 0xCCA203, "SunHandStrike", SunHand_Strike, FM | FX, 0, BOSS_STATE },
-    /* The routines every boss calls (bosses.cpp); the generated code of the other bosses calls them
-     * through these rows. The adapters leave the registers and flags exactly as the original. */
-    { 0xCCE655, "BossObjInsert",  Boss_InsertChild,  FX, 0, 0 },
-    { 0xCCE64F, "BossSpawnChild", Boss_SpawnChild,   0,  0, 0 },
-    { 0xCC9C62, "BossDefeated",   Boss_Defeated,     0,  0, 0 },
-    { 0xCC9C76, "BossNoDieWhileP1Dies", Boss_KeepAlive, 0, 0, 0 },
-    { 0xCCA6E9, "BossHurtTick2",  Boss_HurtTick2,    FX, 0, 0 },
-    { 0xCCA5BC, "BossHurtTick",   Boss_HurtTick,     FX, 0, 0 },
-    { 0xCCA266, "BossFlameSense", Boss_SenseFlames,  FX, 0, IGN_C | IGN_V },
-    { 0xCC96D9, "BossBombObjHit", Boss_SenseThrownBombs, FX, 0, IGN_C | IGN_V },
-    { 0xCCE73D, "BossMoveXFacing", Boss_MoveXFacing, 0,  0, 0 },
-    { 0xCCE3A1, "CCE3A1",         Boss_AnchorSprites, 0, 0, 0 },
-    { 0xCCE36E, "CCE36E",         Boss_AnchorSpritesDefault, 0, 0, 0 },
-    { 0xCCA538, "BossContactP1",  Boss_TouchPlayer,  FX, 0, 0 },
-    { 0xC0EE1C, "CellCentreXY",      Stage_CellCentre,      FM | FX, 0, 0 },
+    /* The routines every boss calls (boss_hooks.cpp): for the fuzz runs. */
+    { 0xCCE655, "BossObjInsert",  Boss_InsertChild,  FM | FX, 0, BOSS_STATE },
+    { 0xCCE64F, "BossSpawnChild", Boss_SpawnChild,   FM | FX,  0, BOSS_STATE },
+    { 0xCC9C62, "BossDefeated",   Boss_Defeated,     FM | FX,  0, BOSS_STATE },
+    { 0xCC9C76, "BossNoDieWhileP1Dies", Boss_KeepAlive, FM | FX, 0, BOSS_STATE },
+    { 0xCCA6E9, "BossHurtTick2",  Boss_HurtTick2,    FM | FX, 0, BOSS_STATE },
+    { 0xCCA5BC, "BossHurtTick",   Boss_HurtTick,     FM | FX, 0, BOSS_STATE },
+    { 0xCCA266, "BossFlameSense", Boss_SenseFlames,  FM | FX, 0, BOSS_STATE },
+    { 0xCC96D9, "BossBombObjHit", Boss_SenseThrownBombs, FM | FX, 0, BOSS_STATE },
+    { 0xCCE73D, "BossMoveXFacing", Boss_MoveXFacing, FM | FX,  0, BOSS_STATE },
+    { 0xCCE3A1, "CCE3A1",         Boss_AnchorSprites, FM | FX, 0, BOSS_STATE },
+    { 0xCCE36E, "CCE36E",         Boss_AnchorSpritesDefault, FM | FX, 0, BOSS_STATE },
+    { 0xCCA538, "BossContactP1",  Boss_TouchPlayer,  FM | FX, 0, BOSS_STATE },
+    { 0xC0EE1C, "CellCentreXY",      Stage_CellCentre,      FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xCC7D95, "UnpackRuns",        Stage_UnpackRuns,        FX, 0, 0 },
     { 0xC161E8, "EnemyDispatch",     Enemy_Dispatch,     FX,      0, IGN_REGS | IGN_C | IGN_V },
-    { 0xCC7731, "WriteScrollRegs",   WriteScrollRegs,   0,       0, 0 },
-    { 0xCC779A, "DmaOam",            DmaOam,            0,       0, 0 },
-    { 0xCC77CF, "DmaOamInit",         DmaOamInit,        0,       0, 0 },
-    { 0xCC1BD7, "DrawPasswordCursor", Scenes_DrawPasswordCursor, FX, 0, 0 },
-    { 0xC08D52, "ObjStopY",          Object_StopY,          FM | FX, 0, 0 },
-    { 0xC08D3A, "ObjStopX",          Object_StopX,          FM | FX, 0, 0 },
-    { 0xC163E8, "ObjClearFracXY",    ObjClearFracXY,    FM | FX, 0, 0 },
-    { 0xC16554, "EnemyCellTaken",    Enemy_CellTaken,   FM | FX, 0, 0 },
-    { 0xC19BFB, "NearCellCentre",    Object_NearCellCentre, FM | FX, 0, 0 },
-    { 0xC1C6D6, "ObjSnapToCell",     Object_SnapToCell,     FM | FX, 0, IGN_C | IGN_V },
-    { 0xC1C6CE, "ObjStopAndSnap",    Object_StopOnCell,     FM | FX, 0, IGN_C | IGN_V },
-    { 0xC177AD, "EnemyKeepToLane",   Enemy_KeepToLane,  FM | FX, 0, 0 },
-    { 0xC18074, "EnemyStopAtCentre", Enemy_StopAtCentre, FM | FX, 0, 0 },
-    { 0xC16571, "EnemyReadNeighbours", Enemy_ReadNeighbours, FM | FX, 0, 0 },
-    { 0xC16466, "EnemyPickRandomMove", Enemy_PickRandomMove, FM | FX, 0, 0 },
-    { 0xC163F6, "EnemyStartMove",    Enemy_StartMove,   FM | FX, 0, 0 },
-    { 0xC1640A, "EnemySetVelocity",  Enemy_SetVelocity, FM | FX, 0, 0 },
-    { 0xC163BB, "EnemyContinueMove", Enemy_ContinueMove, FM | FX, 0, 0 },
-    { 0xC16366, "EnemyMoveStep",     Enemy_MoveStep,    FM | FX, 0, 0 },
-    { 0xC16315, "EnemyFinishStep",   Enemy_FinishStep,  FM | FX, 0, 0 },
+    { 0xC08D52, "ObjStopY",          Object_StopY,          FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC08D3A, "ObjStopX",          Object_StopX,          FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16554, "EnemyCellTaken",    Enemy_CellTaken,   FM | FX, 0, IGN_REGS | IGN_V },
+    { 0xC19BFB, "NearCellCentre",    Object_NearCellCentre, FM | FX, 0, IGN_REGS | IGN_V },
+    { 0xC1C6D6, "ObjSnapToCell",     Object_SnapToCell,     FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1C6CE, "ObjStopAndSnap",    Object_StopOnCell,     FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC177AD, "EnemyKeepToLane",   Enemy_KeepToLane,  FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18074, "EnemyStopAtCentre", Enemy_StopAtCentre, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16571, "EnemyReadNeighbours", Enemy_ReadNeighbours, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16466, "EnemyPickRandomMove", Enemy_PickRandomMove, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC163F6, "EnemyStartMove",    Enemy_StartMove,   FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1640A, "EnemySetVelocity",  Enemy_SetVelocity, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC163BB, "EnemyContinueMove", Enemy_ContinueMove, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16366, "EnemyMoveStep",     Enemy_MoveStep,    FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16315, "EnemyFinishStep",   Enemy_FinishStep,  FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     /* the enemy types that report nothing: only the type dispatch (native) enters them */
     { 0xC1CA78, "Enemy96", Enemy_UpdateExtraLife, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC1B347, "Enemy95", Enemy_UpdateBombEater, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
@@ -965,24 +736,309 @@ const Hook g_hooks[] = {
     { 0xCCEA4F, "EnemyAC", Enemy_UpdateBouncerSpawner, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xCCEA76, "EnemyAD", Enemy_UpdateRobotSpawner, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xCCEA9D, "EnemyAE", Enemy_UpdateFinalSpawner, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
-    { 0xC162D7, "EnemyGeneric",      Enemy_UpdateGeneric, FM | FX, 0, 0 },
-    { 0xC15177, "EnemyHurtStop",  Enemy_HurtStop, FM | FX, 0, 0 },
-    { 0xC15110, "EnemyHurt",      Enemy_Hurt, FM | FX, 0, 0 },
-    { 0xC14F25, "EnemyHurtDone",  Enemy_HurtDone, FM | FX, 0, 0 },
-    { 0xC150A4, "EnemyFlameCheck", Enemy_FlameCheck, FM | FX, 0, 0 },
-    { 0xC14FFB, "EnemyDeathAnim",    Enemy_DeathAnimation, FM | FX, 0, 0 },
-    { 0xC14F6A, "EnemyDyingOver",    Enemy_DyingOver,   FM | FX, 0, 0 },
-    { 0xC150EE, "EnemyDying",        Enemy_Dying,       FX,      0, 0 },
-    { 0xC165D2, "EnemyCommonTick", Enemy_CommonTick, FM | FX, 0, 0 },
+    { 0xC162D7, "EnemyGeneric",      Enemy_UpdateGeneric, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC15177, "EnemyHurtStop",  Enemy_HurtStop, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC15110, "EnemyHurt",      Enemy_Hurt, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC14F25, "EnemyHurtDone",  Enemy_HurtDone, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC150A4, "EnemyFlameCheck", Enemy_FlameCheck, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC14FFB, "EnemyDeathAnim",    Enemy_DeathAnimation, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC14F6A, "EnemyDyingOver",    Enemy_DyingOver,   FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC150EE, "EnemyDying",        Enemy_Dying,       FX,      0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC165D2, "EnemyCommonTick", Enemy_CommonTick, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC0C055, "PlayerSaveMotion",  Player_SaveMotion,  FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    { 0xC0C2CE, "PlayerApplyInput",  Player_ApplyInput,  FM | FX, 0, 0 },
+    { 0xC0C2CE, "PlayerApplyInput",  Player_ApplyInput,  FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC0C01C, "PlayerMotionUpdate", Player_MotionUpdate, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    HOOKS_ENEMIES
-    HOOKS_MENUS
-    HOOKS_OBJECTS
-    HOOKS_STAGE
 
-    HOOKS_C1A
-    HOOKS_CC
+    /* The enemy routines asm can still enter, or the fuzz tests one by one. */
+    { 0xC151BE, "CarriedDrop",         Enemy_DropCarried,           FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1525E, "CarriedCopyTiles",    Enemy_CarriedTiles,          FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16631, "ObjGfxCellUpdate",    Enemy_NoteGfxCell,           FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1664B, "Enemy86",             Enemy_UpdateDasher,          FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16698, "Enemy86Wait",         Enemy_WarmUp,                FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC166B1, "Enemy86Move",         Enemy_DashStep,              FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16751, "Enemy86PickDir",      Enemy_PickDashDirection,     FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC167FD, "EnemyIntroTick",      Enemy_IntroTick,             FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16813, "EnemyWalkIn",         Enemy_WalkIn,                FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16B4D, "EnemyResetHunt",      Enemy_ResetHunt,             FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16B90, "EnemyLifter",         Enemy_UpdateLifter,          FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16BF4, "EnemyLookForBorder",  Enemy_LookForBorder,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16CDE, "EnemyLinger",         Enemy_Linger,                FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16D3C, "EnemyJuggler",        Enemy_UpdateJuggler,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16D96, "EnemyLiftContact",    Enemy_LiftContact,           FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC16E46, "EnemyThrowTick",      Enemy_ThrowTick,             FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1715A, "EnemyPickUp",         Enemy_PickUp,                FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC171FA, "EnemyPlayBombs",      Enemy_PlayBombs,             FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC17755, "EnemyHuntStep",       Enemy_HuntStep,              FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1836E, "Enemy8B",             Enemy_UpdateLurker,          FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC183B0, "Enemy8BPose",         Enemy_LurkPose,              FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC183E0, "Enemy8BStep",         Enemy_LurkStep,              FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1844F, "Enemy8C",             Enemy_UpdatePuller,          FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC184B0, "ChaseTick",           Enemy_PullTick,              FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC184F7, "ChaseKeep",           Enemy_KeepPulling,           FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18520, "ChaseLook",           Enemy_LookToPull,            FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18559, "ChaseClaim",          Enemy_ClaimPlayer,           FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18573, "EnemyFaceDir",        Enemy_FaceChase,             FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC185D5, "ChaseStart",          Enemy_StartPulling,          FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1861F, "ChaseTrackWords",     Enemy_PullPlayer,            FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1867B, "ChaseRelease",        Enemy_LetGoOfPlayer,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC186A6, "ChaseGiveUp",         Enemy_StopPulling,           FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC186EB, "Enemy89",             Enemy_UpdateBlaster,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18777, "Enemy89Attack",       Enemy_AttackPiercing,        FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC187BB, "Enemy88",             Enemy_UpdateQuickBlaster,    FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18843, "ChaseUpdate",         Enemy_ChaseUpdate,           FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18890, "Enemy88Attack",       Enemy_AttackPlain,           FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC188D4, "EnemyBlastWait",      Enemy_WaitAfterBlast,        FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1892D, "EnemyResetAI",        Enemy_ResetAI,               FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18962, "EnemySpawnBlast",     Enemy_SpawnBlast,            FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18A09, "EnemyAttackStart",    Enemy_StartAttack,           FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18A48, "ChaseFaceDir",        Enemy_FaceChase,             FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18A8F, "Enemy85",             Enemy_UpdateXRayChaser,      FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18AEB, "SeesP1XRay",          Enemy_SeesPlayerXRay,        FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18AF9, "SeesP1",              Enemy_SeesPlayer,            FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18B35, "Enemy82",             Enemy_UpdateHurtChaser,      FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18BA2, "ChaseDetour",         Enemy_ChaseDetour,           FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18EA9, "ChaseStep",           Enemy_ChaseLeg,              FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18F11, "EnemyFaceDirB",       Enemy_FaceHurtChase,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18F58, "ChaseStartLeg",       Enemy_StartLeg,              FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC18FB3, "ChaseStartHoriz",     Enemy_StartLegHorizontal,    FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC19010, "ChaseStartVert",      Enemy_StartLegVertical,      FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1906D, "ChaseDirToP1",        Enemy_AimAtPlayer,           FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC190D2, "EnemyType1",          Enemy_UpdateCharger,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC19128, "ChargeStep",          Enemy_ChargeStep,            FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC19178, "ChargeCheck",         Enemy_WatchStep,             FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC191D3, "ChargeSight",         Enemy_LookToCharge,          FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC19217, "ChargeVert",          Enemy_SetOffColumn,          FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1929E, "ChargeHoriz",         Enemy_SetOffRow,             FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC19325, "SightScanVertTarget", Enemy_SightColumnTarget,     FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1937D, "SightScanVert",       Enemy_SightColumn,           FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC193D2, "SightScanHorizTarget", Enemy_SightRowTarget,        FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1942A, "SightScanHoriz",      Enemy_SightRow,              FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1947F, "EnemyType0",          Enemy_UpdateExit,            FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC19661, "PlayerGrab",          Enemy_CatchPlayer,           FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1A4FE, "JumpPad",             Enemy_UpdateJumpPad,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1A585, "JumpPadLand",         Enemy_LandPlayer,            FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1A603, "JumpPadThrow",        Enemy_ThrowPlayer,           FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1B81B, "Enemy97",             Enemy_UpdateOddSwitchChaser, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1B85A, "Enemy8A",             Enemy_UpdateEvenSwitchChaser, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1B937, "Enemy97SwitchMode",   Enemy_SwitchWaysOdd,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1B9D1, "Enemy8ASwitchMode",   Enemy_SwitchWaysEven,        FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1BD92, "ChaseAnimFromDir",    Enemy_FaceChase,             FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1BDD9, "Enemy92",             Enemy_UpdateLunger,          FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1BE1E, "Enemy92Pre",          Enemy_LungeTick,             FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1BE71, "Enemy92AttackHit",    Enemy_Strike,                FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1BEDF, "Enemy92Attack",       Enemy_LungeFrame,            FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1BF59, "Enemy92StartAttack",  Enemy_StartLunge,            FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1BFD5, "EnemyShotB2",         Enemy_UpdateShot,            FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1CAEF, "Enemy93",             Enemy_UpdateQuickeningChaser, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1CB53, "Enemy93ChaseAnim",    Enemy_FaceChaseKeepAction,   FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1CB92, "Enemy93SpeedUp",      Enemy_SpeedUpAfterHit,       FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1CBE7, "Enemy8E",             Enemy_UpdateBlockPasser,     FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1CC2D, "Enemy8EMoveStep",     Enemy_PassStep,              FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1CC87, "Enemy8EPickDir",      Enemy_PickPassDirection,     FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1CD39, "Enemy8ETryStep",      Enemy_TryPassOn,             FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1CD70, "Enemy87",             Enemy_UpdateBlockLayer,      FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1CDB2, "Enemy87DropBlock",    Enemy_LayBlock,              FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC15518, "PlayerEnemyContact", Enemy_PlayerContact, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+
+    /* The sound driver's calls, and the menus and scenes (scenes.cpp, ending.cpp). */
+    { 0xC3A4B5, "SoundQueuePush",   Sound_QueuePush,  FX, 0, 0 },
+    { 0xCC815D, "SoundCmd",         Sound_Cmd,        0,  0, 0 },
+    { 0xC3A436, "SoundQueuePump",   Sound_QueuePump,  0,  0, IGN_NZ | IGN_C | IGN_V },
+    { 0xC3A303, "SoundUploadBoot",  Sound_UploadBoot, 0,  0, 0 },
+    { 0xC3A385, "SoundUploadPack",  Sound_UploadPack, FX, 0, 0 },
+    { 0xCC03F4, "IntroOpen", Scenes_IntroOpen, 0, 0, NO_SHADOW },
+    { 0xCC04D0, "IntroWait", Scenes_IntroWait, 0, 0, TASK_IGN },
+    { 0xCC0529, "IntroFade", Scenes_IntroFade, 0, 0, TASK_IGN },
+    { 0xCC0554, "IntroSecondOpen", Scenes_IntroSecondOpen, 0, 0, TASK_IGN },
+    { 0xCC0610, "IntroSecondRun", Scenes_IntroSecondRun, FX, 0, TASK_IGN },
+    { 0xCC06A0, "IntroSecondFade", Scenes_IntroSecondFade, 0, 0, TASK_IGN },
+    { 0xCC06C4, "IntroBannerOpen", Scenes_IntroBannerOpen, 0, 0, TASK_IGN },
+    { 0xCC079E, "IntroBannerZoom", Scenes_IntroBannerZoom, 0, 0, TASK_IGN },
+    { 0xCC0817, "IntroBannerHold", Scenes_IntroBannerHold, 0, 0, TASK_IGN },
+    { 0xCC0852, "IntroSkip", Scenes_IntroSkip, 0, 0, TASK_IGN },
+    { 0xCC0889, "IntroSkipHold", Scenes_IntroSkipHold, 0, 0, TASK_IGN },
+    { 0xCC08C4, "IntroSprite1", Scenes_IntroSprite1, 0, 0, TASK_IGN },
+    { 0xCC0910, "IntroSprite2", Scenes_IntroSprite2, 0, 0, TASK_IGN },
+    { 0xCC095C, "IntroSprite3", Scenes_IntroSprite3, 0, 0, TASK_IGN },
+    { 0xCC0997, "IntroSprite4", Scenes_IntroSprite4, 0, 0, TASK_IGN },
+    { 0xCC09D2, "IntroSprite5", Scenes_IntroSprite5, 0, 0, TASK_IGN },
+    { 0xCC0A1E, "IntroSpriteDrift", Scenes_IntroSpriteDrift, 0, 0, TASK_IGN },
+    { 0xCC0A2E, "IntroReturnA", Scenes_Return, 0, 0, TASK_IGN },
+    { 0xCC0A2F, "IntroSecondSprite1", Scenes_IntroSecondSprite1, 0, 0, TASK_IGN },
+    { 0xCC0A71, "IntroSecondSprite2", Scenes_IntroSecondSprite2, 0, 0, TASK_IGN },
+    { 0xCC0AB3, "IntroSecondSprite3", Scenes_IntroSecondSprite3, 0, 0, TASK_IGN },
+    { 0xCC0AF5, "IntroSecondSprite4", Scenes_IntroSecondSprite4, 0, 0, TASK_IGN },
+    { 0xCC0B37, "IntroSecondSprite5", Scenes_IntroSecondSprite5, 0, 0, TASK_IGN },
+    { 0xCC0B79, "IntroSpriteWait", Scenes_IntroSpriteWait, 0, 0, TASK_IGN },
+    { 0xCC0B9F, "IntroSpriteShow", Scenes_IntroSpriteShow, 0, 0, TASK_IGN },
+    { 0xCC0BB6, "IntroReturnB", Scenes_Return, 0, 0, TASK_IGN },
+    { 0xCC0BB7, "IntroEmblemOpen", Scenes_IntroEmblemOpen, 0, 0, TASK_IGN },
+    { 0xCC0BE1, "IntroEmblemRun", Scenes_IntroEmblemRun, 0, 0, TASK_IGN },
+    { 0xCC0BF6, "IntroEmblemSecond", Scenes_IntroEmblemSecond, 0, 0, TASK_IGN },
+    { 0xCC0C0B, "IntroReturnC", Scenes_Return, 0, 0, TASK_IGN },
+    { 0xCC0C0C, "TitleOpen", Scenes_TitleOpen, 0, 0, NO_SHADOW },
+    { 0xCC0D17, "TitleOpenWaited", Scenes_TitleOpenWaited, FM|FX, 0, TASK_IGN },
+    { 0xCC0D3A, "TitleRestart", Scenes_TitleRestart, 0, 0, NO_SHADOW },
+    { 0xCC0D63, "TitleReopen", Scenes_TitleReopen, 0, 0, TASK_IGN },
+    { 0xCC0E61, "TitleSettle", Scenes_TitleSettle, 0, 0, NO_SHADOW },
+    { 0xCC0EF9, "TitleHold", Scenes_TitleHold, 0, 0, NO_SHADOW },
+    { 0xCC0F1D, "TitleHoldWaited", Scenes_TitleHoldWaited, FM|FX, 0, TASK_IGN },
+    { 0xCC0F25, "TitleReady", Scenes_TitleReady, 0, 0, TASK_IGN },
+    { 0xCC1005, "TitleBackSprite1", Scenes_TitleBackSprite1, 0, 0, TASK_IGN },
+    { 0xCC1055, "TitleBackSprite2", Scenes_TitleBackSprite2, 0, 0, TASK_IGN },
+    { 0xCC10A5, "TitleBackRun", Scenes_TitleBackRun, 0, 0, TASK_IGN },
+    { 0xCC1109, "TitleLogo1", Scenes_TitleLogo1, 0, 0, TASK_IGN },
+    { 0xCC1152, "TitleLogo2", Scenes_TitleLogo2, 0, 0, TASK_IGN },
+    { 0xCC119B, "TitleLogo3", Scenes_TitleLogo3, 0, 0, TASK_IGN },
+    { 0xCC11E4, "TitleLogo4", Scenes_TitleLogo4, 0, 0, TASK_IGN },
+    { 0xCC122D, "TitleLogo5", Scenes_TitleLogo5, 0, 0, TASK_IGN },
+    { 0xCC1276, "TitleLogoRun", Scenes_TitleLogoRun, 0, 0, TASK_IGN },
+    { 0xCC12D5, "TitleMenu", Scenes_TitleMenu, 0, 0, TASK_IGN },
+    { 0xCC131D, "TitleDemo", Scenes_TitleDemo, 0, 0, TASK_IGN },
+    { 0xCC135C, "TitleReturnA", Scenes_Return, 0, 0, TASK_IGN },
+    { 0xCC1409, "TitleLeave", Scenes_TitleLeave, 0, 0, TASK_IGN },
+    { 0xCC14C0, "TitleSecretCode", Scenes_TitleSecretCode, 0, 0, 0 },
+    { 0xCC151E, "TitleReturnB", Scenes_Return, 0, 0, TASK_IGN },
+    { 0xCC151F, "TitleCursorOpen", Scenes_TitleCursorOpen, 0, 0, TASK_IGN },
+    { 0xCC154A, "TitleCursor", Scenes_TitleCursor, 0, 0, TASK_IGN },
+    { 0xCC156A, "TitleReturnC", Scenes_Return, 0, 0, TASK_IGN },
+    { 0xCC1577, "TitleCursorMove", Scenes_TitleCursorMove, 0, 0, NO_SHADOW },
+    { 0xCC15CB, "TitleCursorMoving", Scenes_TitleCursorMoving, 0, 0, NO_SHADOW },
+    { 0xCC2399, "StageSelectOpen", Scenes_StageSelectOpen, 0, 0, TASK_IGN },
+    { 0xCC242A, "StageSelectChoose", Scenes_StageSelectChoose, 0, 0, TASK_IGN },
+    { 0xCC247D, "StageSelectConfirm", Scenes_StageSelectConfirm, 0, 0, TASK_IGN },
+    { 0xCC249C, "StageSelectFlash", Scenes_StageSelectFlash, 0, 0, TASK_IGN },
+    { 0xCC24D8, "StageSelectLeave", Scenes_StageSelectLeave, 0, 0, TASK_IGN },
+    { 0xCC24F8, "StageSelectArrowsAppear", Scenes_StageSelectArrowsAppear, 0, 0, TASK_IGN },
+    { 0xCC2550, "StageSelectArrows", Scenes_StageSelectArrows, 0, 0, TASK_IGN },
+    { 0xCC2616, "StageSelectDrawFrame", Scenes_DrawAnimFrame, 0, 0, TASK_IGN },
+    { 0xCC26E3, "StageSelectDrawFrameB", Scenes_DrawAnimFrame, 0, 0, TASK_IGN },
+    { 0xCC26E4, "StageSelectDrawFrameA", Scenes_DrawAnimFrame, 0, 0, TASK_IGN },
+    { 0xCC261A, "StageSelectReturnA", Scenes_Return, 0, 0, TASK_IGN },
+    { 0xCC26E8, "StageSelectReturnB", Scenes_Return, 0, 0, TASK_IGN },
+    { 0xCC261B, "ArrowAStart", Scenes_ArrowAStart, 0, 0, TASK_IGN },
+    { 0xCC2659, "ArrowAShown", Scenes_ArrowAShown, 0, 0, TASK_IGN },
+    { 0xCC267F, "ArrowBStart", Scenes_ArrowBStart, 0, 0, TASK_IGN },
+    { 0xCC26BD, "ArrowBShown", Scenes_ArrowBShown, 0, 0, TASK_IGN },
+    { 0xCC26E9, "StageStart", Scenes_StageStart, 0, 0, TASK_IGN },
+    { 0xCC26FC, "StageRestart", Scenes_StageRestart, 0, 0, TASK_IGN },
+    { 0xCC270F, "StageRestartSetup", Scenes_StageRestartSetup, 0, 0, TASK_IGN },
+    { 0xCC37B5, "BackdropScroll", Scenes_BackdropScroll, 0, 0, 0 },
+    { 0xCC37CB, "EndingOpen", Scenes_EndingOpen, 0, 0, TASK_IGN },
+    { 0xCC3843, "EndingPictureHold", Scenes_EndingPictureHold, 0, 0, TASK_IGN },
+    { 0xCC388F, "EndingPictureShimmer", Scenes_EndingPictureShimmer, 0, 0, TASK_IGN },
+    { 0xCC38E3, "EndingWheelOpen", Scenes_EndingWheelOpen, 0, 0, TASK_IGN },
+    { 0xCC39E3, "EndingEmblemOpen", Scenes_EndingEmblemOpen, 0, 0, TASK_IGN },
+    { 0xCC3A0D, "EndingEmblem", Scenes_EndingEmblem, 0, 0, TASK_IGN },
+    { 0xCC3AAA, "EndingWheelSpin", Scenes_EndingWheelSpin, 0, 0, TASK_IGN },
+    { 0xCC3AF3, "EndingWheelFade", Scenes_EndingWheelFade, 0, 0, TASK_IGN },
+    { 0xCC3B1F, "EndingCreditsOpen", Scenes_EndingCreditsOpen, 0, 0, TASK_IGN },
+    { 0xCC3C32, "EndingCreditsWait", Scenes_EndingCreditsWait, 0, 0, TASK_IGN },
+    { 0xCC3C63, "EndingCreditsType", Scenes_EndingCreditsType, 0, 0, TASK_IGN },
+    { 0xCC3D86, "EndingCreditsZoom", Scenes_EndingCreditsZoom, 0, 0, TASK_IGN },
+    { 0xCC3E05, "EndingCreditsFade", Scenes_EndingCreditsFade, 0, 0, TASK_IGN },
+    { 0xCC3E7A, "EndingCastOpen", Scenes_EndingCastOpen, 0, 0, TASK_IGN },
+    { 0xCC3E94, "EndingCast", Scenes_EndingCast, 0, 0, TASK_IGN },
+    { 0xCC3F17, "EndingCastLaunch", Scenes_EndingCastLaunch, 0, 0, TASK_IGN },
+    { 0xCC3FAA, "EndingCastFly", Scenes_EndingCastFly, 0, 0, TASK_IGN },
+    { 0xCC400C, "EndingPhotoOpen", Scenes_EndingPhotoOpen, 0, 0, TASK_IGN },
+    { 0xCC408C, "EndingPhotoHold", Scenes_EndingPhotoHold, 0, 0, TASK_IGN },
+    { 0xCC40CF, "EndingPhotoFade", Scenes_EndingPhotoFade, 0, 0, TASK_IGN },
+    { 0xCC40F3, "EndingEpilogueOpen", Scenes_EndingEpilogueOpen, 0, 0, TASK_IGN },
+    { 0xCC4165, "EndingEpilogue", Scenes_EndingEpilogue, 0, 0, TASK_IGN },
+    { 0xCC4181, "EndingMarkOpen", Scenes_EndingMarkOpen, 0, 0, TASK_IGN },
+    { 0xCC41BC, "EndingMark", Scenes_EndingMark, 0, 0, TASK_IGN },
+    { 0xCC41D5, "ContinueOpen", Scenes_ContinueOpen, FX, 0, TASK_IGN },
+    { 0xCC42F1, "ContinueChoose", Scenes_ContinueChoose, FX, 0, TASK_IGN },
+    { 0xCC4362, "ContinueFade", Scenes_ContinueFade, 0, 0, TASK_IGN },
+    { 0xCC439E, "ContinueLeave", Scenes_ContinueLeave, 0, 0, TASK_IGN },
+    { 0xCC4578, "ContinueTitle", Scenes_ContinueTitle, 0, 0, TASK_IGN },
+    { 0xCC45B3, "ContinueTitleWait", Scenes_ContinueTitleWait, 0, 0, TASK_IGN },
+    { 0xCC460B, "ContinueAnswerEnd", Scenes_DrawAnimFrame, 0, 0, TASK_IGN },
+    { 0xCC4610, "ContinueAnswer", Scenes_ContinueAnswer, 0, 0, TASK_IGN },
+    { 0xCC4648, "ContinueRise", Scenes_ContinueRise, FX, 0, TASK_IGN },
+    { 0xCC4677, "TieOpen", Scenes_TieOpen, 0, 0, TASK_IGN },
+    { 0xCC474E, "TieWait", Scenes_TieWait, 0, 0, TASK_IGN },
+    { 0xCC47AE, "TieLeave", Scenes_TieLeave, 0, 0, TASK_IGN },
+    { 0xCC47CE, "TieBomber1", Scenes_TieBomber1, 0, 0, TASK_IGN },
+    { 0xCC47F1, "TieBomber2", Scenes_TieBomber2, 0, 0, TASK_IGN },
+    { 0xCC4812, "TieBomber3", Scenes_TieBomber3, 0, 0, TASK_IGN },
+    { 0xCC4833, "TieBomber4", Scenes_TieBomber4, 0, 0, TASK_IGN },
+    { 0xCC487E, "TieBomberTurn", Scenes_TieBomberTurn, 0, 0, TASK_IGN },
+    { 0xCC48BD, "TieBomberFly", Scenes_TieBomberFly, FX, 0, TASK_IGN },
+    { 0xCC4904, "ResultsOpenTeam", Scenes_ResultsOpenTeam, 0, 0, TASK_IGN },
+    { 0xCC49EB, "ResultsOpen", Scenes_ResultsOpen, 0, 0, TASK_IGN },
+    { 0xCC4ACD, "ResultsTally", Scenes_ResultsTally, 0, 0, 0 },
+    { 0xCC4B72, "TallyPair", Scenes_TallyPair, FX, 0, 0 },
+    { 0xCC4BB8, "CountAllTrophies", Scenes_CountAllTrophies, 0, 0, 0 },
+    { 0xCC4BE7, "ResultsWait", Scenes_ResultsWait, 0, 0, TASK_IGN },
+    { 0xCC4C5B, "ResultsLeave", Scenes_ResultsLeave, FX, 0, TASK_IGN },
+    { 0xCC4D16, "WinnerOpen", Scenes_WinnerOpen, FX, 0, TASK_IGN },
+    { 0xCC4E43, "WinnerRise", Scenes_WinnerRise, 0, 0, TASK_IGN },
+    { 0xCC4EB5, "WinnerFall", Scenes_WinnerFall, 0, 0, TASK_IGN },
+    { 0xCC4F25, "WinnerLanded", Scenes_DrawAnimFrame, 0, 0, TASK_IGN },
+    { 0xCC4F2A, "TrophiesOpen", Scenes_TrophiesOpen, 0, 0, TASK_IGN },
+    { 0xCC4F72, "TrophiesTeam", Scenes_TrophiesTeam, 0, 0, TASK_IGN },
+    { 0xCC4FAD, "TrophiesSingle", Scenes_TrophiesSingle, 0, 0, TASK_IGN },
+    { 0xCC5032, "TrophiesDraw", Scenes_TrophiesDraw, 0, 0, 0 },
+    { 0xCC5062, "SparkOpen", Scenes_SparkOpen, FX, 0, TASK_IGN },
+    { 0xCC50B1, "SparkRun1", Scenes_SparkRun1, 0, 0, TASK_IGN },
+    { 0xCC50C3, "SparkRun2", Scenes_SparkRun2, 0, 0, TASK_IGN },
+    { 0xCC50D5, "SparkLast", Scenes_SparkLast, FX, 0, TASK_IGN },
+    { 0xCC50E0, "Panel1", Scenes_Panel1, 0, 0, TASK_IGN },
+    { 0xCC5100, "Panel2", Scenes_Panel2, 0, 0, TASK_IGN },
+    { 0xCC512F, "Panel3", Scenes_Panel3, 0, 0, TASK_IGN },
+    { 0xCC515E, "Panel4", Scenes_Panel4, 0, 0, TASK_IGN },
+    { 0xCC51E1, "PanelRun", Scenes_DrawAnimFrame, 0, 0, TASK_IGN },
+    { 0xCC51E6, "Accelerate", Scenes_Accelerate, 0, 0, 0 },
+    { 0xCC5213, "ChampionOpen", Scenes_ChampionOpen, 0, 0, TASK_IGN },
+    { 0xCC537E, "ChampionPlay", Scenes_ChampionPlay, 0, 0, TASK_IGN },
+    { 0xCC53CC, "ChampionShow", Scenes_ChampionShow, 0, 0, TASK_IGN },
+    { 0xCC5420, "ChampionLeave", Scenes_ChampionLeave, 0, 0, TASK_IGN },
+    { 0xCC5466, "BannerStep", Scenes_BannerStep, FX, 0, 0 },
+    { 0xCC556B, "BackdropScriptStep", Scenes_BackdropScriptStep, 0, 0, 0 },
+    { 0xCC55F4, "CopyTileRows", Scenes_CopyTileRows, 0, 0, 0 },
+    { 0xCC56AC, "ChampionCheer", Scenes_ChampionCheer, 0, 0, TASK_IGN },
+    { 0xCC5727, "ChampionBomber1", Scenes_ChampionBomber1, 0, 0, TASK_IGN },
+    { 0xCC5762, "ChampionBomber2", Scenes_ChampionBomber2, 0, 0, TASK_IGN },
+    { 0xCC579B, "ChampionBomber3", Scenes_ChampionBomber3, 0, 0, TASK_IGN },
+    { 0xCC57D4, "ChampionBomber4", Scenes_ChampionBomber4, 0, 0, TASK_IGN },
+    { 0xCC5890, "ChampionBomberRun", Scenes_DrawAnimFrame, 0, 0, TASK_IGN },
+    { 0xCC593A, "ChampionTeamRun", Scenes_DrawAnimFrame, 0, 0, TASK_IGN },
+    { 0xCC5957, "ConfettiOpen", Scenes_ConfettiOpen, FX, 0, TASK_IGN },
+    { 0xCC59F1, "ConfettiFall", Scenes_ConfettiFall, 0, 0, TASK_IGN },
+    { 0xCC5B0E, "LotteryOpen", Scenes_LotteryOpen, 0, 0, TASK_IGN },
+    { 0xCC5C0A, "LotterySpin", Scenes_LotterySpin, FX, 0, TASK_IGN },
+    { 0xCC5CC2, "LotteryStop", Scenes_LotteryStop, 0, 0, TASK_IGN },
+    { 0xCC5D1E, "LotteryWait", Scenes_LotteryWait, FX, 0, TASK_IGN },
+    { 0xCC5D9B, "LotteryRoll", Scenes_LotteryRoll, 0, 0, TASK_IGN },
+    { 0xCC5E3D, "LotteryRolled", Scenes_LotteryRolled, 0, 0, TASK_IGN },
+    { 0xCC5E60, "LotteryBlink", Scenes_LotteryBlink, 0, 0, TASK_IGN },
+    { 0xCC5F4A, "LotteryLeave", Scenes_LotteryLeave, 0, 0, TASK_IGN },
+    { 0xCC5FA4, "LotteryArrow", Scenes_LotteryArrow, 0, 0, TASK_IGN },
+    { 0xCC5FDF, "LotteryArrowRun", Scenes_DrawAnimFrame, 0, 0, TASK_IGN },
+    { 0xCC5FE4, "LotteryButtonsOpen", Scenes_LotteryButtonsOpen, 0, 0, TASK_IGN },
+    { 0xCC601F, "LotteryButtons", Scenes_LotteryButtons, FX, 0, TASK_IGN },
+    { 0xCC6033, "PrizeOpen", Scenes_PrizeOpen, FX, 0, TASK_IGN },
+    { 0xCC609A, "PrizeLit", Scenes_PrizeLit, 0, 0, TASK_IGN },
+    { 0xCC6295, "PreviewChange", Scenes_PreviewChange, 0, 0, TASK_IGN },
+    { 0xCC62BF, "PreviewBlur", Scenes_PreviewBlur, FX, 0, TASK_IGN },
+    { 0xCC6360, "PreviewUpload", Scenes_PreviewUpload, 0, 0, NO_SHADOW },
+    { 0xCC637C, "PreviewUploaded", Scenes_PreviewUpload, FX, FM, NO_SHADOW },
+    { 0xCC63C9, "PreviewPalette", Scenes_PreviewPalette, 0, 0, TASK_IGN },
+    { 0xCC6401, "PreviewScroll", Scenes_PreviewScroll, FX, 0, TASK_IGN },
+    { 0xCC6449, "PreviewSharpen", Scenes_PreviewSharpen, 0, 0, TASK_IGN },
+    { 0xCC814E, "SoundCmdRaw", Sound_CmdRaw, 0, 0, 0 },
+    { 0xCC816F, "SoundCmdVol", Sound_CmdVolume, 0, 0, 0 },
+    { 0xCC8182, "SoundCmdFade", Sound_CmdFade, 0, 0, 0 },
+    { 0xCC8193, "Sound12", Sound_MenuConfirm, 0, 0, 0 },
+    { 0xCC819C, "Sound11", Sound_MenuMove, 0, 0, 0 },
+    { 0xCC81A5, "Sound2F", Sound_CueAccepted, 0, 0, 0 },
+    { 0xCC81AE, "Sound13", Sound_CueCountdown, 0, 0, 0 },
+    { 0xCC81B7, "Sound30", Sound_CueCountdownEnd, 0, 0, 0 },
+    { 0xCC81C0, "Sound1B", Sound_PasswordRejected, 0, 0, 0 },
+    { 0xCC81C9, "Sound1C", Sound_PasswordChecked, 0, 0, 0 },
+    { 0xCC81D2, "Sound1D", Sound_CuePasswordIdle, 0, 0, 0 },
+    { 0xCC81DB, "Sound0C", Sound_CueRecordStart, 0, 0, 0 },
 };
 const int g_nhooks = sizeof g_hooks / sizeof *g_hooks;

@@ -1,6 +1,7 @@
 // The core of the game: see core.hpp.
 #include "core.hpp"
 
+#include "hardware.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
 
@@ -47,27 +48,13 @@ constexpr uint32_t kSpriteTilesDirty = 0xBB;
 constexpr uint16_t kModeHoldsMap = 0x0800;
 constexpr uint16_t kModeTeamBattle = 0x2000;          // (scenes.cpp: kTeamBattle)
 
-// The routines write the registers with absolute addressing: through the data bank.
-void reg(uint16_t r, uint8_t v) { WriteLong8(uint32_t(g_cpu->db) << 16 | r, v); }
 
-uint16_t channel_reg(DmaChannel ch, uint8_t field) { return uint16_t(kDmaChannels + (uint8_t(ch) << 4) + field); }
-
-void set_vram_address(uint16_t vram) {
-    reg(kVramAddress, uint8_t(vram));
-    reg(kVramAddress + 1, uint8_t(vram >> 8));
-}
+void set_vram_address(uint16_t vram) { hw::write16(kVramAddress, vram); }
 
 // A DMA of `c` through channel `ch` with the transfer mode `mode`.
 void dma_to_vram(DmaChannel ch, uint8_t mode, const VramCopy &c) {
     set_vram_address(c.vram);
-    reg(channel_reg(ch, 0), mode);
-    reg(channel_reg(ch, 1), kVramDataPort);
-    reg(channel_reg(ch, 2), uint8_t(c.source));
-    reg(channel_reg(ch, 3), uint8_t(c.source >> 8));
-    reg(channel_reg(ch, 4), uint8_t(c.source >> 16));
-    reg(channel_reg(ch, 5), uint8_t(c.bytes));
-    reg(channel_reg(ch, 6), uint8_t(c.bytes >> 8));
-    reg(kDmaStart, uint8_t(1u << uint8_t(ch)));   // MDMAEN: the channel's bit
+    hw::run({uint8_t(ch), mode, kVramDataPort, c.source, c.bytes});
 }
 
 // The stage's uploads ask for their copy the way an asm caller does, then make it.
@@ -92,7 +79,7 @@ void Vram::request(const VramCopy &c) {
 void Vram::copy(const VramCopy &c) { dma_to_vram(DmaChannel::Upload, kToVramWords, c); }
 
 void Vram::copy_blanked(const VramCopy &c) {
-    reg(kScreenDisplay, kForcedBlank);
+    hw::write(kScreenDisplay, kForcedBlank);
     copy(c);
 }
 
@@ -109,16 +96,16 @@ void Vram::clear_low_bytes(uint16_t word_address, uint16_t bytes) {
 void Vram::clear_layer3_map() {
     set_vram_address(kLayer3Map);
     for (uint16_t i = 0; i < kLayer3MapWords; i++) {
-        reg(kVramData, 0);
-        reg(kVramData + 1, 0);
+        hw::write(kVramData, 0);
+        hw::write(kVramData + 1, 0);
     }
 }
 
 void Vram::seek(uint16_t word_address) { set_vram_address(word_address); }
 
-void Vram::set_word_increment() { reg(kVramMode, kStepOnHighByte); }
-void Vram::set_byte_increment() { reg(kVramMode, kStepOnLowByte); }
-void Vram::write_low_byte(uint8_t low) { reg(kVramData, low); }
+void Vram::set_word_increment() { hw::write(kVramMode, kStepOnHighByte); }
+void Vram::set_byte_increment() { hw::write(kVramMode, kStepOnLowByte); }
+void Vram::write_low_byte(uint8_t low) { hw::write(kVramData, low); }
 void Vram::copy_for_boss(const VramCopy &c) { dma_to_vram(DmaChannel::Scene, kToVramWords, c); }
 void Vram::copy_for_scene(const VramCopy &c) {
     set_word_increment();
@@ -126,8 +113,8 @@ void Vram::copy_for_scene(const VramCopy &c) {
 }
 
 void Vram::write_word(uint8_t low, uint8_t high) {
-    reg(kVramData, low);
-    reg(kVramData + 1, high);
+    hw::write(kVramData, low);
+    hw::write(kVramData + 1, high);
 }
 
 bool Vram::sprite_tiles_pending() { return wram::u8(kSpriteTilesDirty) != 0; }

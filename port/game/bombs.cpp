@@ -40,14 +40,12 @@ using wram::u16;
 using wram::u8;
 namespace addr = wram::addr;
 
-constexpr uint32_t kGameMode = 0xB9;              // GameModeFlags, see tiles.hpp game_mode::
-constexpr uint32_t kCurrentStage = 0x1A;          // world << 4 | stage - 1
 constexpr uint32_t kBattleUpkeep = 0x7E5D60;      // negative: battle-style bomb list upkeep
 constexpr uint32_t kBurnCounter = 0x7E5C12;       // (the dissolve effect counts with it)
 constexpr uint16_t kWrappedAboveMap = 0x2000;     // a cell offset at or above this left the map's top
 constexpr uint16_t kNoteStage = 5;                // the stage whose special cells play notes
 
-bool in_battle() { return u16(kGameMode) & game_mode::Battle; }
+bool in_battle() { return u16(wram::addr::GameModeFlags) & game_mode::Battle; }
 
 // The four sides, in the order a blast resolves them.
 struct SideInfo {
@@ -171,7 +169,7 @@ bool update_all() {
 
 
 bool Bomb::fuse_waits() const {
-    return held() || (!(state() & state::TicksInPause) && (u16(kGameMode) & game_mode::BombsWait));
+    return held() || (!(state() & state::TicksInPause) && (u16(wram::addr::GameModeFlags) & game_mode::BombsWait));
 }
 
 void Bomb::update() const {
@@ -297,7 +295,7 @@ uint16_t Bomb::flame_code(uint16_t segment) const {
 
 // Stage 5: a flame on a special floor cell plays a note (C0:E8F8, E919).
 void Bomb::note_stage5(FlameEntry e) const {
-    if (u16(kCurrentStage) != kNoteStage) return;
+    if (u16(wram::addr::CurrentStage) != kNoteStage) return;
     uint16_t cell = e.cell();
     u16(kNoteCellNow) = cell;
     if (wram::cell_item(cell) != cell_item::Special) return;

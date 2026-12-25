@@ -6,6 +6,7 @@
 #include "hardware.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 namespace sprites {
 namespace {
@@ -16,7 +17,6 @@ constexpr int kBufferSlots = 128;
 constexpr uint32_t kSlotTaken = 0x7E2000;             // a word a slot
 constexpr uint32_t kObjectList = 0x7E2620;            // the live objects, kListEnd-ended
 constexpr uint32_t kDrawList = 0x7E2A70;              // object | y on the screen, kListEnd-ended
-constexpr uint16_t kListEnd = 0xFFFF;
 constexpr uint32_t kTileBuffer = 0x7E7800;            // the players' tiles, sent up in the NMI ...
 constexpr uint32_t kTilesDirty = 0xBB;                // ... when this is kDirty
 constexpr uint8_t kDirty = 0x80;
@@ -57,7 +57,6 @@ constexpr uint8_t kLowerRowTiles = 0x40;
 constexpr uint16_t kFirstEffect = 0x8400;             // the objects before it are the players
 constexpr uint16_t kPlayerFirstSlot = 0x14, kEffectFirstSlot = 0x20, kEffectFirstSlotBattle = 0x50;
 constexpr uint16_t kBattleFirstSlot = 0x30, kSlotsPerPlayer = 8;
-constexpr int kPlayers = 4;
 
 bool in_battle() { return wram::u16(addr::GameModeFlags) & game_mode::Battle; }
 bool in_world_4() { return (wram::u16(addr::CurrentStage) & 0xF0) == 0x40; }

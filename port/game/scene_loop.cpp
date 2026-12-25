@@ -8,6 +8,7 @@
 #include "scene_screen.hpp"
 #include "scene_tasks.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 namespace scene_loop {
 namespace {
@@ -25,7 +26,7 @@ constexpr uint32_t kFrameWait = 0xCC004C;
 
 constexpr uint32_t kTasks = 0x7F0000;                  // the records: the code to run, ...
 constexpr uint32_t kNext = 0x06;                       // ... the next record's offset
-constexpr uint16_t kListHead = scene_task::kRecordSize, kListEnd = 0xFFFF;
+constexpr uint16_t kListHead = scene_task::kRecordSize;
 
 constexpr uint32_t kNextScene = 0x7F003C;              // its code, once a task has asked for one
 constexpr uint32_t kSpriteCursor = 0x7F4000;           // the next free sprite of the buffer (scene_tasks.cpp)

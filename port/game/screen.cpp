@@ -28,7 +28,6 @@ constexpr uint16_t kDmaChannel1 = 0x4310;
 
 // Direct page.
 constexpr uint32_t kScreenMode = 0x10;
-constexpr uint32_t kBrightness = 0x30;                 // what the NMI writes to $2100
 constexpr uint32_t kLineTables = 0x38;                 // which HDMA channels the NMI starts
 constexpr uint8_t kFullBrightness = 0x0F, kDarkBrightness = 0x08;
 
@@ -95,7 +94,7 @@ void show_world5(uint16_t level) {
     Palette::set_light(light);
     show_background(!light);
     const uint8_t limit = light ? kFullBrightness : kDarkBrightness;
-    if (wram::u8(kBrightness) > limit) wram::u8(kBrightness) = limit;
+    if (wram::u8(wram::addr::Brightness) > limit) wram::u8(wram::addr::Brightness) = limit;
 }
 
 }  // namespace
@@ -161,12 +160,12 @@ void Screen::close_window() {
     wram::u8(kLineTables) = 0;
 }
 
-bool Screen::is_lit() { return (wram::u8(kBrightness) & 0x0F) == kFullBrightness; }
+bool Screen::is_lit() { return (wram::u8(wram::addr::Brightness) & 0x0F) == kFullBrightness; }
 
 void Screen::fade_up_step() {
     if (is_lit()) return;
     if (++wram::u16(kFadeWait) < kFadeStepFrames) return;
-    ++wram::u8(kBrightness);
+    ++wram::u8(wram::addr::Brightness);
 }
 
 }  // namespace core
@@ -194,13 +193,13 @@ extern "C" void Core_ScreenFadeOut(void) {
     case 0xC00BE5:
         end_frame_wait();
         match::find_winner();
-        wram::u16(kBrightness) = kFullBrightness;
+        wram::u16(wram::addr::Brightness) = kFullBrightness;
         return begin_frame_wait(kDarkerWait);
     case 0xC00C04: {
         end_frame_wait();
-        const uint8_t brightness = --wram::u8(kBrightness);
+        const uint8_t brightness = --wram::u8(wram::addr::Brightness);
         if (brightness) return begin_frame_wait(kDarkerWait);
-        wram::u8(kBrightness) = kScreenOff;
+        wram::u8(wram::addr::Brightness) = kScreenOff;
         return begin_frame_wait(kOffWait);
     }
     case 0xC00C2A:

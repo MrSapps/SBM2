@@ -25,7 +25,7 @@ void clear_sprites();
 
 }  // namespace scene_screen
 
-// For the screens that are not converted yet: with the registers the originals leave.
+// For the hook table (game.c).
 extern "C" {
 void SceneScreen_TurnOff(void);
 void SceneScreen_ApplyFade(void);

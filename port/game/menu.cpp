@@ -38,7 +38,6 @@ using core::Vram;
 
 // The screens' own state (WRAM, bank $7F).
 constexpr uint32_t kFrameCounter = 0x7F4006;   // counts the frames of a screen: the pictures animate by it
-constexpr uint32_t kWinner = 0x7E5C3E;         // the player that won the last battle: the results show its colour
 constexpr uint32_t kAnyPressed = 0x7F402E;     // the buttons newly pressed on any pad this frame
 constexpr uint32_t kWinnersPressed = 0x7F402C; // ... and on the winner's pad
 constexpr uint32_t kPadStates = 0x7F4030;      // a pad's three words, 6 bytes a pad
@@ -228,7 +227,7 @@ void TileBlocks::draw_plain(const Block &b) {
 }
 
 void TileBlocks::draw_coloured(const Block &b) {
-    const uint8_t colour = uint8_t((wram::u8(kWinner) & (kWinnerColours - 1)) + 1);
+    const uint8_t colour = uint8_t((wram::u8(wram::addr::Winner) & (kWinnerColours - 1)) + 1);
     Stream tiles(b.tiles);
     draw_rows(tiles, kBlockSide, kBlockSide, b.at, [&](uint8_t tile) {
         uint16_t word = table_word(b.table, tile);
@@ -310,7 +309,7 @@ void Pads::update() {
         any_pressed |= pressed;
     }
     wram::u16(kAnyPressed) = any_pressed;
-    const uint16_t winner = wram::u16(kWinner) & (kWinnerColours - 1);
+    const uint16_t winner = wram::u16(wram::addr::Winner) & (kWinnerColours - 1);
     wram::u16(kLeftOver) = winner;
     wram::u16(kWinnersPressed) = PeekLong16(rom::pad_pressed_address(winner));
 }

@@ -59,7 +59,7 @@ void confirm(Task t, uint16_t next) {
 void give_padless_to_computer() {
     constexpr uint32_t kPads = 0x0000CD;               // a byte a pad: its kind
     constexpr uint8_t kKind = 0x1F, kStandardPad = 1;
-    for (unsigned n = 0; n < settings::kPlayers; n++) {
+    for (unsigned n = 0; n < kPlayers; n++) {
         auto played_by = settings::of_player(settings::kPlayedBy, n);
         if ((wram::u8(kPads + n) & kKind) != kStandardPad && played_by == settings::Person) played_by = settings::Computer;
     }
@@ -67,7 +67,7 @@ void give_padless_to_computer() {
 
 // The menu starts with what the last battle was played with.
 void take_last_settings() {
-    for (unsigned n = 0; n < settings::kPlayers; n++) {
+    for (unsigned n = 0; n < kPlayers; n++) {
         settings::of_player(settings::kWins, n) = 0;
         settings::of_player(choice::kPlayedBy, n) = uint16_t(settings::of_player(settings::kPlayedBy, n));
     }
@@ -157,11 +157,11 @@ void pick_players(Task t) {
     constexpr uint32_t kPressedByPlayer = 0x7F4032;    // a pad has 6 bytes
     if (scene::confirmed()) {
         unsigned players = 0;
-        for (unsigned n = 0; n < settings::kPlayers; n++) players += plays(n);
+        for (unsigned n = 0; n < kPlayers; n++) players += plays(n);
         if (players >= 2) return confirm(t, code::kOpenRules);
         sound::play(sound::Effect::PasswordRejected);
     }
-    for (unsigned n = 0; n < settings::kPlayers; n++) {
+    for (unsigned n = 0; n < kPlayers; n++) {
         if (!(wram::u16(kPressedByPlayer + 6 * n) & uint16_t(scenes::Pad::Select))) continue;
         scenes::pick_next_character(choice::kPicks + 2 * n);
         character_colours::set_names(character_colours::Of::Picks);

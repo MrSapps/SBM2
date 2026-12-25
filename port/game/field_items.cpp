@@ -30,7 +30,6 @@ constexpr uint32_t kLine = 0x7E3B48;              // what is to come, as the ROM
 constexpr uint16_t kLineEnd = 0xFFFF, kPlaced = 0xFFFE;
 constexpr uint16_t kFirstCell = 0x0204, kCellsEnd = 0x0800;
 
-constexpr uint32_t kLastStep = 0x52;              // the step of the last kick or push, which a bomb on a belt takes over
                                                   // (Thrown::slide_from): both routines leave their own word there
 
 constexpr uint16_t kNoItemsStage = 4;             // nothing turns up here
@@ -95,7 +94,7 @@ void show_appearing(const stage::CellCentre &at) {
 void put(uint16_t number) {
     if (number == kSpeedNumber && wram::u16(addr::CurrentStage) == kStageKeepsSpeed) return;
     const uint16_t picture = rom::returning_picture(number);
-    wram::u16(kLastStep) = picture;
+    wram::u16(wram::addr::LastStep) = picture;
     const uint16_t cell = wram::u16(kFreeCells + (wram::u16(addr::RandomWord) & kPickMask));
     if (cell >= kCellsEnd || in_the_way(wram::tile(cell))) return;
     wram::tile(cell) = tile::Item;
@@ -111,7 +110,7 @@ void give_back(const player::Player &p) {
     list_free_cells();
     if (wram::u16(kFreeCells) & 0x8000) return;
     p.uncover_flames();
-    wram::u16(kLastStep) = 0;
+    wram::u16(wram::addr::LastStep) = 0;
     for (uint16_t number = 0;; number++) {
         const uint8_t field = rom::returning_field(number);
         if (field == rom::kReturningEnd) return;

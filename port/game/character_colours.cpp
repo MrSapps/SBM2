@@ -30,7 +30,7 @@ uint16_t character(Of whose, unsigned place) {
 }
 
 void set(const Set &s, Of whose) {
-    for (unsigned place = 0; place < settings::kPlayers; place++) {
+    for (unsigned place = 0; place < kPlayers; place++) {
         const uint32_t colours = wram::rom24(s.list + 3u * (character(whose, place) & 0x0F));
         scene::copy_colours(colours, uint16_t(s.first + place * s.step), s.bytes);
     }

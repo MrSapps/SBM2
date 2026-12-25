@@ -3,7 +3,7 @@
 //
 // Everything here draws straight into video memory through the VRAM port (core::Vram), the way the
 // screens do while they are being built or between frames. The screens (*_screen.cpp) call the classes;
-// the adapters at the bottom are for the screens that are not converted yet.
+// the adapters at the bottom are for the hook table.
 //
 // Replaces CC:6B07 and 6C2B (the pointers), 6CC2 (the count's arrows), 661F and 69C1 (the option
 // rows) with 79CB, 79FE, 7A31 and 7982 (their set-ups), CC:44EE (the continue screen's choice), 43E2

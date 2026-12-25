@@ -145,7 +145,7 @@ void Vram::upload_status_bar() {
 
 }  // namespace core
 
-// ---- hook adapters: the original's exit registers (asm callers may read A and the flags) ----
+// ---- hook adapters ----
 
 // The copy the original's callers ask C0:1514 for, in the direct page.
 static core::VramCopy requested() { return {wram::u16(0x6A), wram::ptr24(0x6D), wram::u16(0x40)}; }

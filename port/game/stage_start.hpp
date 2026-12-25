@@ -6,6 +6,8 @@
 #pragma once
 #include <cstdint>
 
+namespace player { class Player; }
+
 namespace stage {
 
 // C1:56EC, C0:0D55  Nothing has happened yet and the screen is dark.
@@ -19,6 +21,8 @@ uint32_t window_record();            // (ROM) of the stage: the player's start, 
 // C1:3C17, C0:1B9B  The players at their places, with what they own.
 void place_player();
 void place_players_for_battle();
+// C1:3ACC  In a world's last two stages it stands still, facing the boss.
+void face_the_boss(const player::Player &p);
 // C1:3B07  What the player owns, kept for the next stage.
 void keep_kit();
 

@@ -27,8 +27,6 @@ using wram::u16;
 using wram::u8;
 namespace addr = wram::addr;
 
-constexpr uint32_t kGameMode = 0xB9;              // GameModeFlags (tiles.hpp game_mode::)
-constexpr uint32_t kCurrentStage = 0x1A;          // world << 4 | stage - 1
 constexpr uint32_t kObjectList = 0x7E2620;        // pointers to the objects, $FFFF-terminated
 constexpr uint32_t kObjectCells = 0x7E2720;       // the cell of each object of the list
 constexpr uint32_t kRangeCells = 0x7E2FF0;        // {cell, ?} where bombs reach nine cells
@@ -51,12 +49,10 @@ constexpr uint16_t kAnimLifting = 8;
 constexpr uint16_t kModeHazard1 = 0xC8, kModeHazard2 = 0xD0;   // $B9 values of the stage hazards
 constexpr uint16_t kHasGlove = 0xFE;
 constexpr uint32_t kHazardCell = 0x7E5C0E;        // where the stage hazard last caught a player
-constexpr uint32_t kYMask = 0x7E5D3C;             // keeps a y position on screen
 constexpr uint16_t kHurtFrames = 4;               // animation / frame numbers of a mount lost
 constexpr uint16_t kSpriteHurt = 0x10;
 constexpr uint16_t kLouieFreed = 0x0FFF;
 constexpr uint16_t kLouieRunsAway = 0x8001;
-constexpr uint32_t kObjectIndex = 0x1C;           // the caller's object index (a thrown bomb keeps it)
 constexpr uint16_t kAnimClock = 0x0C;
 constexpr uint8_t kMinFuseToLift = 4;             // a bomb about to go off cannot be picked up
 
@@ -179,7 +175,7 @@ bool Bomber::object_in_the_way() const {
 
 // The bomb's range: the player's, or nine cells on the listed cells (stage 6 and world 1).
 uint8_t Bomber::blast_range() const {
-    uint16_t stage = wram::u16(kCurrentStage);
+    uint16_t stage = wram::u16(wram::addr::CurrentStage);
     if (stage == kSpecialRangeStage || (stage & 0xF0) == 0x10) {
         for (uint16_t x = 0;; x += 4) {
             uint16_t cell = wram::u16(kRangeCells + x);
@@ -221,7 +217,7 @@ void Player::special_move() const {
     u16(off::Sprite) = rom::throw_pose(u16(off::Facing));
     u16(off::AnimFrame) = u16(off::Anim) - 1;
     u16(off::Ctrl) = (u16(off::Ctrl) | ctrl::NewAnimation) & ctrl::Mask;
-    thrown::Thrown::throw_from(Object(ptr()), wram::u16(kObjectIndex));
+    thrown::Thrown::throw_from(Object(ptr()), wram::u16(wram::addr::ListTag));
 }
 
 // C0:3055  A thrower places a bomb on every second press.
@@ -283,7 +279,7 @@ void Player::bomb_button() const {
         }
     }
     if (self.bomb_in_the_way() || self.object_in_the_way()) return;
-    if (!(wram::u16(kGameMode) & game_mode::Battle) && bombs_out() >= kMaxBombsOutside) return;
+    if (!(wram::u16(wram::addr::GameModeFlags) & game_mode::Battle) && bombs_out() >= kMaxBombsOutside) return;
     uint8_t left = u8(off::BombsLeft);
     if (!left) return;
     u8(off::BombsLeft) = left - 1;
@@ -309,14 +305,14 @@ void Player::hit_check() const {
     wram::u16(kHazardKind) = 0;
     if ((u8(off::Tile) & tile::TypeMask) != tile::Flame) {
         // not a flame: the two stage-specific hazards
-        uint16_t gm = wram::u16(kGameMode);
+        uint16_t gm = wram::u16(wram::addr::GameModeFlags);
         if (gm & game_mode::Battle) return;
         if (gm == kModeHazard1) wram::u16(kHazardKind) = 1;
         else if (gm == kModeHazard2) wram::u16(kHazardKind) = 2;
         else return;
         stop_in_cell();                                         // (it hurts itself there)
     } else {
-        if (!(wram::u16(kGameMode) & game_mode::Battle) && (u16(off::Mount) & 0x8000)) {
+        if (!(wram::u16(wram::addr::GameModeFlags) & game_mode::Battle) && (u16(off::Mount) & 0x8000)) {
             lose_mount();                                       // the Louie takes the hit
             return;
         }
@@ -336,7 +332,7 @@ void Player::stop_in_cell() const {
     wram::u16(kHazardCell) = cell;
     stage::CellCentre at = stage::Map::centre(cell);
     u16(Object::X) = at.x;
-    u16(Object::Y) = at.y & wram::u16(kYMask);
+    u16(Object::Y) = at.y & wram::u16(wram::addr::ObjectYMask);
     Object o(ptr());
     o.stop_x();
     o.stop_y();
@@ -366,7 +362,7 @@ void Player::lose_mount() const {
 }
 
 void Player::die() const {
-    if (u16(off::Status) & status::CarriesBomb) thrown::Thrown::scatter_from(Object(ptr()), wram::u16(kObjectIndex));
+    if (u16(off::Status) & status::CarriesBomb) thrown::Thrown::scatter_from(Object(ptr()), wram::u16(wram::addr::ListTag));
     u8(off::Kind) = 0;
     u16(off::Flags) = u16(off::Flags) & ~flag::Armed;
     u16(off::State) = u16(off::State) | state::Dying;

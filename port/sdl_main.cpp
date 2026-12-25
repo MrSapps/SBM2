@@ -209,7 +209,6 @@ int main(int argc, char **argv)
     if (!headless) m.ppu_state = &ppu;
     if (!o.interp) {
         hook_install(&m, nullptr);
-        g_native = 1;
     }
 
     SDL_Window *win = nullptr;
@@ -280,7 +279,7 @@ int main(int argc, char **argv)
         if (!keep) return;
         if (wav) wav_write(wav, out48);
         if (dev && SDL_GetQueuedAudioSize(dev) < 4u * 800 * 4 * 3)   // drop when far ahead
-            SDL_QueueAudio(dev, out48, sizeof out48 / 2);
+            SDL_QueueAudio(dev, out48, sizeof out48);
     };
 
     long frames_done = 0;

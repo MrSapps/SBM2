@@ -84,7 +84,14 @@ C1:47E6 BuildMagnetList
 00D6 RngSeed
 00C3 Joy1Raw
 
+001C ListTag               ; the place in the objects' list of the one at work; what it makes keeps it as its tag
+0030 Brightness           ; of the screen; the vertical blank writes it
+0052 LastStep              ; the step of the last kick or push; a bomb a belt takes along copies it (also a scratch word)
+
 # --- WRAM ---
+7E5D5A HazardKind           ; 0 flame, 1 / 2 the stage hazards: what hurt the player last
+7E5C3E Winner               ; the player that won the last battle
+7E5D3C ObjectYMask          ; keeps an object's y on the screen
 7E5828 Magnets              ; 4 x $40: +2 cell, +6 tile, +8 dir (0/2/4/6)
 7E5B56 GoldPanels           ; list of 8-byte entries: +0 state, +2 cell, +4; $FFFF end
 7E5D70 Exit_Blocked         ; negative = exit can't be used

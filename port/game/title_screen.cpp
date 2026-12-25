@@ -237,7 +237,7 @@ void reset_battle_settings() {
     wram::u16(settings::kLevelOfComputers) = kDefaultComputers;
     wram::u16(settings::kBattlesToWin) = kDefaultBattlesToWin;
     wram::u16(settings::kGoldenBomber) = 1;
-    for (unsigned player = 0; player < settings::kPlayers; player++) settings::of_player(settings::kPlayedBy, player) = 0;
+    for (unsigned player = 0; player < kPlayers; player++) settings::of_player(settings::kPlayedBy, player) = 0;
     wram::u16(settings::menu::kMatch) = settings::menu::Single;
     for (const uint32_t row : {settings::menu::kPlayerRow, settings::menu::kRuleRow, settings::menu::kArena})
         wram::u16(row) = 0;

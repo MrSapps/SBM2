@@ -44,7 +44,6 @@ constexpr uint16_t kTopRows = 0x28, kBottomRows = 0xD7, kLeftColumns = 0x19, kRi
 constexpr uint16_t kUpDown = thrown::Up | thrown::Down, kAcross = thrown::Left | thrown::Right;
 
 constexpr uint32_t kHazardKind = 0x7E5D5A;
-constexpr uint32_t kListTag = 0x1C;
 
 
 // A player thrown off its cell: the steps only this file needs.
@@ -97,7 +96,7 @@ void InFlight::fly_off(uint16_t direction) const {
 void Player::push_off() const {
     const InFlight self(*this);
     stop_in_cell();
-    if (u16(off::Status) & kCarriesBomb) thrown::Thrown::scatter_from(Object(ptr()), wram::u16(kListTag));
+    if (u16(off::Status) & kCarriesBomb) thrown::Thrown::scatter_from(Object(ptr()), wram::u16(wram::addr::ListTag));
     u16(off::Status) = kOutOfReach | kPushedOff | kStunned;
     const Arena arena = wram::u16(addr::GameModeFlags) & game_mode::Battle ? Arena::Battle : Arena::Stage;
     const uint16_t way = self.way_off(arena);

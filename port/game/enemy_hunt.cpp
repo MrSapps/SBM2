@@ -5,11 +5,11 @@
 #include "rom.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
+#include "shared_constants.hpp"
 
 namespace enemy {
 namespace {
 
-constexpr uint16_t kListEnd = 0xFFFF;
 constexpr uint16_t kMapSize = 0x2000;
 constexpr uint16_t kSolid = 0x0080;
 constexpr uint16_t kBombTile = 0x43;

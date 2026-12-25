@@ -10,6 +10,7 @@
 #include "stage_world.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
+#include "shared_constants.hpp"
 
 namespace player {
 namespace {
@@ -18,11 +19,9 @@ namespace addr = wram::addr;
 
 // The kinds of cells (tile & TypeMask).
 constexpr uint16_t kCrumbles = 0x25, kTrap = 0x0B, kTrapB = 0x23, kSpring = 0x0C;
-constexpr uint16_t kBeltRight = 0x17, kBeltLeft = 0x18, kBeltUp = 0x19, kBeltDown = 0x1A;
 
 constexpr uint16_t kStunned = 0x0001, kCarriesBomb = 0x0002;   // Status
 constexpr uint16_t kRides = 0x8000;               // Mount
-constexpr uint32_t kListTag = 0x1C;
 
 // A belt's pull (the fields a riding bomb has too).
 constexpr uint16_t kPullX = 0x20, kPullXFrac = 0x22, kPullY = 0x30, kPullYFrac = 0x32;
@@ -35,16 +34,14 @@ constexpr uint16_t kShownDirection = 0x6C;        // the pad bits its animation 
 
 // The exit.
 constexpr uint16_t kLeaving = 0x4000;             // Mode: it is in the exit
-constexpr uint32_t kTolerance = 0x52;             // (also the step of the last kick, which others read)
 constexpr uint16_t kExitTolerance = 4, kExitAnim = 4, kExitStatus = 0x0801, kExitSprite = 0x12;
-constexpr uint16_t kTurnBits = 0x3000, kTurnMask = 0x3FFF, kAnimationOver = 0x0FFF;
+constexpr uint16_t kTurnBits = 0x3000, kTurnMask = 0x3FFF;
 constexpr uint32_t kLeavingFrames = 0x7E5E5C, kStageOver = 0x7E5E20, kPauseLock = 0x7E5E3A;
 constexpr uint16_t kFramesToLeave = 0x100, kIsOver = 0x8000, kLocked = 0xFFFF;
 constexpr uint16_t kFirstBossStage = 6;           // of a world: from here on the tune comes in a pack of its own
 constexpr uint32_t kBossClearedPack = 0xC3A273;
 
 constexpr uint16_t kKicks = 0xFF;                 // byte
-constexpr uint16_t kFirstNonPlayer = 0x8400, kListEnd = 0xFFFF;
 
 uint16_t opposite(uint16_t to) {
     switch (to) {
@@ -89,10 +86,10 @@ void Player::feel_floor() const {
     case kCrumbles:           stage_world::step_on_crumbling_floor(cell); break;
     case kTrap: case kTrapB:  self.spring_trap(); break;
     case tile_type::ExitOpen: self.enter_exit(); break;
-    case kBeltRight:          be_pulled(heading::Right); break;
-    case kBeltLeft:           be_pulled(heading::Left); break;
-    case kBeltUp:             be_pulled(heading::Up); break;
-    case kBeltDown:           be_pulled(heading::Down); break;
+    case cell_item::BeltRight:          be_pulled(heading::Right); break;
+    case cell_item::BeltLeft:           be_pulled(heading::Left); break;
+    case cell_item::BeltUp:             be_pulled(heading::Up); break;
+    case cell_item::BeltDown:           be_pulled(heading::Down); break;
     case kSpring:             stand_on_spring(); break;
     default: break;
     }
@@ -125,7 +122,7 @@ void OnStageFloor::spring_trap() const {
     blocks::DissolvingBlock::start_trap(cell, gfx, u16(kShownDirection), number());
     if (survives_trap()) return;
     // (A bomb it carries flies off twice: once here, once as it dies.)
-    if (u16(off::Status) & kCarriesBomb) thrown::Thrown::scatter_from(Object(ptr()), wram::u16(kListTag));
+    if (u16(off::Status) & kCarriesBomb) thrown::Thrown::scatter_from(Object(ptr()), wram::u16(wram::addr::ListTag));
     die();
 }
 
@@ -145,7 +142,7 @@ bool OnStageFloor::survives_trap() const {
 void OnStageFloor::enter_exit() const {
     if (u16(off::Mode) & (mode::Absent | kLeaving)) return;
     if (u16(off::Status) & kStunned) return;
-    wram::u16(kTolerance) = kExitTolerance;
+    wram::u16(wram::addr::LastStep) = kExitTolerance;
     const Object o(ptr());
     if (!o.near_cell_centre(kExitTolerance)) return;
     if (wram::u16(addr::Exit_Blocked) & 0x8000) return;

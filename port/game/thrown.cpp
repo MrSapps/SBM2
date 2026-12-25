@@ -23,13 +23,10 @@ constexpr uint32_t kThrownRecord = 0xC20151;
 namespace thrown {
 namespace {
 
-constexpr uint32_t kYMask = 0x7E5D3C;             // keeps a y position on screen
 constexpr uint32_t kFrameRandom = 0x0400;         // this frame's random word
 constexpr uint32_t kObjectCells = 0x7E26A0;       // the cell each object of the list stands on
 constexpr uint16_t kFirstObjectEntry = 5;         // the players and the first effect are not looked at
 constexpr uint32_t kCellLeftBehind = 0x7E5C0E;    // C0:DF87 leaves the belt bomb's cell here
-constexpr uint32_t kBeltLoopWord = 0x52;          // a direct page word C0:DF87 copies along
-constexpr uint32_t kCurrentStage = 0x1A;
 
 constexpr uint16_t kThrowerOwner = 0x2A;
 constexpr uint16_t kLiftedY = 0x10;               // a thrown bomb starts this far above its thrower
@@ -104,7 +101,7 @@ bool in_battle() { return wram::u16(wram::addr::GameModeFlags) & game_mode::Batt
 void Thrown::start_over(Object thrower) {
     u16(Bomb) = thrower.u16(Bomb);
     u16(X) = thrower.u16(X);
-    u16(Y) = uint16_t(thrower.u16(Y) - kLiftedY) & wram::u16(kYMask);
+    u16(Y) = uint16_t(thrower.u16(Y) - kLiftedY) & wram::u16(wram::addr::ObjectYMask);
     u16(Status) = kFlying;
     stop_x();
     stop_y();
@@ -134,7 +131,7 @@ std::optional<Thrown> Thrown::throw_from(Object thrower, uint16_t tag) {
     t.u16(Mode) = 0;
     uint16_t direction = thrower.u16(Facing) & kFacingMask;
     if (!direction)
-        direction = (!in_battle() && (wram::u16(kCurrentStage) & 0x0F) >= kUpFromStage) ? Up : Down;
+        direction = (!in_battle() && (wram::u16(wram::addr::CurrentStage) & 0x0F) >= kUpFromStage) ? Up : Down;
     t.fly(direction, landing_distance(thrower, in_battle()));
     t.u16(Timer) = 1;
     sound::play(sound::Effect::BombThrown);
@@ -174,11 +171,11 @@ std::optional<Thrown> Thrown::slide_from(bombs::Bomb on_belt, uint16_t tag) {
     auto spawned = Object::spawn_from(rom::kThrownRecord, tag);
     if (!spawned) return std::nullopt;
     Thrown t(*spawned);
-    t.u16(kSlidingWord) = wram::u16(kBeltLoopWord);
+    t.u16(kSlidingWord) = wram::u16(wram::addr::LastStep);
     t.u16(kSlidingCell) = on_belt.cell();
     stage::CellCentre c = stage::Map::centre(on_belt.cell());
     t.u16(X) = c.x;
-    t.u16(Y) = c.y & wram::u16(kYMask);
+    t.u16(Y) = c.y & wram::u16(wram::addr::ObjectYMask);
     t.u16(Bomb) = on_belt.ptr();
     uint8_t owner = on_belt.owner() & kBeltOwnerMask;
     t.u16(Owner) = owner;
@@ -200,7 +197,7 @@ std::optional<Thrown> Thrown::bounce_off(bombs::Bomb bomb, uint16_t tag) {
     auto spawned = Object::spawn_from(rom::kThrownRecord, tag);
     if (!spawned) return std::nullopt;
     Thrown t(*spawned);
-    t.u16(kSlidingWord) = wram::u16(kBeltLoopWord);
+    t.u16(kSlidingWord) = wram::u16(wram::addr::LastStep);
     t.u16(Cell) = bomb.cell();
     t.u16(Bomb) = bomb.ptr();
     t.u16(Owner) = bomb.owner() & kBeltOwnerMask;
@@ -225,7 +222,7 @@ void Thrown::roll_off(Object pusher, uint16_t cell, uint16_t direction, uint16_t
     u16(Cell) = cell;
     const stage::CellCentre c = stage::Map::centre(cell);
     u16(X) = c.x;
-    u16(Y) = c.y & wram::u16(kYMask);
+    u16(Y) = c.y & wram::u16(wram::addr::ObjectYMask);
     stop_x();
     stop_y();
     u16(Facing) = direction;

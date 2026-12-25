@@ -21,7 +21,7 @@ namespace {
 
 constexpr uint16_t kNone = 0xFFFF;
 
-constexpr uint32_t kYMask = 0x7E5D3C, kXMask = 0x7E5D3E;
+constexpr uint32_t kXMask = 0x7E5D3E;
 constexpr uint32_t kStageShown = 0x7E5D42;
 constexpr uint32_t kFirstCharacter = 0x7E5C44;
 constexpr uint32_t kUploadsOff = 0xC0;                // the NMI sends up the palette only
@@ -73,7 +73,7 @@ wram::Ref<uint16_t> mode() { return wram::u16(addr::GameModeFlags); }
 bool in_demo() { return mode() & game_mode::Demo; }
 
 void begin(uint16_t field_mask) {
-    wram::u16(kYMask) = field_mask;
+    wram::u16(wram::addr::ObjectYMask) = field_mask;
     wram::u16(kXMask) = field_mask;
     wram::u16(kStageShown) = wram::u16(addr::CurrentStage);
     mode() = mode() | game_mode::Plays;
@@ -89,11 +89,11 @@ void run_from_here() {
 
 // No windows, no line effects, brightness 0.
 void darken_screen() {
-    constexpr uint32_t kBrightness = 0x30, kLineTables = 0x38, kLineTablesNext = 0x3A;
+    constexpr uint32_t kLineTables = 0x38, kLineTablesNext = 0x3A;
     constexpr uint16_t kWindowRegisters[] = {0x2123, 0x2124, 0x2125, 0x212E, 0x212F};
     constexpr uint16_t kLineDma = 0x420C;
     for (uint16_t reg : kWindowRegisters) WriteLong8(reg, 0);
-    wram::u8(kBrightness) = 0;
+    wram::u8(wram::addr::Brightness) = 0;
     wram::u8(kLineTables) = 0;
     wram::u8(kLineTablesNext) = 0;
     WriteLong8(kLineDma, 0);

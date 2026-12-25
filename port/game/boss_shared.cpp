@@ -6,6 +6,16 @@
 #include "tiles.hpp"
 
 namespace boss_shared {
+namespace {
+// Where the tile upload (C:E3E1) finds its block.
+constexpr uint32_t kUploadFrom = 0x6D, kUploadBank = 0x6F, kUploadVideo = 0x73;
+}  // namespace
+
+void request(const TileBlock &block) {
+    wram::u16(kUploadFrom) = uint16_t(block.from);
+    wram::u8(kUploadBank) = uint8_t(block.from >> 16);
+    wram::u16(kUploadVideo) = block.video;
+}
 
 void add_score(uint16_t hundreds) { wram::u16(wram::addr::ScoreHundreds) += hundreds; }   // C:96AF
 

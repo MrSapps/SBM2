@@ -64,11 +64,7 @@ void RobotArena::prepare() const {
 
 uint32_t RobotArena::upload_return(unsigned i) { return kRobotUploadReturn[i]; }
 
-void RobotArena::queue_tile_block(unsigned i) const {
-    wram::u16(0x6D) = uint16_t(kRobotTileUploads[i].from);
-    wram::u8(0x6F) = uint8_t(kRobotTileUploads[i].from >> 16);
-    wram::u16(0x73) = kRobotTileUploads[i].video;
-}
+void RobotArena::queue_tile_block(unsigned i) const { request(kRobotTileUploads[i]); }
 
 // The robot is a child of this record; the record itself does nothing from now on.
 Boss::Child RobotArena::begin() const {

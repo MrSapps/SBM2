@@ -19,6 +19,12 @@
  *   -o NAME     enable only this hook (repeatable)
  *   -x NAME     disable this hook (repeatable)
  *   -c          shadow-check every hooked call (interpreter on a copy)
+ *   -T          B runs the frames natively (the game's own main loop)
+ *   -V          also compare the video memories
+ *   -X          report code of B that is still interpreted; -Xabort stops there
+ *   --fuzz NAME force calls of this hook with random states (hook_fuzz.c);
+ *               --calls, --seeds, --fuzz-start, --fuzz-every, --fuzz-only,
+ *               --fuzz-light and --set adjust it
  *   -w ADDR     log A's writes to WRAM address ADDR (hex offset)
  *   -P FILE     profile: B's interpreted instructions per 24-bit PC, written
  *               as "pc count" lines (tools/sbm2/profile.py sums them up)
@@ -221,7 +227,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-N")) hooks = 0;
         else if (!strcmp(argv[i], "-c")) g_hook_check = 1;
         else if (!strcmp(argv[i], "--fuzz") && i + 1 < argc) {
-            g_fuzz.names = argv[++i]; g_hook_check = 1;
+            hook_fuzz_start(argv[++i]); g_hook_check = 1;
             if (!g_fuzz.seeds) g_fuzz.seeds = 3;
             if (!g_fuzz.calls) g_fuzz.calls = 100;
         }
@@ -315,7 +321,6 @@ int main(int argc, char **argv)
             m[k]->ppu_state->nodraw = 1;
         }
     }
-    g_native = native;
     if (hooks) hook_install(&mb, enable);
     if (strict) hook_strict(&mb, strict == 2);
     if (ppath) mb.prof = calloc(1 << 24, 4), mb.prof_entry = calloc(1 << 24, 4);

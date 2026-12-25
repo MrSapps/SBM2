@@ -7,6 +7,7 @@
 #include "tiles.hpp"
 #include "wram.hpp"
 #include "wram_names.hpp"
+#include "shared_constants.hpp"
 
 namespace addr = wram::addr;
 
@@ -24,7 +25,6 @@ inline uint32_t stage_items(uint16_t stage) { return wram::rom24(0xC5D5DAu + 3u 
 namespace stage {
 namespace {
 
-constexpr uint16_t kListEnd = 0xFFFF;
 
 uint16_t current_stage() { return wram::u16(addr::CurrentStage); }
 bool in_battle() { return wram::u16(addr::GameModeFlags) & game_mode::Battle; }

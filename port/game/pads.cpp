@@ -4,6 +4,7 @@
 #include "player.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 namespace core {
 namespace {
@@ -26,7 +27,6 @@ constexpr uint32_t kLatched = 0xD3, kShifted = 0xD2;          // the data-2 line
 // Buttons.
 constexpr uint16_t kLeftRight = 0x0300, kUpDown = 0x0C00, kIdBits = 0x000F;
 
-constexpr int kPlayers = 4;
 constexpr uint16_t kFrozen = 0x0001;                          // player flag and status bit
 
 uint8_t in(uint16_t r) { return ReadLong8(r); }

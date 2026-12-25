@@ -84,11 +84,7 @@ void BombDropper::prepare() const {
     for (const Colours &c : kDropperSceneColours) copy_colours(0x7E0000 | c.to, c.from);
 }
 
-void BombDropper::queue_tile_block(unsigned i) const {
-    wram::u16(0x6D) = uint16_t(kDropperTileUploads[i].from);
-    wram::u8(0x6F) = uint8_t(kDropperTileUploads[i].from >> 16);
-    wram::u16(0x73) = kDropperTileUploads[i].video;
-}
+void BombDropper::queue_tile_block(unsigned i) const { request(kDropperTileUploads[i]); }
 
 Boss::Child BombDropper::begin() const {
     Child face = spawn_child(rom(kDropperFaceChild));

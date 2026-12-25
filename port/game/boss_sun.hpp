@@ -138,7 +138,6 @@ class SunArm : public SunLimb {
 public:
     enum class Phase : uint8_t { Sway };
     using SunLimb::SunLimb;
-    static constexpr uint8_t kSegments = 3;
     // Set up arm `index` (side * 3 + segment, right side first); the states are the six starts.
     void appear(uint8_t index) const;
     void sway() const;

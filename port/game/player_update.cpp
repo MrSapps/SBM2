@@ -8,6 +8,7 @@
 #include "player.hpp"
 #include "wram.hpp"
 #include "tiles.hpp"
+#include "shared_constants.hpp"
 
 namespace player {
 namespace {
@@ -17,7 +18,6 @@ namespace addr = wram::addr;
 constexpr uint16_t kStunned = 0x0001, kLifts = 0x0002, kLifted = 0x0004, kDead = 0x0800;   // Status
 constexpr uint16_t kStatusAfterStun = 0xFF7A;     // what is left of it when the player gets up
 constexpr uint16_t kKeepsMotion = 0x0080;         // Mode: stunned or not, it keeps going
-constexpr uint16_t kAnimationOver = 0x0FFF;
 constexpr uint16_t kParked = 0x0800;              // Mount: dead and put aside
 constexpr uint16_t kParkedX = 0, kParkedY = 0xF0, kGoneX = 0x1FF;
 constexpr uint16_t kTurnBits = 0x3000, kTurnMask = 0x3FFF;   // Ctrl: the animation starts anew

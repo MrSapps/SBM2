@@ -145,12 +145,17 @@ typedef struct HookFuzz {
 extern HookFuzz g_fuzz;      /* armed when g_fuzz.names is set */
 extern long g_fuzz_frame;    /* hybrid: the logic frame being run */
 extern long g_fuzz_done_calls;
+void hook_fuzz_start(const char *names);   /* hook_fuzz.c: arms it, for a list of hooks */
 int hook_fuzz_finished(void);
 int hook_fuzz_set(const char *spec);   /* "ADDR=VAL[:w]": ADDR = hex offset in bank $7E; returns 0 on success */
 
-/* Native mode (port/native.c): CallLongC / the frame driver run the hook at the current PC
- * directly instead of going through snes_step. hook_exec returns 1 if a hook ran. */
-extern int g_native;
+/* What hook_fuzz.c shares with the dispatcher. */
+extern void (*g_before_dispatch)(Snes *s);   /* before a hook of the replay runs (not a nested or forced one) */
+extern char g_fuzz_tag[64];                  /* "seed S call C" while a forced call runs */
+int hook_dispatch(Snes *s);
+int hook_is_plain_type(const char *name);
+
+/* Runs the hook at the current PC; 1 if there was one. */
 int hook_exec(Snes *s);
 
 #endif

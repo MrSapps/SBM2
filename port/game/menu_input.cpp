@@ -108,7 +108,7 @@ void pick_next_character(uint32_t pick) {
     do {
         mine = mine + 1 < kCharacters ? uint16_t(mine + 1) : uint16_t(0);
         players = 0;
-        for (unsigned n = 0; n < settings::kPlayers; n++) players += settings::of_player(settings::menu::kPicks, n) == mine;
+        for (unsigned n = 0; n < kPlayers; n++) players += settings::of_player(settings::menu::kPicks, n) == mine;
     } while (players > 1);
 }
 

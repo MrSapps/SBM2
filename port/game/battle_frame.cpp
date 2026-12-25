@@ -8,6 +8,7 @@
 #include "player.hpp"
 #include "sprites.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 namespace battle_frame {
 namespace {
@@ -15,8 +16,7 @@ namespace {
 namespace addr = wram::addr;
 
 constexpr uint32_t kObjects = 0x7E2620;           // the live objects, kListEnd-ended
-constexpr uint16_t kListEnd = 0xFFFF;
-constexpr uint32_t kListTag = 0x1C, kListIndex = 0x20;   // of the object at work; what it starts takes the tag over
+constexpr uint32_t kListIndex = 0x20;   // of the object at work; what it starts takes the tag over
 constexpr uint32_t kUnread = 0x7E5E5A;            // counts every second frame; nothing reads it
 constexpr uint16_t kGroup = 0xFF00;               // Kind: 0 = a player
 constexpr uint16_t kHidden = 0x0002;              // Flags
@@ -51,7 +51,7 @@ void update_objects() {
     sprites::share_out_player_slots();
     uint16_t i = 0;
     for (;; i++) {
-        wram::u16(kListTag) = uint16_t(2 * i);
+        wram::u16(wram::addr::ListTag) = uint16_t(2 * i);
         wram::u16(kListIndex) = i;
         const uint16_t entry = wram::u16(kObjects + 2 * i);
         if (entry == kListEnd) break;

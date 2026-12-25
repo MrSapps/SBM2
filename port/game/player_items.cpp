@@ -43,7 +43,6 @@ constexpr uint8_t kSlowest = 0, kFastest = 6;
 constexpr uint16_t kComputer = 0x0001, kIll = 0x0080;   // Flags
 
 constexpr uint32_t kThirdRandom = 0x0404;
-constexpr uint32_t kCurrentStage = 0x1A;
 constexpr uint16_t kStageKeepsSpeed = 8;          // the battle stage nobody loses speed in
 constexpr uint16_t kStageKeepsThings = 7;         // a world's last stage but one: nothing is lost
 constexpr uint16_t kTurns = 16;
@@ -88,7 +87,7 @@ std::optional<uint16_t> Collector::lose_one(uint16_t sort) const {
     auto spare = [this](uint16_t field) { return u8(field) >= 2; };   // (one is what everybody starts with)
     switch (sort) {
     case Speed:
-        if (wram::u16(kCurrentStage) == kStageKeepsSpeed || !spare(kSpeeds)) return std::nullopt;
+        if (wram::u16(wram::addr::CurrentStage) == kStageKeepsSpeed || !spare(kSpeeds)) return std::nullopt;
         --u8(kSpeeds);
         if (spare(off::Level)) --u8(off::Level);
         return item_picture::Speed;
@@ -169,7 +168,7 @@ void Player::knock_down() const {
     u16(kAnimClock) = 0;
     u16(off::Pad) = 0;
     bool battle = wram::u16(wram::addr::GameModeFlags) & game_mode::Battle;
-    if (battle || (wram::u16(kCurrentStage) & 0x0F) != kStageKeepsThings) scatter_things();
+    if (battle || (wram::u16(wram::addr::CurrentStage) & 0x0F) != kStageKeepsThings) scatter_things();
     sound::play(sound::Effect::PlayerKnockedDown);
 }
 
@@ -243,7 +242,7 @@ void Player::suffer() const {
 // C0:99DF  A computer player does not get the one that takes the bombs away.
 void Collector::catch_disease() const {
     const uint16_t random = wram::u16(wram::addr::RandomWord) & 0x0F;
-    uint8_t disease = wram::u16(kCurrentStage) == kStageKeepsSpeed ? rom::disease_without_speed(random)
+    uint8_t disease = wram::u16(wram::addr::CurrentStage) == kStageKeepsSpeed ? rom::disease_without_speed(random)
                       : u8(kHearts)                                ? rom::disease_with_heart(random)
                                                                    : rom::disease(random);
     if (disease == NoBombs && (u16(off::Flags) & kComputer)) disease = Mild;

@@ -9,6 +9,7 @@
 #include "player.hpp"
 #include "scene_random.hpp"
 #include "sound.hpp"
+#include "stage_start.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
 
@@ -110,19 +111,7 @@ constexpr uint16_t kRunRight = 0x0100, kRunLeft = 0x0200, kRunDown = 0x0400, kRu
 constexpr uint16_t kArenaNear = 0x40, kArenaFar = 0xC0;   // the player near an edge does not run into it
 constexpr uint16_t kEscapeSpark = 0xA9BE;         // the death blast's spark
 constexpr uint8_t kEscapeSparkPriority = 0x40, kEscapeSparkLayer = 0x0C;
-// C1:3ACC  On a world's last stages.
-void stop_player_in_pose() {
-    using namespace player;
-    constexpr uint16_t kFirstLastStage = 6, kPoseSprite = 0x1C;
-    constexpr uint16_t kStands = 0x3000, kWalksOrTurns = 0xC000;
-    if ((wram::u16(wram::addr::CurrentStage) & 0x0F) < kFirstLastStage) return;
-    const Player p1(uint16_t(wram::addr::Player1));
-    p1.u16(off::Sprite) = kPoseSprite;
-    p1.u16(off::Ctrl) = (p1.u16(off::Ctrl) | kStands) & uint16_t(~kWalksOrTurns);
-    p1.u16(Object::Status) = 0;
-    p1.u16(off::Pad) = 0;
-    p1.u16(off::Flags) &= uint16_t(~flag::Flashing);
-}
+void stop_player_in_pose() { stage::face_the_boss(player::Player(uint16_t(wram::addr::Player1))); }
 // C:CEC0
 void set_off_bombs_on_map() {
     for (uint16_t i = 0; i < kTileMapCells; ++i) {
@@ -146,11 +135,7 @@ void FinalBoss::prepare() const {
 
 uint32_t FinalBoss::upload_return(unsigned i) { return kFinalUploadReturn[i]; }
 
-void FinalBoss::queue_tile_block(unsigned i) const {
-    wram::u16(0x6D) = uint16_t(kFinalTileUploads[i].from);
-    wram::u8(0x6F) = uint8_t(kFinalTileUploads[i].from >> 16);
-    wram::u16(0x73) = kFinalTileUploads[i].video;
-}
+void FinalBoss::queue_tile_block(unsigned i) const { request(kFinalTileUploads[i]); }
 
 // The arm and the head are its children; the screen mixes the scene layer in.
 Boss::Child FinalBoss::begin() const {

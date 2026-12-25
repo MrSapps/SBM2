@@ -17,7 +17,6 @@ constexpr uint16_t kStageRestart = 0x26FC;   // the same stage or battle again
 constexpr uint16_t kStoryMap = 0x2D5F;        // the map of the worlds, a new game
 constexpr uint16_t kChampion = 0x5213;
 constexpr uint16_t kLottery = 0x5B0E;
-constexpr uint16_t kArenaChange = 0x6295;    // the preview of an arena changes
 constexpr uint16_t kBattleRules = 0x2286;    // the rules of the battle menu (the arena select goes back to it)
 
 }  // namespace scene::to

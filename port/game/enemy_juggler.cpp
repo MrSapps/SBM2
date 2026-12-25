@@ -4,11 +4,11 @@
 #include "bombs.hpp"
 #include "enemy_fields.hpp"
 #include "stage.hpp"
+#include "shared_constants.hpp"
 
 namespace enemy {
 namespace {
 
-constexpr uint16_t kListEnd = 0xFFFF;
 constexpr uint16_t kNotPlayable = 0x5100;       // bomb state: going off, held, or bit 8
 constexpr uint16_t kWorldOf = 0x00F0;           // CurrentStage: the world
 constexpr uint16_t kKickWorld = 0x10, kWalkWorld = 0x30, kDetonateWorld = 0x40;

@@ -216,12 +216,7 @@ void SunBoss::prepare() const {
 
 uint32_t SunBoss::upload_return(unsigned i) { return kUploadReturn[i]; }
 
-// What C:E3E1 takes: the compressed tiles at [$6D] and the video address in $73.
-void SunBoss::queue_tile_block(unsigned i) const {
-    wram::u16(0x6D) = uint16_t(kTileUploads[i].from);
-    wram::u8(0x6F) = uint8_t(kTileUploads[i].from >> 16);
-    wram::u16(0x73) = kTileUploads[i].video;
-}
+void SunBoss::queue_tile_block(unsigned i) const { request(kTileUploads[i]); }
 
 Boss::Child SunBoss::begin() const {
     Child last{kNoRecord, 0};

@@ -14,6 +14,7 @@
 #include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
+#include "shared_constants.hpp"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
@@ -53,11 +54,8 @@ namespace addr = wram::addr;
 using battle_arena::Door;
 using ArenaId = battle_arena::Id;
 
-constexpr uint16_t kFirstNonPlayer = 0x8400, kListEnd = 0xFFFF;
-constexpr uint32_t kListTag = 0x1C, kFrameRandom = 0x0400, kPipeRandom = 0x0406;
+constexpr uint32_t kFrameRandom = 0x0400, kPipeRandom = 0x0406;
 constexpr uint32_t kBouncesOff = 0x7E5D02;        // it came down on a bomb
-constexpr uint32_t kYMask = 0x7E5D3C;
-constexpr uint16_t kAnimationOver = 0x0FFF;
 constexpr uint16_t kGroup = 0x0F00;               // Kind: 0 = a player
 constexpr uint16_t kHurtAnim = 4, kSpecialAnim = 7;          // Anim
 
@@ -68,7 +66,7 @@ constexpr uint16_t kBrakesY = 0x0008, kMotionFlags = 0x000F;   // State
 constexpr uint16_t kPipe = 0x08, kPipeMouth = 0x09, kPipeJunction = 0x0A;
 constexpr uint16_t kTrap = 0x0B, kSpring = 0x0C, kSpeedFloor = 0x0F, kTeleport = 0x10, kTunnel = 0x11;
 constexpr uint16_t kDirectionLever = 0x12, kSpeedLever = 0x13, kHole = 0x15, kSpikes = 0x16;
-constexpr uint16_t kBeltRight = 0x17, kBeltLeft = 0x18, kBeltUp = 0x19, kBeltDown = 0x1A, kFirstCorner = 0x1B, kLastCorner = 0x1E;
+constexpr uint16_t kFirstCorner = 0x1B, kLastCorner = 0x1E;
 // ... and the whole codes the arena asks for once the player has left such a cell.
 constexpr uint16_t kTeleportTile = 0x50, kHoleTile = 0x55;
 
@@ -130,7 +128,7 @@ public:
 
 // A bomb held up flies off.
 void OnArenaFloor::drop_carried_bomb() const {
-    if (u16(off::Status) & status::CarriesBomb) thrown::Thrown::scatter_from(Object(ptr()), wram::u16(kListTag));
+    if (u16(off::Status) & status::CarriesBomb) thrown::Thrown::scatter_from(Object(ptr()), wram::u16(wram::addr::ListTag));
 }
 
 // Things that lie or roll about take no part; those that are being thrown do.
@@ -437,13 +435,12 @@ void OnArenaFloor::use_teleport() const {
 
 // C0:4D98
 void OnArenaFloor::arrive_at(uint16_t cell) const {
-    constexpr uint32_t kLastStep = 0x52;          // (also the step of the last kick, which bombs on the move read)
     if (wram::tile(cell) == tile::BombTicking) return;
-    wram::u16(kLastStep) = cell;
+    wram::u16(wram::addr::LastStep) = cell;
     if (a_bomb_jumps_onto(cell)) return;
     const stage::CellCentre at = stage::Map::centre(cell);
     u16(Object::X) = at.x;
-    u16(Object::Y) = at.y & wram::u16(kYMask);
+    u16(Object::Y) = at.y & wram::u16(wram::addr::ObjectYMask);
     Object(ptr()).update_tile();
     u16(off::Flags) |= flag::Teleported;
 }
@@ -720,10 +717,10 @@ void Player::feel_arena_floor() const {
     case kSpeedLever:     self.pull_lever(battle_arena::switch_belt_speed); break;
     case kHole:           self.fall_into_hole(); break;
     case kSpikes:         self.step_on_spikes(); break;
-    case kBeltRight:      self.ride_belt(heading::Right); break;
-    case kBeltLeft:       self.ride_belt(heading::Left); break;
-    case kBeltUp:         self.ride_belt(heading::Up); break;
-    case kBeltDown:       self.ride_belt(heading::Down); break;
+    case cell_item::BeltRight:      self.ride_belt(heading::Right); break;
+    case cell_item::BeltLeft:       self.ride_belt(heading::Left); break;
+    case cell_item::BeltUp:         self.ride_belt(heading::Up); break;
+    case cell_item::BeltDown:       self.ride_belt(heading::Down); break;
     default:
         if (type >= kFirstCorner && type <= kLastCorner) self.ride_belt_corner(type);
         break;

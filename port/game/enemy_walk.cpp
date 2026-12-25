@@ -7,12 +7,12 @@
 #include "rom.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
+#include "shared_constants.hpp"
 
 namespace enemy {
 namespace {
 
 constexpr uint16_t kFirstEnemyEntry = 8;      // the first entries of the object lists are the players
-constexpr uint16_t kListEnd = 0xFFFF;
 constexpr uint16_t kTopRowEnd = 0x80;         // cells below this offset have no row above them
 constexpr uint16_t kMapSize = 0x2000;         // the cell maps are 32 rows of $80 bytes
 constexpr uint16_t kHeadings = 4;             // up, down, left, right

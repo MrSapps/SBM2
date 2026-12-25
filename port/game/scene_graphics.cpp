@@ -16,7 +16,6 @@ using core::Vram;
 // The direct page the loaders share with the screens.
 constexpr uint32_t kList = 0x70;           // the list pointer (3 bytes), stepped as the loaders read
 constexpr uint32_t kSource = 0x6A;         // the data pointer the copies take (3 bytes)
-constexpr uint32_t kUnpackSource = 0x6D;   // where the unpacker reads from
 constexpr uint32_t kVramWord = 0x40;       // the video word address the bank upload takes
 
 constexpr uint32_t kPaletteBuffer = 0x7E2420;
@@ -67,12 +66,7 @@ void Loader::upload_bank(uint32_t source, uint16_t vram) {
     Vram::copy_for_scene({vram, source, kBankBytes});
 }
 
-void Loader::unpack_runs(uint32_t source) {
-    wram::u16(kUnpackSource) = uint16_t(source);
-    wram::u8(kUnpackSource + 2) = uint8_t(source >> 16);
-    bool carry;
-    stage::Setup::unpack_runs(&carry);
-}
+void Loader::unpack_runs(uint32_t source) { stage::Setup::unpack_runs(source); }
 
 bool Loader::upload_block(uint32_t source, uint16_t vram, uint32_t returns) {
     constexpr uint32_t kUploadBlock = 0xCC7D41;

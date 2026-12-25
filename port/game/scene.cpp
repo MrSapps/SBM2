@@ -14,12 +14,12 @@ constexpr uint32_t kFrameCount = 0x7F4006, kPressed = 0x7F402E, kPressedOnAnyPad
 constexpr uint16_t kStart = 0x1000, kA = 0x0080;
 
 // The brightness of the scenes, and the fades that run.
-constexpr uint32_t kFadeLevel = 0x7F4003, kFades = 0x7F4004, kBrightness = 0x30;
+constexpr uint32_t kFadeLevel = 0x7F4003, kFades = 0x7F4004;
 constexpr uint8_t kLit = 0x0F, kFadeInRuns = 1, kFadeOutRuns = 2;
 
 void set_level(uint8_t level) {
     wram::u8(kFadeLevel) = level;
-    wram::u8(kBrightness) = level;
+    wram::u8(wram::addr::Brightness) = level;
 }
 
 // A step every other frame.

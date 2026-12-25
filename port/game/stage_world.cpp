@@ -9,11 +9,11 @@
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
-// Stages: the frames the player waits before stage x-7 lets it go, by world; the cell of world 4 where the
-// second shuttle appears.
+// The cell of world 4 where the second shuttle appears.
 inline uint16_t second_shuttle_cell(uint16_t number) { return wram::rom16(0xC1CEC6u + number * 2u); }
 }  // namespace rom
 
@@ -23,7 +23,6 @@ namespace {
 namespace addr = wram::addr;
 
 constexpr uint16_t kFirstPlayer = 0x8000;
-constexpr uint16_t kListEnd = 0xFFFF;
 
 uint16_t world() { return (wram::u16(addr::CurrentStage) & 0xF0) >> 4; }
 uint16_t number_in_world() { return wram::u16(addr::CurrentStage) & 0x0F; }
@@ -109,7 +108,6 @@ bool in_furnace(uint16_t cell) {
 // C1:499B
 void start_machine() {
     constexpr uint16_t kGoesOff = 0x4000, kFirstWait = 0x40;   // of a bomb's state
-    constexpr uint32_t kListTag = 0x1C;           // (objects made later in the frame take it along)
     if (wram::u16(addr::World2MachineState) & kMachineRuns) return;
     uint16_t i = 0;
     for (; wram::u16(addr::BombList + i) != kListEnd; i += 2) {
@@ -119,7 +117,7 @@ void start_machine() {
         wram::u16(addr::World2MachineState) |= kMachineRuns;
         break;
     }
-    wram::u16(kListTag) = i;
+    wram::u16(wram::addr::ListTag) = i;
 }
 
 // C1:4922

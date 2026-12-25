@@ -7,6 +7,7 @@
 #include "player.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
@@ -24,7 +25,6 @@ namespace off = player::off;
 using core::Vram;
 using player::Player;
 
-constexpr int kPlayers = 4;
 
 // ---- where the HUD lives ----
 

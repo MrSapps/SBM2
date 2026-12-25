@@ -4,6 +4,7 @@
 #include "objects.hpp"
 #include "sprites.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 extern "C" {
 #include "hook.h"
@@ -15,7 +16,6 @@ namespace {
 constexpr uint32_t kSlots = 0x7EF000, kList = 0x7E2820;
 constexpr uint16_t kSlotCount = 16, kSlotBytes = 0x100, kEnd = 0xFFFF, kInUse = 0x8000;
 constexpr uint32_t kObjectState = 0x00, kTimer = 0x0C;
-constexpr uint16_t kAnimationOver = 0x0FFF;
 
 }  // namespace
 

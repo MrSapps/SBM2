@@ -9,6 +9,7 @@
 #include "sound.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
+#include "shared_constants.hpp"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
@@ -41,9 +42,7 @@ constexpr uint16_t kInAir = 0x0004, kFalling = 0x0008;   // Flags
 constexpr uint16_t kStunned = 0x0001, kCarriesBomb = 0x0002, kOutOfReach = 0x0800, kThrownUp = 0x1000, kNotThrownYet = 0x2000;   // Status
 constexpr uint16_t kFacesAway = 0x0100;           // Flags: the other half of the animation
 constexpr uint16_t kFacesAwayFrame = 2, kSpringAnim = 6;
-constexpr uint16_t kAnimationOver = 0x0FFF;
 constexpr uint16_t kLastTurns = 0x9A;             // the directions it had in mind
-constexpr uint16_t kFirstNonPlayer = 0x8400;
 
 constexpr uint16_t kAccelX = 0x24, kAccelXFrac = 0x26, kAccelY = 0x2C, kAccelYFrac = 0x2E;
 constexpr uint16_t kBrakesY = 0x0008, kMotionFlags = 0x000F;   // State
@@ -54,7 +53,6 @@ constexpr uint16_t kGoneX = 0x1FF, kGoneY = 0xF0;
 constexpr uint16_t kPastLastSlot = 0xA000;        // (where the original writes when no slot is free)
 
 constexpr uint8_t kSpins = 0x12, kSpinsAgain = 0x16;     // frames in the air
-constexpr uint32_t kListTag = 0x1C;
 constexpr uint32_t kBouncesOff = 0x7E5D02;        // it came down on a bomb
 
 bool in_battle() { return wram::u16(addr::GameModeFlags) & game_mode::Battle; }
@@ -146,7 +144,7 @@ void OnSpring::sink_into_spring() const {
     u16(kLastTurns) = u16(off::Pad);
     u8(kSpring) |= kSunk | kHeldBySpring;
     stop_in_cell();
-    if (u16(off::Status) & kCarriesBomb) thrown::Thrown::scatter_from(Object(ptr()), wram::u16(kListTag));
+    if (u16(off::Status) & kCarriesBomb) thrown::Thrown::scatter_from(Object(ptr()), wram::u16(wram::addr::ListTag));
     pose(kOutOfReach | kStunned, kSpringAnim);
     u16(off::Sprite) = rom::sinking_sprite(u16(off::Facing));
     restart_animation();
@@ -159,7 +157,7 @@ void OnSpring::sink_into_spring() const {
 
 // C0:4C0C  Its shadow stays on the floor.
 Object Player::cast_shadow() const {
-    const auto shadow = Object::spawn_from(rom::kShadowRecord, wram::u16(kListTag));
+    const auto shadow = Object::spawn_from(rom::kShadowRecord, wram::u16(wram::addr::ListTag));
     if (!shadow) return Object(kPastLastSlot);
     u16(kShadow) = shadow->ptr();
     shadow->u16(kPalette) = u16(kOwnPalette);

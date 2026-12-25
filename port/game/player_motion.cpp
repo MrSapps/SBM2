@@ -22,8 +22,6 @@ inline uint16_t eased_step(uint16_t level) { return wram::rom16(0xC5FB35u + leve
 namespace player {
 namespace {
 
-constexpr uint32_t kCurrentStage = 0x1A;          // world << 4 | stage - 1
-constexpr uint32_t kGameMode = 0xB9;
 constexpr uint32_t kPadMask = 0x7E5D80;           // pad bits a mount-bound player may use
 constexpr uint32_t kSavedMotion = 0x7E5C2A;       // last frame's position and speed
 constexpr uint16_t kStageEased = 1;               // the speed builds up and wears off
@@ -138,7 +136,7 @@ void Player::save_motion() const {
 }
 
 // C0:C290  The speeds the player moves at: from the table, by its level (a rider moves at level 1).
-bool Player::rides() const { return !(wram::u16(kGameMode) & 0x8000) && (u16(off::Mount) & 0x8000); }
+bool Player::rides() const { return !(wram::u16(wram::addr::GameModeFlags) & 0x8000) && (u16(off::Mount) & 0x8000); }
 
 uint16_t Player::speed_level() const { return rides() ? 1 : u8(off::Level); }
 
@@ -156,7 +154,7 @@ void Player::slide() const {
 
 // C0:C2CE  The pad sets the speed along each axis (or stops it); then the slide works on it.
 void Player::apply_input() const {
-    if (wram::u16(kCurrentStage) == kStageEased) return;   // (that stage has its own motion)
+    if (wram::u16(wram::addr::CurrentStage) == kStageEased) return;   // (that stage has its own motion)
     pick_speed();
     steer();
     slide();
@@ -189,7 +187,7 @@ void Player::update_motion() const {
     if ((u16(Object::Kind) & kKindLatched) && !(u16(off::Mode) & mode::Untouchable)) return;
     if (u16(off::Mode) & mode::Absent) return;
     save_motion();
-    uint16_t stage = wram::u16(kCurrentStage);
+    uint16_t stage = wram::u16(wram::addr::CurrentStage);
     if (stage == kStageNoSteering) return;
     if (stage == kStageEased) eased_motion();
     else apply_input();

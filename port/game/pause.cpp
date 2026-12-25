@@ -17,7 +17,6 @@ namespace {
 constexpr uint32_t kLatch = 0x7E5E36;
 constexpr uint16_t kHeld = 0x0001, kPad1Down = 0x0080;
 constexpr uint32_t kPauseLock = 0x7E5E3A;              // the player is on the way out
-constexpr uint32_t kBrightness = 0x30;
 constexpr uint16_t kBrightEnough = 8;
 
 // True when the pad's start button has just gone down. A pad that isn't there changes nothing.
@@ -49,7 +48,7 @@ bool any_start_pressed() {
 
 bool can_pause() {
     return !(wram::u16(wram::addr::GameModeFlags) & game_mode::Demo)
-        && (wram::u8(kBrightness) & 0x0F) >= kBrightEnough
+        && (wram::u8(wram::addr::Brightness) & 0x0F) >= kBrightEnough
         && !wram::u16(kPauseLock) && !wram::u16(wram::addr::PlayerCutsceneLock);
 }
 

@@ -4,11 +4,11 @@
 #include "enemy_fields.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
+#include "shared_constants.hpp"
 
 namespace enemy {
 namespace {
 
-constexpr uint16_t kListEnd = 0xFFFF;
 constexpr uint16_t kCarries = 1;                // +$50: a bomb in its hands
 constexpr uint16_t kLiftedAnim = 0xBA;          // the walking animation it lifted the bomb with
 constexpr uint16_t kThrowKeep = 0xFFF0;         // the move flags a throw keeps (bit 0 set)

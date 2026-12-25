@@ -7,6 +7,7 @@
 #include "sprites.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 namespace object_list {
 namespace {
@@ -15,7 +16,6 @@ namespace addr = wram::addr;
 
 constexpr uint32_t kObjects = 0x7E2620, kCells = 0x7E26A0, kTargets = 0x7E2720;   // a word an object
 constexpr int kListWords = 0x200;                     // the three lists and the ones after them
-constexpr uint16_t kListEnd = 0xFFFF;
 constexpr uint32_t kRebuilt = 0xB7;                   // cleared as the list is made
 constexpr uint32_t kFrameFraction = 0x34;             // (counts with NmiFrames)
 
@@ -116,13 +116,12 @@ void rebuild_for_battle() {
 }
 
 void note_player_headings() {
-    constexpr uint32_t kListTag = 0x1C;           // objects started later in the frame take it as their tag
     uint16_t listed = 0;
     for_each_listed(0, [&](int i, const Object &o) {
         if (o.u16(Object::Kind) & kPlayer) note_heading(i, o);
         listed++;
     });
-    wram::u16(kListTag) = uint16_t(2 * listed);
+    wram::u16(wram::addr::ListTag) = uint16_t(2 * listed);
 }
 
 void note_all_headings() { for_each_listed(0, note_heading); }

@@ -232,7 +232,7 @@ const Hook g_hooks[] = {
     { 0xC11BA3, "HudScoreGlyphs",   Hud_UpdateScore,       FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC11C1A, "HudClockTick",     Hud_ClockTick,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC119EE, "HudBattleLength",  Hud_ShowBattleLength,  FM | FX, 0, IGN_REGS | IGN_C | IGN_V },   /* (C0:0D55 leaves its X) */
-    /* menu.cpp: the menu widgets the code generated from the CC bank calls (X is the task or the caller's;
+    /* menu.cpp: the menu widgets (X is the task or the caller's;
      * no caller reads A, Y or the flags: every one loads what it needs next) */
     { 0xCC79CB, "MenuOptionFirst",   Menu_OptionFirst,    FX, 0, IGN_ALL },
     { 0xCC79FE, "MenuOptionSecond",  Menu_OptionSecond,   FX, 0, IGN_ALL },
@@ -444,7 +444,7 @@ const Hook g_hooks[] = {
     { 0xC13367, "TileAnimTick",      TileAnimation_Tick,    FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC1340A, "TileAnimNextDma",   TileAnimation_PrepareNext, FM | FX, 0, IGN_REGS | IGN_V },   /* (carry: found) */
     { 0xC13547, "TileAnimClear",     TileAnimation_Clear,   FM | FX, 0, IGN_REGS | IGN_C | IGN_V },   /* (the list loaders' callee) */
-    { 0xC1348D, "TileAnimSend",      TileAnimation_Send,    FM | FX, 0, 0 },
+    { 0xC1348D, "TileAnimSend",      TileAnimation_Send,    FM | FX, 0, IGN_ALL },
     { 0xC1232C, "SwitchPanelsCheck",    SwitchPanels_Check,    FM | FX, 0, IGN_REGS | IGN_C | IGN_V },   /* (the stage frame's PanelChecks, C0:FCFD) */
     { 0xC1239D, "SwitchPanelsCheckLit", SwitchPanels_CheckLit, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC123ED, "SwitchPanelsFinish",   SwitchPanels_Finish,   FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
@@ -595,7 +595,7 @@ const Hook g_hooks[] = {
     { 0xCCC467, "RobotFlash_Second", RobotFlash_Second, FM | FX, 0, BOSS_STATE },
     { 0xCCC554, "RobotBomb_Arm", RobotBomb_Arm, FM | FX, 0, BOSS_STATE },
     { 0xCCC596, "RobotBomb_Fuse", RobotBomb_Fuse, FM | FX, 0, BOSS_STATE },
-    /* The spawner types $AC-$AE (from the enemy dispatch, interpreted: exact registers). */
+    /* The spawner types $AC-$AE (from the enemy dispatch). */
     { 0xCCC63D, "FinalBossSetup", FinalBoss_Setup, 0, 0, NO_SHADOW },
     { 0xCCC77C, "FinalBossSetup@CCC77C", FinalBoss_Setup, FX, FM, NO_SHADOW },
     { 0xCCC794, "FinalBossSetup@CCC794", FinalBoss_Setup, FX, FM, NO_SHADOW },
@@ -695,7 +695,7 @@ const Hook g_hooks[] = {
     { 0xCCE36E, "CCE36E",         Boss_AnchorSpritesDefault, FM | FX, 0, BOSS_STATE },
     { 0xCCA538, "BossContactP1",  Boss_TouchPlayer,  FM | FX, 0, BOSS_STATE },
     { 0xC0EE1C, "CellCentreXY",      Stage_CellCentre,      FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
-    { 0xCC7D95, "UnpackRuns",        Stage_UnpackRuns,        FX, 0, 0 },
+    { 0xCC7D95, "UnpackRuns",        Stage_UnpackRuns,        FX, 0, IGN_ALL },
     { 0xC161E8, "EnemyDispatch",     Enemy_Dispatch,     FX,      0, IGN_REGS | IGN_C | IGN_V },
     { 0xC08D52, "ObjStopY",          Object_StopY,          FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC08D3A, "ObjStopX",          Object_StopX,          FM | FX, 0, IGN_REGS | IGN_C | IGN_V },

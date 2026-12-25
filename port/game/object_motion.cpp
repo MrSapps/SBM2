@@ -3,6 +3,7 @@
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 namespace {
 
@@ -32,7 +33,6 @@ constexpr uint16_t kAcrossBlocked = 0x0100, kDownBlocked = 0x0200;
 
 constexpr uint16_t kWhitePalette = 7;
 constexpr uint8_t kFlashesForever = 0xFF;
-constexpr uint16_t kAnimationOver = 0x0FFF;           // Object::Timer
 constexpr uint16_t kTurningStage = 2;                 // CurrentStage: the players turn by kBlockedAxes
 constexpr uint16_t kItemKind = 0x0040;                // Object::Kind: not an enemy that walks
 constexpr uint16_t kFirstWalkingAnimation = 8, kLastWalkingAnimation = 0x0F;
@@ -41,7 +41,7 @@ constexpr uint16_t kFirstWalkingAnimation = 8, kLastWalkingAnimation = 0x0F;
 constexpr uint32_t kScrollDirection = 0x7E5D2A;
 constexpr uint32_t kScrollX = 0x7E5D26, kScrollXFraction = 0x7E5D28;
 constexpr uint32_t kScrollY = 0x7E5D22, kScrollYFraction = 0x7E5D24;
-constexpr uint32_t kXMask = 0x7E5D3E, kYMask = 0x7E5D3C;
+constexpr uint32_t kXMask = 0x7E5D3E;
 constexpr uint32_t kHeading = 0x7E5BFC;               // the heading asked for last
 
 // A step of an animation script: the command in the top four bits of a word.
@@ -105,7 +105,7 @@ void Object::flash() const {
     u16(kPalette) = u16(kPalette) == kWhitePalette ? uint16_t(u16(kOwnPalette)) : kWhitePalette;
 }
 
-void Object::wrap() const { wrap(wram::u16(kXMask), wram::u16(kYMask)); }
+void Object::wrap() const { wrap(wram::u16(kXMask), wram::u16(wram::addr::ObjectYMask)); }
 void Object::wrap_on_screen() const { wrap(0xFF, 0xFF); }
 
 void Object::wrap(uint16_t x_mask, uint16_t y_mask) const {

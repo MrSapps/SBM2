@@ -23,11 +23,11 @@
 #include "object_list.hpp"
 #include "rom.hpp"
 #include "tiles.hpp"
+#include "shared_constants.hpp"
 
 namespace enemy {
 namespace {
 
-constexpr uint16_t kListEnd = 0xFFFF;
 constexpr uint16_t kFirstEnemyEntry = 8;      // the first entries of the object lists are the players
 constexpr uint16_t kHiddenOrFlashing = 0x0060;
 constexpr uint16_t kDormantFlag = 0x8000;     // Flags: off screen, asleep
@@ -40,7 +40,6 @@ constexpr uint16_t kRiderState = 0xD0;
 constexpr uint16_t kHeartsEndless = 0x80;
 constexpr uint8_t kPlayerFlashTime = 0xC0;
 constexpr uint16_t kDyingAnim = 0x0002;       // AnimFlags: dying
-constexpr uint32_t kListTag = 0x1C;           // the place in the list of the object at work; what it starts takes it as its tag
 constexpr uint32_t kStageProgress = 0x7E5E40; // stage x-7: bit 15 set once the cutscene lock is over
 constexpr uint32_t kDispatchGuard = 0x7E5D82; // bit 15 is cleared before every type routine
 constexpr uint32_t kScreenBrightness = 0x30;  // INIDISP shadow
@@ -176,7 +175,7 @@ void Enemy::run(Routine routine) const {
 void update_objects() {
     object_list::update_exit_blocked();
     for (uint16_t index = kFirstEnemyEntry;; index += 2) {
-        wram::u16(kListTag) = index;
+        wram::u16(wram::addr::ListTag) = index;
         uint16_t p = wram::u16(wram::addr::ObjectList + index);
         if (p == kListEnd) return;
         Enemy e(p);

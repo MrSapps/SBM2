@@ -3,11 +3,11 @@
 #include "enemy_fields.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
+#include "shared_constants.hpp"
 
 namespace enemy {
 namespace {
 
-constexpr uint16_t kListEnd = 0xFFFF;
 constexpr uint16_t kExitOpen = 0x8000;          // move flags: it has opened
 constexpr uint8_t kItemCodeMask = 0x7F;         // a cell item's code (bit 7: a mark)
 constexpr uint8_t kExitTile = 0x01;             // the player's / the exit's tile code that matters here

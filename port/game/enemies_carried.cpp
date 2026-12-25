@@ -25,7 +25,6 @@ namespace {
 constexpr uint16_t kMoverBomb = 0xBC;           // the bomb a kicked, walking or thrown one stands for
 constexpr uint16_t kPulledBomb = 0xC4;          // ... a magnet pulls
 constexpr uint32_t kFrameParity = 0x32;
-constexpr uint16_t kListTag = 0x1C;             // the update loop's list position
 constexpr uint16_t kLifted = 0x0100;            // bomb state: it has been moved
 constexpr uint16_t kOffScreenX = 0x1FF, kOffScreenY = 0xF0;
 
@@ -206,7 +205,7 @@ void MovingBomb::pulled_bomb_tick() const {
         return;
     }
     if (type == tile_type::Item) {                          // it runs over an item: that is gone
-        if (wram::tile_gfx(gfx) == item_picture::Skull) thrown::Thrown::debris_of(cell, gfx, wram::u16(kListTag));
+        if (wram::tile_gfx(gfx) == item_picture::Skull) thrown::Thrown::debris_of(cell, gfx, wram::u16(wram::addr::ListTag));
         else stage::Map::restore(cell, gfx);
     }
     if (!bomb.held() && bomb.fuse() == 1) land_bomb(bomb);

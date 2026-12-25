@@ -6,6 +6,7 @@
 #include "enemies.hpp"
 #include "player.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 namespace enemy {
 
@@ -48,12 +49,10 @@ constexpr uint32_t kSightFlagsWord = 0x7E5D98;
 constexpr uint16_t kSightThroughWalls = 0x8000;
 
 constexpr uint8_t kImmune = 0xFF;               // hit points: flames do nothing
-constexpr uint16_t kAnimationOver = 0x0FFF;     // Timer: the animation has ended
 constexpr uint16_t kChases = 0x0080;            // field::Chase
 constexpr uint16_t kStandStill = 0x20;          // frames a blocked walker waits
 constexpr uint16_t kMapEnd = 0x2000;            // cells from here on lie off the map
 constexpr uint16_t kNewObject = 0x9000;         // State of an object just made
-constexpr uint32_t kYMask = 0x7E5D3C;           // the mask the stage keeps for object y positions
 
 constexpr uint16_t kLaunched = 1;                // +$08 of an object just made
 constexpr uint16_t kLaunchedAt = 0x08;

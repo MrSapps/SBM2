@@ -22,7 +22,6 @@ constexpr uint16_t kScreenDisplay = 0x2100, kLineTablesOn = 0x420C, kNmiFlag = 0
 constexpr uint8_t kScreenOff = 0x8F;                   // forced blank
 
 // Direct page.
-constexpr uint32_t kBrightness = 0x30;                 // of the screen, when it is back on
 constexpr uint32_t kFrameHigh = 0x34;                  // counts on when NmiFrames wraps
 constexpr uint32_t kLineTables = 0x38;                 // which HDMA channels run during the picture
 constexpr uint32_t kSceneShown = 0xC0;                 // a scene is on the screen, not the play field
@@ -80,7 +79,7 @@ void VerticalBlank::run() {
     if (!wram::u16(addr::NmiOff)) {
         if (wram::u16(addr::LogicDone)) send_frame();
         else repeat_frame();
-        hw::write(kScreenDisplay, wram::u8(kBrightness));
+        hw::write(kScreenDisplay, wram::u8(wram::addr::Brightness));
         sound::Queue::pump();
     }
     ++wram::u16(addr::NmiCount);

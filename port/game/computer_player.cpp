@@ -5,6 +5,7 @@
 #include "random.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
@@ -28,12 +29,10 @@ namespace {
 
 namespace addr = wram::addr;
 
-constexpr int kPlayers = 4;
 constexpr uint16_t kColumn = 2, kRow = 0x80, kMapEnd = 0x2000;
 constexpr uint32_t kFrameRandom = 0x0400, kFrameRandom2 = 0x0402;
 // The original keeps the tolerance for a cell's centre and other things here; the step of the last kick lies in
 // the same place, which bombs on the move read.
-constexpr uint32_t kLastStep = 0x52;
 
 // Fields of a computer player.
 constexpr uint16_t kStuckCell = 0x38, kStuckFrames = 0xEC;   // how long it has been on that cell
@@ -230,7 +229,7 @@ void ComputerPlayer::go_for_rival() const {
         const uint16_t from = u16(axis.position), to = rival.u16(axis.position);
         const bool is_ahead = uint16_t(from - to) & 0x8000;
         const uint16_t way = is_ahead ? axis.ahead : axis.back;
-        wram::u16(kLastStep) = step_along(way);
+        wram::u16(wram::addr::LastStep) = step_along(way);
         // (A slip of the original: ahead of it, it compares the step to the next cell, not the distance. So it
         // never comes nearer to the right, and always goes down.)
         if ((is_ahead ? step_along(way) : distance(from, to)) < near) continue;
@@ -310,7 +309,7 @@ void ComputerPlayer::flee() const {
     begin(u16(off::Plan) | kHasRoute | kFlees);
     // C0:CA26 leaves the choice between up and down where the last kick's step lies.
     constexpr uint16_t kChoseDown = 4, kChoseUp = 8;
-    wram::u16(kLastStep) = !along.found ? uint16_t(0) : along.direction == heading::Down ? kChoseDown : kChoseUp;
+    wram::u16(wram::addr::LastStep) = !along.found ? uint16_t(0) : along.direction == heading::Down ? kChoseDown : kChoseUp;
 
     const WayOut way = along.found && (!across.found || along.cells < across.cells) ? along : across;
     route().set(0, way.direction, way.cells);
@@ -370,7 +369,7 @@ void ComputerPlayer::follow_route() const {
 
     if (u16(off::Cell) == u16(kCountedCell)) return;
     const uint16_t tolerance = rom::ai_turns_within(u8(off::Level) & 7);
-    wram::u16(kLastStep) = tolerance;
+    wram::u16(wram::addr::LastStep) = tolerance;
     if (!Object(ptr()).near_cell_centre(tolerance)) return;
     u16(kCountedCell) = u16(off::Cell);
     u16(kStepFrames) = 0;
@@ -382,7 +381,7 @@ void ComputerPlayer::stop_before_danger(int step) const {
     constexpr uint16_t kTolerance = 4;
     const uint16_t ahead = cell_ahead(), tile = wram::tile(ahead);
     if (tile != tile::Flame && tile != tile::BombTicking && !blast_reaches(ahead)) return;
-    wram::u16(kLastStep) = kTolerance;
+    wram::u16(wram::addr::LastStep) = kTolerance;
     if (!Object(ptr()).near_cell_centre(kTolerance)) return;
     u16(off::Pad) &= uint16_t(~heading::Any);
     // (The cells left become what is left on the pad: nothing, mostly, which ends the step.)

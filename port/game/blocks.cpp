@@ -9,6 +9,7 @@
 #include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
+#include "shared_constants.hpp"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
@@ -45,11 +46,9 @@ namespace blocks {
 namespace {
 
 constexpr uint16_t kRecordSize = 0x10;
-constexpr uint16_t kListEnd = 0xFFFF;
 constexpr uint16_t kSolidBlock = 0xC1;          // tile and floor code of a block nothing breaks
 // The cell looked at last. Not just a temporary: a bomb thrown off its cell takes this word along in its
 // record (thrown.cpp, kSlidingWord).
-constexpr uint32_t kCellLookedAt = 0x52;
 
 bool odd_frame() { return wram::u16(addr::NmiFrames) & 1; }
 uint16_t stage_number() { return wram::u16(addr::CurrentStage); }
@@ -198,7 +197,7 @@ void DissolvingBlock::show_hidden_item() const {
     uint32_t entry = kHiddenItems;
     while (!(wram::u16(entry) & 0x8000) && wram::u16(entry) != cell()) entry += 4;
     const bool found = !(wram::u16(entry) & 0x8000);
-    if (found) wram::u16(kCellLookedAt) = cell();
+    if (found) wram::u16(wram::addr::LastStep) = cell();
     const uint16_t item = wram::u16(entry + 2);
     if (!found || (item & kItemTaken)) {
         stage::Map::restore(cell(), gfx());
@@ -356,7 +355,7 @@ bool occupied(uint16_t cell) {
 }
 
 bool can_grow_on(uint16_t cell) {
-    wram::u16(kCellLookedAt) = cell;
+    wram::u16(wram::addr::LastStep) = cell;
     return wram::tile(cell) == tile::Empty && !occupied(cell);
 }
 

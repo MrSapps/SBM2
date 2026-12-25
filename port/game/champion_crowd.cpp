@@ -14,7 +14,7 @@ namespace {
 using scene::Task;
 using namespace champion;
 
-constexpr uint32_t kModePlayed = 0x001CAD, kWinner = 0x7E5C3E;
+constexpr uint32_t kModePlayed = 0x001CAD;
 constexpr uint16_t kFanfareWait = 0x30;   // the cheering task: frames to the next fanfare (a random number)
 constexpr uint16_t kBomberY = 0xC0, kCheerRaise = 8, kMiddle = 0x80;
 // the bomber's own: how far it steps aside, when it stands after the champion (its number is higher) or before it
@@ -24,7 +24,7 @@ constexpr uint32_t kCheerScript = 0xC6EF2E, kCheerLeftScript = 0xC6F12A, kSulkAf
 constexpr uint8_t kLook = 0x30, kTeamLook = 0x04;
 
 bool team_battle() { return wram::u16(kModePlayed) & game_mode::TeamBattle; }
-uint16_t winner() { return wram::u16(kWinner); }
+uint16_t winner() { return wram::u16(wram::addr::Winner); }
 
 // The crowd's sound every 128 frames; the fanfare when the random wait runs out, and at frame $70 of every 256.
 void cheer(Task t) {

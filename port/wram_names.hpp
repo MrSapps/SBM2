@@ -10,6 +10,12 @@ constexpr uint32_t LogicDone = 0x000016;  // set when the frame's logic is done 
 constexpr uint32_t NmiOff = 0x000018;  // nonzero: NMI only counts (loading)
 constexpr uint32_t RngSeed = 0x0000D6;
 constexpr uint32_t Joy1Raw = 0x0000C3;
+constexpr uint32_t ListTag = 0x00001C;  // the place in the objects' list of the one at work; what it makes keeps it as its tag
+constexpr uint32_t Brightness = 0x000030;  // of the screen; the vertical blank writes it
+constexpr uint32_t LastStep = 0x000052;  // the step of the last kick or push; a bomb a belt takes along copies it (also a scratch word)
+constexpr uint32_t HazardKind = 0x7E5D5A;  // 0 flame, 1 / 2 the stage hazards: what hurt the player last
+constexpr uint32_t Winner = 0x7E5C3E;  // the player that won the last battle
+constexpr uint32_t ObjectYMask = 0x7E5D3C;  // keeps an object's y on the screen
 constexpr uint32_t Magnets = 0x7E5828;  // 4 x $40: +2 cell, +6 tile, +8 dir (0/2/4/6)
 constexpr uint32_t GoldPanels = 0x7E5B56;  // list of 8-byte entries: +0 state, +2 cell, +4; $FFFF end
 constexpr uint32_t Exit_Blocked = 0x7E5D70;  // negative = exit can't be used
@@ -66,6 +72,5 @@ constexpr uint32_t RandomWord = 0x000400;  // a fresh random word every frame (R
 constexpr uint32_t ObjectList = 0x7E2620;  // pointers to the live objects, $FFFF-terminated; 0-7 = the players
 constexpr uint32_t ObjectCells = 0x7E26A0;  // per ObjectList entry: the object's cell (+$A8); 0 = hidden (EnemyNoteCells)
 constexpr uint32_t ObjectTargetCells = 0x7E2720;  // per ObjectList entry: the cell it heads for (+$4C); 0 = hidden
-constexpr uint32_t HazardKind = 0x7E5D5A;  // 0 flame, 1 / 2 the stage hazards: what hurt the player last
 constexpr uint32_t LastCellTested = 0x000046;  // the last cell an enemy tested for other enemies; EnemyPickRandomDir reads it back (real state)
 }  // namespace wram::addr

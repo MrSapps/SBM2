@@ -48,6 +48,3 @@ private:
                               off_facing = 0x08, off_scan = 0x0A;
     uint32_t base_;
 };
-
-// Hook adapter (game.c): C1:46E9 for asm callers: X = cell of the flame (in [$4C]), carry set when a magnet took it.
-extern "C" void Magnet_BlastRotate(void);

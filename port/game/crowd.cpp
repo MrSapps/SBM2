@@ -7,6 +7,7 @@
 #include "sprites.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
@@ -20,9 +21,7 @@ namespace {
 using player::Player;
 namespace off = player::off;
 
-constexpr int kPlayers = 4;
 constexpr uint32_t kDrawList = 0x7E2A70;          // borrowed to put the members in order
-constexpr uint16_t kListEnd = 0xFFFF;
 constexpr uint16_t kHindered = 0xCA;              // of a player: the ways it cannot go, and who pushed it
 constexpr uint16_t kNoWay = 0x00F0;               // cannot go anywhere
 
@@ -165,9 +164,8 @@ void spread_out() {
 // C0:6B1B  The original notes who of two presses against the other. One of its words lies where the last kick's
 // step is kept, which bombs on the move read: whether the upper one presses down.
 void note_opposed() {
-    constexpr uint32_t kLastStep = 0x52;
     constexpr uint16_t kPresses = 0x8000;
-    wram::u16(kLastStep) = presses(Line(kY)[1], kY, Plus) ? kPresses : uint16_t(0);
+    wram::u16(wram::addr::LastStep) = presses(Line(kY)[1], kY, Plus) ? kPresses : uint16_t(0);
 }
 
 void arrange() {

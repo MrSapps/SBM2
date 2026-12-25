@@ -31,6 +31,7 @@ struct Colours { uint32_t from; uint16_t to; };
 inline constexpr uint32_t kSceneMap = 0xC77F32, kSceneMapWords = 0xC77FB2, kSceneBuffer = 0x7F1080;
 inline constexpr uint16_t kSceneRows = 8, kSceneColumns = 16, kSceneRowStride = 0x40, kSceneRecord = 6;
 struct TileBlock { uint32_t from; uint16_t video; };
+void request(const TileBlock &block);   // for the upload that follows (C:E3E1, over the next frames)
 inline constexpr uint16_t kSunFirstPosition[2] = {0x0180, 0x0040};
 // C:E3D0  Sixteen colours.
 void copy_colours(uint32_t to, uint32_t from);

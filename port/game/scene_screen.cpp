@@ -13,7 +13,6 @@ constexpr uint16_t kLayer1X = 0x210D, kLayer1Y = 0x210E, kLayer2X = 0x210F, kLay
 constexpr uint16_t kPlaneSettings = 0x211A, kPlaneMatrix = 0x211B, kPlaneCentreX = 0x211F, kPlaneCentreY = 0x2120;
 constexpr uint8_t kScreenOff = 0x80;
 
-constexpr uint32_t kBrightness = 0x30;                 // what the vertical blank writes (nmi.cpp)
 constexpr uint32_t kFadeLevel = 0x7F4003;
 constexpr uint32_t kCentreX = 0x7F400C, kCentreY = 0x7F400E, kSettings = 0x7F4010, kMatrix = 0x7F4012;
 constexpr uint32_t kScroll1X = 0x7F4022, kScroll1Y = 0x7F4024, kScroll2X = 0x7F4026, kScroll2Y = 0x7F4028;
@@ -25,7 +24,7 @@ constexpr unsigned kDmaChannel = 0;                    // (channel 4 can be a sc
 uint16_t first_line(uint32_t scroll) { return uint16_t(wram::u16(scroll) - 1); }
 
 void set_brightness(uint8_t level) {
-    wram::u8(kBrightness) = level;
+    wram::u8(wram::addr::Brightness) = level;
     hw::write(kScreenDisplay, level);
 }
 

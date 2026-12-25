@@ -9,6 +9,7 @@
 #include "tile_runs.hpp"
 #include "wram.hpp"
 #include "wram_names.hpp"
+#include "shared_constants.hpp"
 
 namespace addr = wram::addr;
 
@@ -27,7 +28,6 @@ constexpr uint32_t kGateRoutine = 0xC29124, kFirstRoutine = 0xC286B6;
 namespace stage {
 namespace {
 
-constexpr uint16_t kListEnd = 0xFFFF;
 constexpr uint16_t kTileBytes = 0x20;
 
 // Object fields.

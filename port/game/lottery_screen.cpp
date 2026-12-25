@@ -27,7 +27,6 @@ constexpr uint32_t kSongs = 0xC3A2F7;
 constexpr uint8_t kTune = 2;
 constexpr uint32_t kBanks = 0xCC60F3, kTiles = 0xC4CB55, kMap = 0xC4EFC3, kPalettes = 0xCC617A;
 constexpr uint32_t kStoppedColour = 0xC4F3C3;       // the backdrop's colour once the wheel stands
-constexpr uint32_t kWinner = 0x7E5C3E;
 constexpr uint32_t kLuckyFlags = 0x7F4050;          // a word a player: the champion's roll is shorter when set (CC:681E)
 constexpr uint32_t kPrizeKept[] = {0x7E5C42, 0x001CB1}, kChampionKept[] = {0x001CAF, 0x7E5C3C};
 
@@ -113,7 +112,7 @@ void wait(Task t) {
     if (!scene::confirmed_on_any_pad() && !t.waited(kRollWait)) return;
     t.u16(kLastSteps) = 0;
     t.u16(kRollWait) = uint16_t((scene_random::next() & 0x1F) + kRollBase);
-    if (wram::u16(kLuckyFlags + 2 * (wram::u16(kWinner) & 3)))
+    if (wram::u16(kLuckyFlags + 2 * (wram::u16(wram::addr::Winner) & 3)))
         t.u16(kRollWait) = uint16_t(t.u16(kRollWait) - kRollBase + kLuckyRoll);
     t.go_on_at(code::kRoll);
 }
@@ -172,7 +171,7 @@ void blink(Task t) {
 void leave(Task t) {
     if (!t.waited(kFadeFrames)) return;
     for (const uint32_t at : kPrizeKept) wram::u16(at) = t.u16(kPrize);
-    for (const uint32_t at : kChampionKept) wram::u16(at) = wram::u16(kWinner) & 3;
+    for (const uint32_t at : kChampionKept) wram::u16(at) = wram::u16(wram::addr::Winner) & 3;
     scene_task::TaskList::clear();
     scene_graphics::Loader::write_registers();
     t.go_on_at(scene::to::kBattleMenu);

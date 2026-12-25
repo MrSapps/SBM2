@@ -1,5 +1,6 @@
 // The stage's map: see stage.hpp.
 #include "stage.hpp"
+#include "shared_constants.hpp"
 
 #include <initializer_list>
 
@@ -21,7 +22,6 @@ constexpr uint16_t kCellColumns = 0x7F, kCellRows = 0x0F80;
 constexpr uint16_t kScreenMask = 0x1FF;
 constexpr uint16_t kCentreX = 8, kCentreY = 7;  // from a cell's top left corner to its centre
 constexpr uint16_t kMapPixels = 0x200, kPixelStep = 0x10;
-constexpr uint16_t kListEnd = 0xFFFF;
 
 // The cell index before the right half is folded onto the left.
 uint16_t cell_index(uint16_t x, uint16_t y) {
@@ -150,22 +150,18 @@ void Setup::list_c2_tiles() {
     }
 }
 
-uint16_t Setup::unpack_runs(bool* carry) {
-    Runs r(wram::ptr24(UnpackPtr));
-    uint16_t marker = r.word();
+void Setup::unpack_runs(uint32_t source) {
+    Runs r(source);
+    const uint16_t marker = r.word();
     uint32_t out = kUnpacked;
-    uint16_t last = 0;
     for (uint16_t i = 0; i < kRows; i++)
-        r.row(marker, [&](uint16_t v) { wram::u16(out) = last = v; out += 2; });
-    wram::u16(UnpackPtr) = uint16_t(r.at());
-    *carry = r.last_head() >= marker;      // (left by the last row's comparison with the marker)
-    return last;
+        r.row(marker, [&](uint16_t v) { wram::u16(out) = v; out += 2; });
 }
 
 }  // namespace stage
 
 // ---------------------------------------------------------------------------------------------
-// The hook adapters: the register contracts of the originals (many asm callers).
+// The hook adapters.
 
 namespace {
 
@@ -204,5 +200,5 @@ extern "C" void Stage_CheckGoldPanels(void) { stage::Exit::check_gold_panels(); 
 
 #define STAGE_SETUP_ADAPTER(NAME, CALL) \
     extern "C" void NAME(void) { stage::Setup::CALL(); Ret_RTL(); }
-extern "C" void Stage_UnpackRuns(void) { bool carry; uint16_t last = stage::Setup::unpack_runs(&carry); SetFlag(FC, carry); SetM8(0); g_cpu->a = last; g_cpu->y = 0x2000; SetNZ16(0); Ret_RTL(); }
+extern "C" void Stage_UnpackRuns(void) { stage::Setup::unpack_runs(wram::ptr24(stage::UnpackPtr)); Ret_RTL(); }
 

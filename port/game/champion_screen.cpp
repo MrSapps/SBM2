@@ -23,7 +23,7 @@ constexpr uint8_t kTune = 1;
 constexpr uint32_t kBanks = 0xCC7012, kMap = 0xC4AAB3, kPalettes = 0xCC6FE2, kBlocks = 0xCC6FD2;
 constexpr uint32_t kLayerScrollX = 0x7F4022, kBackdropScroll = 0x7F4026;
 constexpr uint16_t kScroll = 8, kConfettiPerBatch = 12;
-constexpr uint32_t kWinner = 0x7E5C3E, kLotteryWon = 0x7E5C5C;
+constexpr uint32_t kLotteryWon = 0x7E5C5C;
 constexpr uint16_t kShowFrames = 0x01C0, kScriptEnd = 0x0FFC, kFadeFrames = 0x20;
 constexpr uint16_t kScript = 0x5661;   // the backdrop's script, in the CC bank
 
@@ -41,7 +41,7 @@ constexpr uint16_t kStepDone = 0xFFFF;
 
 uint16_t letter_tile(uint8_t letter) {
     const uint16_t tile = wram::rom16(kLetterTiles + 2u * letter) & ~kPaletteBits;
-    return uint16_t(tile | (((wram::u8(kWinner) & 3) + 1) << kPaletteShift));
+    return uint16_t(tile | (((wram::u8(wram::addr::Winner) & 3) + 1) << kPaletteShift));
 }
 
 // CC:5466  A column of the banner every second call.

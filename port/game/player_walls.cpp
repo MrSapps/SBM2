@@ -13,6 +13,7 @@
 #include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
+#include "shared_constants.hpp"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
@@ -42,15 +43,12 @@ constexpr uint16_t kStageOnRails = 2;
 constexpr uint16_t kStageIcy = 9;                 // here and in the two above the pad alone turns the player
 constexpr uint16_t kPushedBlockPicture = 0x16;
 
-constexpr uint16_t kListEnd = 0xFFFF, kFirstNonPlayer = 0x8400;
 constexpr uint16_t kSlidingKind = 0xEF, kRolls = 0x0020, kOnBelt = 0x0200;   // Kind, Status, Mode of a bomb on the move
 constexpr uint16_t kAbsentFlag = 0x8000, kKindGroup = 0x0F00, kUntouchedGroup = 0x0400, kDead = 0x0800;   // Flags, Kind, Status
 constexpr uint16_t kLetsBombsPass = 0x50;         // an occupied cell bombs roll onto all the same
 constexpr uint16_t kPowerBomb = 0x0002;           // (of a bomb's animation set)
 constexpr uint8_t kKickableFuse = 3;              // ticks a bomb must have left
 constexpr uint16_t kKicks = 0xFF;                 // byte: the kicks it has collected
-constexpr uint32_t kListTag = 0x1C;               // the update loop's list position
-constexpr uint32_t kLastStep = 0x52;              // the step of the last kick or push (Thrown::slide_from copies it)
 constexpr uint16_t kBesides = 8, kTouches = 15;   // pixels: how near such a bomb has to be, across and ahead
 
 uint16_t stage_number() { return wram::u16(addr::CurrentStage); }
@@ -359,10 +357,10 @@ void Walk::push_block() const {
     if (stage_number() != kStagePushes) return;
     const Way *way = way_of(o_.heading());
     if (!way) return;
-    wram::u16(kLastStep) = way->cell_step;
+    wram::u16(wram::addr::LastStep) = way->cell_step;
     if (!block_can_move(*way)) return;
     const uint16_t cell = uint16_t(p_.u16(off::Cell) + way->cell_step), gfx = uint16_t(p_.u16(kGfxCell) + way->gfx_step);
-    auto spawned = Object::spawn_from(rom::kPushedBlockRecord, wram::u16(kListTag));
+    auto spawned = Object::spawn_from(rom::kPushedBlockRecord, wram::u16(wram::addr::ListTag));
     if (!spawned) return;
     const thrown::Thrown block(*spawned);
     block.u16(kGfxCell) = gfx;
@@ -449,11 +447,11 @@ bool Player::kick() const {
     if (!u8(kKicks)) return false;
     const Way *way = way_of(u16(off::Pad) & heading::Any);
     if (!way) return false;
-    wram::u16(kLastStep) = way->cell_step;
+    wram::u16(wram::addr::LastStep) = way->cell_step;
     const auto bomb = bomb_on(uint16_t(u16(off::Cell) + way->cell_step));
     if (!bomb || bomb->fuse() < kKickableFuse) return false;
     if (!can_roll_onto(*bomb, uint16_t(bomb->cell() + way->cell_step))) return false;
-    return thrown::Thrown::roll_from(*bomb, o, way->facing, way->cell_step, wram::u16(kListTag)).has_value();
+    return thrown::Thrown::roll_from(*bomb, o, way->facing, way->cell_step, wram::u16(wram::addr::ListTag)).has_value();
 }
 
 }  // namespace player

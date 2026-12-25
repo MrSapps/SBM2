@@ -5,6 +5,7 @@
 #include "tiles.hpp"
 #include "wram.hpp"
 #include "wram_names.hpp"
+#include "shared_constants.hpp"
 
 namespace addr = wram::addr;
 namespace off = player::off;
@@ -24,7 +25,6 @@ inline uint8_t prize_field(uint16_t prize, int n) { return wram::rom8(0xC5D5C2u 
 namespace stage {
 namespace {
 
-constexpr uint8_t kPlayers = 4;
 constexpr uint32_t kStartX = 0x7E5D38, kStartY = 0x7E5D3A;
 
 // Player fields. What it owns lies in 16 bytes, what it has at the moment (a disease may change it) in the
@@ -92,7 +92,8 @@ void take_kit(const Player &p) {
     p.u8(kGloves) = 1;
 }
 
-// C1:3ACC  Before a boss it stands still.
+}  // namespace
+
 void face_the_boss(const Player &p) {
     constexpr uint16_t kLevel = 0x0F, kFirstBossLevel = 6, kStandingUp = 0x1C;
     if ((current_stage() & kLevel) < kFirstBossLevel) return;
@@ -102,6 +103,8 @@ void face_the_boss(const Player &p) {
     p.u16(off::Pad) = 0;
     p.u16(off::Flags) = p.u16(off::Flags) & uint16_t(~player::flag::Flashing);
 }
+
+namespace {
 
 // C1:3A7C  To the middle of the cell it starts in.
 void place_at_start(const Player &p) {
@@ -117,7 +120,7 @@ void place_at_start(const Player &p) {
 
 // The other three are not there.
 void put_away(const Player &p) {
-    constexpr uint16_t kAnimationOver = 0x0FFF, kNowhere = 0x1FF;
+    constexpr uint16_t kNowhere = 0x1FF;
     p.u16(kAnimationTimer) = kAnimationOver;
     p.u16(kX) = kNowhere;
     p.u16(kY) = kNowhere;

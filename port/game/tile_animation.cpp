@@ -161,11 +161,5 @@ void TileAnimation_PrepareNext(void) {
     Ret_RTL();
 }
 void TileAnimation_Clear(void) { stage::TileAnimation::clear(); Ret_RTL(); }
-void TileAnimation_Send(void) {   // (what the original leaves: A's low byte 0 with Z, M16)
-    stage::TileAnimation::send();
-    g_cpu->a &= 0xFF00;
-    SetNZ8(0);
-    SetM8(0);
-    Ret_RTL();
-}
+void TileAnimation_Send(void) { stage::TileAnimation::send(); Ret_RTL(); }
 }

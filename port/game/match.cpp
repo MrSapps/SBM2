@@ -8,6 +8,7 @@
 #include "sound.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 namespace match {
 namespace {
@@ -16,7 +17,6 @@ namespace addr = wram::addr;
 namespace off = player::off;
 using player::Player;
 
-constexpr int kPlayers = 4;
 
 // GameModeFlags.
 constexpr uint16_t kDemo = 0x1000, kTeamBattle = 0x2000, kOver = 0x4000;
@@ -26,7 +26,6 @@ constexpr uint16_t kCloseFrames = 0x100, kDemoCloseFrames = 0x10;
 constexpr uint32_t kMeetings = 0x7E5C5E;              // a bit a pair of players: on one cell since the swap
 constexpr uint32_t kGoldenBomberOption = 0x7E5C5C;
 constexpr uint32_t kLastWinner = 0x7E5C3C;            // its number, $8n00 once it is crowned, or kNobody
-constexpr uint32_t kWinner = 0x7E5C3E;
 constexpr uint32_t kDemoFrames = 0x7E5C6C;
 constexpr uint32_t kExitFrames = 0x7E5E5C;            // a stage that is left goes on for this long
 constexpr uint32_t kPauseBlocked = 0x7E5E20;
@@ -37,7 +36,6 @@ constexpr uint16_t kSkulls = 0xE9;
 constexpr uint16_t kLocked = 0x0001;                  // off::Status
 constexpr uint16_t kGolden = 0x0100;                  // off::Flags
 constexpr uint16_t kLeftStage = 0x4000;               // off::Mode
-constexpr uint16_t kAnimationOver = 0x0FFF;
 constexpr uint16_t kGoldenAnimation = 2;
 
 Player player_at(int n) { return Player(uint16_t(addr::Player1 + n * 0x100)); }
@@ -158,7 +156,7 @@ void find_winner() {
         for (int n = kPlayers - 1; n >= 0; n--)
             if (!is_dead(n)) winner = uint16_t(n);
     }
-    wram::u16(kWinner) = winner;
+    wram::u16(wram::addr::Winner) = winner;
 }
 
 }  // namespace match

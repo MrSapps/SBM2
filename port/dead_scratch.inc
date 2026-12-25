@@ -5,7 +5,7 @@
 
 static const DeadRange g_dead_scratch[] = {
     /* bombs (bombs.cpp: update_all, the blast code, the barrel) */
-    { 0x1C, 0x1F, "bomb list index and slot counter of C0:E0AA / DEEE; every caller sets its own loop counters" },
+    { 0x1C, 0x1F, "what the last loop of the frame leaves: list index and slot counter (C0:E0AA, DEEE, C1:0F10). Within a frame $1C is real: the tag of the things made" },
     { 0x48, 0x4B, "opposite flame list and the item's graphics cell while a blast is resolved (C0:EAA7-ED42)" },
     { 0x4C, 0x4F, "the flame entry's cell and the entries-left counter of the blast loops" },
     { 0x5C, 0x5F, "cell step and cell of the flame entry (read only by the panel and push block routines)" },
@@ -126,7 +126,6 @@ static const DeadRange g_dead_scratch[] = {
     /* sprites (sprites.cpp) */
     { 0x40, 0x4F, "a piece's offset, attributes, high bits and tile copy (C0:9DBB-A0B8)" },
     { 0x79, 0x7B, "the pointer to the piece drawn (C0:9D93)" },
-    { 0x1C, 0x1D, "the position in the draw list (C1:0F10)" },
     { 0x20, 0x23, "the position of the sort (C0:28A7), the counters of the slot share-out (C0:2869)" },
     { 0x40, 0x43, "the compare and swap words of the sort (C0:28A7)" },
     { 0x6A, 0x6B, "the object drawn (C1:0F10)" },

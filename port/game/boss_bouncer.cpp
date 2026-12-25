@@ -81,11 +81,7 @@ void Bouncer::prepare() const {
 
 uint32_t Bouncer::upload_return(unsigned i) { return kBouncerUploadReturn[i]; }
 
-void Bouncer::queue_tile_block(unsigned i) const {
-    wram::u16(0x6D) = uint16_t(kBouncerTileUploads[i].from);
-    wram::u8(0x6F) = uint8_t(kBouncerTileUploads[i].from >> 16);
-    wram::u16(0x73) = kBouncerTileUploads[i].video;
-}
+void Bouncer::queue_tile_block(unsigned i) const { request(kBouncerTileUploads[i]); }
 
 Boss::Child Bouncer::begin() const {
     Child eye = spawn_child(rom(kBouncerEyeFirst));

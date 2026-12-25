@@ -8,6 +8,7 @@
 #include "thrown.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 namespace battle_arena {
 namespace {
@@ -15,7 +16,6 @@ namespace {
 namespace addr = wram::addr;
 
 constexpr uint16_t kIdle = 0xFFFF;                // a counter whose animation does not run
-constexpr uint32_t kListTag = 0x1C;
 
 bool idle(uint32_t counter) { return wram::u16(counter) & 0x8000; }
 
@@ -124,7 +124,7 @@ constexpr uint16_t kLastFireStep = 10;
 void drive_out_skull(uint16_t cell, uint16_t gfx) {
     constexpr uint16_t kPicture = 0x03FF, kSkull = item_picture::Skull & kPicture;
     if (wram::tile(cell) != tile::Item || (wram::tile_gfx(gfx) & kPicture) != kSkull) return;
-    thrown::Thrown::debris_of(cell, gfx, wram::u16(kListTag));
+    thrown::Thrown::debris_of(cell, gfx, wram::u16(wram::addr::ListTag));
 }
 
 // C0:3E2B, 3C38
@@ -215,7 +215,7 @@ const Tunnel::End *Tunnel::at(uint16_t cell) {
 }
 
 bool Tunnel::is_free(const End &end) {
-    constexpr uint16_t kListEnd = 0xFFFF, kLeftBusy = 0x0003;
+    constexpr uint16_t kLeftBusy = 0x0003;
     if (wram::tile(end.exit) != tile::Empty) return false;
     for (uint32_t i = addr::ObjectList; wram::u16(i) != kListEnd; i += 2) {
         const uint16_t cell = Object(wram::u16(i)).u16(Object::Cell);

@@ -9,6 +9,7 @@
 #include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
+#include "shared_constants.hpp"
 
 
 // The tables in the ROM that only this file reads.
@@ -36,15 +37,9 @@ namespace {
 
 namespace addr = wram::addr;
 
-constexpr uint32_t kYMask = 0x7E5D3C;             // keeps a y position on screen
 constexpr uint32_t kFrameRandom = 0x0400;         // this frame's random words
 constexpr uint32_t kThirdRandom = kFrameRandom + 4, kFifthRandom = kFrameRandom + 8;
 constexpr uint16_t kRandomMask = 0x1E;
-constexpr uint32_t kListTag = 0x1C;               // the update loop's list position
-constexpr uint32_t kBeltLoopWord = 0x52;          // (a bomb a belt takes along copies this word: slide_from)
-constexpr uint16_t kListEnd = 0xFFFF;
-constexpr uint16_t kFirstNonPlayer = 0x8400;
-constexpr uint16_t kPlayers = 4;
 
 // Mode.
 constexpr uint16_t kOnBelt = 0x0200;              // it rides a belt
@@ -66,13 +61,12 @@ constexpr uint16_t kCellStep = 0x46;              // what a roll adds to the cel
 constexpr uint16_t kArrowState = 0xC0;            // bit 0: turned by the arrow it is on; bit 15: arrows do nothing
 constexpr uint16_t kTurnedByArrow = 0x0001, kIgnoresArrows = 0x8000;
 constexpr uint16_t kPadHeld = 0x6E, kControl = 0x0E;
-constexpr uint16_t kAnimationOver = 0x0FFF;
 constexpr uint16_t kClassMask = 0x0F00, kIntangible = 0x0400;   // Kind: things a bomb rolls through
 constexpr uint16_t kDebris = 0x0200;              // Kind of an item that flies
 constexpr uint16_t kFlightState = 0x000F, kSigns = 0x0003;      // State bits a flight sets
 
 // Tiles.
-constexpr uint16_t kBeltRight = 0x17, kBeltLeft = 0x18, kBeltUp = 0x19, kBeltDown = 0x1A, kBeltsEnd = 0x1B;
+constexpr uint16_t kBeltsEnd = 0x1B;
 constexpr uint16_t kNoLanding = 0x11, kPitEdgeA = 0x12, kPitEdgeB = 0x13;
 constexpr uint16_t kSoftBlockPicture = 0x1C02, kGoneX = 0x1FF, kGoneY = 0xF0;
 constexpr uint16_t kWalkableOccupied = 0x50, kBouncer = 0xC0;
@@ -183,7 +177,7 @@ void Thrown::fall() const {
 // The item it runs over is gone.
 void Thrown::clear_item() const {
     const uint16_t cell = u16(Cell), gfx = u16(kGfxCell);
-    if (wram::tile_gfx(gfx) == item_picture::Skull) debris_of(cell, gfx, wram::u16(kListTag));   // (it is not that easy to get rid of)
+    if (wram::tile_gfx(gfx) == item_picture::Skull) debris_of(cell, gfx, wram::u16(wram::addr::ListTag));   // (it is not that easy to get rid of)
     else stage::Map::restore(cell, gfx);
 }
 
@@ -251,7 +245,7 @@ void Thrown::mind_the_way() const {
 bool Thrown::stopped_at_belts_end(uint16_t to) const {
     uint16_t cell = u16(Cell);
     uint16_t tile = wram::tile(cell_ahead(cell, to)) & 0xFF;
-    if (tile & tile::Occupied ? tile == tile::Item : tile >= kBeltRight && tile < kBeltsEnd) return false;
+    if (tile & tile::Occupied ? tile == tile::Item : tile >= cell_item::BeltRight && tile < kBeltsEnd) return false;
     stage::CellCentre centre = stage::Map::centre(cell);
     bool along_x = to == heading::Right || to == heading::Left;
     uint16_t along = along_x ? X : Y, middle = along_x ? centre.x : centre.y;
@@ -264,10 +258,10 @@ bool Thrown::stopped_at_belts_end(uint16_t to) const {
 void Thrown::be_pulled() const {
     uint16_t to, reversed;
     switch (u8(Tile)) {
-    case kBeltRight: to = heading::Right, reversed = heading::Left; break;
-    case kBeltLeft:  to = heading::Left, reversed = heading::Right; break;
-    case kBeltUp:    to = heading::Up, reversed = heading::Down; break;
-    case kBeltDown:  to = heading::Down, reversed = heading::Up; break;
+    case cell_item::BeltRight: to = heading::Right, reversed = heading::Left; break;
+    case cell_item::BeltLeft:  to = heading::Left, reversed = heading::Right; break;
+    case cell_item::BeltUp:    to = heading::Up, reversed = heading::Down; break;
+    case cell_item::BeltDown:  to = heading::Down, reversed = heading::Up; break;
     default: return;
     }
     bool along_x = to == heading::Right || to == heading::Left;
@@ -292,7 +286,7 @@ void Thrown::roll_off_belt(uint16_t cell, uint16_t direction) const {
     u16(Status) = kRolling;
     const stage::CellCentre centre = stage::Map::centre(cell);
     u16(X) = centre.x;
-    u16(Y) = centre.y & wram::u16(kYMask);
+    u16(Y) = centre.y & wram::u16(wram::addr::ObjectYMask);
     clear_fractions();
     stop_x();
     stop_y();
@@ -347,7 +341,7 @@ bool Thrown::way_is_clear(uint16_t next) const {
     });
     if (!knocked) return !blocked;
     player::Player who(knocked->ptr());
-    if (who.lifts_bomb()) scatter_from(*knocked, wram::u16(kListTag));
+    if (who.lifts_bomb()) scatter_from(*knocked, wram::u16(wram::addr::ListTag));
     who.knock_down();
     return true;
 }
@@ -360,7 +354,7 @@ void Thrown::turn_back() const {
     u16(State) ^= kFlightState;
     uint16_t direction = rom::turned_back(u16(Facing));
     u16(Facing) = direction;
-    if (direction == Right) wram::u16(kBeltLoopWord) = 2;
+    if (direction == Right) wram::u16(wram::addr::LastStep) = 2;
     u16(kCellStep) = step_along(direction);
 }
 
@@ -384,7 +378,7 @@ void Thrown::follow_arrow() const {
         return;
     }
     if (u16(kArrowState) & (kIgnoresArrows | kTurnedByArrow)) return;
-    wram::u16(kBeltLoopWord) = kArrowTolerance;
+    wram::u16(wram::addr::LastStep) = kArrowTolerance;
     if (!near_cell_centre(kArrowTolerance)) return;
     u16(kArrowState) |= kTurnedByArrow;
     stop_at_cell_centre();
@@ -418,7 +412,7 @@ void Thrown::roll() const {
         bump();
         return;
     }
-    wram::u16(kBeltLoopWord) = kRollTolerance;
+    wram::u16(wram::addr::LastStep) = kRollTolerance;
     if (near_cell_centre(kRollTolerance)) {
         uint16_t tile = wram::tile(next) & 0xFF;
         if ((tile & tile::Occupied) && tile != tile::Item && tile != kWalkableOccupied) {
@@ -517,7 +511,7 @@ void Thrown::jump_again() const {
     set_path(rom::bounce_path(rom::flight_distance(wram::u16(kThirdRandom) & kRandomMask), u16(Facing)));
     stage::CellCentre centre = stage::Map::centre(u16(Cell));
     u16(X) = centre.x;
-    u16(Y) = centre.y & wram::u16(kYMask);
+    u16(Y) = centre.y & wram::u16(wram::addr::ObjectYMask);
 }
 
 // C0:8E0A  Off the head of a player who holds a bomb up, back to where it came from.
@@ -546,7 +540,7 @@ bool Thrown::hits_players() const {
                 hit = true;
                 continue;
             }
-            scatter_from(o, wram::u16(kListTag));          // the heavier one: it loses its bomb
+            scatter_from(o, wram::u16(wram::addr::ListTag));          // the heavier one: it loses its bomb
         }
         if (who.shielded()) continue;
         bounce();
@@ -595,7 +589,7 @@ void Thrown::come_down() const {
     sound::play(sound::Effect::BombLands);
     u16(Flags) |= kInvisible;
     const uint16_t under = wram::u16(kTileUnderMovingBomb);
-    bool on_belt = under >= kBeltRight && under < kBeltsEnd;
+    bool on_belt = under >= cell_item::BeltRight && under < kBeltsEnd;
     if ((on_belt && belt_is_taken()) || cell_is_taken() || under == kNoLanding || (under & tile::Occupied)) {
         bounce();
         return;
@@ -672,11 +666,11 @@ void Thrown::update_debris() const {
 }
 
 std::optional<Thrown> Thrown::item_from(Object loser, uint16_t picture, uint16_t count) {
-    auto spawned = Object::spawn_from(rom::kDebrisRecord, wram::u16(kListTag));
+    auto spawned = Object::spawn_from(rom::kDebrisRecord, wram::u16(wram::addr::ListTag));
     if (!spawned) return std::nullopt;
     Thrown t(*spawned);
     t.u16(X) = loser.u16(X);
-    t.u16(Y) = uint16_t(loser.u16(Y) - kItemLift) & wram::u16(kYMask);
+    t.u16(Y) = uint16_t(loser.u16(Y) - kItemLift) & wram::u16(wram::addr::ObjectYMask);
     t.u16(DebrisCode) = picture;
     t.stop_new();
     uint16_t random = wram::u16(kFrameRandom + count * 2u) & kRandomMask;

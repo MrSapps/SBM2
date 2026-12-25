@@ -10,6 +10,7 @@
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 extern "C" {
 #include "hook.h"
@@ -47,7 +48,6 @@ constexpr uint16_t kSplitCallbackFirst = 0xA8F3, kSplitCallbackSecond = 0xA8FB;
 // The sense lists and thrown bomb checks.
 constexpr uint16_t kSenseEnd = 0x8000;
 constexpr uint32_t kObjectList = 0x7E262A;     // pointers to the objects, $FFFF ends
-constexpr uint16_t kListEnd = 0xFFFF;
 constexpr uint16_t kBombObjectType = 0x0100;   // +$7E of a bomb in the object list
 constexpr uint16_t kObjectType = 0x7E, kObjectKind = 0x52, kObjectBombRecord = 0x40;
 constexpr uint16_t kKindFlying = 0x30;         // +$52 bits 4 / 5: thrown / rolling
@@ -144,7 +144,7 @@ Boss::Child Boss::insert_child(uint32_t state, uint8_t priority) const {
     uint16_t slot = kRecordsStart;
     while (wram::u16(slot) != 0) {
         slot += kRecordSize;
-        if (slot == kRecordsEnd) return {kNoRecord, wram::u16(0x6D)};
+        if (slot == kRecordsEnd) return {kNoRecord, wram::u16(kBoxPointer)};
     }
     Boss child(slot);
     wram::u16(slot) = uint16_t(state);

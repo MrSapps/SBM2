@@ -56,7 +56,7 @@ public:
     // C1:2139  Lists the TileMap cells holding tile $C2 into TileItemList (128 entries).
     static void list_c2_tiles();
     // CC:7D95  Run-length data at [$6D] into $7F2000; [$6D] ends past the data.
-    static uint16_t unpack_runs(bool* carry);   // the last word written
+    static void unpack_runs(uint32_t source);
 };
 
 }  // namespace stage

@@ -47,6 +47,7 @@ namespace cell_item {
 constexpr uint16_t Fire = 0x01;            // set the bomb on it off (outside battle)
 constexpr uint16_t Special = 0x0E;         // special cell: a blast over it lights the cell list
 constexpr uint16_t BeltFirst = 0x17;       // conveyor belts: $17-$1E
+constexpr uint16_t BeltRight = 0x17, BeltLeft = 0x18, BeltUp = 0x19, BeltDown = 0x1A;   // then the corners
 constexpr uint16_t BeltEnd = 0x1F;
 }  // namespace cell_item
 

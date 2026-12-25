@@ -11,6 +11,7 @@
 #include "scene_tasks.hpp"
 #include "sound.hpp"
 #include "tiles.hpp"
+#include "shared_constants.hpp"
 
 namespace {
 
@@ -23,10 +24,9 @@ constexpr uint16_t kWait = 0x4BE7, kLeave = 0x4C5B, kWinner = 0x4D16, kTrophies 
 constexpr uint16_t kPanels[] = {0x50E0, 0x5100, 0x512F, 0x515E};
 }  // namespace code
 
-constexpr unsigned kPlayers = 4;
 constexpr uint32_t kModePlayed = 0x001CAD;
 constexpr uint32_t kTrophies = 0x7E5E66;              // a word a player
-constexpr uint32_t kWinner = 0x7E5C3E, kTrophiesToWin = 0x7E5C5A;
+constexpr uint32_t kTrophiesToWin = 0x7E5C5A;
 constexpr uint32_t kBackdropScroll = 0x7F4026, kScrollY = 0x7F4028, kAllHaveTrophies = 0x7F402A;
 
 constexpr scene::Graphics kGraphics = {0xCC6EEA, 0xCC6EBA, 0xCC4CD8};
@@ -51,7 +51,7 @@ constexpr uint16_t kPanelY = 0xC0, kPanelRaise = 8;
 constexpr uint16_t kTrophiesX = 0x4C, kTeamRowY[] = {0x58, 0x78}, kSingleRowY = 0x38, kSingleRowStep = 0x20;
 
 bool team_battle() { return wram::u16(kModePlayed) & game_mode::TeamBattle; }
-unsigned winner() { return wram::u16(kWinner) & 3; }
+unsigned winner() { return wram::u16(wram::addr::Winner) & 3; }
 
 // ---- the tally line ----
 
@@ -127,7 +127,7 @@ void leave(Task t) {
 
 // The table entry of the winner (a team battle: its team, 1 or 2).
 uint16_t winner_entry() {
-    return uint16_t((team_battle() ? (wram::u16(kWinner) & 1) + 1 : winner()) << 1);
+    return uint16_t((team_battle() ? (wram::u16(wram::addr::Winner) & 1) + 1 : winner()) << 1);
 }
 
 uint16_t from_table(uint32_t table) { return wram::rom16(table + winner_entry()); }

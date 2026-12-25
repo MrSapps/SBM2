@@ -4,10 +4,10 @@
 #include <cstdint>
 
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 namespace battle_settings {
 
-constexpr unsigned kPlayers = 4;
 
 // The battle's.
 constexpr uint32_t kPlayedBy = 0x7E5C4C;       // a word a player
@@ -16,7 +16,7 @@ constexpr uint32_t kCharacters = 0x7E5C44;     // a word a player
 constexpr uint32_t kWins = 0x7E5E66;           // a word a player
 constexpr uint32_t kTimeLimit = 0x7E5C54, kLevelOfComputers = 0x7E5C58;
 constexpr uint32_t kBattlesToWin = 0x7E5C5A, kGoldenBomber = 0x7E5C5C;
-constexpr uint32_t kChampion = 0x7E5C3C, kWinner = 0x7E5C3E, kPrize = 0x7E5C42;
+constexpr uint32_t kChampion = 0x7E5C3C, kPrize = 0x7E5C42;
 constexpr uint16_t kNone = 0xFFFF;
 
 // The menu's.

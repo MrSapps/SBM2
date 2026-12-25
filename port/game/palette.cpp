@@ -6,6 +6,7 @@
 #include "tiles.hpp"
 #include "special_cells.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
 
 namespace core {
 namespace {
@@ -14,7 +15,6 @@ namespace addr = wram::addr;
 
 constexpr uint32_t kColours = 0x7E2420;
 constexpr uint16_t kColoursPerRow = 16, kRowBytes = 32, kRows = 16;
-constexpr int kPlayers = 4;
 
 // Which rows hold what.
 constexpr int kTextRow = 0, kPanelRow = 1, kStageRow = 2, kLevel7Row = 4, kStatusRow = 5, kBattleStageRow = 6;

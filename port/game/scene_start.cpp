@@ -55,7 +55,7 @@ void set_word(uint32_t menu, uint32_t battle, uint16_t v) {
 }
 
 void first_characters(uint32_t words) {
-    for (unsigned n = 0; n < settings::kPlayers; n++) settings::of_player(words, n) = uint16_t(n);
+    for (unsigned n = 0; n < kPlayers; n++) settings::of_player(words, n) = uint16_t(n);
 }
 
 void go_on_with(uint32_t screen) {
@@ -144,7 +144,7 @@ void after_play() {
     const uint16_t mode = wram::u16(kModePlayed);
     if (mode & game_mode::Demo) return JumpLong(kStageAgain);
     if (!(mode & game_mode::Battle)) return after_stage();
-    if (wram::u16(settings::kWinner) == settings::kNone) return go_on_with(kDraw);
+    if (wram::u16(wram::addr::Winner) == settings::kNone) return go_on_with(kDraw);
     go_on_with(mode & game_mode::TeamBattle ? kResultsOfTeams : kResults);
 }
 
@@ -157,7 +157,7 @@ void start_play(uint16_t mode) {
 
 void start_demo() {
     wram::u16(kDemoRuns) = 0xFFFF;
-    for (unsigned n = 0; n < settings::kPlayers; n++) settings::of_player(settings::kPlayedBy, n) = settings::Computer;
+    for (unsigned n = 0; n < kPlayers; n++) settings::of_player(settings::kPlayedBy, n) = settings::Computer;
     first_characters(settings::kCharacters);
     wram::u16(settings::kBattlesToWin) = 3;
     wram::u16(settings::kLevelOfComputers) = 3;
@@ -180,7 +180,7 @@ void start_new_game() {
 
 void start_battle() {
     namespace menu = settings::menu;
-    for (unsigned n = 0; n < settings::kPlayers; n++) {
+    for (unsigned n = 0; n < kPlayers; n++) {
         const uint16_t pick = settings::of_player(menu::kPicks, n);
         settings::of_player(menu::kCharacters, n) = pick;
         settings::of_player(settings::kCharacters, n) = pick;
@@ -193,7 +193,7 @@ void start_battle() {
         set_word(menu::kChampion, settings::kChampion, settings::kNone);
         set_word(menu::kPrize, settings::kPrize, settings::kNone);
     }
-    for (unsigned n = 0; n < settings::kPlayers; n++)
+    for (unsigned n = 0; n < kPlayers; n++)
         settings::of_player(settings::kPlayedBy, n) = uint16_t(settings::of_player(menu::kPlayedBy, n));
     wram::u16(settings::kBattlesToWin) = uint16_t(wram::u16(menu::kBattlesToWin) + 1);
     wram::u16(settings::kLevelOfComputers) = uint16_t(wram::u16(menu::kLevelOfComputers));

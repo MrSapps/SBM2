@@ -1,6 +1,6 @@
 // A frame of a player (player.hpp): what holds it up, its motion, the time running out, the walls.
 //
-// Replaces C0:A474, A6FD, A7FA, A834, 5F25 (for a player) and C1:5489.
+// Replaces C0:A474, A6FD, A7FA, A834 and C1:5489.
 #include "dead_scratch.h"
 #include "enemies.hpp"
 #include "field_items.hpp"
@@ -25,17 +25,7 @@ constexpr uint16_t kKindGroup = 0xFF00, kHelperGroup = 0x0400;   // Kind: 0 for 
 
 // The players the game plays itself.
 constexpr uint16_t kComputer = 0x0001;            // Flags
-constexpr uint16_t kLastTurns = 0x9A;             // the directions it had in mind
 constexpr uint16_t kPlan = 0xBE, kPlanMade = 0x8000;
-constexpr uint16_t kStageAtRandom = 3;
-constexpr uint32_t kFrameRandom = 0x0400;
-
-// C0:5F25  Where a computer player goes when it gets up.
-uint16_t new_direction(const Player &p) {
-    const uint16_t in_mind = p.u16(kLastTurns) & heading::Any;
-    if (in_mind && wram::u16(addr::CurrentStage) != kStageAtRandom) return in_mind;
-    return rom::random_direction(wram::u16(kFrameRandom) & 3);
-}
 
 bool in_battle() { return wram::u16(addr::GameModeFlags) & game_mode::Battle; }
 
@@ -66,7 +56,7 @@ void Player::get_up() const {
     u16(off::Status) = status & kLifts ? status | kLifted : status;
     u16(off::Ctrl) = (u16(off::Ctrl) | kTurnBits) & kTurnMask;
     if (!(u16(off::Flags) & kComputer)) return;
-    u16(off::Pad) = (u16(off::Pad) & ~heading::Any) | new_direction(*this);
+    u16(off::Pad) = (u16(off::Pad) & ~heading::Any) | direction_in_mind();
     u16(kPlan) &= uint16_t(~kPlanMade);
 }
 

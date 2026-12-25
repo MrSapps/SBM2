@@ -22,9 +22,12 @@ public:
     // C0:958B  A pushed block that stopped in a flame dissolves. (`looked_at` is the pixel position looked
     // up last, which the original takes for the graphics index it compares with.)
     static void start_pushed(uint16_t cell, uint16_t gfx, uint16_t looked_at);
+    // C0:468F  A trap opens under player `number` (from 0).
+    static void start_trap(uint16_t cell, uint16_t gfx, uint16_t looked_at, int number);
 
 private:
     explicit DissolvingBlock(uint32_t base) : base_(base) {}
+    static std::optional<DissolvingBlock> start(uint16_t cell, uint16_t gfx, uint16_t looked_at, uint8_t type);
     wram::Ref<uint16_t> gfx() const { return wram::u16(base_); }        // its graphics index; bit 15: free
     wram::Ref<uint16_t> cell() const { return wram::u16(base_ + 2); }
     wram::Ref<uint8_t> type() const { return wram::u8(base_ + 4); }
@@ -52,6 +55,8 @@ public:
     static int update_all();
     // The first record not in use.
     static std::optional<AnimatedCell> allocate();
+    // C0:48F5  The one on `cell` starts over; false if there is none.
+    static bool start_over(uint16_t cell);
     // Runs the pictures of `table` on `cell` once.
     void start(uint16_t cell, uint16_t gfx, uint32_t table) const;
 

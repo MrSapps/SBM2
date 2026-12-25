@@ -203,10 +203,18 @@ static void check_call(Snes *s, int i)
 
     Cpu *n = &s->cpu, *r = &s_shadow.cpu;
     long steps = 0;
+    uint32_t trail[16] = { 0 };                /* where it was before it ran off the code */
+    int lost = 0;
     do {
+        if (!lost && r->pb < 0xC0) lost = 1;
+        if (!lost) trail[steps & 15] = (uint32_t)r->pb << 16 | r->pc;
         snes_step(&s_shadow);
     } while (!(r->pc == n->pc && r->pb == n->pb && r->sp == n->sp) && ++steps < 10000000);
-    if (steps >= 10000000) { report(h, "interpreter never reached native exit pc", r->pc, n->pc); return; }
+    if (steps >= 10000000) {
+        report(h, "interpreter never reached native exit pc", r->pc, n->pc);
+        for (int k = 0; k < 16; k++) printf("  trail %06X%s\n", trail[k], lost ? " (ran off)" : "");
+        return;
+    }
 
     uint8_t pmask = 0xFF;
     if (h->ignore & IGN_NZ) pmask &= ~(FN | FZ);
@@ -1221,6 +1229,313 @@ static void fuzz_profile_object_kind(uint8_t *w, const char *name)
     put16(o, 0xFC, rnd() % 4); o[0xF9] = rnd() % 44; put16(w, 0x5D3C, rnd() & 1 ? 0xFF : 0x1FF);
 }
 
+/* The player's part of a stage frame (stage_frame.cpp, stage_world.cpp, player_floor.cpp) and a spring
+ * (player_spring.cpp): any world, on floor of all sorts, in all steps of a jump. */
+static void fuzz_profile_stage_frame(Snes *s, const char *name)
+{
+    uint8_t *w = s->wram;
+    static const uint16_t floors[] = { 0x25, 0x65, 0x0B, 0x63, 0x23, 0x09, 0x17, 0x18, 0x19, 0x1A, 0x0C, 0, 0x43 };
+    static const uint16_t steps[] = { 2, 0xFFFE, 0x80, 0xFF80 };
+    static const uint8_t pads[] = { 1, 2, 4, 8, 5, 6, 9, 0xA, 0, 3, 0xC, 0xF };
+    static const uint8_t springs[] = { 0, 1, 5, 7, 2, 8, 0x0B, 0x10 };
+    int frame = !strcmp(name, "StagePlayerFrame"), belts = !strcmp(name, "PlayerMindsBelts");
+    fuzz_profile_player_update(w, "PlayerUpdateStage");
+    uint16_t p = w[0x6A] | w[0x6B] << 8;
+    if (frame && p != 0x8000) { memcpy(w + 0x8000, w + p, 0x100); p = 0x8000; put16(w, 0x6A, p); }
+    if (frame) w[0x6C] = rnd() & 1 ? 0x7E : rnd();     /* (it sets the bank of [$6A] itself, for what follows) */
+    uint8_t *o = w + p;
+    uint16_t cell = (o[0xA8] | o[0xA9] << 8) & 0xFFE, floor = floors[rnd() % 13];
+    unsigned world = rnd() % 6, number = rnd() % 8;
+    put16(w, 0x1A, world << 4 | number); put16(w, 0x32, rnd());
+    put16(w, 0xB9, frame || rnd() & 1 ? 0 : 0x8000);
+    put16(w, 0x1C000 + cell, floor); put16(w, 0x1D000 + cell, rnd() & 1 ? floor : 0);
+    fuzz_put_at(w, o, cell, rnd() % 5);
+    o[0xB4] = floor;
+    if (rnd() % 3) put16(o, 0x52, rnd() % 4 ? 0 : 0x0801);
+    put16(o, 2, rnd() % 6 ? 0x100 * (rnd() & 1) : 0x4000 << (rnd() & 1));
+    put16(o, 0x7E, belts && rnd() % 4 == 0 ? 0x90 : 0); if (rnd() % 8) put16(o, 0x60, 0);
+    for (int i = 0; i < 4; i++) put16(w, 0xC3 + 2 * i, pads[rnd() % 12] << 8);
+
+    /* the spring */
+    int flies = rnd() & 1;
+    o[0xC6] = springs[rnd() % 8]; put16(o, 4, (flies ? 4 | (rnd() & 8) : 0) | (rnd() % 6 == 0) | (rnd() & 0x100) | (rnd() % 6 ? 0 : 0x20));
+    o[0xC7] = rnd() & 1 ? 0x11 + 4 * (rnd() & 1) : rnd(); o[0xC5] = 2 << rnd() % 4;
+    put16(o, 0xC8, 0x9E00); o[0xCC] = rnd() & 1 ? rnd() : o[0x18]; o[0xCD] = rnd();
+    if (rnd() & 1) { put16(o, 0x1C, 0); put16(o, 0x5E, 2 << rnd() % 4); }
+    put16(w, 0x5D02, rnd() % 6 == 0);
+    put16(o, 0x9A, rnd() % 5 ? 0x100 << rnd() % 4 : 0);   /* a computer player has one direction in mind */
+    for (unsigned i = 0; i < 16; i++) { put16(w, 0x3D88 + 16 * i, rnd() % 3 ? 0xFFFF : 0); put16(w, 0x3D8C + 16 * i, rnd() % 8 ? fuzz_cell() : cell); }
+
+    /* a bomb on the belt right ahead */
+    if (rnd() & 1) {
+        uint8_t *r = w + 0x8A00;
+        int way = rnd() % 4;
+        fuzz_put_at(w, r, (cell + steps[way]) & 0xFFE, 7);
+        put16(r, 0, 0x8000); put16(r, 2, 0x200); put16(r, 0x7E, 0x100); put16(w, 0x2628, 0x8A00);
+        put16(o, 0x6E, 0x100 << way); o[0xFF] = rnd() % 3;
+        if (rnd() & 1) put16(w, 0x1C000 + ((cell + 2 * steps[way]) & 0xFFE), 0);
+        if (rnd() & 1) for (unsigned a = 0x14; a < 0x20; a += 2) if (a != 0x18 && a != 0x1A) put16(o, a, 0);
+    }
+    if (!frame) return;
+    /* an animation that exists: standing or walking either way, its script picked as C0:21B0-221B do */
+    #define ROM16(a) (uint16_t)(s->rom[(a) & 0x3FFFFF] | s->rom[((a) & 0x3FFFFF) + 1] << 8)
+    unsigned anim = 2 * (rnd() & 1), sprite = 2 << rnd() % 4;
+    uint32_t sets = 0xC20000 | ROM16(0xC201A5 + 4 * anim), offsets = 0xC20000 | ROM16(0xC201CD + 4 * anim);
+    put16(o, 0x50, anim); put16(o, 0x6A, sprite);
+    put16(o, 0x76, sets); o[0x78] = 0xC2;
+    put16(o, 0x70, ROM16(sets + ROM16(offsets + sprite))); o[0x72] = 0xC2;
+    put16(o, 0x0C, rnd() & 1 ? 0x0FFF : rnd() % 4);
+    #undef ROM16
+    o[0xC2] = rnd() & 1 ? 0 : 2 << rnd() % 4;              /* the way it was sent */
+
+    /* the entrance, the exit; the tune that belongs to it is loaded already */
+    put16(w, 0x5E40, rnd() % 4 ? 0x8000 : 0); put16(w, 0x5E3E, rnd() % 0x180); put16(w, 0x5E48, rnd() % 4 == 0);
+    put16(w, 0x5D70, rnd() % 5 ? 0 : 0x8000); put16(w, 0x5D94, rnd() % 5 ? 0x8000 : 1);
+    put16(w, 0x0001, 0xA273); w[0x0001 + 2] = 0xC3;
+    /* the worlds */
+    put16(w, 0x5D58, rnd() % 6 != 0); put16(w, 0x5D54, rnd() % 4); put16(w, 0x5D56, rnd() % 2);
+    put16(w, 0x5D5C, rnd() & 1); put16(w, 0x5D5E, rnd() % 4); put16(w, 0x5E30, rnd() % 4);
+    static const uint16_t magnets[] = { 0xD2, 0xD5, 0xE0, 0xE1 };
+    if (world == 1) for (int i = rnd() % 5; i > 0; i--) { uint16_t c = fuzz_cell(); put16(w, 0x1D000 + c, magnets[rnd() % 4]); put16(w, 0x1C000 + c, magnets[rnd() % 4]); }
+    for (int i = 0; i < 4; i++) {
+        uint8_t *m = w + 0x5828 + 0x40 * i;
+        put16(m, 0, rnd() % 3 ? rnd() & 1 : 0xFFFF); put16(m, 2, (cell + 3 * steps[rnd() % 4]) & 0xFFE); put16(m, 4, rnd() & 0x7FE); put16(m, 8, 2 * (rnd() % 4));
+    }
+    put16(w, 0x5AB4, rnd() % 4 ? 0 : 0xFFFF); put16(w, 0x5AB8, rnd() & 0x7FE); put16(w, 0x5ABE, fuzz_cell()); put16(w, 0x5AC0, rnd() & 0x7FE);
+    put16(w, 0x5AC4, rnd() % 4 ? 0 : 0xFFFF); put16(w, 0x5AC8, rnd() & 0x7FE); put16(w, 0x5AAC, rnd() % 3 ? rnd() & 1 : 0xFFFF);
+    if (rnd() & 1) put16(w, 0x1A000 + (world == 2 ? w[0x5AB8] | w[0x5AB9] << 8 : w[0x5AC8] | w[0x5AC9] << 8), world == 2 ? 0x1CC8 : 0x0B26);
+    if (world == 4 && rnd() % 3) { put16(w, 0x8D00, 0x8000); put16(w, 0x8D7E, 0xDC); }
+    unsigned n = rnd() % 5;
+    uint16_t bomb = fuzz_put_bomb(w, 5, rnd() & 1 ? cell : fuzz_cell());
+    if (rnd() & 1) w[0x10000 + bomb + 1] |= 0x40;
+    put16(w, 0x2960, bomb); put16(w, 0x2962, 0xFFFF);
+    for (unsigned i = 0; i < n; i++) {
+        put16(w, 0x2FF0 + 4 * i, i || rnd() & 1 ? fuzz_cell() : w[0x10000 + bomb + 0xA] | w[0x10000 + bomb + 0xB] << 8); put16(w, 0x30F0 + 4 * i, fuzz_cell()); put16(w, 0x30F2 + 4 * i, rnd() & 0x7FE);
+    }
+    put16(w, 0x2FF0 + 4 * n, 0xFFFF); put16(w, 0x30F0 + 4 * n, 0xFFFF);
+    n = 1 + rnd() % 6;                                   /* traps and crumbling floor round the player */
+    for (unsigned list = 0x5928; list <= 0x59AA; list += 0x82) {
+        for (unsigned i = 0; i <= n; i++) {
+            uint8_t *e = w + list + 8 * i;
+            uint16_t c = i && rnd() % 3 ? (cell + steps[rnd() % 4]) & 0xFFE : i ? fuzz_cell() : cell;
+            put16(e, 0, i == n ? 0xFFFF : (rnd() % 5 == 0) | (rnd() & 0xC000)); put16(e, 2, i == n ? 0xFFFF : c); put16(e, 4, rnd() & 0x7FE);
+            if (i < n && c != cell && rnd() % 4) put16(w, 0x1C000 + c, list == 0x5928 ? 0x63 : rnd() & 1 ? 0x25 : 0x65);
+        }
+    }
+}
+
+/* The battle arenas (battle_arena.cpp, player_arena.cpp): what an arena does in a frame, and what it does to a
+ * player, a bomb or an item on its floor, at every step of it. */
+static void fuzz_profile_arena(Snes *s, const char *name)
+{
+    static const uint16_t steps[] = { 2, 0xFFFE, 0x80, 0xFF80 };
+    static const uint8_t floors[] = { 0, 9, 0x0B, 0x0C, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x43, 0x50, 0x55 };
+    static const uint16_t mouths[] = { 0x108, 0x808, 0x118, 0x818 }, exits[] = { 0x788, 0x188, 0x798, 0x198 };
+    uint8_t *w = s->wram;
+    int floor_only = !strcmp(name, "PlayerOnArenaFloor"), goes_on = !strcmp(name, "PlayerInArena"), jumps = !strcmp(name, "PlayerJumps");
+    #define ROM16(a) (uint16_t)(s->rom[(a) & 0x3FFFFF] | s->rom[((a) & 0x3FFFFF) + 1] << 8)
+    fuzz_profile_stage_frame(s, "PlayerMindsBelts");
+    uint16_t p = w[0x6A] | w[0x6B] << 8;
+    uint8_t *o = w + p;
+    unsigned arena = goes_on && rnd() % 3 == 0 ? (unsigned[]){ 1, 4 }[rnd() & 1] : rnd() % 12;
+    put16(w, 0xB9, rnd() % 4 ? 0x8000 : 0xA000); put16(w, 0x1A, arena);
+    put16(w, 0x1C6E, rnd() % 3 == 0);
+    put16(w, 0x5CBE, rnd() & 3); put16(w, 0x5D0E, rnd() % 4 == 0); put16(w, 0x5D58, rnd() & 1);
+    put16(w, 0x5E28, rnd() & 1 ? 0x27F : rnd() & 0xFF); put16(w, 0x5E2A, rnd() & 1);
+    /* the counters: at rest, or at one of the steps */
+    for (unsigned a = 0x5CF2; a <= 0x5CF8; a += 2) { put16(w, a, rnd() % 3 ? rnd() % 11 : 0xFFFF); put16(w, a + 8, rnd() % 4); }
+    for (unsigned a = 0x5CDE; a <= 0x5CE2; a += 4) { put16(w, a, rnd() % 4 ? rnd() % 11 : 0xFFFF); put16(w, a + 2, rnd() % 3); }
+    put16(w, 0x5CEE, (rnd() & 7) << 10); put16(w, 0x5CF0, (rnd() & 7) << 10);
+    for (unsigned a = 0x5CC4; a <= 0x5CC6; a += 2) { put16(w, a, rnd() % 3 ? rnd() % 4 : 0xFFFF); put16(w, a + 4, rnd() % 3); }
+    put16(w, 0x5CB8, rnd() % 3); put16(w, 0x5CC0, rnd() % 3); put16(w, 0x5CBA, rnd() & 3); put16(w, 0x5CC2, rnd() & 3);
+    if (!floor_only && !goes_on && !jumps) {             /* some skulls in the fire */
+        for (int i = 0; i < 40; i++) {
+            unsigned list = (unsigned[]){ 0xC5E596, 0xC5E5CC, 0xC5E628, 0xC5E602, 0xC5E64E, 0xC5E674, 0xC5E6B0, 0xC5E69A }[rnd() & 7], k = 0;
+            while (!(ROM16(list + 4 * k) & 0x8000)) k++;
+            if (!k) continue;
+            k = rnd() % k;
+            uint16_t gfx = ROM16(list + 4 * k), c = ROM16(list + 4 * k + 2);
+            put16(w, 0x1C000 + c, rnd() % 4 ? 0x44 : 0); put16(w, 0x1A000 + gfx, rnd() & 1 ? 0x160A : 0x1602);
+            put16(w, 0x1D000 + c, rnd() % 4 ? 0 : 0xC1);
+        }
+    }
+
+    /* tunnels: free or not, the traveller in or out */
+    int tunnel = arena == 2 || (floor_only && rnd() % 4 == 0);
+    put16(w, 0x5D04, rnd() & 1 ? 0 : rnd() & 0xF); put16(w, 0x5D06, 0x8000 | (rnd() % 14) << 8); put16(w, 0x5D08, 0x8000 | (rnd() % 14) << 8);
+    put16(w, 0x5C8C, rnd() & 1);
+    for (unsigned a = 0x5C90; a <= 0x5C9A; a += 2) put16(w, a, rnd() % 4 ? 0x8000 | (rnd() & 3) << 8 : 0);
+    for (unsigned a = 0x5C9C; a <= 0x5CA6; a += 2) put16(w, a, 0x8000 | (rnd() & 3) << 8);
+
+    /* a player, or a bomb or an item on the move */
+    int thing = !jumps && rnd() % 4 == 0;
+    if (thing) { memcpy(w + 0x8A00, o, 0x100); p = 0x8A00; put16(w, 0x6A, p); o = w + p; put16(o, 0x7E, rnd() & 1 ? 0x100 : 0x200); }
+    uint16_t cell = tunnel ? mouths[rnd() & 3] : (o[0xA8] | o[0xA9] << 8) & 0xFFE, floor = floors[rnd() % sizeof floors];
+    if (tunnel) {
+        for (int i = 0; i < 4; i++) { put16(w, 0x1C000 + exits[i], rnd() % 4 ? 0 : 0x43); put16(w, 0x1D000 + mouths[i], rnd() % 6 ? 0x11 : 0); }
+        floor = 0x11;
+    }
+    if (arena == 1) {                                    /* pipes: a mouth, pipe or a junction, more pipe around */
+        floor = (uint8_t[]){ 9, 8, 0x0A }[rnd() % 3];
+        for (int i = 0; i < 4; i++) put16(w, 0x1D000 + ((cell + steps[i]) & 0xFFE), rnd() & 1 ? 0 : 8 + rnd() % 3);
+    }
+    if (goes_on && rnd() & 1) floor = arena == 7 ? 0x50 : arena == 10 ? 0x55 : arena == 8 ? 0x0F : floor;
+    put16(w, 0x1C000 + cell, floor >= 0x17 && floor <= 0x1E && rnd() & 1 ? 0x43 : floor);
+    put16(w, 0x1D000 + cell, floor == 0x43 ? 0 : floor);
+    fuzz_put_at(w, o, cell, rnd() % 5);
+    o[0xB4] = rnd() % 4 ? floor : 0x43;
+    put16(o, 2, rnd() % 3 ? 0 : 1 << rnd() % 12);
+    if (thing) put16(o, 2, (rnd() & 1 ? 0x200 : 0) | (rnd() & 1 ? 0x400 : 0));
+    put16(o, 4, (rnd() % 4 == 0) | (rnd() & 0x100) | (arena == 3 && rnd() & 1 ? 4 | (rnd() & 8) : 0) | (rnd() % 4 ? 0 : 0x10));
+    put16(o, 0x0E, rnd() % 3 ? 0 : (uint16_t[]){ 4, 8, 0x0C, 0x100 }[rnd() & 3]);
+    put16(o, 0x0C, (uint16_t[]){ 0, 1, 0xFF, 0xFFF, 0xFFF }[rnd() % 5]);
+    put16(o, 0x52, rnd() % 3 ? thing ? 0x20 : 0 : (uint16_t[]){ 1, 3, 2, 0x80, 0x801, 0x20 }[rnd() % 6]);
+    if (arena == 1 || rnd() % 6 == 0) {
+        put16(o, 0x52, (uint16_t[]){ 0, 2, 0x801, 0xC01, 0xE01, 0xF01, 0x901, 0x941, 0x1F01, 0x1801, 0x3801 }[rnd() % 11]);
+        put16(o, 2, rnd() % 4 ? 0x800 : 0);
+    }
+    if (arena == 4) put16(o, 2, (uint16_t[]){ 0, 0, 0, 0x40, 0xC0 }[rnd() % 5]);
+    if (arena == 10) put16(o, 2, (uint16_t[]){ 0, 0x20, 0x20, 0x30, 8, 0x28 }[rnd() % 6]);
+    if (jumps) { put16(w, 0x1A, rnd() & 1 ? 11 : arena); put16(o, 2, rnd() & 1 ? 0 : 1 | (rnd() & 6)); put16(o, 0x6E, rnd() & 0x4F00); }
+    put16(o, 0xC0, rnd() & 1 ? rnd() & 0xFF : o[0x18]); put16(o, 0xCC, rnd() & 1 ? cell : fuzz_cell()); put16(o, 0xCE, rnd() % 3);
+    int way = rnd() % 4;
+    put16(o, 0x5E, 2 << way); put16(o, 0xC2, rnd() % 6 ? 2 << rnd() % 4 : 0); o[0xC4] = rnd() & 1 ? 3 : rnd() % 5;
+    if (!jumps && rnd() & 1) put16(o, 0x6E, 0x100 << way);
+    if (arena == 4 && rnd() % 4) put16(o, way < 2 ? 0x10 : 0x18, (uint16_t[]){ 0xE0, 0x20, 0xD0, 0x30 }[way]);
+    if (thing && rnd() & 1) put16(o, rnd() & 1 ? 0x10 : 0x18, (uint16_t[]){ 0x3F, 0x40, 0x41, 0x50, 0x51, 0xAF, 0xB0, 0xBF, 0xC0 }[rnd() % 9]);
+    if (rnd() & 1) { put16(o, 0x14, 0); put16(o, 0x1C, 0); }
+    put16(o, 0xC8, 0x9E00);
+    put16(w, 0x5D02, rnd() % 5 == 0);
+
+    /* the pictures of the speed floor and of the teleports */
+    uint16_t gfx = (o[0xAA] | o[0xAB] << 8) & 0x7FE;
+    if (floor == 0x10 && rnd() % 4) { gfx = ROM16(0xC5E881 + 2 * (rnd() & 3)); put16(o, 0xAA, gfx); }
+    uint16_t picture = ROM16(0xC5E859 + 4 * (rnd() % 6));
+    if (floor == 0x10)
+        for (int i = 0; i < 4; i++) { put16(w, 0x1B000 + ROM16(0xC5E881 + 2 * i), rnd() & 1 ? picture : 0x1C4A); put16(w, 0x1C000 + ROM16(0xC5E8B1 + 2 * i), rnd() % 4 ? 0 : 0x43); }
+    put16(w, 0x1A000 + gfx, picture);
+    if (rnd() % 3 == 0) { w[0x8B42] = 8; put16(w, 0x8B00, 0x8000); put16(w, 0x8B7E, 0x100); put16(w, 0x8BA8, ROM16(0xC5E8B1 + 2 * (rnd() & 3))); put16(w, 0x262A, 0x8B00); }
+    #undef ROM16
+}
+
+/* menu.cpp and the CC bank's list widgets: the frame the pictures animate by, the winner, lists of tile
+ * blocks (in unused WRAM, pointing into the ROM), the option rows' values, cursors on any row of a list, the
+ * five pads with any buttons, plugged in or not */
+static void fuzz_put_word(uint8_t *w, uint32_t a, unsigned v)
+{
+    unsigned bank = a >> 16;
+    if (bank != 0 && bank != 0x7E && bank != 0x7F) return;
+    unsigned o = bank == 0x7F ? 0x10000u | (a & 0xFFFF) : bank == 0x7E ? (a & 0xFFFF) : (a & 0x1FFF);
+    put16(w, o, v);
+}
+static void fuzz_put_pointer(uint8_t *w, unsigned at, uint32_t p) { w[at] = p; w[at + 1] = p >> 8; w[at + 2] = p >> 16; }
+static uint32_t fuzz_rom_address(void) { return (uint32_t)(0xC0 + rnd() % 8) << 16 | (rnd() % 8 ? rnd() & 0xFFFF : 0xFF00 + (rnd() & 0xFF)); }
+static void fuzz_profile_menu(Snes *s, const Hook *h)
+{
+    static const uint16_t buttons[] = { 0, 0, 0x0400, 0x0800, 0x0C00, 0x0100, 0x0200, 0x1000, 0x0080, 0x1080, 0x8000, 0xFFFF };
+    static const uint16_t offsets[] = { 0, 0x10, 0x400, 0x600, 0x410 };
+    uint8_t *w = s->wram;
+    put16(w, 0x14006, rnd() % 4 ? rnd() : rnd() % 16);                  /* the frame counter */
+    put16(w, 0x5C3E, rnd() % 4 ? rnd() % 4 : rnd());                    /* the winner */
+    put16(w, 0x46, offsets[rnd() % 5]);
+    s->cpu.db = (rnd() & 1) ? 0x80 : 0x00;
+    for (int k = 0; k < 3; k++) put16(w, 0x1CC7 + 2 * k, rnd() % 6);    /* the lists' cursors */
+    if (!strcmp(h->name, "MenuListPlain") || !strcmp(h->name, "MenuListSmall")) {
+        int small = !strcmp(h->name, "MenuListSmall");
+        unsigned at = 0xF000;                                           /* $7F:F000 */
+        if (!small) { fuzz_put_pointer(w, 0x10000 + at, rnd() & 1 ? 0xCC9575 : fuzz_rom_address()); at += 3; }
+        for (int n = rnd() % 4; n >= 0; n--) {
+            if (small) { fuzz_put_pointer(w, 0x10000 + at, rnd() & 1 ? 0xC7C89A : fuzz_rom_address()); at += 3; }
+            fuzz_put_pointer(w, 0x10000 + at, fuzz_rom_address()); at += 3;
+            put16(w, 0x10000 + at, rnd() % 4 ? 0x4000 + (rnd() & 0x3FF) : rnd()); at += 2;
+        }
+        for (int k = 0; k < 3; k++) w[0x10000 + at++] = 0;
+        w[0x70] = 0; w[0x71] = 0xF0; w[0x72] = 0x7F;
+    } else if (!strcmp(h->name, "MenuOptionFirst") || !strcmp(h->name, "MenuOptionSecond") || !strcmp(h->name, "MenuOptionThird")) {
+        int third = !strcmp(h->name, "MenuOptionThird");
+        uint32_t highest = third ? 0xCC684C : 0xCC682A, values = third ? 0xCC6840 : 0xCC681E;
+        for (int row = 0; row < 4; row++) {
+            unsigned top = PeekLong8(PeekLong24(highest + 3 * row));
+            fuzz_put_word(w, PeekLong24(values + 3 * row), rnd() % 8 ? rnd() % (top + 1) : rnd() % (top + 3));
+        }
+    } else if (!strcmp(h->name, "MenuPads")) {
+        for (int n = 0; n < 5; n++) {
+            put16(w, 0xC3 + 2 * n, buttons[rnd() % 12]);
+            w[0xCD + n] = rnd() % 4 ? 0x01 : (uint8_t)rnd();
+        }
+        for (int n = 0; n < 5; n++) put16(w, 0x14030 + 6 * n, buttons[rnd() % 12]);   /* the pads' last words */
+    } else {                                                            /* MenuCursorMove, OptionsTask */
+        put16(w, 0x14020, rnd() % 2);                                   /* the lowest and highest row */
+        put16(w, 0x1401E, 1 + rnd() % 3);
+        put16(w, 0x1402E, buttons[rnd() % 12]);
+        put16(w, 0x14034, buttons[rnd() % 12]);
+        put16(w, 0x1404E, rnd() % 3 ? 0 : rnd() % 4);                   /* the repeat timer */
+        w[0x14004] = rnd() % 4 == 0;
+        w[0x70] = 0xC7; w[0x71] = 0x1C; w[0x72] = 0;
+        put16(w, 0x1CC7, rnd() % 4);
+        w[0x14026] = rnd(); w[0x14027] = rnd();
+        s->cpu.x = 0x40 * (1 + rnd() % 8);
+        s_fuzz_x = s->cpu.x;
+    }
+}
+
+/* scene_tasks.cpp: the records of the scene tasks (a list of a few, in any order of priority, or full, or
+ * empty), the animation script and its pieces in RAM (a random pointer would land where the interpreter reads
+ * open bus), the sprite buffer's cursor and any bits it holds */
+static void fuzz_profile_scene_tasks(Snes *s, const Hook *h)
+{
+    uint8_t *w = s->wram, *r = w + 0x10000;
+    static const uint16_t codes[] = { 0x1005, 0x1055, 0x1109, 0x2550, 0x7981, 0x0A1E };
+    int count = rnd() % 5 == 0 ? 63 : rnd() % 7;
+    for (int n = 0; n < 0x1000; n++) r[n] = 0;
+    /* the head and tail, then `count` records (a free slot is a record whose code is 0) */
+    put16(r, 0x40, 0x7981); r[0x42] = 0xCC; r[0x43] = 0; put16(r, 0x44, 0); put16(r, 0x46, 0x80);
+    put16(r, 0x80, 0x7981); r[0x82] = 0xCC; r[0x83] = 0xFF; put16(r, 0x84, 0x40); put16(r, 0x86, 0xFFFF);
+    uint16_t last = 0x40;
+    for (int n = 0; n < count && n < 61; n++) {
+        uint16_t at = 0xC0 + 0x40 * n;
+        put16(r, at, codes[rnd() % 6]); r[at + 2] = 0xCC; r[at + 3] = 0x10 + rnd() % 0xE0;
+        /* linked in after `last` (the list's own order is not checked by the original either) */
+        put16(r, at + 4, last); put16(r, at + 6, 0x80); put16(r, last + 6, at); put16(r, 0x84, at);
+        last = at;
+    }
+    uint16_t rec = 0x40 * (1 + rnd() % 6);
+    s->cpu.x = rec; s_fuzz_x = rec;
+    put16(r, rec + 0x11, rnd()); put16(r, rec + 0x14, rnd());
+    uint8_t *tab = r + 0x6000;
+    unsigned frames = 1 + rnd() % 3;
+    for (unsigned f = 0; f < frames; f++) {
+        uint16_t piece = (uint16_t)(0x6100 + 0x40 * f);
+        tab[4 * f] = piece; tab[4 * f + 1] = piece >> 8; tab[4 * f + 2] = 0x7F; tab[4 * f + 3] = 1 + rnd() % 3;
+        r[piece] = rnd() % 4;
+        for (unsigned k = 0; k < 4 * 3; k++) r[piece + 1 + k] = rnd();
+    }
+    r[rec + 0x08] = 0x00; r[rec + 0x09] = 0x60; r[rec + 0x0A] = 0x7F;
+    r[rec + 0x0B] = frames; r[rec + 0x0C] = rnd() % frames; r[rec + 0x0D] = rnd() % 3; r[rec + 0x0E] = rnd();
+    put16(r, 0x4000, 0x3000 + 4 * (rnd() % 8)); r[0x4002] = 0x7E;      /* the sprite buffer's cursor */
+    if (rnd() % 8 == 0) put16(r, 0x4000, 0x23F4 + 4 * (rnd() % 2));
+    for (int k = 0; k < 0x20; k++) w[0x2400 + k] = rnd();
+    s->cpu.db = (rnd() & 1) ? 0x80 : 0x00;
+    if (!strcmp(h->name, "AnimStart")) {
+        /* a script in RAM or in the ROM: the frame count, then the frames */
+        uint8_t *sc = r + 0x6400;
+        sc[0] = 1 + rnd() % 3; for (int k = 1; k < 16; k++) sc[k] = rnd();
+        if (rnd() & 1) { w[0x6A] = 0x00; w[0x6B] = 0x64; w[0x6C] = 0x7F; }
+        else { uint32_t a = fuzz_rom_address(); w[0x6A] = a; w[0x6B] = a >> 8; w[0x6C] = a >> 16; }
+    } else if (!strcmp(h->name, "AnimDrawPieces")) {
+        /* the record's pointer leads to a pointer to the pieces' list: three bytes in RAM */
+        uint8_t *pp = r + 0x6500;
+        uint16_t piece = 0x6100; pp[0] = piece; pp[1] = piece >> 8; pp[2] = 0x7F;
+        r[rec + 0x08] = 0x00; r[rec + 0x09] = 0x65; r[rec + 0x0A] = 0x7F;
+        r[piece] = 1 + rnd() % 3;
+    } else if (!strcmp(h->name, "FindRecord")) {
+        put16(w, 0x6A, rnd() % 3 ? codes[rnd() % 6] : rnd());
+    } else if (!strncmp(h->name, "RecInsert", 9)) {
+        w[0x6A] = rnd(); w[0x6B] = rnd(); w[0x6C] = 0xCC;
+        w[0x40] = rnd() % 4 ? 0x80 : rnd() % 0xFF;   /* (255 would walk off the list tail: the ROM never returns) */
+    }
+}
+
 static void fuzz_profile(Snes *s, const Hook *h)
 {
     uint8_t *w = s->wram;
@@ -1228,6 +1543,8 @@ static void fuzz_profile(Snes *s, const Hook *h)
     if (!strcmp(h->name, "BombButtons") || !strcmp(h->name, "BombReturned") || !strcmp(h->name, "BombClearMarks")) { fuzz_profile_bomb_buttons(w, h->name); return; }
     if (!strcmp(h->name, "BombMoves") || !strcmp(h->name, "ItemFlies") || !strcmp(h->name, "BombSkipsHoles") || !strcmp(h->name, "PlayerKnockDown") || !strcmp(h->name, "PlayerThrowsOffDisease")) { fuzz_profile_moving_bomb(w, h->name); return; }
     if (!strcmp(h->name, "ObjectKindUpdate") || !strcmp(h->name, "PlayerSuffers") || !strcmp(h->name, "PlayerStopsInCell") || !strcmp(h->name, "PlayerPushedOff") || !strcmp(h->name, "PlayerLeavesSolidCell")) { fuzz_profile_object_kind(w, h->name); return; }
+    if (!strcmp(h->name, "BattleArena") || !strcmp(h->name, "PlayerOnArenaFloor") || !strcmp(h->name, "PlayerInArena") || !strcmp(h->name, "PlayerJumps")) { fuzz_profile_arena(s, h->name); return; }
+    if (!strcmp(h->name, "StagePlayerFrame") || !strcmp(h->name, "PlayerOnSpring") || !strcmp(h->name, "PlayerOffSpring") || !strcmp(h->name, "PlayerMindsBelts")) { fuzz_profile_stage_frame(s, h->name); return; }
     if (!strcmp(h->name, "FieldItemsNext")) { fuzz_profile_field_items(w); return; }
     if (!strncmp(h->name, "PlayerUpdate", 12)) { fuzz_profile_player_update(w, h->name); return; }
     if (!strncmp(h->name, "Blocks", 6)) { fuzz_profile_blocks(w, h->name); return; }
@@ -1400,6 +1717,9 @@ static void fuzz_profile(Snes *s, const Hook *h)
         }
         return;
     }
+    if (!strncmp(h->name, "Menu", 4) || !strcmp(h->name, "OptionsTask")) { fuzz_profile_menu(s, h); return; }
+    if (!strcmp(h->name, "AnimStart") || !strcmp(h->name, "AnimDrawPieces") || !strcmp(h->name, "FindRecord") ||
+        !strcmp(h->name, "ClearRecords") || !strncmp(h->name, "RecInsert", 9)) { fuzz_profile_scene_tasks(s, h); return; }
     if (!strncmp(h->name, "Hud", 3)) {
         /* hud.cpp: a stage or a battle (team or not) that may be closing, paused, the sprite tiles
          * waiting; the clock's setting and time (a second goes now, a minute turns, the time is up),
@@ -1508,9 +1828,6 @@ static void fuzz_profile(Snes *s, const Hook *h)
         b[8] = 1; b[0xA] = cell; b[0xB] = cell >> 8; b[0xC] = 4;
         w[0x7C] = p; w[0x7D] = p >> 8; w[0x7E] = 0x7F;
         w[0x6A] = p; w[0x6B] = p >> 8; w[0x6C] = 0x7F;
-    } else if (!strcmp(h->name, "MagnetUpdate")) {
-        uint16_t p = 0x5828 + 0x40 * (rnd() % 4);
-        w[0x97] = p; w[0x98] = p >> 8; w[0x99] = 0x7E;
     } else if (!strcmp(h->name, "BombsUpdate")) {
         /* a planted bomb: on a belt cell (battle upkeep on) it slides away; with its fuse at 1 and a
          * dissolving block beside it the block's debris flies; already exploding with its flame over

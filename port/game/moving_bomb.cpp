@@ -264,6 +264,25 @@ void Thrown::be_pulled() const {
     u16(kPulledTo) = belts & kBeltReversed ? reversed : to;
 }
 
+bool Thrown::rides_belt() const { return u16(Mode) & kOnBelt; }
+
+void Thrown::roll_off_belt(uint16_t cell, uint16_t direction) const {
+    constexpr uint16_t kStateKept = 0xFF00, kRollingState = 0x0400;
+    u16(Mode) = 0;
+    u16(kCellStep) = step_along(direction);
+    u16(Status) = kRolling;
+    const stage::CellCentre centre = stage::Map::centre(cell);
+    u16(X) = centre.x;
+    u16(Y) = centre.y & wram::u16(kYMask);
+    clear_fractions();
+    stop_x();
+    stop_y();
+    for (uint16_t f : {kPullX, kPullXFrac, kPullY, kPullYFrac, kPulledTo}) u16(f) = 0;
+    u16(State) = (u16(State) & kStateKept) | rom::flight_flags(direction) | kRollingState;
+    u16(Facing) = direction;
+    u16(direction == Right || direction == Left ? XSpeed : YSpeed) = kRollSpeed;
+}
+
 void Thrown::ride_belt() const {
     if (in_battle()) {
         if (goes_off()) land();

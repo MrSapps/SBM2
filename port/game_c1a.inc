@@ -803,85 +803,6 @@ static void sub_C12166(void)
     Ret_RTL();
 }
 
-/* C1:480F (X = list index)  Adds the magnet found at Scratch6000+X (cell,
- * graphics cell) to the first free of the 4 slots at $7E5828 ($82 walks
- * them): +2 cell, +4 graphics cell, +6 tile, +8 direction from the tile.
- * Carry/overflow in fc/fv. */
-static void magnet_add(uint16_t x)
-{
-    uint16_t y = 4;
-    for (;;) {
-        if ((int16_t)ind16(0x82, 0) < 0) break;
-        ram16_set(0x82, adc16(ram16(0x82), 0x40, 0));
-        if (--y == 0) { g_cpu->y = 0; g_cpu->a = ram16(0x82); SetFlag(FZ, 1); SetFlag(FN, 0); return; }
-    }
-    ind16_set(0x82, 0, 0);
-    uint16_t v = ram16(Scratch6000 + x);
-    ind16_set(0x82, 2, v);
-    ram16_set(0x40, v);
-    x += 2;
-    ind16_set(0x82, 4, ram16(Scratch6000 + x));
-    uint16_t t = ram16(TileMap + ram16(0x40));
-    ind16_set(0x82, 6, t);
-    uint16_t d = 0;
-    cmp16(t, 0xD2);
-    if (t != 0xD2) {
-        d = 2; cmp16(t, 0xD5);
-        if (t != 0xD5) {
-            d = 4; cmp16(t, 0xE0);
-            if (t != 0xE0) d = 6;
-        }
-    }
-    ind16_set(0x82, 8, d);
-    g_cpu->y = 8; g_cpu->a = d; g_cpu->x = d;
-    SetFlag(FZ, 0); SetFlag(FN, 0);
-}
-static void sub_C1480F(void)
-{
-    fc = GetFlag(FC); fv = GetFlag(FV);
-    magnet_add(g_cpu->x);
-    store_cv();
-    Ret_RTL();
-}
-
-/* C1:47E6  Lists the cells in Scratch6000 (4 bytes per entry, until a
- * negative word) as magnets. */
-static void BuildMagnetList_core(void)
-{
-    ram8_set(0x82, 0x28); ram8_set(0x83, 0x58); ram8_set(0x84, 0x7E);
-    ram16_set(0x42, 0);
-    fc = GetFlag(FC); fv = GetFlag(FV);
-    for (;;) {
-        uint16_t x = ram16(0x42);
-        g_cpu->a = ram16(Scratch6000 + x); g_cpu->x = x;
-        SetNZ16(ram16(Scratch6000 + x));
-        if ((int16_t)ram16(Scratch6000 + x) < 0) break;
-        magnet_add(x);
-        ram16_set(0x42, ram16(0x42) + 4);
-    }
-    store_cv();
-}
-static void BuildMagnetList(void) { BuildMagnetList_core(); Ret_RTL(); }
-
-/* C1:476A  Empties the 4 magnet slots and fills them from the items $D2,
- * $D5, $E0, $E1 found in the cell map. */
-static void InitMagnets(void)
-{
-    ram16_set(0x7E5828, 0xFFFF);
-    ram16_set(0x7E5868, 0xFFFF);
-    ram16_set(0x7E58A8, 0xFFFF);
-    ram16_set(0x7E58E8, 0xFFFF);
-    static const uint16_t item[] = { 0xD2, 0xD5, 0xE0, 0xE1 };
-    for (int i = 0; i < 4; i++) {
-        ram16_set(0x94, item[i]);
-        ram16_set(0x97, 0x6000);
-        ram8_set(0x99, 0x7F);
-        CallLong(0xC03778);              /* FindItemInMap */
-        CallLong(0xC147E6);
-    }
-    Ret_RTL();
-}
-
 /* C1:278C  First free ($7F2000 + $100 n, n < 40) bomb slot -> $7C; carry set
  * when none. */
 static void AllocBombSlot(void)
@@ -1141,27 +1062,6 @@ static void sub_C12451(void)
     Ret_RTL();
 }
 
-/* C1:490B / C1:48F4  List the cells with item $E7 (to $7E2FF0) / $0E (to
- * $7E30F0) through C0:3778. */
-static void item_list(uint16_t item, uint16_t dst)
-{
-    ram16_set(0x94, item);
-    ram16_set(0x97, dst);
-    ram8_set(0x99, 0x7E);
-    g_cpu->a = item;
-    CallLong(0xC03778);                  /* FindItemInMap */
-}
-static void sub_C1490B(void) { item_list(0xE7, 0x2FF0); Ret_RTL(); }
-static void sub_C148F4(void) { item_list(0x0E, 0x30F0); Ret_RTL(); }
-static void sub_C148E4(void)
-{
-    CallLong(0xC1490B);
-    CallLong(0xC148F4);
-    ram16_set(0x7E5D5C, 0);
-    g_cpu->a = 0;
-    Ret_RTL();
-}
-
 /* C1:2A93  Exit gate: find the $C9 cell, then create the gate object. */
 static void sub_C12A93(void)
 {
@@ -1394,141 +1294,7 @@ static void sub_C10CE6(void)
 /* ---- Round 4: menu task handlers (CC bank). Each runs once per frame from
  * the task pointer at $7F0000,x (X = task index, 16 bit). ---- */
 
-/* jsl AnimDrawFrame (CC:73ED), with the exact A the original leaves (the
- * shared native hook ignores A): the high byte is that of $6D when the frame
- * has pieces (the last 16-bit op is $6D + 4), else the entry one; the low
- * byte is the new delay $7F000D,x. */
-static void anim_draw(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t x = c->x, ahi = c->a & 0xFF00;
-    uint32_t st = 0x7F0000 + x;
-    unsigned lo = (uint8_t)(ram8(st + 0xC) << 2) + ram8(st + 8);
-    uint32_t p = ((uint32_t)ram8(st + 0xA) << 16) |
-                 ((uint32_t)(uint8_t)(ram8(st + 9) + (lo > 0xFF)) << 8) | (lo & 0xFF);
-    uint32_t q = PeekLong8(p) | (uint32_t)PeekLong8(p + 1) << 8 | (uint32_t)PeekLong8(p + 2) << 16;
-    int pieces = PeekLong8(q) != 0;
-    CallLong(0xCC73ED);
-    if (pieces) ahi = ram16(0x6D) & 0xFF00;
-    c->a = ahi | ram8(st + 0xD);
-}
-static void LDA16(uint16_t v) { g_cpu->a = v; SetNZ16(v); }
-static void LDA8(uint8_t v) { g_cpu->a = (g_cpu->a & 0xFF00) | v; SetNZ8(v); }
-/* lda #$ptr / sta $7F0000,x / sep #$20 / lda #$CC / sta $7F0002,x */
-static void task_set(uint16_t ptr)
-{
-    Cpu *c = g_cpu;
-    SetM8(0); LDA16(ptr); ram16_set(0x7F0000 + c->x, ptr);
-    SetM8(1); LDA8(0xCC); ram8_set(0x7F0002 + c->x, 0xCC);
-}
-/* rep #$20 / lda #$ptr / sta $6A / sep #$20 / lda #$CC / sta $6C / jsl FindRecord */
-static void find_record(uint16_t ptr)
-{
-    SetM8(0); LDA16(ptr); ram16_set(0x6A, ptr);
-    SetM8(1); LDA8(0xCC); ram8_set(0x6C, 0xCC);
-    CallLong(0xCC78F0);
-}
-/* rep #$20 / lda #$v / sta [$70] */
-static void store70(uint16_t v) { SetM8(0); LDA16(v); ind16_set(0x70, 0, v); }
-
-/* CC:1F52  Options-style menu task: counts $7F4026 every 4th frame; with
- * $7F4004 clear, a button press ($1080) in $7F402E moves to the next task
- * (CC:20BE, or CC:1FCA when $1CC7 = 2) with sound $12, otherwise it moves the
- * menu cursor of the list at $1CC7. */
-static void sub_CC1F52(void)
-{
-    Cpu *c = g_cpu;
-    SetM8(0);
-    uint16_t v = ram16(0x7F4006);
-    c->a = v & 3; SetNZ16(c->a);
-    if (!(v & 3)) {
-        uint16_t t = (uint16_t)(ram16(0x7F4026) + 1);
-        ram16_set(0x7F4026, t);
-        c->a = t; SetNZ16(t);
-    }
-    SetM8(1);
-    {
-        uint8_t b = ram8(0x7F4004);
-        c->a = (c->a & 0xFF00) | b; SetNZ8(b);
-        if (b) { Ret_RTL(); return; }
-    }
-    SetM8(0);
-    c->a = ram16(0x7F402E); SetFlag(FZ, !(c->a & 0x1080)); SetFlag(FN, c->a >> 15);
-    if (c->a & 0x1080) {
-        uint16_t m = ram16(0x1CC7);
-        c->a = m; cmp16(m, 2); SetFlag(FC, fc); SetNZ16((uint16_t)(m - 2));
-        c->a = 0x20BE;
-        if (m == 2) c->a = 0x1FCA;
-        ram16_set(0x7F0000 + c->x, c->a);
-        SetM8(1);
-        ram8_set(0x7F0002 + c->x, 0xCC);
-        c->a = (c->a & 0xFF00) | 0xCC; SetFlag(FN, 1); SetFlag(FZ, 0);
-        CallLong(0xCC8193);              /* Sound12 */
-        Ret_RTL();
-        return;
-    }
-    ram16_set(0x70, 0x1CC7);
-    SetM8(1);
-    ram8_set(0x72, 0);
-    SetM8(0);
-    ram16_set(0x46, 0);
-    c->a = 0; SetFlag(FN, 0); SetFlag(FZ, 1);
-    CallLong(0xCC6A8A);                  /* MenuCursorMove */
-    Ret_RTL();
-}
-
-
-/* CC:2550  Menu cursor-arrow task: in its first frame ($7F0000 = $249C)
- * links the records C:26E4/26E3 to the handlers 2659/26BD and switches to
- * CC:2616; draws, applies the x flip, and every +$22 frames toggles the
- * flip bits and re-links the record. */
-static void sub_CC2550(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t x;
-    SetM8(0);
-    {
-        uint16_t t = ram16(0x7F0000);
-        LDA16(t); cmp16(t, 0x249C); SetFlag(FC, fc); SetNZ16((uint16_t)(t - 0x249C));
-        if (t == 0x249C) {
-            find_record(0x26E4);
-            if (!GetFlag(FC)) store70(0x2659);
-            find_record(0x26E3);
-            if (!GetFlag(FC)) store70(0x26BD);
-            task_set(0x2616);
-        }
-    }
-    anim_draw();                         /* AnimDrawFrame */
-    x = c->x;
-    SetM8(0); LDA16(ram16(0x7F0020 + x)); ram16_set(0x40, c->a);
-    CallLong(0xCC7E75);                  /* FixAddXFlip */
-    x = c->x;
-    SetM8(0);
-    {
-        uint16_t t = (uint16_t)(ram16(0x7F0022 + x) - 1);
-        LDA16(t); ram16_set(0x7F0022 + x, t);
-        if (t) { Ret_RTL(); return; }
-    }
-    LDA16(ram16(0x7F0024 + x)); ram16_set(0x7F0022 + x, c->a);
-    SetM8(1);
-    {
-        uint8_t b = ram8(0x7F000E + x) ^ 0x40;
-        LDA8(ram8(0x7F000E + x)); LDA8(b); ram8_set(0x7F000E + x, b);
-        uint8_t f = ram8(0x7F001F + x);
-        LDA8(f); f ^= 0x80; LDA8(f); ram8_set(0x7F001F + x, f);
-        if (f & 0x80) {
-            find_record(0x26E3);
-            if (GetFlag(FC)) { Ret_RTL(); return; }
-            store70(0x267F);
-        } else {
-            find_record(0x26E4);
-            if (GetFlag(FC)) { Ret_RTL(); return; }
-            store70(0x261B);
-        }
-    }
-    Ret_RTL();
-}
-
+static void anim_draw(void) { CallLong(0xCC73ED); }   /* jsl AnimDrawFrame */
 /* CC:26E3 / CC:26E4  Animation object task: draw the frame. */
 static void sub_CC26E3(void) { anim_draw(); Ret_RTL(); }
 
@@ -1538,10 +1304,8 @@ static void sub_CC26E3(void) { anim_draw(); Ret_RTL(); }
 
 #define HOOKS_C1A \
     HOOKS_C1A_GEN \
-    { 0xCC2550, "sub_CC2550", sub_CC2550, FX, 0, 0 }, \
     { 0xCC26E3, "sub_CC26E3", sub_CC26E3, 0, 0, 0 }, \
     { 0xCC26E4, "sub_CC26E4", sub_CC26E3, 0, 0, 0 }, \
-    { 0xCC1F52, "sub_CC1F52", sub_CC1F52, FX, 0, 0 }, \
     { 0xC10CE6, "sub_C10CE6", sub_C10CE6, FM | FX, 0, NO_SHADOW }, \
     { 0xC10D01, "sub_C10CE6@D01", sub_C10CE6, 0, 0, NO_SHADOW }, \
     { 0xC10D19, "sub_C10CE6@D19", sub_C10CE6, 0, 0, NO_SHADOW }, \
@@ -1586,9 +1350,6 @@ static void sub_CC26E3(void) { anim_draw(); Ret_RTL(); }
     { 0xC13A7C, "sub_C13A7C", sub_C13A7C, FM | FX, 0, 0 }, \
     { 0xC156EC, "sub_C156EC", sub_C156EC, FM | FX, 0, 0 }, \
     { 0xC12166, "sub_C12166", sub_C12166, FM | FX, 0, 0 }, \
-    { 0xC1480F, "sub_C1480F", sub_C1480F, FM | FX, 0, 0 }, \
-    { 0xC147E6, "BuildMagnetList", BuildMagnetList, FM | FX, 0, 0 }, \
-    { 0xC1476A, "InitMagnets", InitMagnets, FM | FX, 0, 0 }, \
     { 0xC1278C, "AllocBombSlot", AllocBombSlot, FM | FX, 0, 0 }, \
     { 0xC127B2, "sub_C127B2", sub_C127B2, FM | FX, 0, 0 }, \
     { 0xC1355A, "sub_C1355A", sub_C1355A, FM | FX, 0, 0 }, \
@@ -1605,9 +1366,6 @@ static void sub_CC26E3(void) { anim_draw(); Ret_RTL(); }
     { 0xC12505, "sub_C12505", sub_C12505, FM | FX, 0, 0 }, \
     { 0xC12466, "sub_C12466", sub_C12466, FM | FX, 0, 0 }, \
     { 0xC12451, "sub_C12451", sub_C12451, FM | FX, 0, 0 }, \
-    { 0xC1490B, "sub_C1490B", sub_C1490B, FM | FX, 0, 0 }, \
-    { 0xC148F4, "sub_C148F4", sub_C148F4, FM | FX, 0, 0 }, \
-    { 0xC148E4, "sub_C148E4", sub_C148E4, FM | FX, 0, 0 }, \
     { 0xC12A93, "sub_C12A93", sub_C12A93, FM | FX, 0, 0 }, \
     { 0xC10734, "sub_C10734", sub_C10734, FM | FX, 0, 0 }, \
     { 0xC10B76, "sub_C10B76", sub_C10B76, FM | FX, 0, 0 }, \

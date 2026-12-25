@@ -10,13 +10,12 @@ RUNS=("$@"); [ ${#RUNS[@]} -eq 0 ] && RUNS=(bot/test/battle/battle1.txt bot/test
 ROM=${ROM:-baserom.sfc}
 HYB=build/port/hybrid
 # Adapters that take an object in [$6A] get the full treatment (random record, scratch, registers).
-# The bomb and magnet ones read pointers the game sets up (the bomb in [$7C], the slot in [$97]), so
+# The bomb ones read pointers the game sets up (the bomb in [$7C]), so
 # they run with --fuzz-light: the game state stays as the replay has it, only registers and flags
 # are random. Names as in the hook table (port/game.c); module in the comment.
 LIGHT=(
   BlastExtendUp,BlastExtendDown,BlastExtendLeft,BlastExtendRight   # bombs
   BombsUpdate,BombCellLit,BlastHitLights                           # bombs
-  MagnetUpdate                                                     # magnet
   MenuCursorStep,PasswordCursorStep,CursorStepUnique,DrawPasswordCursor   # scenes (cursor words come through pointers)
 )
 HOOKS=(
@@ -82,8 +81,11 @@ HOOKS=(
   SpritesClear,SpritesDrawAll,SpritesDrawPlayer,SpritesDrawEnemy,SpritesShareOutSlots,SpritesSortDrawList   # sprites
   ObjectMove,ObjectDrift,ObjectFlash,ObjectWrap,ObjectWrapOnScreen,ObjectHeading,ObjectUpdateCell,ObjectTrackDirection,ObjectChooseAnim,ObjectAnimate,ObjectRestartOwnAnim,ObjectAnimateOwn,ObjectStartFrom,ObjectListCreate,ObjectListReset,ObjectListRebuild,ObjectListBattle,ObjectListPlayers,ObjectListHeadings,ObjectListFirst   # objects
   PlayerSuffers,PlayerStopsInCell,PlayerPushedOff,PlayerLeavesSolidCell,ObjectKindUpdate   # player (its disease, thrown off a cell), the dispatch by kind
+  BattleArena,PlayerOnArenaFloor,PlayerInArena,PlayerJumps         # battle_arena, player_arena
+  StagePlayerFrame,PlayerOnSpring,PlayerOffSpring,PlayerMindsBelts # stage_frame, stage_world, player (the floor, springs, belts)
   PlayerUpdateBattle,PlayerUpdateStage,FieldItemsNext              # player (the walls, the items), field items
   HudPauseText,HudBattlePanels,HudBattleClock,HudStageClock,HudScore,HudScoreGlyphs,HudClockTick,HudBattleLength   # hud
+  MenuOptionFirst,MenuOptionSecond,MenuOptionThird,MenuOptionPointers,MenuPads,MenuListPlain,MenuListSmall,MenuCursorMove,OptionsTask,MenuMoveX,MenuMoveY,MenuMoveXMirrored,AnimStart,AnimDrawPieces,FindRecord,ClearRecords,RecInsert,RecInsertDefault   # menu, scenes, scene_tasks
   MatchReset,MatchCrownLastWinner,MatchSwapDiseases,MatchCheckBattleOver,MatchCheckStageOver   # match
   Sound11,Sound12,Sound1B,Sound1C,Sound1D,Sound0C,Sound2F,Sound13,Sound30
   CheckPassword,PasswordDigitStep,PasswordRedrawMove,DrawPasswordDigits,DrawDigitRow   # scenes

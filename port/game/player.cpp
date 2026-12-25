@@ -55,8 +55,6 @@ constexpr uint16_t kAnimClock = 0x0C;
 constexpr uint8_t kMinFuseToLift = 4;             // a bomb about to go off cannot be picked up
 
 namespace pad { constexpr uint16_t BombButton = 0x0080, Stop = 0x0040, Detonate = 0x8000; }
-namespace status { constexpr uint16_t Throwing = 0x0001, Hurt = 0x0002, SpecialMove = 0x0004, Dying = 0x0801, Lifting = 0x0003; }
-namespace ctrl { constexpr uint16_t Alternate = 0x0002, BombHeld = 0x0400, StopHeld = 0x0200, DetonateHeld = 0x0800, Hit = 0x3000, Mask = 0x3FFF; }
 namespace kind { constexpr uint8_t Thrower = 2, Counts3 = 3, Counts6 = 6; }
 namespace bomb_kind { constexpr uint8_t Power = 0x02; }   // one at a time, reaches nine cells
 
@@ -67,7 +65,7 @@ namespace bomb_kind { constexpr uint8_t Power = 0x02; }   // one at a time, reac
 
 void Player::bomb_buttons() const {
     if (!(u16(off::State) & state::Live) || (u16(off::State) & state::Dying)) return;
-    if (u16(off::Status) & status::Throwing) return;
+    if (u16(off::Status) & status::Stunned) return;
     if ((u16(off::Mode) & mode::Absent) && !rides_a_shuttle()) return;
     bomb_button();
     detonate_button();
@@ -198,10 +196,10 @@ std::optional<bombs::Bomb> Player::place_bomb() const {
 
 // C0:2CAF  The bomb button of a player in a special move: it throws its bomb.
 void Player::special_move() const {
-    u16(off::Status) = status::Throwing;
+    u16(off::Status) = status::Stunned;
     u16(off::Sprite) = rom::throw_pose(u16(off::Facing));
     u16(off::AnimFrame) = u16(off::Anim) - 1;
-    u16(off::Ctrl) = (u16(off::Ctrl) | ctrl::Hit) & ctrl::Mask;
+    u16(off::Ctrl) = (u16(off::Ctrl) | ctrl::NewAnimation) & ctrl::Mask;
     thrown::Thrown::throw_from(Object(ptr()), wram::u16(kObjectIndex));
 }
 
@@ -215,7 +213,7 @@ bool Player::thrower_places() const {
 
 // C0:2F6E  Pick up the bomb on the player's cell: only its own, and not one about to go off.
 void Player::pick_up_bomb() const {
-    if (u16(off::Status) & (status::Dying | status::Hurt)) return;
+    if (u16(off::Status) & (status::OutOfReach | status::Stunned | status::CarriesBomb)) return;
     for (int i = 0; i < bombs::kSlots; i++) {
         bombs::Bomb b = bombs::Bomb::slot(i);
         if (!b.live() || !b.ticking() || b.cell() != u16(off::Cell)) continue;
@@ -224,11 +222,11 @@ void Player::pick_up_bomb() const {
         if ((ptr() & 0x0F00) != uint16_t(b.owner() << 8)) return;
         u16(off::Carried) = b.ptr();
         u8(off::LastBombKind) = uint8_t(b.state() & bombs::state::AnimSet);
-        u16(off::Status) = u16(off::Status) | status::Lifting;
+        u16(off::Status) = u16(off::Status) | status::Stunned | status::CarriesBomb;
         u16(off::Sprite) = rom::lift_pose(u16(off::Facing));
         u16(off::Anim) = u16(off::Anim) + 1;
         u16(off::AnimFrame) = u16(off::Anim);
-        u16(off::Ctrl) = (u16(off::Ctrl) | ctrl::Hit) & ctrl::Mask;
+        u16(off::Ctrl) = (u16(off::Ctrl) | ctrl::NewAnimation) & ctrl::Mask;
         u16(kAnimClock) = 0;
         b.state() = b.state() | bombs::state::Frozen;
         stage::Map::restore(b.cell(), b.gfx());
@@ -332,7 +330,7 @@ void Player::lose_mount() const {
     u16(off::Sprite) = kSpriteHurt;
     u16(off::Anim) = kHurtFrames;
     u16(off::AnimFrame) = 0;
-    u16(off::Ctrl) = (u16(off::Ctrl) | ctrl::Hit) & ctrl::Mask;
+    u16(off::Ctrl) = (u16(off::Ctrl) | ctrl::NewAnimation) & ctrl::Mask;
     u16(0x0C) = 0;
     u16(off::Pad) = 0;
     u16(off::Mount) = u16(off::Mount) & 0x7FFF;
@@ -346,17 +344,17 @@ void Player::lose_mount() const {
 }
 
 void Player::die() const {
-    if (u16(off::Status) & status::Hurt) thrown::Thrown::scatter_from(Object(ptr()), wram::u16(kObjectIndex));
+    if (u16(off::Status) & status::CarriesBomb) thrown::Thrown::scatter_from(Object(ptr()), wram::u16(kObjectIndex));
     u8(off::Kind) = 0;
     u16(off::Flags) = u16(off::Flags) & ~flag::Armed;
     u16(off::State) = u16(off::State) | state::Dying;
-    u16(off::Status) = status::Dying;
+    u16(off::Status) = status::OutOfReach | status::Stunned;
     uint16_t hazard = wram::u16(kHazardKind);
     uint16_t anim = hazard ? kAnimHazard : 0;
     u16(off::Anim) = anim;
     u16(off::AnimFrame) = anim;
     u16(off::Sprite) = hazard == 1 ? kHurtRange : kDeadRange;
-    u16(off::Ctrl) = (u16(off::Ctrl) | ctrl::Hit) & ctrl::Mask;
+    u16(off::Ctrl) = (u16(off::Ctrl) | ctrl::NewAnimation) & ctrl::Mask;
 }
 
 void die_registers(const Player &p) {

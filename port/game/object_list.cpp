@@ -117,9 +117,13 @@ void rebuild_for_battle() {
 }
 
 void note_player_headings() {
-    for_each_listed(0, [](int i, const Object &o) {
+    constexpr uint32_t kListTag = 0x1C;           // objects started later in the frame take it as their tag
+    uint16_t listed = 0;
+    for_each_listed(0, [&](int i, const Object &o) {
         if (o.u16(Object::Kind) & kPlayer) note_heading(i, o);
+        listed++;
     });
+    wram::u16(kListTag) = uint16_t(2 * listed);
 }
 
 void note_all_headings() { for_each_listed(0, note_heading); }
@@ -157,10 +161,6 @@ extern "C" void ObjectList_Rebuild(void) { object_list::rebuild(); leave(); }   
 extern "C" void ObjectList_RebuildForBattle(void) { object_list::rebuild_for_battle(); leave(); }     // C0:28F6
 extern "C" void ObjectList_NotePlayerHeadings(void) {   // C1:0592
     object_list::note_player_headings();
-    // The end of the list stays in $1C: an object the player's update starts gets it as its tag.
-    int listed = 0;
-    object_list::for_each_listed(0, [&](int, const Object &) { listed++; });
-    wram::u16(0x1C) = uint16_t(2 * listed);
     leave();
 }
 extern "C" void ObjectList_NoteAllHeadings(void) { object_list::note_all_headings(); leave(); }       // C1:05F7

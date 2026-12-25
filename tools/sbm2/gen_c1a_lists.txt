@@ -83,23 +83,6 @@ extra C13288
 extra C13E86
 extra C13E90
 extra C13F59
-extra C14579
-extra C1458F
-extra C14599
-extra C145D3
-extra C145DD
-extra C14637
-extra C14683
-extra C146E1
-extra C14A58
-extra C14A63
-extra C14A80
-extra C14A9E
-extra C14AD7
-extra C14BED
-extra C14C1D
-extra C14D5E
-extra C14D8E
 extra C169F1
 extra C16A9B
 extra C1724E
@@ -236,11 +219,6 @@ native C127D5
 native C122F3
 native C127EE
 native C127FF
-native C14579
-native C1458F
-native C145D3
-native C14637
-native C14683
 native C146E9
 native C1275F
 native C12736
@@ -331,3 +309,9 @@ native C12F6C C13321        # moving_bomb.cpp (missing floor, the belts of a sta
 native C13E11 C13F06        # moving_bomb.cpp (pits, walls that send it back)
 native C11386 C119ED   # hud.cpp (the battle panels: the wins, the crowns, the pictures)
 native C11DE6 C11E53   # hud.cpp (the clock's infinity sign)
+native C13C7F C13D82        # stage_frame.cpp (the player's part of a stage frame)
+native C14031 C142A4        # player_floor.cpp (what the floor does), stage_world.cpp (by world)
+native C142A5 C146E8        # stage_world.cpp (the colours), magnet.cpp
+native C1476A C14DBA        # magnet.cpp (set-up), stage_world.cpp (worlds 2, 4, 5)
+native C11080 C11355        # battle_arena.cpp (the glow of the power spots)
+native C10456 C1049F        # player_arena.cpp (a bomb that jumps onto a teleport)

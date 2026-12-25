@@ -67,6 +67,45 @@ inline FlyingOff flying_off(uint16_t direction) {
     const uint16_t first = wram::rom16(entry);
     return {uint16_t(first >> 8 & 3), uint8_t(first), wram::rom8(entry + 2)};
 }
+// A spring: the player's pictures by facing (2 right, 4 left, 8 down, $10 up) as it sinks in, is thrown up
+// and turns over in the air; the pictures of the spring itself; the shadow the player casts.
+inline uint16_t sinking_sprite(uint16_t facing) { return wram::rom16(0xC5EA3Bu + facing); }
+inline uint16_t flying_sprite(uint16_t facing) { return wram::rom16(0xC5EA05u + facing); }
+inline uint16_t spinning_sprite(uint16_t facing) { return wram::rom16(0xC5EA17u + facing); }
+inline uint16_t spinning_again_sprite(uint16_t facing) { return wram::rom16(0xC5EA29u + facing); }
+constexpr uint32_t kSpringFrames = 0xC5E973, kSpringFramesInBattle = 0xC5E8E1;
+constexpr uint32_t kShadowRecord = 0xC2017B;
+// The arenas: the way a pipe's junction sends a player by a random even number, and the way it came from by
+// the one it faces (2 right, 4 left, 8 down, $10 up; so everywhere here).
+inline uint16_t pipe_direction(uint16_t random) { return wram::rom16(0xC5EB4Du + random); }
+inline uint16_t way_back(uint16_t facing) { return wram::rom16(0xC5EB6Du + facing); }
+// ... how a door flings it out: the pad it seems to hold, its pictures, its speeds and brakes, their signs and
+// the way it faces then.
+struct FlungOut { uint16_t speed_x, brake_x, speed_y, brake_y; };
+inline uint16_t flung_out_facing(uint16_t facing) { return wram::rom16(0xC5E40Cu + facing); }
+inline uint16_t flung_out_pad(uint16_t facing) { return wram::rom16(0xC5E41Eu + facing); }
+inline uint16_t flung_out_sprite(uint16_t facing) { return wram::rom16(0xC5E430u + facing); }
+inline uint16_t flung_out_flags(uint16_t facing) { return wram::rom16(0xC5E48Au + facing); }
+inline FlungOut flung_out(uint16_t facing) {
+    const uint32_t entry = 0xC5E442u + facing * 4u;
+    return {wram::rom16(entry), wram::rom16(entry + 2), wram::rom16(entry + 4), wram::rom16(entry + 6)};
+}
+// ... the teleports: graphics index and the cell one arrives on. The holes' cells by a random even number.
+inline uint16_t teleport_gfx(int i) { return wram::rom16(0xC5E881u + i * 2u); }
+inline uint16_t teleport_cell(int i) { return wram::rom16(0xC5E8B1u + i * 2u); }
+inline uint16_t hole_cell(uint16_t random) { return wram::rom16(0xC5E6C6u + random); }
+// ... the speed floor: the speed level each picture stands for (8: it holds the player), and the next picture.
+inline uint16_t speed_of_picture(uint16_t picture) {
+    uint32_t entry = 0xC5E859;
+    while (wram::rom16(entry) != picture) entry += 4;
+    return wram::rom16(entry + 2);
+}
+inline uint16_t speed_floor_picture(uint16_t random) { return wram::rom16(0xC5E871u + random); }
+inline uint16_t jumping_sprite(uint16_t facing) { return wram::rom16(0xC5E817u + facing); }
+// Stages: the frames the player waits before stage x-7 lets it go, by world; the cell of world 4 where the
+// second shuttle appears.
+inline uint16_t entrance_frames(uint16_t world) { return wram::rom16(0xC1CEB8u + world * 2u); }
+inline uint16_t second_shuttle_cell(uint16_t number) { return wram::rom16(0xC1CEC6u + number * 2u); }
 // The disease that presses the bomb button: frames pressed (bit 15) or not.
 constexpr uint16_t kRhythmEnd = 0xFFFF, kRhythmPressed = 0x8000, kRhythmFrames = 0x7FFF;
 inline uint16_t press_rhythm(uint8_t step) { return wram::rom16(0xC5EE5Du + uint8_t(step * 2u)); }
@@ -205,5 +244,35 @@ inline uint16_t closing_floor_gfx(uint16_t i) { return wram::rom16(0xC5E296u + i
 // 0-9 (C5:D432; the original indexes it by the digit doubled in 16 bits, so a larger value reads on
 // into the ROM).
 inline uint16_t hud_digit(uint16_t digit) { return wram::rom16(0xC5D432u + uint16_t(digit * 2u)); }
+
+// The menus and scenes (bank CC unless noted): the tile words their pictures are made of, by tile number
+// (CC:9575 for the menus, C7:C89A for the continue screen and the others).
+inline uint16_t menu_tile(uint8_t index) { return wram::rom16(0xCC9575u + 2u * index); }
+inline uint16_t scene_tile(uint8_t index) { return wram::rom16(0xC7C89Au + 2u * index); }
+// The four pointers of a menu or a list: the VRAM word of each row's cell (CC:6B96, CC:6CBA), and the two tile
+// numbers of the pointer's picture (CC:6B9E: pictures 0-3 animate, 4 is the pointer at rest).
+inline uint16_t menu_pointer_cell(unsigned row) { return wram::rom16(0xCC6B96u + 2u * row); }
+inline uint16_t list_pointer_cell(unsigned row) { return wram::rom16(0xCC6CBAu + 2u * row); }
+inline uint8_t pointer_tile(uint8_t picture, unsigned half) { return wram::rom8(0xCC6B9Eu + 2u * picture + half); }
+// The count screen: the count's tile by its value (CC:6D6B), the cells of its two arrows (CC:6D5F) and the
+// tile of each arrow by the picture it is in (CC:6D63).
+inline uint8_t count_tile(uint8_t count) { return wram::rom8(0xCC6D6Bu + count); }
+inline uint16_t count_arrow_cell(unsigned arrow) { return wram::rom16(0xCC6D5Fu + 2u * arrow); }
+inline uint8_t count_arrow_tile(uint16_t index) { return wram::rom8(0xCC6D63u + index); }
+// The option rows: the VRAM word of each row's cell on the first and second screen (CC:6816, CC:6A82).
+inline uint16_t option_cell(unsigned row) { return wram::rom16(0xCC6816u + 2u * row); }
+inline uint16_t option_cell_shifted(unsigned row) { return wram::rom16(0xCC6A82u + 2u * row); }
+// The continue screen: the VRAM word of each choice (CC:4564), its tile by row and picture (CC:4568, 8 to a
+// row), and the countdown's tiles by the pair the seconds pick (CC:4455).
+inline uint16_t choice_cell(unsigned row) { return wram::rom16(0xCC4564u + 2u * row); }
+inline uint8_t choice_tile(unsigned row, uint8_t picture) { return wram::rom8(0xCC4568u + 8u * row + picture); }
+inline uint8_t countdown_tile(uint16_t index) { return wram::rom8(0xCC4455u + index); }
+// The address of the buttons newly pressed on the pad of player n (CC:7725, 3 bytes each).
+inline uint32_t pad_pressed_address(unsigned player) { return wram::rom24(0xCC7725u + 3u * player); }
+
+// The scene sprites' high OAM bits: which bits of the byte (the x's ninth bit and the size, per sprite) to keep
+// and which to set, by the sprite's slot in its group of four and its two bits (CC:75CB, CC:75DB).
+inline uint8_t oam_high_keep(uint16_t index) { return wram::rom8(0xCC75CBu + index); }
+inline uint8_t oam_high_set(uint16_t index) { return wram::rom8(0xCC75DBu + index); }
 
 }  // namespace rom

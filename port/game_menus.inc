@@ -19,63 +19,6 @@ static void JumpThroughPtr(void)
     JumpLong(ram16(0x6A) | (uint32_t)ram8(0x6C) << 16);
 }
 
-/* Adds the signed 16-bit value $40 to the 24-bit fixed-point value at
- * $7F0010,x (fraction word at base+0, whole byte at base+2) or $7F0013,x;
- * the carry out of / borrow into the fraction moves the whole byte by 1. */
-static void mn_fixadd(uint32_t base)
-{
-    Cpu *c = g_cpu;
-    SetM8(0);
-    uint16_t d = ram16(0x40), x = c->x;
-    uint16_t sum = adc16(d, ram16(base + x), 0);
-    ram16_set(base + x, sum);
-    if (!(d & 0x8000) ? fc : !fc) {
-        uint8_t b = ram8(base + 2 + x) + ((d & 0x8000) ? -1 : 1);
-        ram8_set(base + 2 + x, b);
-        c->a = (sum & 0xFF00) | b;
-        SetNZ8(b);
-    } else {
-        c->a = sum;
-        SetNZ16(sum);
-    }
-    store_cv();
-    Ret_RTL();
-}
-
-/* CC:7E88  $7F0010,x += $40 (signed), whole byte at $7F0012,x follows. */
-static void FixAddX(void) { mn_fixadd(0x7F0010); }
-/* CC:7ED3  the same on $7F0013,x (whole byte $7F0015,x). */
-static void FixAddY(void) { mn_fixadd(0x7F0013); }
-/* CC:7E75  Negates $40 first when bit 7 of $7F001F,x is set, then FixAddX. */
-static void FixAddXFlip(void)
-{
-    if (ram8(0x7F001F + g_cpu->x) & 0x80) ram16_set(0x40, -ram16(0x40));
-    mn_fixadd(0x7F0010);
-}
-
-/* CC:72C0  Starts an animation record at $7F0000,x from the script at [$6A]:
- * +$B = first byte, +$C = 0, +8/+9/+A = pointer $6A+1 (bank $6C), +$D =
- * byte 3 of that pointer. */
-static void AnimStart(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t x = c->x;
-    SetM8(1);
-    uint8_t v = ind8(0x6A, 0);
-    ram8_set(0x7F000B + x, v);
-    ram8_set(0x7F000C + x, 0);
-    uint16_t p = ram16(0x6A) + 1;
-    ram16_set(0x6A, p);
-    ram16_set(0x7F0008 + x, p);
-    ram8_set(0x7F000A + x, ram8(0x6C));
-    v = ind8(0x6A, 3);
-    ram8_set(0x7F000D + x, v);
-    c->a = (p & 0xFF00) | v;   /* A = $6A (word), then the low byte reloaded */
-    c->y = 3;
-    SetNZ8(v);
-    Ret_RTL();
-}
-
 static uint8_t mn_adc8(uint8_t a, uint8_t b, int carry)
 {
     uint16_t r = (uint16_t)a + b + carry;
@@ -275,246 +218,6 @@ static void ScreenApplyFade(void)
     Ret_RTL();
 }
 
-/* CC:78F0  Finds the entry of the 64 records at $7F0040 (0x40 bytes each, 63
- * of them) whose first word equals $6A: $70 = its address, carry clear; none:
- * carry set. */
-static void FindRecord(void)
-{
-    Cpu *c = g_cpu;
-    SetM8(0);
-    ram16_set(0x70, 0x0040);
-    ram8_set(0x72, 0x7F);
-    uint16_t y = 0, w;
-    for (;;) {
-        w = ind16(0x70, y);
-        cmp16(w, ram16(0x6A));
-        if (w == ram16(0x6A)) {
-            uint16_t s = adc16(y, ram16(0x70), 0);
-            ram16_set(0x70, s);
-            c->a = s;
-            c->y = y;
-            SetNZ16(s);
-            SetFlag(FC, 0);
-            SetFlag(FV, fv);
-            Ret_RTL();
-            return;
-        }
-        c->a = y = adc16(y, 0x40, 0);
-        if (y == 0x1000) break;
-        cmp16(y, 0x1000);
-    }
-    cmp16(y, 0x1000);
-    c->y = y;
-    SetNZ16(0);
-    SetFlag(FC, 1);
-    SetFlag(FV, fv);
-    Ret_RTL();
-}
-
-/* CC:791F  Clears $7F0000-$7F0FFF and sets the two terminator records at
- * $7F0040 / $7F0080 (script CC:7981, links $0080 / $0040). */
-static void ClearRecords(void)
-{
-    Cpu *c = g_cpu;
-    const uint16_t keepx = c->x;
-    SetM8(0);
-    mn_push16(keepx);
-    for (uint16_t i = 0; i < 0x1000; i++) ram8_set(0x7F0000 + i, 0);
-    ram16_set(0x7F0040, 0x7981);
-    ram8_set(0x7F0042, 0xCC);
-    ram8_set(0x7F0043, 0x00);
-    ram16_set(0x7F0044, 0x0000);
-    ram16_set(0x7F0046, 0x0080);
-    ram16_set(0x7F0080, 0x7981);
-    ram8_set(0x7F0082, 0xCC);
-    ram8_set(0x7F0083, 0xFF);
-    ram16_set(0x7F0084, 0x0040);
-    ram16_set(0x7F0086, 0xFFFF);
-    (void)mn_pull16();
-    c->x = keepx;
-    c->y = 0;
-    c->a = 0xFFFF;
-    SetNZ16(0xFFFF);
-    Ret_RTL();
-}
-
-/* CC:7A9E  Copies a 16x16 tile block to VRAM: row start word $44 (+$20 per
- * row), each tile = byte at [$6A]++ indexing the word table at [$6D]. */
-static void BlockToVram(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t A = c->a, y = c->y;
-    SetM8(1);
-    ram8_set(0x43, 0);
-    do {
-        ppu_w(0x2116, ram8(0x44));
-        ppu_w(0x2117, ram8(0x45));
-        ram8_set(0x42, 0);
-        do {
-            uint16_t p = ram16(0x6A);
-            A = ind16(0x6A, 0);
-            ram16_set(0x6A, p + 1);
-            y = (A & 0xFF) << 1;
-            A = ind16(0x6D, y);
-            ram16_set(0x40, A);
-            ppu_w(0x2118, A & 0xFF);
-            ppu_w(0x2119, A >> 8);
-            ram8_set(0x42, ram8(0x42) + 1);
-            A = (A & 0xFF00) | ram8(0x42);
-        } while (ram8(0x42) != 0x10);
-        A = adc16(ram16(0x44), 0x20, 0);
-        ram16_set(0x44, A);
-        ram8_set(0x43, ram8(0x43) + 1);
-        A = (A & 0xFF00) | ram8(0x43);
-    } while (ram8(0x43) != 0x10);
-    c->a = A;
-    c->y = y;
-    fc = 1;
-    SetNZ8(0);
-    SetFlag(FC, 1);
-    SetFlag(FV, fv);
-    Ret_RTL();
-}
-
-
-/* CC:7810  Like BossObjInsert for the animation records at $7F0040 (64
- * bytes each, 63 of them; list nodes linked at +4/+6, ordered by byte 3 =
- * $40): the new record gets pointer $6A..$6C and the x/y words from
- * $7F0011,x / $7F0014,x. Never returns when all are in use (as the ROM). */
-static void mn_recinsert(void)
-{
-    Cpu *c = g_cpu;
-    const uint16_t x = c->x;
-    SetM8(0);
-    ram16_set(0x70, 0x0040);
-    ram8_set(0x72, 0x7F);
-    uint16_t y = 0;
-    while (ind16(0x70, y) != 0) {
-        y = adc16(y, 0x40, 0);
-        if (y == 0x1000) {   /* the ROM spins forever here */
-            c->y = y;
-            c->a = y;
-            SetFlag(FC, 1);
-            return;
-        }
-    }
-    uint16_t A = adc16(y, ram16(0x70), 0);
-    ram16_set(0x70, A);
-    ind16_set(0x70, 0, ram16(0x6A));
-    ind16_set(0x70, 1, ram16(0x6B));
-    ind16_set(0x70, 0x10, 0);
-    ind16_set(0x70, 0x13, 0);
-    ind16_set(0x70, 0x11, ram16(0x7F0011 + x));
-    ind16_set(0x70, 0x14, ram16(0x7F0014 + x));
-    ind8_set(0x70, 3, ram8(0x40));
-    ram16_set(0x6D, 0x0040);
-    ram8_set(0x6F, 0x7F);
-    for (int guard = 0; guard < 4096; guard++) {
-        if (ind8(0x6D, 3) > ram8(0x40)) {
-            uint16_t w = ind16(0x6D, 4);
-            ind16_set(0x70, 4, w);
-            ram16_set(0x44, w);
-            ind16_set(0x6D, 4, ram16(0x70));
-            ind16_set(0x70, 6, ram16(0x6D));
-            ram16_set(0x6D, w);
-            A = ram16(0x70);
-            ind16_set(0x6D, 6, A);
-            break;
-        }
-        ram16_set(0x6D, ind16(0x6D, 6));
-    }
-    c->y = 6;
-    c->a = A;
-    SetNZ16(A);
-    SetFlag(FC, 0);
-    SetFlag(FV, 0);
-    Ret_RTL();
-}
-static void RecInsert(void) { mn_recinsert(); }
-/* CC:780A  $40 = $80, then RecInsert. */
-static void RecInsertDefault(void)
-{
-    SetM8(1);
-    ram8_set(0x40, 0x80);
-    g_cpu->a = (g_cpu->a & 0xFF00) | 0x80;
-    mn_recinsert();
-}
-
-/* CC:72EA  Draws the pieces of the animation record at $7F0000,x into the
- * OAM buffer at the cursor $7F4000 (like ObjSpriteDraw, but no free-slot
- * scan and no frame stepping): per 4-byte piece x, y (offsets from
- * +$11/+$14), tile, attributes ($7F000E,x palette/flip); high-table bits. */
-static void AnimDrawPieces(void)
-{
-    Cpu *c = g_cpu;
-    const uint16_t x = c->x;
-    uint16_t A, y;
-    uint8_t a;
-    SetM8(0);
-    ram16_set(0x75, 0x007E);
-    ram16_set(0x6A, ram16(0x7F0008 + x));
-    ram16_set(0x6B, ram16(0x7F0009 + x));
-    ram16_set(0x6D, ind16(0x6A, 0));
-    ram16_set(0x6E, ind16(0x6A, 1));
-    A = ind16(0x6D, 0);
-    ram16_set(0x4C, A);
-    ram16_set(0x6D, ram16(0x6D) + 1);
-    do {
-        ram16_set(0x70, ram16(0x7F4000));
-        ram16_set(0x71, ram16(0x7F4001));
-        uint16_t v = mn_sext(ind16(0x6D, 0));
-        A = adc16(v, ram16(0x7F0011 + x), 0);
-        ram16_set(0x46, A);
-        ind8_set(0x70, 0, A & 0xFF);
-        ram8_set(0x70, ram8(0x70) + 1);
-        ram8_set(0x4D, 0);
-        v = mn_sext(ind16(0x6D, 1));
-        A = adc16(v, ram16(0x7F0014 + x), 0);
-        ind8_set(0x70, 0, A & 0xFF);
-        ram8_set(0x70, ram8(0x70) + 1);
-        a = ind8(0x6D, 2);
-        ind8_set(0x70, 0, a);
-        ram8_set(0x70, ram8(0x70) + 1);
-        y = 3;
-        uint8_t at = ind8(0x6D, y) & 0xCF;
-        ind8_set(0x70, 0, at);
-        at |= ram8(0x7F000E + x) & 0x30;
-        ind8_set(0x70, 0, at);
-        a = mn_adc8(ram8(0x7F000E + x) & 0x0E, ind8(0x70, 0), 0) & 0x0E;
-        ram8_set(0x40, a);
-        at = (ind8(0x70, 0) & 0xF1) | a;
-        ind8_set(0x70, 0, at);
-        a = ind8(0x6D, y) & 0x20;
-        if (a) {
-            ram8_set(0x4D, ram8(0x4D) + 1);
-            ram8_set(0x4D, ram8(0x4D) + 1);
-        }
-        A = adc16((ram16(0x7F4000) & 0x1F0) >> 4, 0x2400, 0);
-        ram16_set(0x73, A);
-        A = ram16(0x4D) & 3;
-        ram16_set(0x40, A);
-        A = adc16(ram16(0x7F4000) & 0x0C, A, 0);
-        mn_push16(x);
-        uint16_t xi = A;
-        a = (PeekLong8(0xCC75CB + xi) & ind8(0x73, 0)) | PeekLong8(0xCC75DB + xi);
-        ind8_set(0x73, 0, a);
-        ram8_set(0x70, ram8(0x70) + 1);
-        (void)mn_pull16();
-        A = adc16(ram16(0x7F4000), 4, 0);
-        cmp16(A, 0x2400);
-        if (A < 0x2400) ram16_set(0x7F4000, A);
-        A = adc16(ram16(0x6D), 4, 0);
-        ram16_set(0x6D, A);
-        ram8_set(0x4C, ram8(0x4C) - 1);
-    } while (ram8(0x4C) != 0);
-    c->a = A;
-    c->y = y;
-    SetM8(1);
-    SetNZ8(0);
-    SetFlag(FC, 0);
-    SetFlag(FV, fv);
-    Ret_RTL();
-}
 
 /* CC:0F9F  Copies 5 rows of 8 tile numbers (bytes at CB:E7E2, stride 16) to
  * VRAM from word $4134 (+$20 per row), mapped through the word table CB:E9E2. */
@@ -558,10 +261,6 @@ static void DrawCreditsBlock(void)
 
 #define HOOKS_MENUS \
     { 0xCC03E1, "JumpThroughPtr",   JumpThroughPtr,   0,  0, 0 }, \
-    { 0xCC7E88, "FixAddX",          FixAddX,          0,  0, 0 }, \
-    { 0xCC7ED3, "FixAddY",          FixAddY,          0,  0, 0 }, \
-    { 0xCC7E75, "FixAddXFlip",      FixAddXFlip,      0,  0, 0 }, \
-    { 0xCC72C0, "AnimStart",        AnimStart,        FX, 0, 0 }, \
     { 0xCC223A, "CursorStepUnique", Scenes_CursorStepUnique, 0,  0, 0 }, \
     { 0xC3A4B5, "SoundQueuePush",   Sound_QueuePush,  FX, 0, 0 }, \
     { 0xCC815D, "SoundCmd",         Sound_Cmd,        0,  0, 0 }, \
@@ -571,12 +270,6 @@ static void DrawCreditsBlock(void)
     { 0xCCE4BE, "ObjSpriteDraw",    ObjSpriteDraw,    FX, 0, 0 }, \
     { 0xCC7235, "ScreenOff",        ScreenOff,        0,  0, 0 }, \
     { 0xCC7241, "ScreenApplyFade",  ScreenApplyFade,  0,  0, 0 }, \
-    { 0xCC78F0, "FindRecord",       FindRecord,       FX, 0, 0 }, \
-    { 0xCC791F, "ClearRecords",     ClearRecords,     FX, 0, 0 }, \
-    { 0xCC7A9E, "BlockToVram",      BlockToVram,      FX, 0, 0 }, \
-    { 0xCC7810, "RecInsert",        RecInsert,        FX, 0, 0 }, \
-    { 0xCC780A, "RecInsertDefault", RecInsertDefault, FX, 0, 0 }, \
-    { 0xCC72EA, "AnimDrawPieces",   AnimDrawPieces,   FX, 0, 0 }, \
     { 0xCC15F5, "MenuCursorStep",   Scenes_MenuCursorStep, 0,  0, 0 }, \
     { 0xCC03F4, "IntroOpen", Scenes_IntroOpen, 0, 0, NO_SHADOW }, \
     { 0xCC04D0, "IntroWait", Scenes_IntroWait, 0, 0, 0 }, \
@@ -594,7 +287,7 @@ static void DrawCreditsBlock(void)
     { 0xCC095C, "IntroSprite3", Scenes_IntroSprite3, 0, 0, 0 }, \
     { 0xCC0997, "IntroSprite4", Scenes_IntroSprite4, 0, 0, 0 }, \
     { 0xCC09D2, "IntroSprite5", Scenes_IntroSprite5, 0, 0, 0 }, \
-    { 0xCC0A1E, "IntroSpriteDrift", Scenes_IntroSpriteDrift, 0, 0, 0 }, \
+    { 0xCC0A1E, "IntroSpriteDrift", Scenes_IntroSpriteDrift, 0, 0, MENU_IGN }, \
     { 0xCC0A2E, "IntroReturnA", Scenes_Return, 0, 0, 0 }, \
     { 0xCC0A2F, "IntroSecondSprite1", Scenes_IntroSecondSprite1, 0, 0, 0 }, \
     { 0xCC0A71, "IntroSecondSprite2", Scenes_IntroSecondSprite2, 0, 0, 0 }, \
@@ -618,13 +311,13 @@ static void DrawCreditsBlock(void)
     { 0xCC0F25, "TitleReady", Scenes_TitleReady, 0, 0, 0 }, \
     { 0xCC1005, "TitleBackSprite1", Scenes_TitleBackSprite1, 0, 0, 0 }, \
     { 0xCC1055, "TitleBackSprite2", Scenes_TitleBackSprite2, 0, 0, 0 }, \
-    { 0xCC10A5, "TitleBackRun", Scenes_TitleBackRun, 0, 0, 0 }, \
+    { 0xCC10A5, "TitleBackRun", Scenes_TitleBackRun, 0, 0, MENU_IGN }, \
     { 0xCC1109, "TitleLogo1", Scenes_TitleLogo1, 0, 0, 0 }, \
     { 0xCC1152, "TitleLogo2", Scenes_TitleLogo2, 0, 0, 0 }, \
     { 0xCC119B, "TitleLogo3", Scenes_TitleLogo3, 0, 0, 0 }, \
     { 0xCC11E4, "TitleLogo4", Scenes_TitleLogo4, 0, 0, 0 }, \
     { 0xCC122D, "TitleLogo5", Scenes_TitleLogo5, 0, 0, 0 }, \
-    { 0xCC1276, "TitleLogoRun", Scenes_TitleLogoRun, 0, 0, 0 }, \
+    { 0xCC1276, "TitleLogoRun", Scenes_TitleLogoRun, 0, 0, MENU_IGN }, \
     { 0xCC12D5, "TitleMenu", Scenes_TitleMenu, 0, 0, 0 }, \
     { 0xCC131D, "TitleDemo", Scenes_TitleDemo, 0, 0, 0 }, \
     { 0xCC135C, "TitleReturnA", Scenes_Return, 0, 0, 0 }, \
@@ -642,7 +335,7 @@ static void DrawCreditsBlock(void)
     { 0xCC249C, "StageSelectFlash", Scenes_StageSelectFlash, 0, 0, 0 }, \
     { 0xCC24D8, "StageSelectLeave", Scenes_StageSelectLeave, 0, 0, 0 }, \
     { 0xCC24F8, "StageSelectArrowsAppear", Scenes_StageSelectArrowsAppear, 0, 0, 0 }, \
-    { 0xCC2550, "StageSelectArrows", Scenes_StageSelectArrows, 0, 0, 0 }, \
+    { 0xCC2550, "StageSelectArrows", Scenes_StageSelectArrows, 0, 0, MENU_IGN }, \
     { 0xCC2616, "StageSelectDrawFrame", Scenes_DrawAnimFrame, 0, 0, 0 }, \
     { 0xCC26E3, "StageSelectDrawFrameB", Scenes_DrawAnimFrame, 0, 0, 0 }, \
     { 0xCC26E4, "StageSelectDrawFrameA", Scenes_DrawAnimFrame, 0, 0, 0 }, \
@@ -663,7 +356,6 @@ static void DrawCreditsBlock(void)
     { 0xCC42F1, "ContinueChoose", Scenes_ContinueChoose, FX, 0, 0 }, \
     { 0xCC4362, "ContinueFade", Scenes_ContinueFade, 0, 0, 0 }, \
     { 0xCC439E, "ContinueLeave", Scenes_ContinueLeave, 0, 0, 0 }, \
-    { 0xCC44EE, "ChoiceDraw", Scenes_ChoiceDraw, FX, 0, 0 }, \
     { 0xCC4578, "ContinueTitle", Scenes_ContinueTitle, 0, 0, 0 }, \
     { 0xCC45B3, "ContinueTitleWait", Scenes_ContinueTitleWait, 0, 0, 0 }, \
     { 0xCC460B, "ContinueAnswerEnd", Scenes_DrawAnimFrame, 0, 0, 0 }, \
@@ -677,7 +369,7 @@ static void DrawCreditsBlock(void)
     { 0xCC4812, "TieBomber3", Scenes_TieBomber3, 0, 0, 0 }, \
     { 0xCC4833, "TieBomber4", Scenes_TieBomber4, 0, 0, 0 }, \
     { 0xCC487E, "TieBomberTurn", Scenes_TieBomberTurn, 0, 0, 0 }, \
-    { 0xCC48BD, "TieBomberFly", Scenes_TieBomberFly, FX, 0, 0 }, \
+    { 0xCC48BD, "TieBomberFly", Scenes_TieBomberFly, FX, 0, MENU_IGN }, \
     { 0xCC4904, "ResultsOpenTeam", Scenes_ResultsOpenTeam, 0, 0, 0 }, \
     { 0xCC49EB, "ResultsOpen", Scenes_ResultsOpen, 0, 0, 0 }, \
     { 0xCC4ACD, "ResultsTally", Scenes_ResultsTally, 0, 0, 0 }, \
@@ -686,8 +378,8 @@ static void DrawCreditsBlock(void)
     { 0xCC4BE7, "ResultsWait", Scenes_ResultsWait, 0, 0, 0 }, \
     { 0xCC4C5B, "ResultsLeave", Scenes_ResultsLeave, FX, 0, 0 }, \
     { 0xCC4D16, "WinnerOpen", Scenes_WinnerOpen, FX, 0, 0 }, \
-    { 0xCC4E43, "WinnerRise", Scenes_WinnerRise, 0, 0, 0 }, \
-    { 0xCC4EB5, "WinnerFall", Scenes_WinnerFall, 0, 0, 0 }, \
+    { 0xCC4E43, "WinnerRise", Scenes_WinnerRise, 0, 0, MENU_IGN }, \
+    { 0xCC4EB5, "WinnerFall", Scenes_WinnerFall, 0, 0, MENU_IGN }, \
     { 0xCC4F25, "WinnerLanded", Scenes_DrawAnimFrame, 0, 0, 0 }, \
     { 0xCC4F2A, "TrophiesOpen", Scenes_TrophiesOpen, 0, 0, 0 }, \
     { 0xCC4F72, "TrophiesTeam", Scenes_TrophiesTeam, 0, 0, 0 }, \
@@ -718,7 +410,7 @@ static void DrawCreditsBlock(void)
     { 0xCC5890, "ChampionBomberRun", Scenes_DrawAnimFrame, 0, 0, 0 }, \
     { 0xCC593A, "ChampionTeamRun", Scenes_DrawAnimFrame, 0, 0, 0 }, \
     { 0xCC5957, "ConfettiOpen", Scenes_ConfettiOpen, FX, 0, 0 }, \
-    { 0xCC59F1, "ConfettiFall", Scenes_ConfettiFall, 0, 0, 0 }, \
+    { 0xCC59F1, "ConfettiFall", Scenes_ConfettiFall, 0, 0, MENU_IGN }, \
     { 0xCC5B0E, "LotteryOpen", Scenes_LotteryOpen, 0, 0, 0 }, \
     { 0xCC5C0A, "LotterySpin", Scenes_LotterySpin, FX, 0, 0 }, \
     { 0xCC5CC2, "LotteryStop", Scenes_LotteryStop, 0, 0, 0 }, \

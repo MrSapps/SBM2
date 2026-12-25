@@ -88,20 +88,34 @@ bool DissolvingBlock::on(uint16_t cell) {
 }
 
 // (It steps by half a record, so it may take the second half of one for a free record.)
-void DissolvingBlock::start_pushed(uint16_t cell, uint16_t gfx, uint16_t looked_at) {
-    constexpr uint16_t kStep = 8, kSoftBlockType = 2, kDelays = 3;   // (delay 3, no wait)
+std::optional<DissolvingBlock> DissolvingBlock::start(uint16_t on_cell, uint16_t gfx_index, uint16_t looked_at, uint8_t of_type) {
+    constexpr uint16_t kStep = 8;                 // (half a record: the original looks in between them too)
+    constexpr uint8_t kDelay = 3;
     for (int i = 0; i < kMaxDissolving; i++) {
-        const uint32_t at = kDissolving + uint32_t(i * kStep);
-        const uint16_t first = wram::u16(at);
-        if (first & 0x8000) {
-            wram::u16(at) = gfx;
-            wram::u16(at + 2) = cell;
-            wram::u16(at + 4) = kSoftBlockType;
-            wram::u16(at + 6) = kDelays;
-            return;
+        const DissolvingBlock record(kDissolving + uint32_t(i * kStep));
+        if (!record.live()) {
+            record.gfx() = gfx_index;
+            record.cell() = on_cell;
+            record.type() = of_type;
+            record.frame() = 0;
+            record.delay() = kDelay;
+            record.wait() = 0;
+            return record;
         }
-        if (first == looked_at) return;
+        if (record.gfx() == looked_at) return std::nullopt;
     }
+    return std::nullopt;
+}
+
+void DissolvingBlock::start_pushed(uint16_t cell, uint16_t gfx, uint16_t looked_at) {
+    constexpr uint8_t kSoftBlockType = 2;
+    start(cell, gfx, looked_at, kSoftBlockType);
+}
+
+void DissolvingBlock::start_trap(uint16_t cell, uint16_t gfx, uint16_t looked_at, int number) {
+    constexpr uint8_t kTrapType = 4;
+    constexpr int kPaletteStep = 4;
+    if (const auto trap = start(cell, gfx, looked_at, kTrapType)) trap->attributes() = uint16_t((number + 1) * kPaletteStep);
 }
 
 int DissolvingBlock::update_all() {
@@ -207,6 +221,17 @@ std::optional<AnimatedCell> AnimatedCell::allocate() {
         if (!record.live()) return record;
     }
     return std::nullopt;
+}
+
+bool AnimatedCell::start_over(uint16_t on_cell) {
+    for (int i = 0; i < kMaxAnimatedCells; i++) {
+        const AnimatedCell record(kAnimatedCells + i * kRecordSize);
+        if (!record.live() || record.cell() != on_cell) continue;
+        record.wait() = 0;
+        record.frame() = 0;
+        return true;
+    }
+    return false;
 }
 
 void AnimatedCell::start(uint16_t on_cell, uint16_t gfx_index, uint32_t frames) const {

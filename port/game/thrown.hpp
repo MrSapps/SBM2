@@ -77,6 +77,9 @@ public:
     // C0:AFAF (second half)  `kicker` kicks the bomb: it rolls off in `direction`, `step` from cell to cell;
     // the bomb itself is frozen meanwhile.
     static std::optional<Thrown> roll_from(bombs::Bomb bomb, Object kicker, uint16_t direction, uint16_t step, uint16_t tag);
+    // C0:6482  Kicked while it rides a belt: from `cell` it rolls off in `direction` instead.
+    void roll_off_belt(uint16_t cell, uint16_t direction) const;
+    bool rides_belt() const;
     // It starts on `cell` and moves off that way (a kicked bomb, a pushed block).
     void roll_off(Object pusher, uint16_t cell, uint16_t direction, uint16_t step) const;
 

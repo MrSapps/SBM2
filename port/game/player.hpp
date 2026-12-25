@@ -11,6 +11,9 @@
 #include "bombs.hpp"
 #include "wram.hpp"
 
+class Object;
+namespace battle_arena { enum class Door; }
+
 namespace player {
 
 namespace off {
@@ -48,11 +51,41 @@ constexpr uint16_t Engaged = 0x52;    // bit 15 / 14: a horizontal / vertical pu
 constexpr uint16_t DriveY = 0x58, DriveX = 0x5A;
 constexpr uint16_t FastY = 0xA0, FastYFrac = 0xA2, FastX = 0xA4, FastXFrac = 0xA6;   // pad speeds
 constexpr uint16_t Level = 0xF0;      // byte: index into the speed tables
+constexpr uint16_t OwnLevel = 0xE0;   // byte: the level it has without a disease
+// in the arenas (player_arena.cpp) and in the air
+constexpr uint16_t LastTurns = 0x9A;  // the pad as it was; the directions a computer player had in mind
+constexpr uint16_t Plan = 0xBE;       // (of a computer player)
+constexpr uint16_t JumpsFrom = 0xC0;  // the height it comes down to
+constexpr uint16_t SentTo = 0xC2;     // the direction it is sent to
+constexpr uint16_t Pushes = 0xC4;     // byte: frames it has pushed against a door
+constexpr uint16_t Shadow = 0xC8;     // its shadow's object, while it is in the air
+constexpr uint16_t LandingCell = 0xCC;
+constexpr uint16_t HeldFrames = 0xCE; // how long the speed floor still holds it
 }  // namespace off
 
 namespace state { constexpr uint16_t Live = 0x8000, Offstage = 0x0400, Dying = 0x0800; }
-namespace mode { constexpr uint16_t Absent = 0x8000, Untouchable = 0x0200; }
-namespace flag { constexpr uint16_t Flashing = 0x0020, Armed = 0x0040; }
+namespace mode {
+constexpr uint16_t Absent = 0x8000, Untouchable = 0x0200;
+// where it is in what an arena does to it
+constexpr uint16_t Jumps = 0x0001, JumpFalls = 0x0002, JumpSteered = 0x0004;
+constexpr uint16_t HitBySpikes = 0x0008, OutOfHole = 0x0010, InHole = 0x0020;
+constexpr uint16_t InDoor = 0x0040, FlungOut = 0x0080, OnLever = 0x0100;
+constexpr uint16_t RidesBelt = 0x0200;            // (a bomb)
+constexpr uint16_t InTunnel = 0x0400, InPipe = 0x0800;
+}  // namespace mode
+namespace flag { constexpr uint16_t Teleported = 0x0010, Flashing = 0x0020, Armed = 0x0040; }
+namespace status {
+constexpr uint16_t Stunned = 0x0001, CarriesBomb = 0x0002, SpecialMove = 0x0004, Waits = 0x0080, OutOfReach = 0x0800;
+constexpr uint16_t BeingThrown = 0x0020;          // (a bomb or an item)
+constexpr uint16_t AtJunction = 0x0040, RunsInPipe = 0x0100, Hidden = 0x0200, ClimbedIn = 0x0400;   // in a pipe
+constexpr uint16_t ThrownUp = 0x1000, ComesDown = 0x2000;
+constexpr uint16_t Kept = 0xC000;                 // what is left when it is back on its feet
+}  // namespace status
+namespace ctrl {
+constexpr uint16_t Alternate = 0x0002, OnSpeedFloor = 0x0004, HeldByFloor = 0x0008;
+constexpr uint16_t JumpHeld = 0x0100, StopHeld = 0x0200, BombHeld = 0x0400, DetonateHeld = 0x0800;   // buttons
+constexpr uint16_t NewAnimation = 0x3000, Mask = 0x3FFF;   // the animation starts anew
+}  // namespace ctrl
 
 enum class Arena { Battle, Stage };
 
@@ -81,6 +114,20 @@ public:
     // C0:8282, C1:3D8D  On a cell that has turned solid it is thrown off, and flies on until there is room
     // for it (player_pushed_off.cpp).
     void leave_solid_cell(Arena arena) const;
+    // C1:4031  In a stage: what the cell under it does to it - floor that crumbles, traps, belts, springs, the
+    // exit (player_floor.cpp).
+    void feel_floor() const;
+    // C0:6376  World 3: off the belt nothing pulls it, and it kicks the bombs that ride by.
+    void mind_the_belts() const;
+    // C0:46E3, C0:5A73  On a spring, and in the air after it (player_spring.cpp).
+    void stand_on_spring() const;
+    void fly_off_spring() const;
+    // C0:4337  In a battle: what the cell under it does to it (player_arena.cpp).
+    void feel_arena_floor() const;
+    // C0:5741  In a battle: what it is in the middle of - a pipe, a door, a jump off a spring.
+    void go_on_in_arena() const;
+    // C0:65F1  Where everybody can jump, the jump button.
+    void jump() const;
     // C0:838C  Thrown off the cell it stands on, the way it faces.
     void push_off() const;
     // C0:456D  It stops in the middle of its cell.
@@ -127,6 +174,8 @@ public:
     // (player_items.cpp). Not while it is still shielded from the last time.
     void knock_down() const;
     bool shielded() const;
+    // C0:5F45  The direction (heading::) the pad asks for, or a computer player has in mind.
+    uint16_t wanted_direction() const;
     // It holds a bomb up.
     bool lifts_bomb() const;
     // C0:914A  Some of its things fly off: all its skulls, then others.
@@ -167,6 +216,54 @@ private:
     void fly_into_hazard() const;
     void come_down() const;
     void press_by_itself() const;
+    uint16_t direction_in_mind() const;
+    void restart_animation() const;
+    void pose(uint16_t status, uint16_t anim) const;
+    void sink_into_spring() const;
+    void leave_spring() const;
+    Object cast_shadow() const;
+    void remove_shadow() const;
+    void stand_up() const;
+    void drop_carried_bomb() const;
+    bool lies_about() const;
+    bool acts_on_cell() const;
+    void use_pipe_mouth() const;
+    void climb_into_pipe() const;
+    void start_in_pipe() const;
+    void run_in_pipe(uint16_t way) const;
+    void follow_pipe() const;
+    void turn_at_junction() const;
+    void leave_pipe() const;
+    void travel_pipe() const;
+    void enter_tunnel() const;
+    void turn_back(bool down) const;
+    void use_doors() const;
+    void push_door(bool at_wall, uint16_t sprite, battle_arena::Door door) const;
+    void go_through_door() const;
+    void fling_out() const;
+    void use_teleport() const;
+    void arrive_at(uint16_t cell) const;
+    bool a_bomb_jumps_onto(uint16_t cell) const;
+    void step_on_speed_floor() const;
+    void leave_speed_floor() const;
+    void pull_lever(void (*pull)()) const;
+    void fall_into_hole() const;
+    void come_out_of_hole() const;
+    void step_on_spikes() const;
+    void spring_arena_trap() const;
+    void ride_belt(uint16_t to) const;
+    void ride_belt_corner(uint16_t corner) const;
+    void start_jump() const;
+    void fly_and_land() const;
+    void steer_jump() const;
+    void steer_in_air() const;
+    bool has_landed() const;
+    void be_pulled(uint16_t to) const;
+    void stand_still_on_belt() const;
+    void spring_trap() const;
+    bool survives_trap() const;
+    void enter_exit() const;
+    void kick_belt_riders() const;
     bool bomb_in_the_way() const;
     bool object_in_the_way() const;
     std::optional<bombs::Bomb> place_bomb() const;
@@ -199,6 +296,14 @@ extern "C" void Player_StopInCell(void);
 extern "C" void Player_PushOff(void);
 extern "C" void Player_LeaveSolidCell(void);
 extern "C" void Player_Suffer(void);
+// C0:46E3, C0:5A73, C0:6376 with it in [$6A].
+extern "C" void Player_StandOnSpring(void);
+extern "C" void Player_FlyOffSpring(void);
+extern "C" void Player_MindTheBelts(void);
+// C0:4337, C0:5741, C0:65F1 with it in [$6A].
+extern "C" void Player_FeelArenaFloor(void);
+extern "C" void Player_GoOnInArena(void);
+extern "C" void Player_Jump(void);
 extern "C" void Player_HitCheck(void);
 extern "C" void Player_Die(void);
 extern "C" void Player_MotionUpdate(void);

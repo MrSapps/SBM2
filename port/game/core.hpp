@@ -43,6 +43,9 @@ public:
     // ($2116 / $2117), then every word written ($2118 / $2119) goes to the next address.
     static void seek(uint16_t word_address);
     static void write_word(uint8_t low, uint8_t high);
+    static void write_word(uint16_t word) { write_word(uint8_t(word), uint8_t(word >> 8)); }
+    // The address then steps by one word after each word written (VMAIN, step on the high byte).
+    static void set_word_increment();
     // Set while the sprite tile buffer waits to go up ($BB; C0:211A sends it): the NMI has no time left
     // for more.
     static bool sprite_tiles_pending();

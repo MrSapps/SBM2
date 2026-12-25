@@ -39,6 +39,30 @@ std::optional<Magnet> Magnet::slot(int i) {
     return m;
 }
 
+void Magnet::find_all() {
+    constexpr uint16_t kFree = 0xFFFF;
+    constexpr uint16_t kTiles[] = {0xD2, 0xD5, 0xE0, 0xE1};   // by the way they face
+    for (int i = 0; i < kSlots; i++) wram::u16(wram::addr::Magnets + i * kSlotSize) = kFree;
+    for (uint16_t tile : kTiles) {
+        stage::Map::find(stage::Layer::Floor, tile, wram::addr::Scratch6000);
+        // (Each search for a free slot goes on where the last one ended, for four slots.)
+        uint32_t at = wram::addr::Magnets;
+        for (uint32_t found = wram::addr::Scratch6000; !(wram::u16(found) & 0x8000); found += 4) {
+            int tries = kSlots;
+            while (tries && !(wram::u16(at) & 0x8000)) at += kSlotSize, tries--;
+            if (!tries) continue;
+            const uint16_t cell = wram::u16(found), shown = wram::tile(cell);
+            uint16_t facing = 0;                  // (what the map shows there decides; anything else faces left)
+            while (facing < kSlots - 1 && kTiles[facing] != shown) facing++;
+            wram::u16(at + off_state) = 0;
+            wram::u16(at + off_cell) = cell;
+            wram::u16(at + off_gfx) = wram::u16(found + 2);
+            wram::u16(at + off_tile) = shown;
+            wram::u16(at + off_facing) = uint16_t(facing * 2);
+        }
+    }
+}
+
 bool Magnet::claim(uint16_t cell) {
     for (int i = 0; i < kSlots; i++) {
         auto magnet = slot(i);
@@ -149,15 +173,4 @@ void Magnet::catch_object(const Object &o) {
     o.u16(Object::Kind) = kCarrierKind;
     o.use_default_ai();
     for (uint16_t f = 0xC8; f < 0xD8; f += 2) o.u16(f) = 0;
-}
-
-extern "C" void Magnet_Update(void)
-{
-    uint32_t rec = wram::u16(0x97) | uint32_t(wram::u8(0x99)) << 16;
-    for (int i = 0; i < Magnet::kSlots; i++)
-        if (rec == wram::addr::Magnets + i * kSlotSize)
-            if (auto m = Magnet::slot(i)) m->update();
-    dead_scratch_poison(DEAD_MAGNET);
-    SetM8(0);
-    Ret_RTL();
 }

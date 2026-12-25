@@ -2,7 +2,7 @@
 // looks up to four cells along its facing; a ticking bomb it sees is pulled to it, an object on
 // the line that can be caught is caught. A blast that reaches a magnet turns it a quarter.
 // Replaces C1:44F6 (update), 4579 (pull), 458F (find a bomb), 45D3 (take it), 4637 (carrier),
-// 4683 (catch an object), 46E9 (turn when blasted).
+// 4683 (catch an object), 46E9 (turn when blasted), 476A with 47E6 / 480F (set-up).
 #pragma once
 #include <cstdint>
 #include <optional>
@@ -14,6 +14,8 @@ class Magnet {
 public:
     static constexpr int kSlots = 4;
 
+    // C1:476A  World 1 begins: finds the magnets of the stage.
+    static void find_all();
     // The active magnet in slot i (a slot is empty when its state is negative).
     static std::optional<Magnet> slot(int i);
     // The magnet a flame turns, if the tile of `type` on `cell` is a magnet: `if (auto m =
@@ -47,7 +49,5 @@ private:
     uint32_t base_;
 };
 
-// Hook adapter (game.c): C1:44F6 with [$97] = the slot record; callers ignore the registers.
-extern "C" void Magnet_Update(void);
-// C1:46E9 for asm callers: X = cell of the flame (in [$4C]), carry set when a magnet took it.
+// Hook adapter (game.c): C1:46E9 for asm callers: X = cell of the flame (in [$4C]), carry set when a magnet took it.
 extern "C" void Magnet_BlastRotate(void);

@@ -10,6 +10,8 @@ namespace {
 // The PPU and DMA registers the uploads write.
 constexpr uint16_t kScreenDisplay = 0x2100;            // INIDISP
 constexpr uint8_t kForcedBlank = 0x80;
+constexpr uint16_t kVramMode = 0x2115;                 // VMAIN
+constexpr uint8_t kStepOnHighByte = 0x80;
 constexpr uint16_t kVramAddress = 0x2116;              // VMADDL / VMADDH
 constexpr uint16_t kVramData = 0x2118;                 // VMDATAL / VMDATAH
 constexpr uint16_t kDmaStart = 0x420B;                 // MDMAEN
@@ -104,6 +106,8 @@ void Vram::clear_layer3_map() {
 }
 
 void Vram::seek(uint16_t word_address) { set_vram_address(word_address); }
+
+void Vram::set_word_increment() { reg(kVramMode, kStepOnHighByte); }
 
 void Vram::write_word(uint8_t low, uint8_t high) {
     reg(kVramData, low);

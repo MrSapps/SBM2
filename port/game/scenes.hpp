@@ -147,6 +147,8 @@ void Scenes_OptionRowStep(void);             // CC:6563
 void Scenes_OptionRowStepFloor(void);        // CC:66E0
 void Scenes_OptionRowStepFloorB(void);       // CC:689B
 void Scenes_RecordCountStep(void);           // CC:61AA
+void Scenes_PointerCursorStep(void);         // CC:6A8A
+void Scenes_OptionsTask(void);               // CC:1F52
 void Scenes_CheckPassword(void);
 void Scenes_StageSelectOpen(void), Scenes_StageSelectChoose(void), Scenes_StageSelectConfirm(void);
 void Scenes_StageSelectFlash(void), Scenes_StageSelectLeave(void), Scenes_StageSelectArrowsAppear(void);

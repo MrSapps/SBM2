@@ -459,155 +459,6 @@ static void CCE95E(void)
     Ret_RTL();
 }
 
-/* VRAM helpers for the menu block drawers. */
-static void cc_vaddr(uint16_t v) { ppu_w(0x2116, v & 0xFF); ppu_w(0x2117, v >> 8); }
-static void cc_vword(uint16_t v) { ppu_w(0x2118, v & 0xFF); ppu_w(0x2119, v >> 8); }
-
-/* CC:6C2B  4 cursor rows at CC:6CBA+$46, tile pair from CC:6B9E (selected row animates). */
-static void CC6C2B(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t x0 = c->x;
-    SetM8(0);
-    load_cv();
-    ppu_w(0x2115, 0x80);
-    ram16_set(0x42, 0);
-    do {
-        uint16_t i = ram16(0x42);
-        uint16_t v = adc16(PeekLong16(0xCC6CBA + i * 2), ram16(0x46), 0);
-        ram16_set(0x40, v);
-        cc_vaddr(v);
-        ram16_set(0x40, 4);
-        if (i == ind16(0x70, 0)) ram16_set(0x40, (ram16(0x7F4006) >> 3) & 3);
-        uint16_t s = (ram16(0x40) & 7) << 1;
-        uint16_t w = PeekLong16(0xCC9575 + PeekLong8(0xCC6B9E + s) * 2);
-        ram16_set(0x40, w);
-        cc_vword(w);
-        w = PeekLong16(0xCC9575 + PeekLong8(0xCC6B9F + s) * 2);
-        ram16_set(0x40, w);
-        cc_vword(w);
-        ram16_set(0x42, i + 1);
-    } while (ram16(0x42) != 4);
-    c->a = 4;
-    c->x = x0;
-    SetNZ16(x0);
-    SetFlag(FC, 1);
-    SetFlag(FV, fv);
-    Ret_RTL();
-}
-
-/* CC:44EE  Same idea with 2 rows (CC:4564 addresses, tile bytes CC:4568, tiles C7:C89A). */
-static void CC44EE(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t x0 = c->x;
-    SetM8(0);
-    load_cv();
-    ppu_w(0x2115, 0x80);
-    ram16_set(0x42, 0);
-    do {
-        uint16_t i = ram16(0x42);
-        uint16_t v = PeekLong16(0xCC4564 + i * 2);
-        ram16_set(0x40, v);
-        cc_vaddr(v);
-        ram16_set(0x40, 4);
-        if (i == ind16(0x70, 0)) ram16_set(0x40, (ram16(0x7F4006) >> 3) & 3);
-        ram16_set(0x40, ram16(0x40) & 7);
-        uint16_t s = adc16(i << 3, ram16(0x40), 0);
-        uint16_t w = PeekLong16(0xC7C89A + PeekLong8(0xCC4568 + s) * 2);
-        ram16_set(0x40, w);
-        cc_vword(w);
-        ram16_set(0x42, i + 1);
-    } while (ram16(0x42) != 2);
-    c->a = 2;
-    c->x = x0;
-    SetNZ16(x0);
-    SetFlag(FC, 1);
-    SetFlag(FV, fv);
-    Ret_RTL();
-}
-
-/* CC:6CC2  Cursor frame: one tile at $408B+$46, then 2 animated tiles. */
-static void CC6CC2(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t x0 = c->x;
-    SetM8(0);
-    load_cv();
-    uint16_t v = adc16(0x408B, ram16(0x46), 0);
-    ram16_set(0x40, v);
-    cc_vaddr(v);
-    ppu_w(0x2115, 0x80);
-    uint16_t w = PeekLong16(0xCC9575 + PeekLong8(0xCC6D6B + (ind16(0x70, 0) & 0xF)) * 2);
-    ram16_set(0x40, w);
-    cc_vword(w);
-    ram16_set(0x42, 0);
-    do {
-        uint16_t i = ram16(0x42);
-        v = adc16(PeekLong16(0xCC6D5F + i * 2), ram16(0x46), 0);
-        ram16_set(0x40, v);
-        cc_vaddr(v);
-        ram16_set(0x40, (ram16(0x7F4006) >> 2) & 6);
-        uint16_t s = adc16(ram16(0x40), i, 0) & 0xF;
-        w = PeekLong16(0xCC9575 + PeekLong8(0xCC6D63 + s) * 2);
-        ram16_set(0x40, w);
-        cc_vword(w);
-        ram16_set(0x42, i + 1);
-    } while (ram16(0x42) != 2);
-    c->a = 2;
-    c->x = x0;
-    SetNZ16(x0);
-    SetFlag(FC, 1);
-    SetFlag(FV, fv);
-    Ret_RTL();
-}
-
-/* CC:661F / CC:69C1  4 rows of 3 tiles: addresses from the table tbl + $46, tile numbers from
- * the 3-byte records at [$73] / [$6D] (+1 + count*3 skip), tiles via CC:9575. */
-static void cc_rows3(uint32_t tbl)
-{
-    Cpu *c = g_cpu;
-    uint16_t x0 = c->x, y = 0;
-    SetM8(0);
-    load_cv();
-    ppu_w(0x2115, 0x80);
-    ram16_set(0x42, 0);
-    do {
-        uint16_t i = ram16(0x42);
-        uint16_t v = adc16(PeekLong16(tbl + i * 2), ram16(0x46), 0);
-        ram16_set(0x40, v);
-        cc_vaddr(v);
-        y = i * 3;
-        ram16_set(0x6A, ind16(0x73, y));
-        ram16_set(0x6B, ind16(0x73, y + 1));
-        uint16_t n = ind16(0x6A, 0);
-        ram16_set(0x44, n);
-        ram16_set(0x6A, ind16(0x6D, y));
-        y++;
-        ram16_set(0x6B, ind16(0x6D, y));
-        ram16_set(0x6A, ram16(0x6A) + 1);
-        uint16_t a = adc16(n << 1, n, 0);
-        a = adc16(a, ram16(0x6A), 0);
-        ram16_set(0x6A, a);
-        for (int k = 0; k < 3; k++) {
-            uint16_t w = PeekLong16(0xCC9575 + ind8(0x6A, 0) * 2);
-            ram16_set(0x40, w);
-            ram16_set(0x6A, ram16(0x6A) + 1);
-            cc_vword(w);
-        }
-        ram16_set(0x42, i + 1);
-    } while (ram16(0x42) != 4);
-    c->a = 4;
-    c->x = x0;
-    c->y = y;
-    SetNZ16(x0);
-    SetFlag(FC, 1);
-    SetFlag(FV, fv);
-    Ret_RTL();
-}
-static void CC661F(void) { cc_rows3(0xCC6816); }
-static void CC69C1(void) { cc_rows3(0xCC6A82); }
-
 /* CC:6105  Unpacks 8 KB at [$6A] into VRAM word pairs: (0, high nibble), (0, low nibble). */
 static void CC6105(void)
 {
@@ -856,44 +707,6 @@ static void CC9E5F(void)
     Ret_RTL();
 }
 
-/* CC:7BC3  Blits an 8x8 block of tiles: bytes at [$6A] (8 per row, then +8) index the word table
- * at [$6D] (priority bit $2000 cleared); VRAM row start $44 (+$20 per row). */
-static void CC7BC3(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t y = 0;
-    SetM8(1);
-    load_cv();
-    ram8_set(0x43, 0);
-    do {
-        ppu_w(0x2116, ram8(0x44));
-        ppu_w(0x2117, ram8(0x45));
-        ram8_set(0x42, 0);
-        do {
-            uint16_t p = ram16(0x6A);
-            uint8_t b = ind8(0x6A, 0);
-            ram16_set(0x6A, p + 1);
-            y = (uint16_t)(b << 1);
-            uint16_t w = ind16(0x6D, y) & 0xDFFF;
-            ram16_set(0x40, w);
-            ppu_w(0x2118, w & 0xFF);
-            ppu_w(0x2119, w >> 8);
-            ram8_set(0x42, ram8(0x42) + 1);
-        } while (ram8(0x42) != 8);
-        ram16_set(0x44, adc16(ram16(0x44), 0x20, 0));
-        uint16_t a = adc16(ram16(0x6A), 8, 0);
-        ram16_set(0x6A, a);
-        c->a = a;
-        ram8_set(0x43, ram8(0x43) + 1);
-    } while (ram8(0x43) != 8);
-    c->a = (c->a & 0xFF00) | 8;
-    c->y = y;
-    SetNZ8(0);
-    SetFlag(FC, 1);
-    SetFlag(FV, fv);
-    Ret_RTL();
-}
-
 /* CC:55F4  Two DMAs to VRAM: $42/$43 address, source [$6A] size $44/$45; the second goes to
  * address+$100 with the source +$200. */
 static void CC55F4(void)
@@ -1066,80 +879,6 @@ static void CC7C4B(void)
     Ret_RTL();
 }
 
-/* CC:7B24  Blits a 16x16 tile block: bytes at [$6A] index the word table [$6D]; tiles with
- * palette 1 ((attr & $1C) = 4) get a palette from $7E5C3E (animated); VRAM row start $44 (+$20). */
-static void CC7B24(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t y = 0, a = 0;
-    SetM8(1);
-    load_cv();
-    ram8_set(0x43, 0);
-    do {
-        ppu_w(0x2116, ram8(0x44));
-        ppu_w(0x2117, ram8(0x45));
-        ram8_set(0x42, 0);
-        do {
-            uint16_t p = ram16(0x6A);
-            uint8_t b = ind8(0x6A, 0);
-            ram16_set(0x6A, p + 1);
-            y = (uint16_t)(b << 1);
-            ram16_set(0x40, ind16(0x6D, y));
-            if ((ram8(0x41) & 0x1C) == 0x04) {
-                uint8_t h = ram8(0x41) & 0xE3;
-                ram8_set(0x41, h);
-                h |= (uint8_t)(((ram8(0x7E5C3E) & 3) + 1) << 2);
-                ram8_set(0x41, h);
-            }
-            ppu_w(0x2118, ram8(0x40));
-            ppu_w(0x2119, ram8(0x41));
-            ram8_set(0x42, ram8(0x42) + 1);
-        } while (ram8(0x42) != 0x10);
-        a = adc16(ram16(0x44), 0x20, 0);
-        ram16_set(0x44, a);
-        ram8_set(0x43, ram8(0x43) + 1);
-    } while (ram8(0x43) != 0x10);
-    c->a = (a & 0xFF00) | 0x10;
-    c->y = y;
-    SetNZ8(0);
-    SetFlag(FC, 1);
-    SetFlag(FV, fv);
-    Ret_RTL();
-}
-
-/* CC:7A64  Draws a list of tile blocks: header [$70] = tile table pointer ($6D); then records of
- * {source pointer (3 bytes), VRAM address word} each drawn with BlockToVram; a zero pointer ends. */
-static void cc_blocklist(uint32_t callee)
-{
-    Cpu *c = g_cpu;
-    SetM8(1);
-    ppu_w(0x2115, 0x80);
-    SetM8(0);
-    ram16_set(0x6D, ind16(0x70, 0));
-    ram16_set(0x70, ram16(0x70) + 1);
-    ram16_set(0x6E, ind16(0x70, 0));
-    ram16_set(0x70, ram16(0x70) + 2);
-    for (;;) {
-        uint16_t w = ind16(0x70, 0);
-        ram16_set(0x6A, w);
-        ram16_set(0x70, ram16(0x70) + 1);
-        w = ind16(0x70, 0);
-        ram16_set(0x6B, w);
-        uint16_t o = w | ram16(0x6A);
-        c->a = o;
-        SetNZ16(o);
-        if (!o) { Ret_RTL(); return; }
-        ram16_set(0x70, ram16(0x70) + 2);
-        w = ind16(0x70, 0);
-        ram16_set(0x44, w);
-        ram16_set(0x70, ram16(0x70) + 2);
-        c->a = w;
-        SetNZ16(ram16(0x70));
-        CallLong(callee);
-        SetM8(0);
-    }
-}
-
 /* CC:613A  Copies 32 rows of 32 bytes from [$6A] to VRAM (byte writes, VMAIN 0), row start $40 (+$80). */
 static void CC613A(void)
 {
@@ -1168,31 +907,6 @@ static void CC613A(void)
     SetNZ8(0);
     SetFlag(FC, fc);
     SetFlag(FV, fv);
-    Ret_RTL();
-}
-
-/* CC:43E2  Two VRAM tile writes at $40C7: tiles C7:C89A[ CC:4455 / CC:4456 [ (($7F0020,x & $FC0) >> 5) ] ]. */
-static void CC43E2(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t x = c->x, w = 0;
-    SetM8(1);
-    ppu_w(0x2115, 0x80);
-    SetM8(0);
-    ram16_set(0x40, 0x40C7);
-    ppu_w(0x2116, 0xC7);
-    ppu_w(0x2117, 0x40);
-    for (int k = 0; k < 2; k++) {
-        uint16_t i = (ram16(0x7F0020 + x) & 0x0FC0) >> 5;
-        w = PeekLong16(0xC7C89A + PeekLong8(0xCC4455 + k + i) * 2);
-        ram16_set(0x40, w);
-        ppu_w(0x2118, w & 0xFF);
-        ppu_w(0x2119, w >> 8);
-    }
-    SetM8(1);
-    c->a = (w & 0xFF00) | (w >> 8);
-    SetNZ8(w >> 8);
-    SetFlag(FC, 0);
     Ret_RTL();
 }
 
@@ -1376,40 +1090,6 @@ static void CCDCA5(void)
     Ret_RTL();
 }
 
-/* CC:5032  Draws [$6A] (count) copies of an animation record's pieces, moving X by $20 each. */
-static void CC5032(void)
-{
-    Cpu *c = g_cpu;
-    SetM8(0);
-    uint16_t n = ind16(0x6A, 0);
-    if (!n) { c->a = 0; SetNZ16(0); Ret_RTL(); return; }
-    ram16_set(0x40, n);
-    int skip = ram16(0x7F402A) != 0;
-    uint16_t a = 0;
-    for (;;) {
-        if (!skip) {
-            uint16_t keep = ram16(0x40);
-            c->a = keep;
-            SetNZ16(keep);
-            CallLong(0xCC72EA);
-            SetM8(0);
-            ram16_set(0x40, keep);
-        }
-        skip = 0;
-        uint16_t x = c->x;
-        a = adc16(0x20, ram16(0x7F0011 + x), 0);
-        ram16_set(0x7F0011 + x, a);
-        uint16_t v = ram16(0x40) - 1;
-        ram16_set(0x40, v);
-        if (!v) break;
-    }
-    c->a = a;
-    SetNZ16(0);
-    SetFlag(FC, fc);
-    SetFlag(FV, fv);
-    Ret_RTL();
-}
-
 
 /* CC:E49E  Starts an animation record at DP X from the script at [$6A] (like AnimStart, DP based). */
 static void CCE49E(void)
@@ -1553,47 +1233,6 @@ static void CCA247(void)
     Ret_RTL();
 }
 
-/* CC:79CB / 79FE / 7A31  Sets up a menu block drawer call: $6D = value table, $70 = row cell,
- * $73 = value pointer table, $46 = VRAM offset, then draws with CC:661F or CC:69C1. */
-static void cc_setup_draw(uint16_t p6d, uint16_t p70, uint16_t p73, uint16_t v46, uint32_t draw)
-{
-    Cpu *c = g_cpu;
-    SetM8(0);
-    ram16_set(0x6D, p6d);
-    ram8_set(0x6F, 0xCC);
-    ram16_set(0x70, p70);
-    ram8_set(0x72, 0);
-    ram16_set(0x73, p73);
-    ram8_set(0x75, 0xCC);
-    ram16_set(0x46, v46);
-    c->a = v46;
-    SetNZ16(v46);
-    CallLong(draw);
-    Ret_RTL();
-}
-static void CC79CB(void) { cc_setup_draw(0x682A, 0x1CC9, 0x681E, 0x0010, 0xCC661F); }
-static void CC79FE(void) { cc_setup_draw(0x682A, 0x1CC9, 0x681E, 0x0600, 0xCC69C1); }
-static void CC7A31(void) { cc_setup_draw(0x684C, 0x1CCB, 0x6840, 0x0400, 0xCC661F); }
-
-/* CC:7982  Draws the three menu cursor columns. */
-static void CC7982(void)
-{
-    Cpu *c = g_cpu;
-    static const uint16_t cell[3] = { 0x1CC7, 0x1CC9, 0x1CCB };
-    static const uint16_t off[3] = { 0x0000, 0x0010, 0x0400 };
-    SetM8(0);
-    for (int k = 0; k < 3; k++) {
-        ram16_set(0x70, cell[k]);
-        ram8_set(0x72, 0);
-        ram16_set(0x46, off[k]);
-        c->a = off[k];
-        SetNZ16(off[k]);
-        CallLong(0xCC6B07);
-        SetM8(0);
-    }
-    Ret_RTL();
-}
-
 /* CC:29C5 / 2AB3 / 292B / 2C91 / 2BA8  Loops $44 = 0..3 over a block copier. */
 static void cc_loop4(uint32_t sub, uint16_t v79)
 {
@@ -1727,10 +1366,6 @@ static void CC7784(void)
 }
 
 
-static void CC7A64(void) { cc_blocklist(0xCC7A9E); }
-/* CC:7AEA  Same list format, blocks drawn with CC:7B24. */
-static void CC7AEA(void) { cc_blocklist(0xCC7B24); }
-
 /* CC:96AF  ScoreHundreds += A. */
 static void CC96AF(void)
 {
@@ -1742,39 +1377,6 @@ static void CC96AF(void)
     SetNZ16(a);
     store_cv();
     Ret_RTL();
-}
-
-/* CC:7B8B  Draws a list of 8x8 blocks: records {end test word pair, source pointer, VRAM address},
- * each with CC:7BC3; a zero pair ends. */
-static void CC7B8B(void)
-{
-    Cpu *c = g_cpu;
-    SetM8(1);
-    ppu_w(0x2115, 0x80);
-    c->a = (c->a & 0xFF00) | 0x80;
-    for (;;) {
-        SetM8(0);
-        uint16_t w = ind16(0x70, 0);
-        ram16_set(0x6D, w);
-        ram16_set(0x70, ram16(0x70) + 1);
-        w = ind16(0x70, 0);
-        ram16_set(0x6E, w);
-        uint16_t o = w | ram16(0x6D);
-        c->a = o;
-        SetNZ16(o);
-        if (!o) { Ret_RTL(); return; }
-        ram16_set(0x70, ram16(0x70) + 2);
-        ram16_set(0x6A, ind16(0x70, 0));
-        ram16_set(0x70, ram16(0x70) + 1);
-        ram16_set(0x6B, ind16(0x70, 0));
-        ram16_set(0x70, ram16(0x70) + 2);
-        w = ind16(0x70, 0);
-        ram16_set(0x44, w);
-        ram16_set(0x70, ram16(0x70) + 2);
-        c->a = w;
-        SetNZ16(ram16(0x70));
-        CallLong(0xCC7BC3);
-    }
 }
 
 /* CC:7CFC  Loads two palette blocks from [$6A]++ via CC:7D2F into $7E:2420 + $C0 / $E0. */
@@ -1864,83 +1466,6 @@ static void CC556B(void)
     ram16_set(0x7F0030 + x, s);
     c->a = s;
     SetNZ16(s);
-    store_cv();
-    Ret_RTL();
-}
-
-/* CC:5466  Draws a tile row stream to VRAM $4000+: $7F0032,x indexes CC:5557 (below 5) or the
- * table at CA:E6F4 with $36+$34; tiles through CA:E8F4 with an animated palette; steps $36 by $10
- * to $80, then $32, $34; at the end $30 = $FFFF. */
-static void CC5466(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t x = c->x, y = 0, a;
-    SetM8(0);
-    load_cv();
-    a = ram16(0x7F0030 + x);
-    c->a = a;
-    SetNZ16(a);
-    if (a) {
-        a--;
-        ram16_set(0x7F0030 + x, a);
-        c->a = a;
-        SetNZ16(a);
-        Ret_RTL();
-        return;
-    }
-    ram16_set(0x7F0030 + x, 1);
-    ram16_set(0x7F0036 + x, 0);
-    for (;;) {
-        a = ram16(0x7F0032 + x);
-        cmp16(a, 5);
-        if (!fc) {
-            ram16_set(0x6A, 0x5557);
-            ram8_set(0x6C, 0xCC);
-            y = ram16(0x7F0032 + x);
-        } else {
-            ram16_set(0x7F0032 + x, 0xFFFF);
-            ram16_set(0x6A, 0xE6F4);
-            ram8_set(0x6C, 0xCA);
-            y = adc16(ram16(0x7F0036 + x), ram16(0x7F0034 + x), 0);
-        }
-        uint16_t idx = ind8(0x6A, y);
-        uint16_t w = PeekLong16(0xCAE8F4 + idx * 2);
-        ram16_set(0x40, w);
-        uint8_t h = ram8(0x41) & 0xE3;
-        h |= (uint8_t)(((ram8(0x7E5C3E) & 3) + 1) << 2);
-        ram8_set(0x41, h);
-        uint16_t q = ram16(0x7F0036 + x) << 1;
-        q = adc16(q, ram16(0x7F0034 + x), 0);
-        q = adc16(q, 0x4000, 0);
-        ram16_set(0x42, q);
-        ppu_w(0x2116, q & 0xFF);
-        ppu_w(0x2117, q >> 8);
-        ppu_w(0x2118, ram8(0x40));
-        ppu_w(0x2119, ram8(0x41));
-        a = adc16(ram16(0x7F0036 + x), 0x10, 0);
-        ram16_set(0x7F0036 + x, a);
-        int cont = !(a >= 0x80);
-        fc = a >= 0x80;
-        c->a = a;
-        if (!cont) break;
-    }
-    c->y = y;
-    ram16_set(0x7F0036 + x, 0);
-    a = ram16(0x7F0032 + x) + 1;
-    ram16_set(0x7F0032 + x, a);
-    c->a = a;
-    SetNZ16(a);
-    if (a) { store_cv(); Ret_RTL(); return; }
-    a = ram16(0x7F0034 + x) + 1;
-    ram16_set(0x7F0034 + x, a);
-    c->a = a;
-    uint16_t r = cmp16(a, 0x11);
-    SetNZ16(r);
-    if (!fc) { store_cv(); Ret_RTL(); return; }
-    ram16_set(0x7F0030 + x, 0xFFFF);
-    ram16_set(0x7F0034 + x, 0);
-    c->a = 0;
-    SetNZ16(0);
     store_cv();
     Ret_RTL();
 }
@@ -2038,11 +1563,6 @@ static void BossFollowCtl(void)
     { 0xCCE88A, "CCE88A", CCE88A, 0, 0, 0 }, \
     { 0xCCE446, "CCE446", CCE446, FX, 0, 0 }, \
     { 0xCCE95E, "CCE95E", CCE95E, FX, 0, 0 }, \
-    { 0xCC6C2B, "CC6C2B", CC6C2B, FX, 0, 0 }, \
-    { 0xCC44EE, "CC44EE", CC44EE, FX, 0, 0 }, \
-    { 0xCC6CC2, "CC6CC2", CC6CC2, FX, 0, 0 }, \
-    { 0xCC661F, "CC661F", CC661F, FX, 0, 0 }, \
-    { 0xCC69C1, "CC69C1", CC69C1, FX, 0, 0 }, \
     { 0xCC6105, "CC6105", CC6105, FX, 0, 0 }, \
     { 0xCC7DED, "CC7DED", CC7DED, FX, 0, 0 }, \
     { 0xCCEAC4, "BossEngineTick", CCEAC4, FX, 0, NO_SHADOW }, \
@@ -2053,17 +1573,13 @@ static void BossFollowCtl(void)
     { 0xCC5A61, "CC5A61", CC5A61, FX, 0, 0 }, \
     { 0xCC9EAA, "CC9EAA", CC9EAA, 0, 0, 0 }, \
     { 0xCC9E5F, "CC9E5F", CC9E5F, 0, 0, 0 }, \
-    { 0xCC7BC3, "CC7BC3", CC7BC3, FX, 0, 0 }, \
     { 0xCC55F4, "CC55F4", CC55F4, 0, 0, 0 }, \
     { 0xCC1ABA, "DrawDigitRow", Scenes_DrawDigitRow, FX, 0, 0 }, \
     { 0xCCEB31, "BossEngineReset", CCEB31, FX, 0, 0 }, \
     { 0xCC14C0, "CC14C0", CC14C0, 0, 0, 0 }, \
     { 0xCC7CC2, "CC7CC2", CC7CC2, 0, 0, 0 }, \
     { 0xCC7C4B, "CC7C4B", CC7C4B, 0, 0, 0 }, \
-    { 0xCC7B24, "CC7B24", CC7B24, FX, 0, 0 }, \
-    { 0xCC7A64, "CC7A64", CC7A64, 0, 0, 0 }, \
     { 0xCC613A, "CC613A", CC613A, FX, 0, 0 }, \
-    { 0xCC43E2, "CC43E2", CC43E2, FX, 0, 0 }, \
     { 0xCC4BB8, "CC4BB8", CC4BB8, 0, 0, 0 }, \
     { 0xCC51E6, "CC51E6", CC51E6, 0, 0, 0 }, \
     { 0xCC29DF, "CC29DF", CC29DF, FX, 0, 0 }, \
@@ -2071,22 +1587,17 @@ static void BossFollowCtl(void)
     { 0xCC2722, "CC2722", CC2722, 0, 0, 0 }, \
     { 0xCC28FC, "CC28FC", CC28FC, FX, 0, 0 }, \
     { 0xCCDCA5, "CCDCA5", CCDCA5, FX, 0, 0 }, \
-    { 0xCC5032, "CC5032", CC5032, FX, 0, 0 }, \
-    { 0xCC4471, "ListCursorStepHorizontal", Scenes_ListCursorStepHorizontal, 0, 0, 0 }, \
-    { 0xCC6BAE, "ListCursorStepVertical", Scenes_ListCursorStepVertical, 0, 0, 0 }, \
-    { 0xCC66E0, "OptionRowStepFloor", Scenes_OptionRowStepFloor, 0, 0, 0 }, \
-    { 0xCC689B, "OptionRowStepFloorB", Scenes_OptionRowStepFloorB, 0, 0, 0 }, \
-    { 0xCC6563, "OptionRowStep", Scenes_OptionRowStep, 0, 0, 0 }, \
+    { 0xCC4471, "ListCursorStepHorizontal", Scenes_ListCursorStepHorizontal, 0, 0, MENU_IGN }, \
+    { 0xCC6BAE, "ListCursorStepVertical", Scenes_ListCursorStepVertical, 0, 0, MENU_IGN }, \
+    { 0xCC66E0, "OptionRowStepFloor", Scenes_OptionRowStepFloor, 0, 0, MENU_IGN }, \
+    { 0xCC689B, "OptionRowStepFloorB", Scenes_OptionRowStepFloorB, 0, 0, MENU_IGN }, \
+    { 0xCC6563, "OptionRowStep", Scenes_OptionRowStep, 0, 0, MENU_IGN }, \
     { 0xCC19E0, "PasswordDigitStep", Scenes_PasswordDigitStep, 0, 0, 0 }, \
-    { 0xCC61AA, "RecordCountStep", Scenes_RecordCountStep, 0, 0, 0 }, \
+    { 0xCC61AA, "RecordCountStep", Scenes_RecordCountStep, 0, 0, MENU_IGN }, \
     { 0xCCE49E, "CCE49E", CCE49E, FX, 0, 0 }, \
     { 0xCCE2F3, "CCE2F3", CCE2F3, FX, 0, 0 }, \
     { 0xCCE7D4, "CCE7D4", CCE7D4, FX, 0, 0 }, \
     { 0xCCA247, "CCA247", CCA247, FX, 0, 0 }, \
-    { 0xCC79CB, "CC79CB", CC79CB, 0, 0, 0 }, \
-    { 0xCC79FE, "CC79FE", CC79FE, 0, 0, 0 }, \
-    { 0xCC7A31, "CC7A31", CC7A31, 0, 0, 0 }, \
-    { 0xCC7982, "CC7982", CC7982, 0, 0, 0 }, \
     { 0xCC29C5, "CC29C5", CC29C5, 0, 0, 0 }, \
     { 0xCC2AB3, "CC2AB3", CC2AB3, 0, 0, 0 }, \
     { 0xCC292B, "CC292B", CC292B, 0, 0, 0 }, \
@@ -2097,10 +1608,7 @@ static void BossFollowCtl(void)
     { 0xCC2952, "CC2952", CC2952, FX, 0, 0 }, \
     { 0xCC7784, "CC7784", CC7784, 0, 0, 0 }, \
     { 0xCC96AF, "CC96AF", CC96AF, 0, 0, 0 }, \
-    { 0xCC7B8B, "CC7B8B", CC7B8B, 0, 0, 0 }, \
-    { 0xCC7AEA, "CC7AEA", CC7AEA, 0, 0, 0 }, \
     { 0xCC556B, "CC556B", CC556B, FX, 0, 0 }, \
-    { 0xCC5466, "CC5466", CC5466, FX, 0, 0 }, \
     { 0xCC1AA0, "DrawPasswordDigits", Scenes_DrawPasswordDigits, FX, 0, 0 }, \
     { 0xCC1A9C, "PasswordRedrawMove", Scenes_PasswordRedrawMove, FX, 0, 0 }, \
     { 0xCC7CFC, "CC7CFC", CC7CFC, FX, 0, 0 },

@@ -11,7 +11,6 @@
 void Bombs_BombsUpdate(void);
 void Bombs_ExtendUp(void), Bombs_ExtendDown(void), Bombs_ExtendLeft(void), Bombs_ExtendRight(void);
 void Bombs_CellLit(void), Bombs_LightSpecial(void);
-void Magnet_Update(void);
 /* port/game/sound.cpp */
 void Sound_QueuePush(void), Sound_QueuePump(void), Sound_UploadBoot(void), Sound_UploadPack(void);
 /* port/game/bosses.cpp */
@@ -49,7 +48,7 @@ void SunGlow_Appear(void), SunGlow_Follow(void), SunGlow_Fade(void), SunFlare_Ap
 void Sound_Cmd(void), Sound_CmdRaw(void), Sound_CmdVolume(void), Sound_CmdFade(void), Sound_MenuMove(void), Sound_MenuConfirm(void),
     Sound_PasswordRejected(void), Sound_PasswordChecked(void), Sound_CueRecordStart(void), Sound_CuePasswordIdle(void),
     Sound_CueAccepted(void), Sound_CueCountdownEnd(void), Sound_CueCountdown(void);
-/* port/game/scenes.cpp */ void Scenes_MenuCursorStep(void), Scenes_PasswordCursorStep(void), Scenes_CursorStepUnique(void), Scenes_CheckPassword(void), Scenes_ListCursorStepHorizontal(void), Scenes_ListCursorStepVertical(void), Scenes_OptionRowStep(void), Scenes_OptionRowStepFloor(void), Scenes_OptionRowStepFloorB(void), Scenes_RecordCountStep(void),
+/* port/game/scenes.cpp */ void Scenes_MenuCursorStep(void), Scenes_PasswordCursorStep(void), Scenes_CursorStepUnique(void), Scenes_CheckPassword(void), Scenes_ListCursorStepHorizontal(void), Scenes_ListCursorStepVertical(void), Scenes_OptionRowStep(void), Scenes_OptionRowStepFloor(void), Scenes_OptionRowStepFloorB(void), Scenes_RecordCountStep(void), Scenes_PointerCursorStep(void), Scenes_OptionsTask(void),
     Scenes_StageSelectOpen(void), Scenes_StageSelectChoose(void), Scenes_StageSelectConfirm(void),
     Scenes_StageSelectFlash(void), Scenes_StageSelectLeave(void), Scenes_StageSelectArrowsAppear(void),
     Scenes_StageSelectArrows(void), Scenes_DrawAnimFrame(void), Scenes_Return(void),
@@ -62,7 +61,7 @@ void Sound_Cmd(void), Sound_CmdRaw(void), Sound_CmdVolume(void), Sound_CmdFade(v
     Scenes_ChampionOpen(void), Scenes_ChampionPlay(void), Scenes_ChampionShow(void), Scenes_ChampionLeave(void), Scenes_BannerStep(void), Scenes_BackdropScriptStep(void), Scenes_CopyTileRows(void), Scenes_ChampionCheer(void), Scenes_ChampionBomber1(void), Scenes_ChampionBomber2(void), Scenes_ChampionBomber3(void), Scenes_ChampionBomber4(void), Scenes_ConfettiOpen(void), Scenes_ConfettiFall(void),
     Scenes_ResultsOpenTeam(void), Scenes_ResultsOpen(void), Scenes_ResultsTally(void), Scenes_TallyPair(void), Scenes_CountAllTrophies(void), Scenes_ResultsWait(void), Scenes_ResultsLeave(void), Scenes_WinnerOpen(void), Scenes_WinnerRise(void), Scenes_WinnerFall(void), Scenes_TrophiesOpen(void), Scenes_TrophiesTeam(void), Scenes_TrophiesSingle(void), Scenes_TrophiesDraw(void), Scenes_SparkOpen(void), Scenes_SparkRun1(void), Scenes_SparkRun2(void), Scenes_SparkLast(void), Scenes_Panel1(void), Scenes_Panel2(void), Scenes_Panel3(void), Scenes_Panel4(void), Scenes_Accelerate(void),
     Scenes_TieOpen(void), Scenes_TieWait(void), Scenes_TieLeave(void), Scenes_TieBomber1(void), Scenes_TieBomber2(void), Scenes_TieBomber3(void), Scenes_TieBomber4(void), Scenes_TieBomberTurn(void), Scenes_TieBomberFly(void),
-    Scenes_ContinueOpen(void), Scenes_ContinueChoose(void), Scenes_ContinueFade(void), Scenes_ContinueLeave(void), Scenes_ChoiceDraw(void), Scenes_ContinueTitle(void), Scenes_ContinueTitleWait(void), Scenes_ContinueAnswer(void), Scenes_ContinueRise(void),
+    Scenes_ContinueOpen(void), Scenes_ContinueChoose(void), Scenes_ContinueFade(void), Scenes_ContinueLeave(void), Scenes_ContinueTitle(void), Scenes_ContinueTitleWait(void), Scenes_ContinueAnswer(void), Scenes_ContinueRise(void),
     Scenes_ArrowAStart(void), Scenes_ArrowAShown(void), Scenes_ArrowBStart(void), Scenes_ArrowBShown(void), Scenes_PasswordDigitStep(void), Scenes_PasswordRedrawMove(void), Scenes_DrawPasswordDigits(void), Scenes_DrawDigitRow(void), Scenes_DrawPasswordCursor(void);
 /* port/game/enemies.cpp, objects.cpp */
 void Enemy_UpdateExtraLife(void), Enemy_UpdateBombEater(void), Enemy_UpdateIgniter(void), Enemy_UpdateShooter(void), Enemy_UpdateTeleporter(void), Enemy_UpdateRider(void), Enemy_UpdateCart(void), Enemy_UpdateShuttle(void), Enemy_UpdateTrackBlock(void), Enemy_UpdateLiftOff(void), Enemy_UpdateFurnace(void), Enemy_UpdatePushBlock(void), Enemy_UpdateSpatBomb(void), Enemy_UpdatePulledBomb(void), Enemy_UpdateKickedBomb(void), Enemy_UpdateWalkingBomb(void), Enemy_UpdateThrownBomb(void), Enemy_UpdateSunSpawner(void), Enemy_UpdateDropperSpawner(void), Enemy_UpdateBouncerSpawner(void), Enemy_UpdateRobotSpawner(void), Enemy_UpdateFinalSpawner(void);
@@ -108,6 +107,11 @@ void Match_Reset(void), Match_CrownLastWinner(void), Match_SwapDiseases(void), M
 /* port/game/hud.cpp */
 void Hud_PauseText(void), Hud_BattlePanels(void), Hud_BattleClock(void), Hud_StageClock(void), Hud_DrawScore(void),
     Hud_UpdateScore(void), Hud_ClockTick(void), Hud_ShowBattleLength(void);
+/* port/game/menu.cpp, port/game/scene_tasks.cpp */
+void Menu_OptionFirst(void), Menu_OptionSecond(void), Menu_OptionThird(void), Menu_OptionPointers(void), Menu_Pads(void),
+    Menu_ListPlain(void), Menu_ListSmall(void), Menu_MoveX(void), Menu_MoveY(void), Menu_MoveXMirrored(void),
+    SceneTasks_AnimStart(void), SceneTasks_AnimDrawFrame(void), SceneTasks_AnimDrawPieces(void), SceneTasks_FindRecord(void),
+    SceneTasks_Insert(void), SceneTasks_InsertDefault(void), SceneTasks_Clear(void);
 /* port/game/sprites.cpp */
 void Sprites_Clear(void), Sprites_DrawAll(void), Sprites_DrawPlayer(void), Sprites_DrawEnemy(void), Sprites_ShareOutPlayerSlots(void),
     Sprites_SortDrawList(void);
@@ -122,7 +126,7 @@ void Stage_CellBitmapsA(void), Stage_CellBitmapsB(void);
 typedef struct { uint16_t tile, cell; int carry; } StageTile;
 StageTile Stage_TileUnder(uint16_t x, uint16_t y);
 void Thrown_Scatter(void), Thrown_Debris(void);
-void Bombs_ClearBlastMarks(void), Thrown_Update(void), Thrown_UpdateDebris(void), Thrown_SkipMissingFloor(void), Player_KnockDown(void), Player_ThrowOffDisease(void), Player_BombReturned(void), Player_BombButtons(void), Player_HitCheck(void), Player_Die(void);
+void Bombs_ClearBlastMarks(void), Thrown_Update(void), Thrown_UpdateDebris(void), Thrown_SkipMissingFloor(void), Player_KnockDown(void), Player_ThrowOffDisease(void), Player_BombReturned(void), Player_BombButtons(void), Player_StandOnSpring(void), Player_FlyOffSpring(void), Player_MindTheBelts(void), Player_FeelArenaFloor(void), Player_GoOnInArena(void), Player_Jump(void), BattleArena_Update(void), StageFrame_UpdatePlayer(void), Player_HitCheck(void), Player_Die(void);
 void Object_TileUpdate(void), Object_StopX(void), Object_StopY(void);
 void FieldItems_PutNext(void), ObjectKinds_Update(void), Player_Suffer(void), Player_StopInCell(void), Player_PushOff(void), Player_LeaveSolidCell(void), Player_UpdateInBattle(void), Player_UpdateInStage(void), Player_MotionUpdate(void), Player_SaveMotion(void), Player_ApplyInput(void);
 
@@ -176,39 +180,6 @@ static uint16_t sbc16(uint16_t a, uint16_t b, int carry) { return adc16(a, ~b, c
 static uint16_t cmp16(uint16_t a, uint16_t b) { fc = a >= b; return a - b; }
 static uint8_t cmp8(uint8_t a, uint8_t b) { fc = a >= b; return a - b; }
 
-/* C1:4031  Runs the handler for the tile under player 1 (table C1:58DE,
- * 4 bytes per tile type), or only the exit check while +$60 is negative. */
-static void PlayerTileHandler(void)
-{
-    Cpu *c = g_cpu;
-    ram8_set(0x6A, 0x00);   /* [$6A] = player 1 object, as handlers expect */
-    ram8_set(0x6B, 0x80);
-    ram8_set(0x6C, 0x7E);
-    SetM8(0);
-    uint16_t cell = ram16(Player1 + OBJ_CELL);
-    uint16_t type = PeekLong16(TileMap + cell) & 0x3F;
-    c->y = OBJ_CELL;
-    if (ram16(Player1 + OBJ_STATE60) & 0x8000) {
-        c->x = cell;
-        c->a = type;
-        SetNZ16(cmp16(type, 9));
-        SetFlag(FC, fc);
-        if (type == 9) JumpLong(0xC141A8);   /* PlayerOnExitTile */
-        else Ret_RTL();
-        return;
-    }
-    uint32_t entry = 0xC158DE + type * 4;
-    uint8_t lo = PeekLong8(entry), hi = PeekLong8(entry + 1), bank = PeekLong8(entry + 2);
-    ram8_set(0x7F, lo);
-    ram8_set(0x80, hi);
-    ram8_set(0x81, bank);
-    c->x = type * 4 + 2;
-    c->a = bank;
-    SetNZ8(bank);
-    SetFlag(FC, 0);
-    JumpLong((uint32_t)bank << 16 | hi << 8 | lo);   /* jml [$7F] */
-}
-
 /* --- multiply helpers and the RNG --- */
 
 
@@ -232,7 +203,6 @@ static void ind16_set(uint8_t dp, uint16_t y, uint16_t v) { WriteLong16(dp_ptr(d
 
 static void xbit(uint16_t v, uint16_t m) { SetFlag(FZ, !(v & m)); }
 static void xlda(uint16_t v) { g_cpu->a = v; SetNZ16(v); }
-static void xldx(uint16_t v) { g_cpu->x = v; SetNZ16(v); }
 static void xcmp(uint16_t a, uint16_t b) { SetNZ16(cmp16(a, b)); SetFlag(FC, fc); }
 
 
@@ -247,81 +217,6 @@ static void xcmp(uint16_t a, uint16_t b) { SetNZ16(cmp16(a, b)); SetFlag(FC, fc)
 
 
 /* --- exit --- */
-
-/* C1:41A8  Player [$6A] on the open gate: if it may leave (not already
- * leaving or locked, C1:9BFB agrees, exit not blocked, all panels done),
- * starts the stage-clear sequence. */
-static void PlayerOnExitTile(void)
-{
-    Cpu *c = g_cpu;
-    c->y = 2;
-    c->a = ind16(0x6A, 2);
-    SetNZ16(c->a);
-    if (c->a & 0xC000) { SetFlag(FZ, 0); Ret_RTL(); return; }
-    SetFlag(FZ, 1);
-    c->y = 0x52;
-    c->a = ind16(0x6A, 0x52);
-    SetNZ16(c->a);
-    SetFlag(FZ, !(c->a & 1));
-    if (c->a & 1) { Ret_RTL(); return; }
-    c->a = 4;
-    ram16_set(0x52, 4);
-    SetNZ16(4);
-    CallLong(0xC19BFB);
-    if (!GetFlag(FC)) { Ret_RTL(); return; }
-    c->a = ram16(Exit_Blocked);
-    SetNZ16(c->a);
-    if (c->a & 0x8000) { Ret_RTL(); return; }
-    c->a = ram16(Exit_PanelState);
-    SetNZ16(c->a);
-    if (!(c->a & 0x8000)) { Ret_RTL(); return; }
-    c->y = 2;
-    c->a = ind16(0x6A, 2) | 0xC000;
-    ind16_set(0x6A, 2, c->a);
-    c->a = 0x100;
-    ram16_set(0x7E5E5C, 0x100);
-    SetNZ16(0x100);
-    CallLong(0xC08D52);
-    CallLong(0xC08D3A);
-    CallLong(0xC163E8);
-    c->a = ram16(0x7E8060);
-    SetNZ16(c->a);
-    if (!(c->a & 0x8000)) {
-        ram16_set(0x7E8050, 0x0004);
-        ram16_set(0x7E8052, 0x0801);
-        ram16_set(0x7E806A, 0x0012);
-        ram16_set(0x7E800E, (ram16(0x7E800E) | 0x3000) & 0x3FFF);
-        c->a = 0x0FFF;
-        ram16_set(0x7E800C, 0x0FFF);
-        SetNZ16(0x0FFF);
-    }
-    ram16_set(0x7E5E20, 0x8000);
-    uint16_t scene = ram16(0x1A) & 0x0F;
-    load_cv();
-    cmp16(scene, 6);
-    c->a = scene;
-    SetNZ16(scene - 6);
-    if (fc) {
-        ram8_set(0x70, 0x73);
-        ram8_set(0x71, 0xA2);
-        ram8_set(0x72, 0xC3);
-        c->a = (scene & 0xFF00) | 0xC3;
-        SetNZ8(0xC3);
-        store_cv();
-        CallLong(0xC3A385);
-        SetM8(0);
-    } else store_cv();
-    c->a = 2;
-    ram16_set(0x40, 2);
-    ram16_set(0x42, 0);
-    SetNZ16(2);
-    CallLong(0xC3A4B5);
-    c->a = 0xFFFF;
-    ram16_set(0x7E5E38, 0xFFFF);
-    ram16_set(0x7E5E3A, 0xFFFF);
-    SetNZ16(0xFFFF);
-    Ret_RTL();
-}
 
 /* --- bombs ---
  * Bomb objects ($7F2000 + $100 * n), [$6A] while updated: +$00 state (bit 14
@@ -587,130 +482,6 @@ static void ObjectClear(void)
 #define AnimBase 0x7F0000
 #define OamCursor 0x7F4000
 
-/* C0:xxxx-style helper: sign-extends the low byte (ora #$FF00 / bit #$80 / and #$FF). */
-static uint16_t sext8(uint16_t v) { return (v & 0x80) ? (v | 0xFF00) : (v & 0xFF); }
-
-/* CC:73ED  Draws the current frame of the animation at X into OAM and ticks
- * its delay; carry set when the animation wrapped round to frame 0. */
-static void AnimDrawFrame(void)
-{
-    Cpu *c = g_cpu;
-    const uint16_t x = c->x;
-    uint16_t ahi = c->a & 0xFF00;
-    const uint32_t st = AnimBase + x;
-    ram8_set(0x75, 0x7E);
-    {   /* $6A = frame table + 4 * frame (a byte add, as the original) */
-        uint8_t fr = (uint8_t)(ram8(st + 0x0C) << 2);
-        unsigned lo = fr + ram8(st + 0x08);
-        ram8_set(0x6A, lo);
-        ram8_set(0x6B, ram8(st + 0x09) + (lo > 0xFF));
-        ram8_set(0x6C, ram8(st + 0x0A));
-    }
-    int ov = ram8(st + 0x09) == 0x7F && ((unsigned)(uint8_t)(ram8(st + 0x0C) << 2) + ram8(st + 0x08)) > 0xFF;  /* (V of the add that made $6B) */
-    ram8_set(0x6D, ind8(0x6A, 0));
-    ram8_set(0x6E, ind8(0x6A, 1));
-    ram8_set(0x6F, ind8(0x6A, 2));
-    uint8_t pieces = ind8(0x6D, 0);
-    c->y = 2;
-    if (pieces) {
-        c->y = 3;
-        ram8_set(0x4C, pieces);
-        ram16_set(0x6D, ram16(0x6D) + 1);
-        do {
-            uint16_t cur = ram16(OamCursor);
-            ram16_set(0x70, cur);
-            ram16_set(0x71, ram16(OamCursor + 1));
-            uint16_t flags = ram16(st + 0x0E);
-            uint16_t px;
-            if (flags & 0x40) {         /* mirrored: x = -x - 8 (16 for a wide piece) */
-                ram16_set(0x40, 8);
-                if (ind16(0x6D, 3) & 0x20) ram16_set(0x40, 16);
-                px = (uint16_t)(0 - ind16(0x6D, 0) - ram16(0x40));
-            } else {
-                px = ind16(0x6D, 0);
-            }
-            px = sext8(px) + ram16(st + 0x11);
-            ram16_set(0x46, px);
-            ind8_set(0x70, 0, (uint8_t)px);
-            ram8_set(0x70, ram8(0x70) + 1);
-            ram8_set(0x4D, ram8(0x47) & 1);
-            uint16_t py = sext8(ind16(0x6D, 1)) + ram16(st + 0x14);
-            ram16_set(0x46, py);
-            if ((uint16_t)(py + 0x20) & 0xFF00) ram8_set(0x46, 0xE0);
-            ind8_set(0x70, 0, ram8(0x46));
-            ram8_set(0x70, ram8(0x70) + 1);
-            ind8_set(0x70, 0, ind8(0x6D, 2));              /* tile */
-            ram8_set(0x70, ram8(0x70) + 1);
-            ind8_set(0x70, 0, ind8(0x6D, 3) & 0xCF);       /* attribute */
-            uint8_t f = ram8(st + 0x0E);
-            ind8_set(0x70, 0, (uint8_t)((f & 0xC0) ^ ind8(0x70, 0)));
-            ind8_set(0x70, 0, (uint8_t)((f & 0x30) | ind8(0x70, 0)));
-            if ((f & 1) && (ind8(0x70, 0) & 0x0E) == 0x08) {
-                ind8_set(0x70, 0, (ind8(0x70, 0) & 0xCF) | 0x08);
-            } else {
-                ram8_set(0x40, ((f & 0x0E) + ind8(0x70, 0)) & 0x0E);
-                ind8_set(0x70, 0, (ind8(0x70, 0) & 0xF1) | ram8(0x40));
-            }
-            if (ind8(0x6D, 3) & 0x20) {                    /* a wide piece: size bit */
-                ram8_set(0x4D, ram8(0x4D) + 1);
-                ram8_set(0x4D, ram8(0x4D) + 1);
-            }
-            cur = ram16(OamCursor);
-            ram16_set(0x73, (uint16_t)(((cur & 0x1F0) >> 4) + 0x2400));
-            ram16_set(0x40, ram16(0x4D) & 3);
-            uint16_t k = (uint16_t)((ram16(OamCursor) & 0x0C) + ram16(0x40));
-            ind8_set(0x73, 0, (PeekLong8(0xCC75CB + k) & ind8(0x73, 0)) | PeekLong8(0xCC75DB + k));
-            ram8_set(0x70, ram8(0x70) + 1);
-            uint16_t next = ram16(OamCursor) + 4;
-            if (next < 0x2400) ram16_set(OamCursor, next);
-            {   /* (the last add of the piece sets V: $6D + 4) */
-                uint16_t d = ram16(0x6D), r = d + 4;
-                ov = !(d & 0x8000) && (r & 0x8000);
-                ram16_set(0x6D, r);
-            }
-            ram8_set(0x4C, ram8(0x4C) - 1);
-        } while (ram8(0x4C));
-    }
-    if (pieces) ahi = ram16(0x6D) & 0xFF00;
-    SetM8(1);
-    uint8_t delay = ram8(st + 0x0D) - 1;   /* (Y stays as the pieces left it, 3 unless there were none) */
-    if (delay) {
-        ram8_set(st + 0x0D, delay);
-        SetFlag(FC, 0);
-        SetFlag(FV, ov);
-        SetNZ8(delay);
-        c->a = ahi | delay;
-        Ret_RTL();
-        return;
-    }
-    uint8_t next = ram8(st + 0x0C) + 1;
-    if (next >= ram8(st + 0x0B)) {                          /* wrapped: back to frame 0 */
-        ram8_set(st + 0x0C, 0);
-        ram8_set(0x6A, ram8(st + 0x08));
-        ram8_set(0x6B, ram8(st + 0x09));
-        ram8_set(0x6C, ram8(st + 0x0A));
-        ram8_set(st + 0x0D, ind8(0x6A, 3));
-        c->y = 3;
-        SetFlag(FC, 1);
-        SetFlag(FV, ov);
-        SetNZ8(ind8(0x6A, 3));
-        c->a = ahi | ind8(0x6A, 3);
-    } else {
-        ram8_set(st + 0x0C, next);
-        unsigned lo = (uint8_t)(next << 2) + ram8(st + 0x08);
-        ram8_set(0x6A, lo);
-        ram8_set(0x6B, ram8(st + 0x09) + (lo > 0xFF));
-        ram8_set(0x6C, ram8(st + 0x0A));
-        ram8_set(st + 0x0D, ind8(0x6A, 3));
-        c->y = 3;
-        SetFlag(FC, 0);
-        SetFlag(FV, ram8(st + 0x09) == 0x7F && lo > 0xFF);
-        SetNZ8(ind8(0x6A, 3));
-        c->a = ahi | ind8(0x6A, 3);
-    }
-    Ret_RTL();
-}
-
 /* --- animated tiles: 32-byte entries at [$7F] (long pointer, $FF ends) ---
  * +0 flags (bit 7: a transfer is due, bit 1: paused, bit 0: has a hook),
  * +1 the tile row, +2 frame time, +3 the time left, +4 the frame, the frame
@@ -848,47 +619,6 @@ static void UploadGfxRow(void)
     Ret_RTL();
 }
 
-/* --- input (menus, multitap: five pads) --- */
-#define PadState 0x7F4030   /* per pad (6 bytes): +0 previous, +2 newly pressed, +4 current */
-
-/* CC:75EB  Reads the pads: for each of the five, if its status byte
- * ($CD..$D1, low 5 bits) is 1 the current word is the pad word ($C3..$CB),
- * else 0; newly pressed = current & ~previous; $7F402E = all the newly
- * pressed words ORed; $7F402C = the word at the pointer in table CC:7725
- * chosen by $7E5C3E & 3 (3 bytes each). */
-static void PadEdges(void)
-{
-    Cpu *c = g_cpu;
-    SetM8(0);
-    uint16_t any = 0;
-    for (int i = 0; i < 5; i++) ram16_set(PadState + 4 + 6 * i, 0);
-    for (int i = 0; i < 5; i++)
-        if ((ram8(0xCD + i) & 0x1F) == 1) ram16_set(PadState + 4 + 6 * i, ram16(0xC3 + 2 * i));
-    for (int i = 0; i < 5; i++) {
-        uint16_t cur = ram16(PadState + 4 + 6 * i), prev = ram16(PadState + 6 * i);
-        uint16_t edge = (cur ^ prev) & cur;
-        ram16_set(PadState + 2 + 6 * i, edge);
-        ram16_set(PadState + 6 * i, cur);
-        any |= edge;
-    }
-    ram16_set(0x7F402E, any);
-    uint16_t sel = ram16(0x7E5C3E) & 3;
-    ram16_set(0x40, sel);
-    uint16_t y = sel * 3;
-    ram16_set(0x6A, 0x7725);
-    ram8_set(0x6C, 0xCC);
-    ram16_set(0x6D, ind16(0x6A, y));
-    ram16_set(0x6E, ind16(0x6A, y + 1));
-    uint16_t v = ind16(0x6D, 0);
-    ram16_set(0x7F402C, v);
-    c->a = v;
-    c->y = y + 1;
-    SetNZ16(v);
-    SetFlag(FC, 0);
-    SetFlag(FV, 0);
-    Ret_RTL();
-}
-
 /* CC:E7AF  Walks the 16 entries of $7F1000 (8 bytes each); every entry with
  * bit 0 of +3 set is handed to CC:E7D4 (X = the entry). */
 static void ScanEntries(void)
@@ -976,102 +706,6 @@ static void DmaOamInit(void)
     Ret_RTL();
 }
 
-/* CC:6B07  Draws a 4-entry column of 2x1 tiles (a menu's pointer frames) at
- * VRAM word $46 + table CC:6B96 (4 words): entry [$70] shows frame
- * ([$7F4006] >> 3) & 3, the others frame 4; the frame number picks two
- * tile numbers from CC:6B9E/6B9F, each a word of table CC:9575. */
-static void DrawCursorColumn(void)
-{
-    Cpu *c = g_cpu;
-    const uint16_t keepx = c->x;
-    ppu_w(0x2115, 0x80);
-    SetM8(0);
-    ram16_set(0x42, 0);
-    uint16_t sum = 0;
-    do {
-        uint16_t i = ram16(0x42);
-        sum = adc16(PeekLong16(0xCC6B96 + i * 2), ram16(0x46), 0);
-        ram16_set(0x40, sum);
-        ppu_w(0x2116, sum & 0xFF);
-        ppu_w(0x2117, sum >> 8);
-        ram16_set(0x40, 4);
-        if (i == ind16(0x70, 0)) ram16_set(0x40, (ram16(0x7F4006) >> 3) & 3);
-        uint16_t fx = (ram16(0x40) & 7) << 1;
-        uint16_t t = PeekLong16(0xCC9575 + ((uint16_t)PeekLong8(0xCC6B9E + fx) << 1));
-        ram16_set(0x40, t);
-        ppu_w(0x2118, t & 0xFF);
-        ppu_w(0x2119, t >> 8);
-        t = PeekLong16(0xCC9575 + ((uint16_t)PeekLong8(0xCC6B9F + fx) << 1));
-        ram16_set(0x40, t);
-        ppu_w(0x2118, t & 0xFF);
-        ppu_w(0x2119, t >> 8);
-        ram16_set(0x42, i + 1);
-    } while (ram16(0x42) != 4);
-    c->a = 4;
-    c->x = keepx;
-    SetNZ16(keepx);   /* plx */
-    SetFlag(FC, 1);
-    SetFlag(FV, fv);
-    Ret_RTL();
-}
-
-/* CC:6A8A  Moves a menu's cursor ([$70] = the entry): $7F402E = pad bits
- * newly pressed (up $0800, down $0400): a press moves it at once and sets
- * the repeat timer $7F404E ($24); a held direction ($7F4034) repeats when
- * the timer runs out ($20); [$70] stays within $7F4020..$7F401E; every move
- * redraws (CC:6B07) and runs CC:819C (the move sound). */
-static void MenuCursorMove(void)
-{
-    Cpu *c = g_cpu;
-    SetM8(0);
-    uint16_t edge = ram16(0x7F402E);
-    int dir;                     /* 1: down (+1), -1: up (-1), 0: none yet */
-    if (edge & 0x0C00) {
-        ram16_set(0x7F404E, 0x24);
-        dir = (edge & 0x0800) ? -1 : 1;
-    } else {
-        uint16_t t = ram16(0x7F404E);
-        int idle = 0;
-        if (t) {
-            ram16_set(0x7F404E, t - 1);
-            idle = 1;
-        } else {
-            uint16_t held = ram16(0x7F4034);
-            if (!(held & 0x0C00)) idle = 1;
-            else {
-                ram16_set(0x7F404E, 0x20);
-                dir = (held & 0x0800) ? -1 : 1;
-            }
-        }
-        if (idle) {
-            uint16_t v = ram16(0x7F4006) & 7;
-            if (v) {
-                c->a = v;
-                SetNZ16(v);
-                Ret_RTL();
-                return;
-            }
-            CallLong(0xCC6B07);
-            Ret_RTL();
-            return;
-        }
-    }
-    uint16_t cur = ind16(0x70, 0);
-    uint16_t limit = ram16(dir > 0 ? 0x7F401E : 0x7F4020);
-    cmp16(cur, limit);
-    if (cur == limit) {
-        c->a = cur;
-        SetNZ16(0);
-        SetFlag(FC, 1);
-        Ret_RTL();
-        return;
-    }
-    ind16_set(0x70, 0, (uint16_t)(cur + dir));
-    CallLong(0xCC6B07);
-    CallLong(0xCC819C);
-    Ret_RTL();
-}
-
 /* --- enemy walking (the framework most enemy types share; object at [$6A]) ---
  * Fields: +$14/+$16 and +$1C/+$1E x/y velocity (whole, fraction), +$46/+$48
  * speed, +$4A cell step (+-1, +-$80), +$4C target cell, +$4E wait,
@@ -1102,6 +736,7 @@ static void ObjClearFracXY(void)
 
 /* --- object movement and enemy hurt (object at [$6A]) --- */
 #define IGN_REGS (IGN_A | IGN_X | IGN_Y | IGN_NZ)
+#define MENU_IGN 0
 
 /* --- per-work-item routine files (kept apart so they can be written in parallel) --- */
 #include "game_enemies.inc"
@@ -1116,7 +751,6 @@ static void ObjClearFracXY(void)
 
 const Hook g_hooks[] = {
     { 0xC0BFE2, "MapTileAtXY",       Stage_TileAt,      FM | FX, 0, 0 },
-    { 0xC14031, "PlayerTileHandler", PlayerTileHandler, FX,      0, 0 },
     { 0xC12335, "CheckGoldPanels",   Stage_CheckGoldPanels, FM | FX, 0, 0 },
     /* port/game/bombs.cpp */
     { 0xC0323F, "BlastExtendUp",     Bombs_ExtendUp,    FM | FX, 0, 0 },
@@ -1172,6 +806,27 @@ const Hook g_hooks[] = {
     { 0xC11BA3, "HudScoreGlyphs",   Hud_UpdateScore,       FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC11C1A, "HudClockTick",     Hud_ClockTick,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC119EE, "HudBattleLength",  Hud_ShowBattleLength,  FM | FX, 0, 0 },   /* (C0:0D55 leaves its X) */
+    /* menu.cpp, scenes.cpp: the menu widgets the code generated from the CC bank calls (X is the task or the caller's;
+     * no caller reads A, Y or the flags: every one loads what it needs next) */
+    { 0xCC79CB, "MenuOptionFirst",   Menu_OptionFirst,    FX, 0, 0 },
+    { 0xCC79FE, "MenuOptionSecond",  Menu_OptionSecond,   FX, 0, 0 },
+    { 0xCC7A31, "MenuOptionThird",   Menu_OptionThird,    FX, 0, 0 },
+    { 0xCC7982, "MenuOptionPointers", Menu_OptionPointers, FX, 0, 0 },
+    { 0xCC75EB, "MenuPads",          Menu_Pads,           0,  0, MENU_IGN },
+    { 0xCC7A64, "MenuListPlain",     Menu_ListPlain,      0,  0, (IGN_A | IGN_Y | IGN_NZ) },
+    { 0xCC7B8B, "MenuListSmall",     Menu_ListSmall,      0,  0, (IGN_A | IGN_Y | IGN_NZ) },
+    { 0xCC6A8A, "MenuCursorMove",    Scenes_PointerCursorStep, 0, 0, MENU_IGN },
+    { 0xCC1F52, "OptionsTask",       Scenes_OptionsTask,  FX, 0, MENU_IGN },
+    { 0xCC7E88, "MenuMoveX",         Menu_MoveX,          0,  0, MENU_IGN },
+    { 0xCC7ED3, "MenuMoveY",         Menu_MoveY,          0,  0, MENU_IGN },
+    { 0xCC7E75, "MenuMoveXMirrored", Menu_MoveXMirrored,  0,  0, MENU_IGN },
+    { 0xCC72C0, "AnimStart",        SceneTasks_AnimStart,      FX, 0, 0 },
+    { 0xCC73ED, "AnimDrawFrame",    SceneTasks_AnimDrawFrame,  FX, 0, 0 },
+    { 0xCC72EA, "AnimDrawPieces",   SceneTasks_AnimDrawPieces, FX, 0, 0 },
+    { 0xCC78F0, "FindRecord",       SceneTasks_FindRecord,     FX, 0, 0 },
+    { 0xCC791F, "ClearRecords",     SceneTasks_Clear,          FX, 0, 0 },
+    { 0xCC7810, "RecInsert",        SceneTasks_Insert,         FX, 0, 0 },
+    { 0xCC780A, "RecInsertDefault", SceneTasks_InsertDefault,  FX, 0, 0 },
     { 0xC020FA, "SpritesClear",      Sprites_Clear,         FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     { 0xC10F10, "SpritesDrawAll",    Sprites_DrawAll,       FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     { 0xC09C7B, "SpritesDrawPlayer", Sprites_DrawPlayer,    FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
@@ -1211,7 +866,6 @@ const Hook g_hooks[] = {
     { 0xC12558, "FindGoldPanels",    Stage_FindGoldPanels, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     { 0xC12A9C, "FindExitGate",      Stage_FindExitGate, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     { 0xC15028, "EnemyDie",          Enemy_Die,         FM | FX, 0, 0 },
-    { 0xC141A8, "PlayerOnExitTile",  PlayerOnExitTile,  FM | FX, 0, 0 },
     { 0xC0FCA4, "StageFrame",        StageFrame,        FM | FX, 0, NO_SHADOW },
     { 0xC0FCC1, "StageFrame@call",   StageFrame,        0, 0, NO_SHADOW, 22, 4 },
     { 0xC0FD31, "StageFrame@FD31",   StageFrame,        0, 0, NO_SHADOW },
@@ -1244,6 +898,14 @@ const Hook g_hooks[] = {
     { 0xC03686, "PlayerSuffers", Player_Suffer, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC0456D, "PlayerStopsInCell", Player_StopInCell, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC0838C, "PlayerPushedOff", Player_PushOff, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC046E3, "PlayerOnSpring", Player_StandOnSpring, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC05A73, "PlayerOffSpring", Player_FlyOffSpring, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC06376, "PlayerMindsBelts", Player_MindTheBelts, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC036E6, "BattleArena", BattleArena_Update, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC04337, "PlayerOnArenaFloor", Player_FeelArenaFloor, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC05741, "PlayerInArena", Player_GoOnInArena, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC065F1, "PlayerJumps", Player_Jump, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC13CE7, "StagePlayerFrame", StageFrame_UpdatePlayer, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },   /* (the stage frame's list calls it, C0:FCD1) */
     { 0xC13D83, "PlayerLeavesSolidCell", Player_LeaveSolidCell, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC08230, "ObjectKindUpdate", ObjectKinds_Update, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC09615, "FieldItemsNext", FieldItems_PutNext, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
@@ -1265,7 +927,6 @@ const Hook g_hooks[] = {
     { 0xC0E0AA, "BombsUpdate",       Bombs_BombsUpdate, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     { 0xC107CB, "BlastHitLights",    Bombs_LightSpecial, FM | FX, 0, 0 },
     { 0xC03185, "BombCellLit",       Bombs_CellLit,     FM | FX, 0, 0 },
-    { 0xC144F6, "MagnetUpdate",      Magnet_Update,     FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },   /* (callers: the object AI entries, which return to the object loop) */
     /* The sun boss (bosses.cpp): the states are called by BossEngineTick (CC:EAC4, through
      * JumpThroughPtr), which enters with M16 (rep #$20) and reads only X afterwards, then resets the
      * widths itself: entry FM, exit IGN_M. (Entering with a random M made the fuzz run the draw code 8-bit.) */
@@ -1462,14 +1123,11 @@ const Hook g_hooks[] = {
     { 0xC02024, "DecodeRunsAt7C",    Stage_DecodeRunsAt7C,    FM | FX, 0, IGN_V },
     { 0xC15888, "UploadGfxRow",      UploadGfxRow,      FM | FX, 0, 0 },
     { 0xC161E8, "EnemyDispatch",     Enemy_Dispatch,     FX,      0, IGN_REGS | IGN_C | IGN_V },
-    { 0xCC75EB, "PadEdges",          PadEdges,          0,       0, 0 },
     { 0xCCE7AF, "ScanEntries",       ScanEntries,       FX,      0, 0 },
     { 0xCC7731, "WriteScrollRegs",   WriteScrollRegs,   0,       0, 0 },
     { 0xCC779A, "DmaOam",            DmaOam,            0,       0, 0 },
     { 0xCC77CF, "DmaOamInit",         DmaOamInit,        0,       0, 0 },
-    { 0xCC6B07, "DrawCursorColumn",  DrawCursorColumn,  FX,      0, 0 },
     { 0xCC1BD7, "DrawPasswordCursor", Scenes_DrawPasswordCursor, FX, 0, 0 },
-    { 0xCC6A8A, "MenuCursorMove",     MenuCursorMove,    0,       0, 0 },
     { 0xC08D52, "ObjStopY",          Object_StopY,          FM | FX, 0, 0 },
     { 0xC08D3A, "ObjStopX",          Object_StopX,          FM | FX, 0, 0 },
     { 0xC163E8, "ObjClearFracXY",    ObjClearFracXY,    FM | FX, 0, 0 },
@@ -1529,6 +1187,5 @@ const Hook g_hooks[] = {
     HOOKS_C0B
     HOOKS_C1A
     HOOKS_CC
-    { 0xCC73ED, "AnimDrawFrame",     AnimDrawFrame,     FX,      0, 0 },
 };
 const int g_nhooks = sizeof g_hooks / sizeof *g_hooks;

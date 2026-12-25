@@ -220,6 +220,36 @@ const DeadRange g_dead_scratch[] = {
     /* a player thrown off its cell (player_pushed_off.cpp) */
     { 0x40, 0x45, DEAD_PUSHED_OFF, "the way it goes, the cell centre (C0:843E, 83C2, EE1C)" },
     { 0x48, 0x4F, DEAD_PUSHED_OFF, "the position looked up (C0:BEA6)" },
+    /* a player on a spring (player_spring.cpp) */
+    { 0x40, 0x45, DEAD_SPRING, "the direction the pad says, the cell centre (C0:5F45, EE1C)" },
+    { 0x48, 0x4F, DEAD_SPRING, "the position looked up (C0:BEA6)" },
+    { 0x5A, 0x5F, DEAD_SPRING, "the search for the spring's record (C0:486F, 48F5)" },
+    { 0x70, 0x75, DEAD_SPRING, "the shadow's record and object (C0:4C0C, 5B89)" },
+    /* the battle arenas (battle_arena.cpp, player_arena.cpp); $52 is real state (the last kick's step) */
+    { 0x40, 0x45, DEAD_BATTLE_ARENA, "the colours' offsets, the lever's picture, the cell centre (C0:3EBB, 40EF, EE1C)" },
+    { 0x48, 0x51, DEAD_BATTLE_ARENA, "the picture put, the position looked up (C0:3778, 3E2B)" },
+    { 0x58, 0x5F, DEAD_BATTLE_ARENA, "the search of the map, the mark put (C0:3778, 3E2B)" },
+    { 0x70, 0x75, DEAD_BATTLE_ARENA, "the skull's record and object (C0:EE71)" },
+    { 0x7F, 0x81, DEAD_BATTLE_ARENA, "the jump into the table (C0:36E6)" },
+    { 0x88, 0x8A, DEAD_BATTLE_ARENA, "the list of pictures (C0:3896, 3AD0)" },
+    { 0x94, 0x99, DEAD_BATTLE_ARENA, "the code looked for, the list made (C0:3761)" },
+    { 0x5C0E, 0x5C11, DEAD_BATTLE_ARENA, "the cell and graphics index handed to C0:EE71" },
+    { 0x5CE6, 0x5CEB, DEAD_BATTLE_ARENA, "the position in the lists, the cell and graphics index put (C0:38BC, 3AF6)" },
+    { 0x22, 0x23, DEAD_PLAYER_ARENA, "the position in the object list (C0:5182)" },
+    { 0x40, 0x45, DEAD_PLAYER_ARENA, "directions, pictures, cell centres (C0:4337-68B6)" },
+    { 0x48, 0x51, DEAD_PLAYER_ARENA, "the position looked up, the teleport's number (C0:4D33, 5264)" },
+    { 0x5A, 0x5F, DEAD_PLAYER_ARENA, "the pixels it is pushed back, the cell looked for (C0:5182, 5264)" },
+    { 0x70, 0x75, DEAD_PLAYER_ARENA, "the shadow's record and object (C0:4C0C, 5B89)" },
+    { 0x7F, 0x81, DEAD_PLAYER_ARENA, "the jump into the tables (C0:4337, 5741)" },
+    { 0x85, 0x87, DEAD_PLAYER_ARENA, "the player while its bomb flies off (C0:4599)" },
+    { 0x97, 0x99, DEAD_PLAYER_ARENA, "the object looked at (C0:5182)" },
+    { 0xAF, 0xB1, DEAD_PLAYER_ARENA, "the object looked at (C1:0456)" },
+    { 0x5C0E, 0x5C0F, DEAD_PLAYER_ARENA, "the cell handed to C0:EE1C (C0:4D98, 456D)" },
+    /* the player's part of a stage frame (stage_frame.cpp, stage_world.cpp, player_floor.cpp) */
+    { 0x40, 0x45, DEAD_STAGE_WORLD, "the cell looked for, the colours' offsets, cell centres (C1:40B9, 42A5, 4CAB)" },
+    { 0x48, 0x4F, DEAD_STAGE_WORLD, "the player's neighbours, the position looked up (C1:4CAB, C0:BEA6)" },
+    { 0x54, 0x5F, DEAD_STAGE_WORLD, "the cells ahead of the player, the traps left (C0:642B, C1:4CAB)" },
+    { 0x7F, 0x81, DEAD_STAGE_WORLD, "the jump into the tables (C1:4031, 4281)" },
     /* field items (field_items.cpp) */
     { 0x20, 0x21, DEAD_FIELD_ITEMS, "slots left of the search (C1:2EF9)" },
     { 0x40, 0x45, DEAD_FIELD_ITEMS, "the list's fill, the cell looked at, the cell centre (C0:9712, EE1C)" },
@@ -227,6 +257,11 @@ const DeadRange g_dead_scratch[] = {
     { 0x7F, 0x81, DEAD_FIELD_ITEMS, "the slot looked at (C1:2EF9)" },
     { 0x85, 0x87, DEAD_FIELD_ITEMS, "the slot taken (C1:2EF9)" },
     { 0x5E42, 0x5E43, DEAD_FIELD_ITEMS, "the cell; nothing reads it (C0:963E)" },
+    /* menu widgets (menu.cpp) */
+    { 0x40, 0x45, DEAD_MENU_DRAW, "the tile word, the loop counters and the VRAM word of the menu drawers (CC:661F, 7A64-7BC3); every caller sets $44 before a block" },
+    { 0x6A, 0x6C, DEAD_MENU_DRAW, "the pointer into the rows' pictures and the tile bytes, left advanced (CC:661F, 69C1, 7A9E, 7BC3)" },
+    { 0x6D, 0x72, DEAD_MENU_LISTS, "the tile table of the block lists and the list's own pointer, left advanced (CC:7A64, 7B8B)" },
+    { 0x6D, 0x6F, DEAD_MENU_PADS, "the pointer into the table of the winner's pad (CC:75EB)" },
 };
 const int g_ndead_scratch = sizeof g_dead_scratch / sizeof g_dead_scratch[0];
 

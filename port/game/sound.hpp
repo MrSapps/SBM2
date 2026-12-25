@@ -28,11 +28,17 @@ enum class Effect : uint8_t {
     ItemLands = 0x5F,
     HazardHit = 0x68,      // a player flies into a deadly cell
     ItemPicked = 0x4C,
+    SwitchPressed = 0x4C,  // a switch of world 2 or 4 went down
+    SpringLaunch = 0x54,
+    PipeEntered = 0x5E,
+    FallsIntoHole = 0x56,
+    StageCleared = 0x02,   // (a tune) the player is in the exit
     SkullPicked = 0x55,
     BonusPicked = 0x61,    // (and a kick)
     BombPlaced = 0x48,
     BombLifted = 0x48,   // the same chime as placing
     Stage5Note = 0x6A,
+    FuseLit = 0x6A,        // world 2: the fuse cells burn
     ExtraLife = 0x4D,      // the player caught an extra life
     LiftArrives = 0x69,    // a lift-off ($DE) has reached its cell
     ExitUnlocked = 0x4B,   // the last enemy that counts is gone and the panels are done: the exit opens

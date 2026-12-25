@@ -1,0 +1,57 @@
+#!/bin/bash
+# The safety net of one restructuring step (docs/restructure-plan.md), with short output.
+#   tools/check_step.sh quick [HOOK,HOOK...]   native == interpreter on R4, battle1-3, menus1-2 + fuzz of the hooks
+#   tools/check_step.sh full  [HOOK,HOOK...]   ... and R1, R3, and hybrid -c (every call shadowed) on R4, battles, menus
+# The interpreter's reference hashes are kept in build/scratch/ref, by run and by the dead-scratch mask
+# (the hash skips it). BIN=DIR checks the programs in DIR (a copy, so that the next step can be built). Everything heavy goes through tools/heavy.sh. Exit status 0 = all green.
+cd "$(dirname "$0")/.." || exit 2
+MODE=${1:-quick}; HOOKS=${2:-}
+ROM=${ROM:-baserom.sfc}
+RUNDIR=${RUNDIR:-build}
+R4=$RUNDIR/scen_agent_game_7t5p2s4u/run.inputs
+R1=$RUNDIR/scen_agent_game_o3w9617t/run.inputs
+R3=$RUNDIR/scen_agent_game_917nj722/run.inputs
+SHORT=("$R4" bot/test/battle/battle{1,2,3}.txt bot/test/menus/menus{1,2}.txt)
+RUNS=("${SHORT[@]}"); [ "$MODE" = full ] && RUNS+=("$R1" "$R3")
+BIN=${BIN:-build/port}; OUT=${OUT:-build/scratch/check}; REF=${REFDIR:-build/scratch/ref}
+mkdir -p "$OUT" "$REF"
+# (a copied BIN brings the dead-scratch list it was built with, as BIN/game_dead.inc: the tree may have moved on)
+DEAD=port/game_dead.inc; [ "$BIN" = build/port ] || DEAD=$BIN/game_dead.inc
+[ -r "$DEAD" ] || { echo "check_step: no $DEAD" >&2; exit 2; }
+MASK=$(cat <(echo "by program") "$DEAD" <(sed -n '/^uint64_t wram_hash/,/^}/p' port/sdl_main.cpp) | md5sum | cut -c1-8)
+name() { basename "$(dirname "$1")"_"$(basename "$1")"; }
+export HEAVY_TIMEOUT=${HEAVY_TIMEOUT:-1500}   # a hang fails the step instead of holding a slot
+fail=0
+
+check_native() {
+  local run=$1 n; n=$(name "$run")
+  local ref=$REF/$n.$MASK
+  if [ ! -s "$ref" ]; then
+    tools/heavy.sh $BIN/sbm2 "$ROM" --replay "$run" --check --interp > "$ref.part.$$" 2>/dev/null &&
+      mv "$ref.part.$$" "$ref"
+  fi
+  SBM2_POISON=1 tools/heavy.sh $BIN/sbm2 "$ROM" --replay "$run" --check > "$OUT/$n" 2> "$OUT/$n.err"
+  if cmp -s "$ref" "$OUT/$n"; then echo "native OK   $n ($(wc -l < "$ref") lines)"
+  else echo "native FAIL $n: $(cmp "$ref" "$OUT/$n" 2>&1 | tail -1)"; return 1; fi
+}
+check_shadow() {
+  local run=$1 n; n=$(name "$run")
+  SBM2_POISON=1 tools/heavy.sh $BIN/hybrid "$ROM" "$run" -c > "$OUT/$n.shadow" 2>&1
+  if grep -q '^OK' "$OUT/$n.shadow"; then echo "shadow OK   $n"
+  else echo "shadow FAIL $n: $(grep -m2 -E '^hook|mismatch|differ' "$OUT/$n.shadow")"; return 1; fi
+}
+check_fuzz() {
+  local run=$1 out
+  out=$(tools/heavy.sh $BIN/hybrid "$ROM" "$run" --fuzz "$HOOKS" --seeds "${SEEDS:-3}" --calls "${CALLS:-100}" 2>&1 |
+        grep -E '^hook |^FUZZ|no hook' | grep -v '^hook calls' | head -4)
+  echo "fuzz $(name "$run"): $out"
+  echo "$out" | grep -q '^FUZZ' && ! echo "$out" | grep -qE '^hook |no hook'
+}
+
+pids=()
+for r in "${RUNS[@]}"; do check_native "$r" & pids+=($!); done
+[ "$MODE" = full ] && for r in "${SHORT[@]}"; do check_shadow "$r" & pids+=($!); done
+[ -n "$HOOKS" ] && for r in bot/test/battle/battle1.txt bot/test/menus/menus1.txt; do check_fuzz "$r" & pids+=($!); done
+for p in "${pids[@]}"; do wait "$p" || fail=1; done
+[ $fail = 0 ] && echo "ALL GREEN ($MODE)" || echo "FAILED ($MODE)"
+exit $fail

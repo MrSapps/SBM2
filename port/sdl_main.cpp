@@ -97,9 +97,9 @@ uint64_t wram_hash()
 {
     uint64_t h = 1469598103934665603ULL;
     // (the stack's free space below SP is scratch the hooks need not leave as the original does:
-    // hybrid's compare skips it too)
+    // hybrid's compare skips it too; and so are the A and X a frame wait keeps in the 4 bytes above)
     for (uint32_t i = 0; i < 0x20000; i++) {
-        if (i >= 0x100 && i <= m.cpu.sp) continue;
+        if (i >= 0x100 && i <= m.cpu.sp + 4u) continue;
         if (dead_scratch(i)) continue;
         h ^= m.wram[i];
         h *= 1099511628211ULL;

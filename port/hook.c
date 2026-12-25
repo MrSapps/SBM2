@@ -178,6 +178,7 @@ static int report(const Hook *h, const char *what, unsigned want, unsigned got)
     return 1;
 }
 
+static int is_plain_type(const char *name);
 static void check_call(Snes *s, int i)
 {
     int s_ndiff = 0;
@@ -220,7 +221,8 @@ static void check_call(Snes *s, int i)
     if (r->d != n->d) report(h, "D", r->d, n->d);
     for (uint32_t a = 0; a < sizeof s->wram; a++) {
         if (a >= 0x100 && a <= n->sp) continue;   /* dead stack */
-        if (dead_scratch(a)) continue;           /* dead scratch (dead_scratch.h) */
+        /* dead scratch (dead_scratch.h); $46 is some modules' temporary, but the enemies' LastCellTested */
+        if (dead_scratch(a) && !((a & ~1u) == 0x46 && is_plain_type(h->name))) continue;
         if (s->wram[a] != s_shadow.wram[a] && s_scratchlog > 0 && a < 0x2000) {
             /* SBM2_SCRATCHLOG: list the low-RAM bytes each hook leaves different, and adopt the
              * interpreter's value so the run goes on in step (see dead_scratch.h). */
@@ -539,15 +541,835 @@ static void fuzz_profile_final(Snes *s, const Hook *h)
     }
 }
 
+static void put16(uint8_t *p, unsigned at, unsigned v) { p[at] = v; p[at + 1] = v >> 8; }
+
+/* A bomb of the list on `cell`: ticking (or going off, frozen), its flame lists inside the map. */
+static uint16_t fuzz_put_bomb(uint8_t *w, unsigned listed, uint16_t cell)
+{
+    static const uint16_t states[] = { 0x8000, 0x8001, 0x8004, 0x8800, 0xC000, 0x9000 };
+    static const uint16_t lists[] = { 0x10, 0x4C, 0x88, 0xC4 };
+    uint16_t b = (uint16_t)(0x2000 + 0x100 * (rnd() % 8 + 8 * listed));
+    uint8_t *bm = w + 0x10000 + b;
+    put16(w, 0x2960 + 2 * listed, b);
+    put16(w, 0x2962 + 2 * listed, 0xFFFF);
+    put16(bm, 0, states[rnd() % 6]);
+    put16(bm, 2, rnd() & 0x7FE);
+    put16(bm, 4, rnd() % 8);
+    bm[6] = rnd() % 4; bm[7] = rnd() % 4;
+    put16(bm, 0xA, cell);
+    for (int l = 0; l < 4; l++) {
+        int n = rnd() % 4;
+        for (int k = 0; k < n; k++) { put16(bm, lists[l] + 6 * k, 0); put16(bm, lists[l] + 6 * k + 2, (cell + 2 * k) & 0xFFE); }
+        put16(bm, lists[l] + 6 * n, 0xFFFF);
+    }
+    return b;
+}
+
+/* The enemy types that report nothing (Enemy::update_plain): each in the states its frame tests. */
+static int is_plain_type(const char *n)
+{
+    static const char *const names[] = { "Enemy90", "Enemy91", "Enemy95", "Enemy96", "Enemy98", "Enemy99",
+        "Enemy9A", "Enemy9C", "Enemy9D", "Enemy9E", "Enemy9F", "EnemyA2", "EnemyA3", "EnemyA9",
+        "EnemyAA", "EnemyAB", "EnemyAC", "EnemyAD", "EnemyAE", "EnemyAF", "EnemyB0", "EnemyB1" };
+    for (unsigned k = 0; k < sizeof names / sizeof *names; k++) if (!strcmp(n, names[k])) return 1;
+    return 0;
+}
+static uint16_t fuzz_cell(void) { return (uint16_t)(0x80 * (4 + rnd() % 24) + 2 * (4 + rnd() % 24)); }
+/* An object at the centre of `cell`, or up to `off` pixels from it. */
+static void fuzz_put_at(uint8_t *w, uint8_t *o, uint16_t cell, int off)
+{
+    unsigned ox = w[0x5F01] | w[0x5F02] << 8, oy = w[0x5EFB] | w[0x5EFC] << 8;
+    put16(o, 0xA8, cell);
+    put16(o, 0x10, (((cell & 0x7F) << 3) - ox + 8 + rnd() % (2 * off + 1) - off) & 0x1FF);
+    put16(o, 0x18, (((cell & 0xF80) >> 3) - oy + 7 + rnd() % (2 * off + 1) - off) & 0x1FF);
+}
+/* A lane of `item` from `cell` along `step`, `n` cells long; the cells round the lane hold `other`. */
+static void fuzz_lane(uint8_t *w, uint16_t cell, uint16_t step, int n, uint16_t item, uint16_t other)
+{
+    static const uint16_t steps[] = { 2, 0xFFFE, 0x80, 0xFF80 };
+    for (int k = 0; k <= n + 1; k++) {
+        uint16_t c = (uint16_t)(cell + k * step) & 0x1FFE;
+        for (int d = 0; d < 4; d++) {
+            uint16_t c2 = (uint16_t)(c + steps[d]) & 0x1FFE;
+            put16(w, 0x1C000 + c2, other); put16(w, 0x1D000 + c2, other);
+        }
+    }
+    for (int k = 0; k <= n; k++) {
+        uint16_t c = (uint16_t)(cell + k * step) & 0x1FFE;
+        put16(w, 0x1C000 + c, item); put16(w, 0x1D000 + c, item);
+    }
+}
+/* The mounts and the rider ($90 / $98 / $99). */
+static void fuzz_profile_world3(uint8_t *w, unsigned type, uint8_t *o, uint16_t cell)
+{
+    static const uint16_t steps[] = { 2, 0xFFFE, 0x80, 0xFF80 };
+    static const uint16_t mounts[] = { 0, 0, 0, 1, 0x8000, 0x8000, 0xC000, 0xC001 };
+    static const uint16_t busy[] = { 0, 0, 0, 1, 3, 7, 0x80 };
+    static const uint16_t tiles[] = { 0, 0, 0, 0x80, 0x43, 1, 0xC2, 0x40 };
+    uint8_t *p1 = w + 0x8000;
+    put16(o, 0x04, rnd() % 4 ? 0 : 0x2020);
+    put16(o, 0xBE, mounts[rnd() % 8]);
+    put16(o, 0xD0, busy[rnd() % 7]);
+    put16(o, 0xDE, 0x3C + rnd() % 8);
+    put16(o, 0xC2, 2 << (rnd() % 4));
+    if (rnd() & 1) put16(w, 0x1C000 + cell, tiles[rnd() % 8]);
+    if (type == 0x98) {
+        static const uint16_t walked[] = { 0, 0x1BE, 0x1BF, 0x1C0 }, away[] = { 0, 0xBE, 0xBF, 0xC0 };
+        static const uint16_t phase[] = { 0, 0, 1, 3, 3, 7, 0xF, 0x80 };
+        put16(o, 0xD0, phase[rnd() % 8]);
+        put16(o, 0xBC, walked[rnd() % 4]); put16(o, 0xBA, away[rnd() % 4]);
+        for (unsigned i = 0; i < 0x80; i++) {
+            uint16_t c = fuzz_cell();
+            put16(w, 0x1E100 + 2 * i, c);
+            put16(w, 0x1E000 + c, (rnd() % 3) ? 0 : 0x80);
+        }
+        put16(w, 0x400, rnd());
+        for (unsigned k = 8; k < 0x20; k += 2) put16(w, 0x2620 + k, 0x8400);
+        put16(w, 0x2640, 0xFFFF);
+        for (unsigned k = 8; k < 0x20; k += 2) if (rnd() % 3 == 0) put16(w, 0x26A0 + k, w[0x1E100 + k] | w[0x1E101 + k] << 8);
+    }
+    if (type == 0x99) {
+        static const uint16_t flight[] = { 0, 0, 0x80, 0x80, 0xC0, 0xC0, 0x1C0 };
+        put16(o, 0xD0, flight[rnd() % 7]);
+        put16(o, 0xC2, rnd() % 5);
+        put16(o, 0xC4, rnd() & 1 ? cell : cell + 2 * steps[rnd() % 4]);
+        put16(o, 0x14, rnd() % 3); put16(o, 0x1C, rnd() % 3);
+        for (unsigned a = 0x24; a < 0x40; a += 2) if (a != 0x2A && rnd() % 3) put16(o, a, (a & 2) ? rnd() : rnd() % 3);
+        for (int d = 0; d < 4; d++) put16(w, 0x1C000 + ((cell + 2 * steps[d]) & 0xFFE), rnd() & 1 ? 0x80 : 0);
+    }
+    /* the player: free to ride or not, on the cell or not, in line up to 11 cells away */
+    put16(p1, 0x60, rnd() % 3 ? 0 : 0x8000);
+    put16(p1, 0x52, rnd() % 3 ? 0 : rnd() % 8);
+    put16(p1, 0x50, rnd() % 6);
+    put16(p1, 0x5E, 2 << (rnd() % 4));
+    uint16_t step = steps[rnd() % 4], n = rnd() % 12;
+    if (rnd() & 1) n = 0;
+    else if (rnd() & 1) for (int k = 1; k <= n; k++) put16(w, 0x1C000 + ((cell + k * step) & 0xFFE), 0);
+    fuzz_put_at(w, p1, (uint16_t)(cell + step * n) & 0xFFE, 9);
+}
+/* The machines ($9A-$9F, $A2, $A3). */
+static void fuzz_profile_gadget(uint8_t *w, unsigned type, uint8_t *o, uint16_t cell)
+{
+    static const uint16_t steps[] = { 2, 0xFFFE, 0x80, 0xFF80 };
+    uint8_t *p1 = w + 0x8000;
+    unsigned way = rnd() % 4, len = 1 + rnd() % 3;
+    fuzz_put_at(w, o, cell, rnd() % 6);
+    put16(o, 0x14, 0); put16(o, 0x16, rnd()); put16(o, 0x1C, 0); put16(o, 0x1E, rnd());
+    put16(p1, 0x60, rnd() % 3 ? 0 : rnd() % 2 ? 0x8000 : 1);
+    put16(p1, 0x52, rnd() % 3 ? 0 : rnd() % 8);
+    put16(p1, 0x02, rnd() % 3 ? 0 : 0x8000);
+    put16(o, 0x46, rnd() % 3); put16(o, 0x48, rnd() & 0xFF00);
+    put16(o, 0x6C, 1 << way); put16(o, 0x4A, steps[way]);
+    fuzz_put_at(w, p1, rnd() & 1 ? cell : (uint16_t)(cell + steps[rnd() & 1 ? way : rnd() % 4]) & 0xFFE, 9);
+    put16(p1, 0x6E, rnd() & 0xF0F);
+    if (type == 0x9A) {
+        static const uint16_t st[] = { 0, 0x8000, 0x8001, 0x8001, 0x8009, 0x8009, 0x8009, 0x8003, 0x800B };
+        uint16_t kind = rnd() & 1 ? 0x9A : 0x9B, track = rnd() % 5 ? (kind == 0x9A ? 0xEC : 0xED) : 0;
+        put16(o, 0x7E, kind);
+        put16(o, 0xC0, st[rnd() % 9]);
+        put16(o, 0xC2, rnd() % 3); put16(o, 0xC4, rnd() % 4); put16(o, 0xC6, steps[way]); put16(o, 0xCA, rnd() % 4);
+        for (int d = 0; d < 4; d++) put16(w, 0x1D000 + ((cell + steps[d]) & 0xFFE), rnd() & 1 ? track : 0);
+        put16(w, 0x1C000 + cell, rnd() & 1 ? 0x66 : 0);
+        put16(o, 0x0A, rnd() % 16);
+    }
+    if (type == 0x9C || type == 0x9D) {
+        static const uint16_t st[] = { 0, 0x8000, 0x8001, 0x8001, 0x8011, 0x8831, 0x8071, 0x8031, 0x0830 };
+        static const uint16_t block[] = { 0, 0, 0xC000, 0xC000, 0xC001 };
+        if (rnd() & 1) put16(o, 0x7E, type + 0x40);
+        put16(o, 0xC0, type == 0x9C ? st[rnd() % 9] : block[rnd() % 5]);
+        put16(o, 0xC2, rnd() % 3);
+        put16(o, 0x4C, rnd() & 1 ? cell : (uint16_t)(cell + steps[way]));
+        fuzz_lane(w, cell, steps[way], len, type == 0x9C ? 0x80 : 0x4D, 0);
+        put16(w, 0x5D76, 0x4D);
+        put16(p1, 0xB4, rnd() & 1 ? 0x4D : 0);
+        put16(p1, 0x28, 0);
+    }
+    if (type == 0x9E) {
+        static const uint16_t st[] = { 0, 0, 1, 1, 3 };
+        put16(o, 0xC0, st[rnd() % 5]);
+        put16(o, 0xC2, rnd() & 1 ? cell : cell - 0x180);
+    }
+    if (type == 0x9F) {
+        static const uint16_t st[] = { 0, 0, 0, 1, 0x8000 };
+        uint16_t below = cell + 0x80;
+        put16(w, 0x5D5C, st[rnd() % 5]);
+        put16(o, 0x50, rnd() % 3 * 2);
+        put16(w, 0x2960, 0xFFFF);
+        for (unsigned n = rnd() % 4, k = 0; k < n; k++) fuzz_put_bomb(w, k, rnd() & 1 ? below : fuzz_cell());
+        put16(w, 0x1C000 + below, rnd() % 4 ? 0x43 : 0);
+    }
+    if (type == 0xA2) {
+        static const uint16_t st[] = { 0, 0, 0x8000, 0x8000, 0x8001, 0x8001, 0x8003, 0x8003 };
+        uint16_t next = cell + steps[way];
+        put16(o, 0xC0, st[rnd() % 8]);
+        put16(o, 0xC2, way); put16(o, 0xC4, steps[way]);
+        put16(o, 0xC6, rnd() & 1 ? cell : next); put16(o, 0xC8, cell - steps[way]);
+        put16(o, 0xCA, rnd() & 1 ? 0xD3 : 0);
+        put16(w, 0x1C000 + next, rnd() & 1 ? 0xD3 : 0);
+    }
+    if (type == 0xA3) {
+        uint16_t b = fuzz_put_bomb(w, 0, fuzz_cell());
+        put16(o, 0xC4, b); put16(o, 0xC6, rnd() % 4); put16(o, 0xC8, rnd() % 4);
+    }
+}
+/* The bombs on the move ($A9, $AF-$B1). */
+static void fuzz_profile_carried(uint8_t *w, unsigned type, uint8_t *o, uint16_t cell)
+{
+    static const uint16_t steps[] = { 0xFF80, 2, 0x80, 0xFFFE };
+    static const uint16_t tiles[] = { 0, 0, 0, 0, 0, 1, 0x44, 0x43, 0x80 };
+    static const uint16_t modes[] = { 0, 0, 0x4000, 0x8000 };
+    uint8_t *p1 = w + 0x8000;
+    unsigned way = rnd() % 4;
+    static const uint16_t stages[] = { 0, 6, 0x10, 0x13, 0x25 };
+    uint16_t b = fuzz_put_bomb(w, 0, fuzz_cell()), mode = modes[rnd() % 4];
+    uint8_t *bm = w + 0x10000 + b;
+    bm[7] = 1 + rnd() % 4;
+    bm[6] = (rnd() & 1) ? 1 + rnd() % 2 : 0x80;
+    put16(w, 0xB9, mode);
+    put16(w, 0x1A, stages[rnd() % 5]);
+    put16(w, 0x32, rnd());
+    put16(w, 0x2FF0, rnd() & 1 ? cell : fuzz_cell()); put16(w, 0x2FF4, 0xFFFF);
+    fuzz_put_at(w, o, cell, rnd() % 4);
+    put16(o, type == 0xA9 ? 0xC4 : 0xBC, b);
+    put16(o, 0x4A, steps[way]);
+    put16(o, 0x6C, (uint16_t[]){ 8, 1, 4, 2 }[way]);
+    put16(o, 0x4C, rnd() % 4 ? cell : (uint16_t)(cell + steps[way]));
+    put16(w, 0x1C000 + cell, tiles[rnd() % 9]);
+    p1[0xF2] = 1 + rnd() % 8;
+    if (type == 0xA9) {
+        static const uint16_t magnet[] = { 0xE0, 0xE1, 0xD2, 0xD5 };
+        static const uint16_t st[] = { 0, 0, 0, 1, 0x8001, 0x8001, 0xC001 };
+        if (rnd() & 1) put16(o, 0x7E, 0xE9);
+        put16(o, 0xC0, st[rnd() % 7]);
+        put16(o, 0xD0, rnd() % 4); put16(o, 0xD2, rnd() % 7);
+        for (int d = 0; d < 4; d++) {
+            int n = 1 + rnd() % 5;
+            for (int k = 1; k < n; k++) put16(w, 0x1C000 + ((cell + k * steps[d]) & 0xFFE), rnd() % 8 ? 0 : 0x43);
+            uint16_t at = (uint16_t)(cell + n * steps[d]) & 0xFFE;
+            put16(w, 0x1C000 + at, rnd() % 3 ? magnet[d] : 0x80);
+            put16(w, 0x5828 + 0x40 * d, rnd() % 3 == 0);
+            put16(w, 0x582A + 0x40 * d, rnd() % 5 ? at : 0);
+        }
+        return;
+    }
+    for (int d = 0; d < 4; d++) if (rnd() & 1) put16(w, 0x1C000 + ((cell + steps[d]) & 0xFFE), tiles[rnd() % 9]);
+    if (type == 0xB1) {
+        uint32_t table = PeekLong24(0xC5C0B6u), path = PeekLong24(table + 4 * (1u << (rnd() % 4)));
+        unsigned entry = rnd() % 8;
+        while (entry && PeekLong16(path) != 0xFFFF) { path += 6; entry--; }
+        if (rnd() % 3 == 0) while (PeekLong16(path) != 0xFFFF) path += 6;
+        put16(o, 0xAC, path); o[0xAE] = path >> 16;
+        put16(o, 0xC0, rnd() % 4 == 0);
+        if (rnd() % 8 == 0) put16(o, 0xBC, 0);
+        o[1] |= 0x80;
+        /* how it bounces off a player with a bomb up: the kind, the distance and the direction */
+        o[0x42] = (uint8_t[]){ 0, 0, 2, 8 }[rnd() % 4]; put16(o, 0x48, rnd() % 6); put16(o, 0x5E, 2 << rnd() % 4);
+        fuzz_put_at(w, p1, rnd() % 3 ? fuzz_cell() : cell, 5);
+        /* a stage has graphics on every cell: a stunned player is pushed on until it finds some */
+        for (unsigned a = 0x1A000; a < 0x1A800; a += 2) if (!((w[a] | w[a + 1] << 8) & 0x3FF)) put16(w, a, 0x1808);
+    }
+}
+static void fuzz_profile_plain_type(uint8_t *w, const char *name, uint8_t *o, uint16_t cell)
+{
+    static const uint16_t steps[] = { 2, 0xFFFE, 0x80, 0xFF80 };
+    static const uint16_t moves[] = { 0, 0, 0x8000, 0x8000, 0x1000, 0x1800, 0x9000, 0x9800, 0xC000 };
+    static const uint16_t tiles[] = { 0, 0, 0, 0, 0x43, 0x80, 0xC2, 0x01, 0x40 };
+    uint8_t *p1 = w + 0x8000, *tile = w + 0x1C000, *floor = w + 0x1D000;
+    unsigned type = strtoul(name + 5, 0, 16);
+    put16(o, 0x7E, type);
+    put16(o, 0xC0, moves[rnd() % 9]);
+    put16(o, 0x4E, rnd() % 3);
+    put16(o, 0x0C, (rnd() & 1) ? 0x0FFF : rnd() & 0xFFF);
+    if (rnd() & 1) put16(o, 0x68, 0);
+    p1[1] = (rnd() % 5) ? p1[1] & ~0x08 : p1[1] | 0x08;
+    for (int k = 0; k < 4; k++) if (rnd() % 3 == 0) put16(tile, (cell + steps[k]) & 0xFFE, tiles[rnd() % 9]);
+    /* the player on its cell, up to 5 cells away in line, or anywhere */
+    uint16_t away = steps[rnd() % 4];
+    uint16_t pc = rnd() % 4 ? (uint16_t)(cell + away * (rnd() % 6)) & 0xFFE
+                            : (uint16_t)(0x80 * (1 + rnd() % 30) + 2 * (1 + rnd() % 30));
+    if (type >= 0xAA && type <= 0xAE) return;
+    if (rnd() % 4) {
+        /* standing at its cell's centre at a walker's speed, nothing busy: where the types decide */
+        fuzz_put_at(w, o, cell, 1);
+        for (unsigned a = 0x14; a < 0x20; a += 2) if (a != 0x18 && a != 0x1A) put16(o, a, 0);
+        put16(o, 0x46, rnd() % 2); put16(o, 0x48, 0x8000);
+        put16(o, 0xC0, rnd() & 1 ? 0 : 0x8000);
+        put16(tile, cell, type == 0x95 && (rnd() & 1) ? 0x43 : 0);
+    }
+    if (type == 0x91 || type == 0xB0) o[0xD0] = (rnd() & 1) ? o[0xD0] | 0x80 : o[0xD0] & ~0x80;
+    if (type == 0x90 || type == 0x98 || type == 0x99) { fuzz_profile_world3(w, type, o, cell); return; }
+    if ((type >= 0x9A && type <= 0x9F) || type == 0xA2 || type == 0xA3) { fuzz_profile_gadget(w, type, o, cell); return; }
+    if (type >= 0xA9) { fuzz_profile_carried(w, type, o, cell); return; }
+    if (type == 0x96 || type == 0x91) put16(p1, 0xA8, pc);
+    if (type == 0x91) {
+        /* the attack running, struck or not; the struck cell and what it held */
+        put16(o, 0xBE, rnd() % 4);
+        o[0xBB] = rnd() % 8;
+        uint16_t struck = rnd() % 3 ? (uint16_t)(0x80 * (1 + rnd() % 30) + 2 * (1 + rnd() % 30)) : 0;
+        put16(o, 0xEE, struck);
+        put16(o, 0xEC, tiles[4 + rnd() % 5]);
+        put16(floor, struck, tiles[rnd() % 9]);
+        put16(w, 0x2960, 0xFFFF);
+        if (rnd() & 1) fuzz_put_bomb(w, 0, (rnd() & 1) ? struck : cell);
+    }
+    if (type == 0x95) {
+        /* bombs around it, on its cell, or none; the way between free or not */
+        unsigned n = rnd() % 4;
+        put16(w, 0x2960, 0xFFFF);
+        for (unsigned k = 0; k < n; k++) {
+            uint16_t bc = (rnd() % 4 == 0) ? cell : (uint16_t)(cell + steps[rnd() % 4] * (1 + rnd() % 6)) & 0xFFE;
+            uint16_t b = fuzz_put_bomb(w, k, bc);
+            w[0x10006 + b] = (rnd() & 1) ? 0x80 : rnd() % 8;
+        }
+        p1[0xF5] = (uint8_t[]){ 0, 3, 6, 2 }[rnd() % 4];
+        p1[0xF8] = rnd() % 3;
+    }
+}
+
+/* blocks.cpp: records in all their states on a few cells, with bombs, items, hidden objects and
+ * standing objects on the same cells; the regrowth's lists; the arena about to close or closing. */
+static void fuzz_profile_blocks(uint8_t *w, const char *name)
+{
+    enum { NCELLS = 6, ITEMS = 0x1D000, TILES = 0x1C000, GFX = 0x1A000, BLAST = 0x18000 };
+    static const uint16_t tiles[] = { 0, 0xC2, 0x43, 0x43, 0x44, 0x44, 0xC1, 0x4C, 0x41 };
+    static const uint16_t corners[] = { 0x204, 0x21C, 0x71C, 0x704, 0x286, 0x29A, 0x69A, 0x686 };
+    uint16_t cells[NCELLS], gfx[NCELLS];
+    int battle = !strcmp(name, "BlocksCloseArena") ? rnd() % 8 != 0 : rnd() & 1;
+    static const uint16_t open_modes[] = { 0x8000, 0x8000, 0x8000, 0xC000 };
+    put16(w, 0xB9, battle ? open_modes[rnd() % 4] : rnd() & 0x4000);
+    put16(w, 0x1A, battle ? rnd() % 12 : (rnd() % 5) << 4 | rnd() % 8);
+    if (rnd() % 3 == 0) put16(w, 0x1A, 2);
+    if (rnd() % 4) w[0x32] |= 1;
+    put16(w, 0x5EFB, 0); put16(w, 0x5F01, 0);
+    for (int i = 0; i < NCELLS; i++) {
+        cells[i] = i < 2 ? corners[rnd() % 8] : 0x80 * (2 + rnd() % 12) + 2 * (2 + rnd() % 14);
+        gfx[i] = 2 * (rnd() % 0x400);
+        put16(w, TILES + cells[i], tiles[rnd() % 9]);
+        put16(w, ITEMS + cells[i], rnd() % 4 == 0 ? 0xC1 : rnd() % 2 ? 0 : 0xC2);
+        put16(w, GFX + gfx[i], rnd() % 3 == 0 ? 0x060A | (rnd() & 0x1C00) : rnd() & 1 ? rnd() & 0xFEFF : rnd());
+    }
+    int n = rnd() % 5;                                  /* bombs */
+    for (int i = 0; i < n; i++) {
+        uint16_t b = 0x2000 + 0x100 * (3 * i + rnd() % 3);
+        uint8_t *o = w + 0x10000 + b;
+        static const uint16_t states[] = { 0x8001, 0x8002, 0x8000, 0x9000, 0xC000 };
+        int c = rnd() % NCELLS;
+        put16(o, 0, states[rnd() % 5]); put16(o, 2, gfx[c]); o[6] = rnd() % 4; o[7] = rnd() % 3; put16(o, 0xA, cells[c]);
+        for (int l = 0x10; l <= 0xC4; l += 0x3C) {
+            int m = rnd() % 4;
+            for (int j = 0; j < m; j++) put16(o, l + 6 * j, gfx[j]), put16(o, l + 6 * j + 2, cells[j]);
+            put16(o, l + 6 * m, 0xFFFF);
+        }
+        put16(w, 0x2960 + 2 * i, b);
+    }
+    put16(w, 0x2960 + 2 * n, 0xFFFF);
+    for (int i = 0; i < 4; i++) { uint8_t *o = w + 0x8000 + 0x100 * i; o[0xF8] = rnd() % 3; o[0xE1] = 1 + rnd() % 8; o[0xF5] = rnd() % 8; }
+    n = rnd() % 6;                                      /* objects: standing about, or hidden under a block */
+    for (int i = 0; i < n; i++) {
+        uint8_t *o = w + 0x8500 + 0x100 * i;
+        put16(w, 0x2620 + 2 * i, 0x8500 + 0x100 * i);
+        put16(o, 0xA8, cells[rnd() % NCELLS] + (rnd() & 1 ? 0 : rnd() & 1 ? 2 : 0xFF80));
+        put16(o, 0x38, cells[rnd() % NCELLS]);
+        put16(o, 4, rnd());
+    }
+    put16(w, 0x2620 + 2 * n, 0xFFFF);
+    if (rnd() % 3 == 0) for (int i = 0; i < 28; i++) w[0x8401 + 0x100 * i] |= 0x80;     /* no free slot */
+
+    if (battle) {                                       /* what the blocks hide */
+        for (int i = 0; i < 6; i++) put16(w, 0x3C48 + 2 * i, rnd() % 3 == 0 ? 0 : rnd() % 4 == 0 ? 0x8000 : 0x1C0A + rnd() % 64);
+        put16(w, 0x3C48 + 12, 0xFFFF);
+        if (rnd() % 6 == 0) put16(w, 0x3C48, 0xFFFF);
+    } else {
+        n = rnd() % 5;
+        for (int i = 0; i < n; i++) put16(w, 0x3C48 + 4 * i, cells[rnd() % NCELLS]), put16(w, 0x3C4A + 4 * i, rnd() % 16 | (rnd() % 4 == 0 ? 0x4000 : 0));
+        put16(w, 0x3C48 + 4 * n, 0xFFFF);
+    }
+    for (int i = 0; i < 32; i++) {                      /* dissolving blocks */
+        uint8_t *r = w + 0x10000 + 0x10 * i;
+        int c = rnd() % NCELLS;
+        put16(r, 0, i < 8 && rnd() % 2 ? gfx[c] : 0xFFFF);
+        put16(r, 2, cells[c]); r[4] = rnd() % 5; r[5] = 2 * (rnd() % 3); r[6] = rnd() % 5; r[7] = rnd() % 3;
+        r[8] = rnd() & 0x1C; r[9] = rnd() % 4 == 0 ? rnd() : 0;
+    }
+    int full = rnd() % 6 == 0;
+    for (int i = 0; i < 16; i++) {                      /* animated cells */
+        uint8_t *r = w + 0x3D88 + 0x10 * i;
+        int c = rnd() % NCELLS;
+        put16(r, 0, full || (i < 8 && rnd() % 2) ? (rnd() & 1 ? 0x4000 : 0) : 0xFFFF);
+        put16(r, 2, gfx[c]); put16(r, 4, cells[c]); put16(r, 6, rnd() % 3); put16(r, 8, rnd() % 5);
+        put16(r, 0xA, 0xE264); r[0xC] = 0xC5;
+    }
+    n = rnd() % 12;                                     /* blocks that grow back */
+    for (int i = 0; i < n; i++) put16(w, 0x10300 + 2 * i, cells[i % NCELLS]), put16(w, 0x10700 + 2 * i, gfx[i % NCELLS]);
+    put16(w, 0x10300 + 2 * n, 0);
+    if (rnd() % 3 == 0) {
+        put16(w, 0x10B00, gfx[0]);
+        put16(w, 0x10B02, cells[0]); put16(w, 0x10B04, 2 * (rnd() % 5)); w[0x10B06] = 4; w[0x10B07] = rnd() % 4;
+    } else put16(w, 0x10B00, 0);
+    put16(w, 0x5D0A, rnd() % 4); put16(w, 0x5D0C, 2 * (rnd() % (n + 1))); put16(w, 0x5D7E, rnd() & 1 ? 0x8000 : 0);
+
+    static const uint16_t closing[] = { 0, 1, 1, 1, 5, 5, 5, 5, 3 };    /* the closing arena */
+    put16(w, 0x5D0E, closing[rnd() % 9]); put16(w, 0x5D10, rnd() % 3); put16(w, 0x5D12, rnd() % 0x90);
+    put16(w, 0x5D14, rnd() % 6); put16(w, 0x5D16, cells[rnd() % NCELLS]); put16(w, 0x5D18, gfx[0]);
+    put16(w, 0x5C54, rnd() % 5); put16(w, 0x5E04, rnd() % 4 == 0); put16(w, 0x5E06, 2 + (rnd() % 3 != 0)); put16(w, 0x5E08, 2 + (rnd() % 3 != 0));
+    put16(w, 0x5DDC, 2 * (rnd() % 0x90));
+    put16(w, 0x5E3C, rnd() & 1 ? 0x8000 : 0); put16(w, 0x1C68, rnd() & 1);
+}
+
+/* The buttons for bombs, and what they lead to: a bomb on the player's cell, a special move or a
+ * thrower; a few remote bombs of this and other players (serials that wrap, frozen ones, exploding
+ * ones); bombs it kicked, sliding; a ride on a shuttle; the conveyor arena's levers. */
+static void fuzz_profile_bomb_buttons(uint8_t *w, const char *name)
+{
+    static const uint16_t states[] = { 0x8001, 0x8001, 0x9001, 0xC001, 0x8000, 0x8081, 0x8801 };
+    static const uint8_t serials[] = { 0xFE, 0xFF, 0, 1, 1, 7 };
+    static const uint16_t stages[] = { 0, 6, 0x10, 0x13, 0x25 };
+    static const uint16_t statuses[] = { 0x20, 0x20, 0x30, 0x10, 0 };
+    int player = rnd() % 4, all_frozen = rnd() % 6 == 0, n = rnd() % 6;
+    uint16_t pl = 0x8000 + 0x100 * player;
+    if (rnd() % 5 == 0) pl = 0x8500;                    /* the loops hand it any object */
+    uint8_t *o = w + pl;
+    uint16_t cell = fuzz_cell();
+    put16(w, 0x6A, pl); w[0x6C] = 0x7E; put16(w, 0x70, pl); w[0x72] = 0x7E;
+    put16(o, 0, rnd() % 8 == 0 ? 0 : rnd() % 8 == 0 ? 0x8800 : 0x8000);
+    put16(o, 2, rnd() % 4 == 0 ? 0x8000 : 0);
+    put16(o, 0x52, rnd() % 8 == 0);
+    put16(o, 0x0E, rnd() & 0x0E02);
+    put16(o, 0x6E, (rnd() & 1 ? 0x8000 : 0) | (rnd() & 1 ? 0x40 : 0) | (rnd() % 3 == 0 ? 0x80 : 0) | (rnd() & 0x0F00));
+    put16(o, 0xA8, cell); put16(o, 0xAA, rnd() & 0x7FE);
+    put16(w, 0x1C, 2 * player);
+    put16(w, 0xB9, rnd() & 1 ? 0x8000 : 0); put16(w, 0x1A, stages[rnd() % 5]);
+    put16(w, 0x5D60, rnd() % 3 == 0 ? 0x8000 : 0); put16(w, 0x5C7E, rnd() % 3);
+    put16(w, 0x2FF0, rnd() & 1 ? cell : 0x0410); put16(w, 0x2FF4, 0xFFFF);
+    put16(o, 0x62, rnd() & 1 ? 0 : 0x8900);             /* the shuttle, or no mount (player one's record) */
+    for (int i = 0; i < 2; i++) { uint8_t *m = w + (i ? 0x8900 : 0x8000); put16(m, 0x7E, rnd() % 4 ? 0xDC : 0x9C); put16(m, 0xC0, rnd() % 4 ? 0x0800 : 0); }
+    static const uint8_t diseases[] = { 0, 0, 2, 3, 6 }, limits[] = { 0, 1, 9, 0x7F, 0x80 };
+    o[0xF5] = diseases[rnd() % 5]; o[0xF8] = rnd() % 4 ? rnd() % 3 : 0x81; o[0xE1] = limits[rnd() % 5];
+
+    put16(w, 0x2960, 0xFFFF);
+    for (int i = 0; i < 40; i++) put16(w, 0x12000 + 0x100 * i, 0);
+    for (int i = 0; i < n; i++) {
+        uint16_t c = i ? fuzz_cell() : cell, b;
+        b = fuzz_put_bomb(w, i, c);
+        uint8_t *bm = w + 0x10000 + b;
+        put16(bm, 0, all_frozen ? 0x9001 : states[rnd() % 7]);
+        bm[4] = 1 + rnd() % 8; bm[5] = serials[rnd() % 6]; bm[6] = rnd() % 3 ? (pl >> 8) & 7 : rnd() % 4;
+        put16(w, 0x1C000 + c, 0x43);
+        if (!i) put16(w, 0x82, b), w[0x84] = 0x7F;
+    }
+    if (!n) put16(w, 0x82, 0x2000), w[0x84] = 0x7F, put16(w, 0x1200A, cell), put16(w, 0x12010, 0xFFFF), put16(w, 0x1204C, 0xFFFF), put16(w, 0x12088, 0xFFFF), put16(w, 0x120C4, 0xFFFF);
+
+    unsigned k = 0;                                     /* the players, then what slides */
+    for (; k < 4; k++) put16(w, 0x2620 + 2 * k, 0x8000 + 0x100 * k);
+    for (int i = 0; i < 4; i++, k++) {
+        uint16_t p = i ? 0x8A00 + 0x100 * i : 0x8500;
+        uint8_t *q = w + p;
+        uint16_t at = rnd() % 4 == 0 ? 0x0410 + 0x100 * (rnd() & 1) : fuzz_cell();
+        if (p != pl) { put16(q, 0, 0x8000); put16(q, 0x52, statuses[rnd() % 5]); put16(q, 6, rnd() % 3 ? (pl >> 8) & 0x7F : rnd() % 4); }
+        put16(q, 0xA8, at); put16(q, 0x40, 0x2000 + 0x100 * (30 + i));
+        put16(q, 0x7E, rnd() % 3 ? 0x100 : 0xE9);
+        put16(q, 0x10, ((at & 0x7F) << 3) + rnd() % 16); put16(q, 0x18, ((at & 0xF80) >> 3) + rnd() % 16);
+        put16(w, 0x1C000 + at, rnd() % 5 == 0 ? 0x43 : 0);
+        uint8_t *bm = w + 0x12000 + 0x100 * (30 + i);
+        put16(bm, 0, 0x9000); bm[4] = 1 + rnd() % 0x48; bm[7] = rnd() % 5;
+        put16(w, 0x2620 + 2 * k, p);
+    }
+    put16(w, 0x2620 + 2 * k, 0xFFFF);
+    if (!strcmp(name, "BombClearMarks")) for (int i = 0; i < 0x800; i += 2) put16(w, 0x18000 + i, 0xFFFF);
+
+    uint8_t *b;                                         /* the bomb button's own cases */
+    switch (rnd() % 6) {
+    case 0:
+        b = w + 0x12000 + 0x100 * 38;
+        memset(b, 0, 0x100);
+        b[1] = 0x80; b[4] = 3 + rnd() % 8; b[6] = (pl >> 8) & 0xF; b[7] = 1 + rnd() % 4; put16(b, 0xA, cell);
+        o[0x6E] |= 0x80; o[0x0F] &= ~0x04; o[0xB4] = 0x43; o[0xFE] = 1; o[0x50] = rnd() % 8;
+        break;
+    case 1: o[0x6E] &= ~0x80; o[0x52] |= 4; break;
+    case 2: o[0x6E] &= ~0x80; o[0xF5] = 2; break;
+    }
+}
+
+/* A bomb on the move (moving_bomb.cpp): it flies (somewhere on its path or at the end), rolls or rides
+ * a belt, towards or onto players (some with a bomb up), enemies, other bombs, belts, arrows, pits,
+ * items; and what a knocked down player has to lose. */
+static void fuzz_profile_moving_bomb(uint8_t *w, const char *name)
+{
+    static const uint16_t steps[] = { 2, 0xFFFE, 0x80, 0xFF80 }, headings[] = { 0x100, 0x200, 0x400, 0x800 };
+    static const uint16_t tiles[] = { 0, 0, 0, 0, 0x17, 0x18, 0x19, 0x1A, 0x44, 0x01, 0x3C, 0x3D, 0x3E, 0x3F,
+                                      0x43, 0x50, 0xC0, 0xC2, 0x11, 0x12, 0xC8, 0xCA };
+    static const uint16_t pictures[] = { 0, 0x160A, 0x1808, 0x1602 };
+    static const uint16_t stages[] = { 0, 6, 7, 8, 0x10, 0x13, 0x25 };
+    static const uint16_t kinds[] = { 0x90, 0x98, 0xA4, 0x83, 0x92, 0xE9, 0xD5, 0x100, 0x283, 0x9A, 0xA9 };
+    static const uint8_t bomb_kinds[] = { 0, 0, 2, 8, 0x0A, 4, 1 };
+    static const uint32_t tables[] = { 0xC5CAA0u, 0xC5C0B6u, 0xC5C9B0u };
+    int item = !strcmp(name, "ItemFlies"), belt = rnd() % 3 == 0, way = rnd() % 4;
+    uint16_t self = 0x8400 + 0x100 * (rnd() % 6), cell = fuzz_cell(), step = steps[way];
+    uint8_t *o = w + self;
+#define CELL_AHEAD(n) ((uint16_t)(cell + (n) * step) & 0xFFE)
+    put16(w, 0x6A, self); w[0x6C] = 0x7E; put16(w, 0x1C, 2 * (rnd() % 8));
+    put16(w, 0xB9, rnd() & 1 ? 0x8000 : rnd() % 6 == 0 ? 0x4000 : 0); put16(w, 0x1A, stages[rnd() % 7]);
+    put16(w, 0x32, rnd()); put16(w, 0x5D60, rnd() % 3 == 0 ? 0x8000 : 0); put16(w, 0x5CBE, rnd() % 4);
+    put16(w, 0x2FF0, rnd() & 1 ? cell : 0x0410); put16(w, 0x2FF4, 0xFFFF);
+    for (unsigned a = 0x400; a < 0x620; a++) w[a] = rnd();
+    for (unsigned a = 0x5C2A; a < 0x5C32; a += 2) put16(w, a, rnd() & 0xFF);
+
+    /* the way: some floor everywhere but on a few cells, tiles of all sorts */
+    for (unsigned a = 0x1A000; a < 0x1A800; a += 2) if (!((w[a] | w[a + 1] << 8) & 0x3FF)) put16(w, a, 0x1808);
+    uint16_t here = belt ? 0x17 + way : tiles[rnd() % 22];
+    if (belt && way > 1) here = way == 2 ? 0x1A : 0x19;
+    for (int k = -1; k < 3; k++) { uint16_t t = rnd() % 3 ? 0 : tiles[rnd() % 22]; put16(w, 0x1C000 + CELL_AHEAD(k), t); put16(w, 0x1D000 + CELL_AHEAD(k), rnd() & 1 ? 0 : t); }
+    put16(w, 0x1C000 + cell, here); put16(w, 0x1D000 + cell, rnd() & 1 ? 0 : here);
+
+    uint16_t b = fuzz_put_bomb(w, 0, fuzz_cell());
+    uint8_t *bm = w + 0x10000 + b;
+    if (rnd() & 1) bm[4] = 5 + rnd() % 0x40;
+    if (rnd() % 4 == 0) bm[0] |= 0x80;
+    fuzz_put_at(w, o, cell, rnd() % 9);
+    uint16_t gfx = rnd() % 0x400 * 2;
+    put16(w, 0x1A000 + gfx, pictures[rnd() % 4]);
+    put16(o, 0, 0x8000 | rnd() % 16); put16(o, 0xAA, gfx); put16(o, 0x40, b);
+    put16(o, 2, rnd() % 10 == 0 ? 0x2000 : belt ? 0x200 : rnd() % 8 == 0 ? 0x400 : rnd() % 6 == 0 ? 0x1000 : 0);
+    put16(o, 4, rnd() & 0x40); put16(o, 0x0C, rnd() & 1 ? 0x0FFF : 3);
+    put16(o, 0x52, belt ? 0 : rnd() % 3 ? 0x10 : 0x20);
+    o[0x42] = bomb_kinds[rnd() % 7]; put16(o, 0x46, step); put16(o, 0x48, rnd() % 6);
+    put16(o, 0x4A, 0x1600 + 2 * (rnd() % 16)); put16(o, 0x5E, 2 << way); put16(o, 0x7E, item ? 0x200 : 0x100);
+    put16(o, 0xC0, rnd() % 3 ? 0 : rnd() & 1 ? 1 : 0x8000); o[0xB4] = rnd() & 1 ? here : tiles[rnd() % 22];
+    put16(o, 0x6E, rnd() % 4 ? headings[way] : 0);
+    for (unsigned a = 0x14; a < 0x20; a += 2) if (a != 0x18 && a != 0x1A) put16(o, a, rnd() & 1 ? 0 : 1);
+    /* (along the belt only: for two directions at once the original reads past its table of steps) */
+    if (belt) { unsigned across = way > 1 ? 0x14 : 0x1C; put16(o, across, 0); put16(o, across + 2, 0); }
+    put16(w, 0x5C7E, tiles[rnd() % 22]);
+    uint32_t table = PeekLong24(tables[rnd() % 3] + 4 * (rnd() % 6)), path = PeekLong24(table + 2 * (2u << way));
+    unsigned entry = rnd() % 8;
+    while (entry && PeekLong16(path) != 0xFFFF) { path += 6; entry--; }
+    if (rnd() % 3) while (PeekLong16(path) != 0xFFFF) path += 6;
+    put16(o, 0x43, path); o[0x45] = path >> 16;
+
+    /* the others */
+    unsigned k = 0;
+    for (; k < 4; k++) {
+        uint8_t *p = w + 0x8000 + 0x100 * k;
+        uint16_t at = rnd() % 3 == 0 ? cell : rnd() & 1 ? CELL_AHEAD(1) : fuzz_cell();
+        fuzz_put_at(w, p, at, 7);
+        put16(p, 0, rnd() % 6 ? 0x8000 : 0x8800); put16(p, 4, rnd() % 6 == 0 ? 0x8000 : rnd() & 0x100);
+        put16(p, 0x52, rnd() % 3 ? 0 : rnd() & 1 ? 3 : rnd() & 1 ? 0x80 : 0x800); p[0x42] = bomb_kinds[rnd() % 7];
+        put16(p, 0x40, 0x2000 + 0x100 * (30 + k)); put16(p, 0x5E, 2 << rnd() % 4); put16(p, 0x7E, 0);
+        for (unsigned a = 0xE0; a < 0x100; a++) if (rnd() & 1) p[a] = rnd() % 4;
+        if (rnd() & 1) for (unsigned a = 0xE0; a < 0x100; a++) if (a != 0xE9 && a != 0xF5) p[a] = rnd() % 6 == 0;
+        p[0xF3] = (uint8_t[]){ 0, 1, 2, 4, 8 }[rnd() % 5];
+        put16(w, 0x2620 + 2 * k, 0x8000 + 0x100 * k);
+        put16(w, 0x26A0 + 2 * k, at); put16(w, 0x2720 + 2 * k, rnd() % 4 ? at : CELL_AHEAD(1));
+    }
+    for (int i = 0; i < 5; i++) {
+        uint16_t q = i ? 0x8A00 + 0x100 * i : self, at = rnd() % 4 == 0 ? cell : rnd() & 1 ? CELL_AHEAD(1) : fuzz_cell();
+        if (i) {
+            uint8_t *e = w + q;
+            fuzz_put_at(w, e, at, 7);
+            put16(e, 0, rnd() % 5 ? 0x8000 : rnd() & 1 ? 0x8800 : 0); put16(e, 2, rnd() % 3 ? 0 : 0x200);
+            put16(e, 4, rnd() % 6 == 0 ? 0x8000 : 0); put16(e, 0x52, rnd() % 4 ? 0 : 0x10);
+            put16(e, 0x7E, rnd() % 5 == 0 ? 0x400 : kinds[rnd() % 11]); put16(e, 0xC0, rnd() % 4 ? 0 : 0x1000);
+            put16(e, 0xBE, rnd() % 3 ? 0 : 0x8000); put16(e, 0xD0, rnd() % 3 == 0); e[0x43] = rnd() % 4;
+        } else at = cell;
+        put16(w, 0x2620 + 2 * k, q);
+        put16(w, 0x26A0 + 2 * k, at); put16(w, 0x2720 + 2 * k, rnd() % 5 ? at : CELL_AHEAD(1));
+        k++;
+    }
+    put16(w, 0x2620 + 2 * k, 0xFFFF);
+    for (int i = 0; i < 28; i++) if (rnd() % 12) { unsigned q = 0x8400 + 0x100 * i; if (i < 6 || i > 10) if (q != self) put16(w, q, rnd() & 1 ? 0 : 0x8000); }
+
+    if (!strncmp(name, "Player", 6)) {                  /* the player, in [$82] or [$6A] */
+        uint16_t p = 0x8000 + 0x100 * (rnd() % 4);
+        put16(w, 0x6A, p); put16(w, 0x82, p); w[0x84] = 0x7E;
+        w[p + 0xF5] = rnd() % 3;
+    }
+    if (!strcmp(name, "BombSkipsHoles") && rnd() % 3) {  /* a stretch without floor along its way */
+        unsigned x = o[0x10] | o[0x11] << 8, y = o[0x18] | o[0x19] << 8;
+        for (int n = rnd() % 5; n >= 0; n--) {
+            unsigned ox = w[0x5F01] | w[0x5F02] << 8, oy = w[0x5EFB] | w[0x5EFC] << 8;
+            unsigned px = x + (way < 2 ? (way ? -16 : 16) * n : 0), py = y + (way > 1 ? (way > 2 ? -16 : 16) * n : 0);
+            unsigned at = (((oy + py) & 0x1F0) << 2) + (((ox + px) & 0x1F0) >> 3);
+            put16(w, 0x1A000 + (at & 0x7FE), 0x1400);
+            if (!n) put16(o, 0xAA, at & 0x7FE);
+        }
+        o[0x42] = 0;
+    }
+#undef CELL_AHEAD
+}
+
+/* A player's frame (player_update.cpp, player_walls.cpp): it stands near a cell's middle among walls,
+ * soft blocks and bombs that lie or roll, on its way in one or two directions; stunned, dying, on a
+ * shuttle or out of time now and then. */
+static void fuzz_profile_player_update(uint8_t *w, const char *name)
+{
+    static const uint16_t tiles[] = { 0, 0, 0, 0x80, 0x80, 0xC2, 0xC2, 0x43, 0x44, 0x50 };
+    static const uint16_t steps[] = { 2, 0xFFFE, 0x80, 0xFF80 }, stages[] = { 0, 1, 1, 2, 3, 9, 0x10, 0x25 };
+    static const uint8_t pads[] = { 1, 2, 4, 8, 5, 6, 9, 0xA, 0, 3 };
+    fuzz_profile_moving_bomb(w, "Player");
+    uint16_t p = w[0x6A] | w[0x6B] << 8, cell = fuzz_cell();
+    uint8_t *o = w + p;
+    if (!strcmp(name, "PlayerUpdateBattle")) put16(w, 0xB9, rnd() % 4 ? 0x8000 : 0xA000);
+    else put16(w, 0xB9, rnd() % 6 ? 0 : 0x4000);
+    put16(w, 0x1A, stages[rnd() % 8]);
+    put16(w, 0x5C56, rnd() % 12 != 0);
+    for (int dy = -3; dy <= 3; dy++) for (int dx = -3; dx <= 3; dx++) {
+        uint16_t c = (cell + 0x80 * dy + 2 * dx) & 0xFFE, t = tiles[rnd() % 10];
+        put16(w, 0x1C000 + c, t); put16(w, 0x1D000 + c, t == 0xC2 || t == 0x43 || t == 0x44 ? 0 : t);
+    }
+    /* out of a wall it backs until there is floor, so there is some in every row and column */
+    for (unsigned c = 0; c < 0x1000; c += 2) {
+        unsigned dx = ((c - cell) >> 1) & 0x1F, dy = ((c >> 7) - (cell >> 7)) & 0xF;
+        if (dx == 0x10 || dy == 8) { put16(w, 0x1C000 + c, 0); put16(w, 0x1D000 + c, 0); }
+    }
+    uint16_t here = rnd() % 4 ? 0 : rnd() % 4 ? 0x43 : 0xC1;
+    put16(w, 0x1C000 + cell, here); put16(w, 0x1D000 + cell, here == 0xC1 ? here : 0);
+    fuzz_put_at(w, o, cell, rnd() % 8);
+    uint8_t pad = pads[rnd() % 10];
+    put16(o, 0, 0x8000 | (rnd() % 12 ? 0 : 0x800) | rnd() % 4);
+    put16(o, 2, rnd() % 5 ? 0 : (uint16_t[]){ 0x80, 0x8000, 0x200 }[rnd() % 3]);
+    put16(o, 4, rnd() % 4 ? 0 : 1);
+    put16(o, 0x0C, rnd() & 1 ? 0x0FFF : 3);
+    put16(o, 0x52, rnd() % 3 ? 0 : (uint16_t[]){ 1, 3, 0x80, 0x800, 0x801 }[rnd() % 5]);
+    put16(o, 0x56, rnd() % 4); put16(o, 0x5E, 2 << rnd() % 4); put16(o, 0x6E, pad << 8 | (rnd() & 0x80));
+    put16(o, 0x7E, rnd() % 10 ? 0 : 0x400);
+    put16(o, 0x60, rnd() % 8 ? 0 : rnd() & 1 ? 0x8000 : 0x800);
+    put16(o, 0x62, 0x0F00); put16(w, 0x8F7E, rnd() % 3 ? 0xDC : 0x90);
+    put16(o, 0x9A, rnd() & 0xF00); put16(o, 0xBE, rnd());
+    for (unsigned a = 0x14; a < 0x40; a += 2) if (a != 0x18 && a != 0x1A && rnd() % 4) put16(o, a, 0);
+    o[0xF0] = rnd() % 9; o[0xFA] = rnd() % 4 == 0; o[0xFB] = rnd() % 4 == 0; o[0xFF] = rnd() % 4 != 0;
+
+    /* bombs that lie around it, one that rolls, blocks that dissolve */
+    for (unsigned i = 0; i < 4; i++) {
+        uint16_t at = (cell + (1 + rnd() % 2) * steps[i]) & 0xFFE, b = fuzz_put_bomb(w, i, at);
+        uint8_t *bm = w + 0x10000 + b;
+        if (rnd() % 3) { put16(bm, 0, 0x8000 | (rnd() % 3) << 1); bm[4] = rnd() % 0x20; }
+        if (rnd() & 1) put16(w, 0x1C000 + at, 0x43);
+    }
+    if (rnd() % 3 == 0) {
+        uint8_t *r = w + 0x8A00;                         /* (listed by the moving bombs' profile) */
+        fuzz_put_at(w, r, (cell + steps[rnd() % 4]) & 0xFFE, 7);
+        put16(r, 0, 0x8000); put16(r, 0x7E, rnd() & 1 ? 0xEF : 0x100); put16(r, 0x52, rnd() & 1 ? 0x20 : 0);
+        put16(w, 0x2628, 0x8A00); put16(w, 0x26A8, r[0xA8] | r[0xA9] << 8);
+    }
+    for (unsigned i = 0; i < 4; i++) {
+        uint8_t *r = w + 0x10000 + 0x10 * i;
+        put16(r, 0, i < rnd() % 4 ? rnd() & 0x7FE : 0xFFFF); put16(r, 2, (cell + steps[rnd() % 4]) & 0xFFE);
+    }
+    put16(w, 0x10040, 0xFFFF);
+}
+
 static void fuzz_profile(Snes *s, const Hook *h)
 {
     uint8_t *w = s->wram;
     s_fuzz_x = -1;
+    if (!strcmp(h->name, "BombButtons") || !strcmp(h->name, "BombReturned") || !strcmp(h->name, "BombClearMarks")) { fuzz_profile_bomb_buttons(w, h->name); return; }
+    if (!strcmp(h->name, "BombMoves") || !strcmp(h->name, "ItemFlies") || !strcmp(h->name, "BombSkipsHoles") || !strcmp(h->name, "PlayerKnockDown") || !strcmp(h->name, "PlayerThrowsOffDisease")) { fuzz_profile_moving_bomb(w, h->name); return; }
+    if (!strncmp(h->name, "PlayerUpdate", 12)) { fuzz_profile_player_update(w, h->name); return; }
+    if (!strncmp(h->name, "Blocks", 6)) { fuzz_profile_blocks(w, h->name); return; }
     if (!strncmp(h->name, "Sun", 3)) { fuzz_profile_boss(s, h); return; }
     if (!strncmp(h->name, "Final", 5)) { fuzz_profile_final(s, h); return; }
     if (!strncmp(h->name, "Bouncer", 7)) { fuzz_profile_bouncer(s, h); return; }
     if (is_drop_hook(h->name)) { fuzz_profile_drop(s, h); return; }
     if (is_boss_callee(h->name)) { fuzz_profile_boss_callee(s, h); return; }
+    if (!strncmp(h->name, "Palette", 7)) {
+        /* palette.cpp: a battle (12 stages), a team battle or a stage of the normal game (5 worlds of 8
+         * levels), the characters, golden players, diseases, and the blink's state and waits */
+        static const uint16_t modes[] = { 0, 0, 0x8000, 0xA000 };
+        uint16_t mode = modes[rnd() % 4];
+        w[0xB9] = mode; w[0xBA] = mode >> 8;
+        w[0x1A] = mode ? rnd() % 12 : rnd() % 6 == 0 ? 5 : (rnd() % 6) << 4 | rnd() % 8; w[0x1B] = 0;
+        w[0x1C000 + 2 * (rnd() % 0x400)] = rnd() & 1 ? 0x64 : 0;   /* a light switch */
+        w[0x32] |= rnd() % 4 != 0;
+        uint16_t blink = rnd(); w[0x5C60] = blink; w[0x5C61] = blink >> 8;
+        for (int n = 0; n < 4; n++) {
+            w[0x5C44 + 2 * n] = rnd() % 16; w[0x5C45 + 2 * n] = 0;
+            w[0x5C64 + 2 * n] = rnd() % 3; w[0x5C65 + 2 * n] = 0;
+            w[0x8005 + 0x100 * n] = rnd() & 1;
+            w[0x80F5 + 0x100 * n] = rnd() & 1 ? rnd() : 0;
+        }
+        w[0x5C62] = rnd() & 1; w[0x5C63] = 0;
+        s->cpu.db = (rnd() & 1) ? 0x80 : 0x00;
+        return;
+    }
+    if (!strncmp(h->name, "Screen", 6) || !strcmp(h->name, "PadsUpdate") || !strcmp(h->name, "RandomNextFrame")) {
+        /* screen.cpp, pads.cpp, random.cpp: any stage of the normal game or a battle, the machines of
+         * worlds 2 and 5, the brightness, a player that cannot move, any buttons in a script */
+        static const uint16_t modes[] = { 0, 0, 0, 0x8000, 0x0800 };
+        static const uint16_t times[] = { 0, 0x3F, 0x40, 0x100, 0x24F, 0x250, 0x300 };
+        uint16_t mode = modes[rnd() % 5], time = times[rnd() % 7];
+        w[0xB9] = mode; w[0xBA] = mode >> 8;
+        w[0x1A] = (1 + rnd() % 5) << 4 | rnd() % 8; w[0x1B] = 0;
+        w[0x5D5C] = rnd() & 1; w[0x5D5E] = time; w[0x5D5F] = time >> 8;
+        w[0x5AAC] = rnd() & 1; w[0x5E2C] = rnd() % 3; w[0x5E2D] = 0;
+        w[0x30] = rnd() % 16; w[0x31] = 0; w[0x5E32] = rnd() % 4; w[0x5E33] = 0;
+        w[0x38] = rnd() & 0x0F; w[0x39] = 0;
+        for (int i = 0; i < 12; i++) w[0x5EF9 + i] = rnd();
+        uint16_t script = rnd() & 1 ? rnd() : 0;
+        w[0x1C76] = script; w[0x1C77] = script >> 8; w[0x1000] = rnd() & 1;
+        for (int n = 0; n < 4; n++) {
+            w[0x8001 + 0x100 * n] = rnd() % 4 ? 0x80 : 0x88;
+            w[0x8004 + 0x100 * n] = rnd() % 4 == 0;
+            w[0x8052 + 0x100 * n] = rnd() % 4 == 0;
+        }
+        w[0xD6] = rnd(); w[0xD7] = rnd(); w[0x5C3A] = 0; w[0x5C3B] = rnd() & 3;
+        if (!strcmp(h->name, "ScreenMode")) s->cpu.a = rnd() % 8;
+        s->cpu.db = (rnd() & 1) ? 0x80 : 0x00;
+        return;
+    }
+    if (!strncmp(h->name, "Match", 5)) {
+        /* match.cpp: battles, team battles, demos, battles that are over; players dead, locked or on one
+         * cell, any disease and powers; clocks near their ends */
+        static const uint16_t modes[] = { 0, 0x1000, 0x8000, 0x8000, 0xA000, 0xA000, 0x9000, 0xC000 };
+        static const uint16_t clocks[] = { 0, 1, 2, 0xFFFF, 0x100 };
+        uint16_t v = modes[rnd() % 8]; w[0xB9] = v; w[0xBA] = v >> 8;
+        w[0x1A] = rnd() % 12; w[0x1B] = 0;
+        static const uint16_t words[] = { 0x5C56, 0x5C6C, 0x5E5C, 0x00BE };
+        for (int i = 0; i < 4; i++) { v = clocks[rnd() % 5]; w[words[i]] = v; w[words[i] + 1] = v >> 8; }
+        w[0x5C5E] = rnd(); w[0x5C5F] = 0; w[0x5C5C] = rnd() & 1; w[0x5C5D] = 0;
+        v = rnd() % 5; w[0x5C3C] = v == 4 ? 0xFF : v; w[0x5C3D] = v == 4 ? 0xFF : 0;
+        if (rnd() % 3) w[0xC3] = w[0xC4] = 0;
+        for (int n = 0; n < 4; n++) {
+            uint8_t *p = w + 0x8000 + 0x100 * n;
+            p[1] = rnd() % 3 ? 0x80 : 0x88;
+            p[3] = rnd() % 4 ? 0 : 0x40;
+            p[0x52] = rnd() % 5 == 0;
+            v = rnd() & 1 ? 0x0FFF : 3; p[0x0C] = v; p[0x0D] = v >> 8;
+            p[0xA8] = (rnd() & 1) * 2; p[0xA9] = 1;
+            p[0xF5] = rnd() % 8; p[0xF8] = rnd() % 3; p[0xE0] = rnd() % 8; p[0xE1] = 1 + rnd() % 9; p[0xE2] = 1 + rnd() % 9;
+        }
+        return;
+    }
+    if (!strncmp(h->name, "Object", 6)) {
+        /* object_motion.cpp, object_list.cpp: a live object with a script of its own (in unused WRAM),
+         * speeds, headings and flags of every sort, on and off the screen; a list of live slots */
+        static const uint16_t modes[] = { 0, 0, 0x1000, 0x8000 }, timers[] = { 0, 1, 2, 9, 0x0FFF };
+        static const uint16_t xs[] = { 0, 0x80, 0xFF, 0x100, 0x10F, 0x110, 0x1E7, 0x1E8, 0x1FF, 0x200, 0xFFF0 };
+        static const uint16_t ys[] = { 0, 0x80, 0xEF, 0xF0, 0x1F7, 0x1F8, 0x1FF, 0x200, 0xFFF0 };
+        static const uint16_t dirs[] = { 0, 0, 0x100, 0x200, 0x400, 0x800, 0x500, 0xA00, 0x180, 0x10 };
+        static const uint8_t starts[] = { 0, 2, 3, 4, 6, 7 };
+        static const uint16_t kinds[] = { 0x100, 0x400, 0, 0x90, 0x98, 0x96, 0x85, 0xC1, 0xA4 };
+        uint16_t v = modes[rnd() % 4]; w[0xB9] = v; w[0xBA] = v >> 8;
+        w[0x1A] = v & 0x8000 ? rnd() % 12 : rnd() % 3 ? (rnd() % 5) << 4 | rnd() % 8 : 2; w[0x1B] = 0;
+        w[0x1C] = rnd() % 16; w[0x1D] = 0;
+        w[0x5D3C] = 0xFF; w[0x5D3D] = rnd() & 1; w[0x5D3E] = 0xFF; w[0x5D3F] = rnd() & 1;
+        v = dirs[rnd() % 8]; w[0x5D2A] = v; w[0x5D2B] = v >> 8;
+        for (int i = 0x5D22; i < 0x5D2A; i++) w[i] = rnd();
+        /* a record of the ROM: C2:00E9 lists them */
+        uint16_t rec = PeekLong16(0xC200E9 + 2 * (rnd() % 12)); w[0x70] = rec; w[0x71] = rec >> 8; w[0x72] = 0xC2;
+        uint16_t cur = w[0x6A] | w[0x6B] << 8;
+        int listed = 0;
+        w[0x2620] = w[0x2621] = 0xFF;
+        for (int n = 0; n < 32; n++) {
+            uint16_t p = 0x8000 + 0x100 * n;
+            uint8_t *o = w + p;
+            int live = p == cur ? rnd() % 8 != 0 : rnd() % 3 != 0;
+            o[0] = rnd() & 3; o[1] = (live ? 0x80 : 0) | (rnd() & 0x30);
+            o[3] = rnd() % 3 ? 0 : 0x80; o[4] = rnd() & 0x20; o[5] = (rnd() & 0x2C) | (rnd() % 5 ? 0 : 0x80);
+            o[6] = rnd() & 1 ? 7 : 2; o[7] = 0;
+            v = timers[rnd() % 5]; o[0x0C] = v; o[0x0D] = v >> 8;
+            o[0x0E] = rnd() & 1; o[0x0F] = rnd() & 0x70;
+            v = xs[rnd() % 11]; o[0x10] = v; o[0x11] = v >> 8; v = ys[rnd() % 9]; o[0x18] = v; o[0x19] = v >> 8;
+            for (int f = 0x14; f <= 0x1C; f += 8)
+                for (int k = 0; k < 4; k++) o[f + k] = 0;
+            if (rnd() & 1) { o[0x14] = rnd() % 4; o[0x17] = rnd(); }
+            if (rnd() & 1) { o[0x1C] = rnd() % 4; o[0x1F] = rnd(); }
+            o[0x50] = rnd() % 4; o[0x51] = 0;
+            o[0x68] = 0; o[0x69] = rnd() & 0x80; o[0x6A] = 2 * (rnd() % 10); o[0x6B] = 0;
+            v = dirs[rnd() % 10]; o[0x6E] = v; o[0x6F] = v >> 8;
+            if (rnd() & 1) { v = dirs[rnd() % 8]; o[0x6C] = v; o[0x6D] = v >> 8; }
+            else { o[0x6C] = 0; o[0x6D] = o[0x6F] & 0x0F; }
+            v = kinds[rnd() % 9]; o[0x7E] = v; o[0x7F] = v >> 8;
+            o[0xB9] = rnd() % 3 ? rnd() % 4 : 0xFF; o[0xBE] = 0; o[0xBF] = rnd() & 0x80;
+            o[0xCA] = 0; o[0xCB] = rnd() & 3;
+            o[0x70] = 2 * starts[rnd() % 6]; o[0x71] = 0x58; o[0x72] = 0x7E;
+            for (int k = 0; k < 4; k++) { o[0x90 + 3 * k] = 0x40 + 0x20 * k; o[0x91 + 3 * k] = 0x58; o[0x92 + 3 * k] = 0x7E; }
+            if (live && (n < 5 || rnd() & 1)) {
+                w[0x2620 + 2 * listed] = p; w[0x2621 + 2 * listed] = p >> 8; listed++;
+                w[0x2620 + 2 * listed] = w[0x2621 + 2 * listed] = 0xFF;
+            }
+        }
+        /* the script: pictures, skips, a jump over the end, waits */
+        static const uint16_t script[] = { 0x6000, 0x1234, 0x1005, 0x0000, 0x6000, 0x4321, 0x1FFF, 0x4000, 0x5814, 0x007E, 0x6000, 0x5555, 0x1001 };
+        for (int i = 0; i < 13; i++) { w[0x5800 + 2 * i] = script[i]; w[0x5801 + 2 * i] = script[i] >> 8; }
+        for (int i = 0x5840; i < 0x58E0; i += 2) { v = 0x5800 + 2 * starts[rnd() % 6]; w[i] = v; w[i + 1] = v >> 8; }
+        return;
+    }
+    if (!strncmp(h->name, "Sprites", 7)) {
+        /* sprites.cpp: every listed object gets a picture of 1-5 pieces (in unused WRAM) and a new tile
+         * list; players, effects and enemies; hidden, sinking, off screen, any palette */
+        static const uint16_t modes[] = { 0, 0x1000, 0x8000, 0xA000 };
+        static const uint8_t stages[] = { 0, 2, 7, 0x17, 0x27, 0x40, 0x44, 0x47, 0x0B };
+        uint16_t v = modes[rnd() % 4]; w[0xB9] = v; w[0xBA] = v >> 8;
+        w[0x1A] = stages[rnd() % 9]; w[0x1B] = 0;
+        uint16_t cur = w[0x6A] | w[0x6B] << 8;
+        if (rnd() % 3 == 0) { cur = 0x8400 + 0x100 * (rnd() % 8); w[0x6B] = cur >> 8; }
+        memset(w + 0x2000, 0, 0x200);
+        for (int i = 0; i < 60; i++) if (rnd() % 3 == 0) w[0x2000 + 2 * (0x14 + rnd() % 80)] = 1;
+        int listed = rnd() % 12;
+        for (int i = 0; i <= listed; i++) {
+            v = i == listed ? 0xFFFF : 0x8000 + 0x100 * (i < 4 ? i : i + rnd() % 3 * 4);
+            w[0x2620 + 2 * i] = v; w[0x2621 + 2 * i] = v >> 8;
+            if (v != 0xFFFF) v |= rnd() & 0xFF;
+            w[0x2A70 + 2 * i] = v; w[0x2A71 + 2 * i] = v >> 8;
+        }
+        for (int i = -1; i < 40; i++) {
+            uint16_t p = i < 0 ? cur : (uint16_t)(w[0x2620 + 2 * i] | w[0x2621 + 2 * i] << 8);
+            if (p == 0xFFFF) break;
+            uint8_t *o = w + p;
+            uint16_t pic = 0x5800 + 0x20 * (i + 1);
+            int count = 1 + rnd() % 5;
+            uint8_t *q = w + pic;
+            *q++ = count;
+            for (int k = 0; k < count; k++, q += 5) {
+                uint16_t tile = rnd() % 4 ? rnd() % 0x3C0 : 0x3C0 + rnd() % 0x40;
+                q[0] = rnd(); q[1] = rnd(); q[2] = rnd(); q[3] = (rnd() & 0x80) | tile >> 8; q[4] = tile;
+            }
+            o[0x79] = pic; o[0x7A] = pic >> 8; o[0x7B] = 0x7E;
+            o[1] = rnd() % 6 ? 0x80 : rnd() & 0xA0; o[4] = rnd() % 5 ? 0 : 0x40; o[5] = rnd() % 5 ? rnd() & 1 : 0x80;
+            v = rnd() & 1 ? rnd() % 8 : 0xFFFF; o[6] = v; o[7] = v >> 8;
+            o[8] = p < 0x8400 ? 0x30 + 8 * (rnd() & 3) : rnd() % 3; o[9] = 0;
+            o[0x0E] |= 1; o[0x42] = rnd() % 9; o[0x52] = rnd() & 0x11; o[0x53] = rnd() & 0x11;
+            v = rnd() % 0x200; o[0x10] = v; o[0x11] = v >> 8; o[0x18] = rnd(); o[0x19] = 0;
+            if (p >= 0x8400) { v = rnd() & 0x3FF; o[0x88] = v; o[0x89] = v >> 8; }
+            o[0x7E] = i < 0 ? o[0x7E] : p < 0x8500 ? 0 : rnd() % 3 ? 0x80 : 0;
+        }
+        return;
+    }
+    if (!strncmp(h->name, "Hud", 3)) {
+        /* hud.cpp: a stage or a battle (team or not) that may be closing, paused, the sprite tiles
+         * waiting; the clock's setting and time (a second goes now, a minute turns, the time is up),
+         * scores over the whole range, digits and glyphs in the clock and score, the counters' sources,
+         * the wins, slots nobody plays and players that are out */
+        static const uint16_t modes[] = { 0, 0, 0x8000, 0x8000, 0xA000 };
+        static const uint16_t seconds[] = { 0, 0, 1, 59 };
+        static const uint16_t lives[] = { 0, 1, 2, 5, 9, 10, 11, 0x100, 0xFFFF };
+        static const uint16_t states[] = { 0x8000, 0xA800, 0x0800, 0x2000, 0x2800, 0 };
+        uint16_t v = modes[rnd() % 5]; put16(w, 0xB9, v);
+        put16(w, 0x5E20, rnd() % 5 ? 0 : 0x8000);
+        w[0xBB] = rnd() % 5 == 0;
+        put16(w, 0x5E36, rnd() & 1);
+        put16(w, 0x5C54, rnd() % 12);
+        put16(w, 0x5C56, 0xFFFF);
+        put16(w, 0x5E10, rnd() % 4 ? rnd() % 10 : 0);
+        put16(w, 0x5E12, rnd() % 3 ? seconds[rnd() % 4] : rnd() % 60);
+        put16(w, 0x5E14, rnd() % 2 ? 0x40 : rnd() % 0x41);
+        v = rnd() % 5; put16(w, 0x5DEE, v == 0 ? 0 : v == 1 ? rnd() % 100 : v == 2 ? rnd() % 10000 : v == 3 ? rnd() & 0x7FFF : rnd());
+        for (int i = 0; i < 5; i++) put16(w, 0x5DFA + 2 * i, 0x2800 | (rnd() % 3 ? 0x86 + rnd() % 9 : 0x8F));
+        for (int i = 0; i < 3; i++) {
+            put16(w, 0x5E04 + 2 * i, rnd() % 11);
+            put16(w, 0x5E0A + 2 * i, 0x2800 | (rnd() % 3 ? 0x86 + rnd() % 9 : 0x8F));
+        }
+        for (int n = 0; n < 4; n++) {
+            put16(w, 0x5E66 + 2 * n, rnd() % 4 ? rnd() % 10 : rnd());
+            put16(w, 0x8004 + 0x100 * n, (rnd() & 3) | (rnd() & 0xF0));
+            put16(w, 0x8000 + 0x100 * n, states[rnd() % 6]);
+        }
+        w[0x80E1] = rnd() % 4 ? rnd() % 12 : rnd();
+        w[0x80F2] = rnd() % 4 ? rnd() % 12 : rnd();
+        put16(w, 0x1C6C, lives[rnd() % 9]);
+        s->cpu.db = (rnd() & 1) ? 0x80 : 0x00;
+        return;
+    }
     if (!strncmp(h->name, "Vram", 4)) {
         /* core.cpp's VRAM uploads: the sprite tiles flagged or not, the game mode (normal, battle,
          * team battle; bit 11 holds the map rows), a copy request of up to 8 KiB from WRAM or ROM,
@@ -727,7 +1549,7 @@ static void fuzz_profile(Snes *s, const Hook *h)
         int passer = !strncmp(h->name, "Enemy8E", 7), lunger = !strncmp(h->name, "Enemy92", 7);
         int charger = !strncmp(h->name, "Charge", 6) || !strcmp(h->name, "EnemyType1");
         int chase = !strncmp(h->name, "Chase", 5) || chaser_type || blaster || puller || switcher || dasher || lurker ||
-                    passer || lunger || charger;
+                    passer || lunger || charger || is_plain_type(h->name);
         int sight = !strncmp(h->name, "SightScan", 9) || !strncmp(h->name, "SeesP1", 6) || !strcmp(h->name, "Enemy85") ||
                     !strcmp(h->name, "Enemy86") || !strcmp(h->name, "Enemy86PickDir") ||
                     !strcmp(h->name, "Enemy8E") || !strcmp(h->name, "Enemy8EPickDir") ||
@@ -975,20 +1797,6 @@ static void fuzz_profile(Snes *s, const Hook *h)
                 e[0xBF] = (rnd() % 4 == 0) ? 0x40 : 0;
             }
         }
-        if (!strcmp(h->name, "EnemyStruck")) {
-            /* the enemy in [$82]: a Shooter / Teleporter (stunned or a mount or busy, or not) or a
-             * carrier (carrying or not) or another type; hit points from none to immune */
-            static const uint8_t types[] = { 0x90, 0x98, 0xA4, 0xA6, 0x83, 0x92 };
-            static const uint8_t hps[] = { 0, 1, 2, 3, 0x7F, 0xFF, 0x80, 0x81 };
-            uint8_t *e = w + (w[0x82] | w[0x83] << 8);
-            e[0x7E] = types[rnd() % 6]; e[0x7F] = (rnd() % 4) ? 0 : 1;
-            e[0x43] = hps[rnd() % 8];
-            static const uint16_t mounts[] = { 0, 0, 1, 0x8000, 0x4000 };
-            uint16_t m = mounts[rnd() % 5];
-            e[0xBE] = m; e[0xBF] = m >> 8;
-            e[0xD0] = (rnd() & 1) ? 0 : rnd() & 0x1F;
-            if (rnd() & 1) { e[0x50] = 0; e[0x51] = 0; }
-        }
         /* the mini-bosses' frame takes the profiles of what it runs: the intro (now and then),
          * the bombs, the linger mark, the border, the hunt; then its move flags */
         int lifter = !strcmp(h->name, "EnemyLifter"), juggler = !strcmp(h->name, "EnemyJuggler");
@@ -1226,6 +2034,7 @@ static void fuzz_profile(Snes *s, const Hook *h)
             o[0xC1] = moves[rnd() % 7];
             if (rnd() % 3) { o[0x50] = 0; o[0x51] = 0; }
         }
+        if (is_plain_type(h->name)) fuzz_profile_plain_type(w, h->name, o, cell);
         if (sight) {
             /* the first player somewhere in the map: in the enemy's row or column band half the time */
             uint8_t *p1 = w + 0x8000;
@@ -1246,26 +2055,6 @@ static void fuzz_profile(Snes *s, const Hook *h)
             p1[0xA8] = pc; p1[0xA9] = pc >> 8;
             w[0x5D96] = 1 + rnd() % 10; w[0x5D97] = 0;
             w[0x5D98] = 0; w[0x5D99] = (rnd() & 1) ? 0x80 : 0;
-        }
-    } else if (!strcmp(h->name, "BombButton")) {
-        /* the paths that reach a thrown bomb or a lifted one: a bomb on the player's cell, a
-         * special move, a thrower */
-        uint16_t pl = w[0x6A] | w[0x6B] << 8;
-        uint8_t *o = w + pl;
-        uint16_t cell = o[0xA8] | o[0xA9] << 8;
-        switch (rnd() % 4) {
-        case 1: {
-            uint16_t p = 0x2000 + 0x100 * (rnd() % 40);
-            uint8_t *b = w + 0x10000 + p;
-            memset(b, 0, 0x100);
-            b[1] = 0x80; b[4] = 3 + rnd() % 8; b[6] = (pl >> 8) & 0xF; b[7] = 1 + rnd() % 4;
-            b[0xA] = cell; b[0xB] = cell >> 8;
-            o[0x6E] |= 0x80; o[0x0E] &= ~0x04; o[0xB4] = 0x43; o[0xFE] = 1; o[0x50] = rnd() % 8;
-            o[0x52] &= ~0x07; o[0x53] &= ~0x08;
-            break; }
-        case 2: o[0x6E] &= ~0x80; o[0x52] |= 4; break;
-        case 3: o[0x6E] &= ~0x80; o[0x52] &= ~4; o[0xF5] = 2; break;
-        default: break;
         }
     }
 }

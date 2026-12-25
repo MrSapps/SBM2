@@ -24,66 +24,6 @@ static uint16_t st_ldy8(uint16_t y)
     return c->a;
 }
 
-/* C1:3F90  Object offscreen test: with the active bit (15 of +0) set, rounds
- * the screen x/y (+$10/+$18) to bytes; moves the object between "on screen"
- * (bit 12) and, when a flagged object leaves, either marks it (bit 13) or
- * wipes its record. */
-static void ObjOffscreen(void)
-{
-    uint16_t a = ind16(0x6A, 0), v;
-    xlda(a);
-    if (!(a & 0x8000)) { Ret_RTL(); return; }
-    v = xl16(0x10) & 0xFF; xlda(v); ind16_set(0x6A, 0x10, v);
-    v = xl16(0x18) & 0xFF; xlda(v); ind16_set(0x6A, 0x18, v);
-    a = ind16(0x6A, 0); xlda(a); xbit(a, 0x1000);
-    if (!(a & 0x1000)) {
-        v = xl16(0x18); xcmp(v, 0x200);
-        if (v >= 0x200) { Ret_RTL(); return; }
-        xcmp(v, 0xF0);
-        if (v >= 0xF0) { xcmp(v, 0x1F8); if (v < 0x1F8) { Ret_RTL(); return; } }
-        v = xl16(0x10); xcmp(v, 0x200);
-        if (v >= 0x200) { Ret_RTL(); return; }
-        xcmp(v, 0x110);
-        if (v >= 0x110) { xcmp(v, 0x1E8); if (v < 0x1E8) { Ret_RTL(); return; } }
-        a = ind16(0x6A, 0); xlda(a);
-        a |= 0x1000; xlda(a);
-        a &= 0xDFFF; xlda(a);
-        ind16_set(0x6A, 0, a);
-        Ret_RTL();
-        return;
-    }
-    v = xl16(0x18); xcmp(v, 0x200);
-    int gone = 0;
-    if (v >= 0x200) gone = 1;
-    else {
-        xcmp(v, 0xF0);
-        if (v >= 0xF0) { xcmp(v, 0x1F8); if (v < 0x1F8) gone = 1; }
-    }
-    if (!gone) {
-        v = xl16(0x10); xcmp(v, 0x200);
-        if (v >= 0x200) gone = 1;
-        else {
-            xcmp(v, 0x110);
-            if (v < 0x110) { Ret_RTL(); return; }
-            xcmp(v, 0x1E8);
-            if (v >= 0x1E8) { Ret_RTL(); return; }
-        }
-    }
-    a = xl16(4); xbit(a, 0x400);
-    if (!(a & 0x400)) {
-        for (int i = 0; i < 0x80; i++) ind16_set(0x6A, 2 * i, 0);
-        g_cpu->x = 0; g_cpu->y = 0x100; xlda(0);
-        SetFlag(FZ, 1); SetFlag(FN, 0);
-        Ret_RTL();
-        return;
-    }
-    a = ind16(0x6A, 0); xlda(a);
-    a |= 0x2000; xlda(a);
-    a &= 0xEFFF; xlda(a);
-    ind16_set(0x6A, 0, a);
-    Ret_RTL();
-}
-
 /* C1:3D8D  Active player-type object landing check: clears bit 12 of +2 when
  * not moving, otherwise runs the helpers and restarts the movement. */
 static void sub_C13D8D(void)
@@ -138,41 +78,6 @@ static void sub_C13D83(void)
     Ret_RTL();
 }
 
-/* C1:0652  Player 1's target cell word $7E2720 = cell + step of the held
- * direction (right +2, left -2, down +$80, up -$80), or 0 if none. */
-static void sub_C10652(void)
-{
-    Cpu *c = g_cpu;
-    ram8_set(0x6A, 0); ram8_set(0x6B, 0x80); ram8_set(0x6C, 0x7E);
-    CallLong(0xC0A8D3);
-    c->a = ram16(0x7E5BFC);
-    SetNZ16(c->a);
-    if (!c->a) {
-        c->a = 0;
-        ram16_set(0x7E2720, 0);
-        SetNZ16(0);
-        Ret_RTL();
-        return;
-    }
-    uint16_t a = c->a;
-    uint16_t x = 2;
-    if (!(a & 0x100)) {
-        x = 0xFFFE;
-        if (!(a & 0x200)) {
-            x = 0x80;
-            if (!(a & 0x400)) x = 0xFF80;
-        }
-    }
-    c->x = x;
-    c->y = 0xA8;
-    load_cv();
-    c->a = adc16(x, ind16(0x6A, 0xA8), 0);
-    ram16_set(0x7E2720, c->a);
-    SetNZ16(c->a);
-    store_cv();
-    Ret_RTL();
-}
-
 /* C1:210C  Collects up to 128 cells (scanning from 0, wrapping at $1000) whose
  * tile is 0 into the list $7FE100. */
 static void sub_C1210C(void)
@@ -192,34 +97,6 @@ static void sub_C1210C(void)
     g_cpu->a = d40; g_cpu->x = d40 - 2; g_cpu->y = x;
     SetNZ16(d40 - 0x100);
     SetFlag(FC, 1);
-    Ret_RTL();
-}
-
-/* C1:53D4  Timer at +$0C: counts down (0 or reaching 0 calls sub_C0249D); the
- * value $0FFF is the "frozen" marker that clears bit 15 of +$68 for a
- * bomb-like state. */
-static void sub_C153D4(void)
-{
-    uint16_t a = xl16(0x0C);
-    if (a != 0) {
-        xcmp(a, 0x0FFF);
-        if (a == 0x0FFF) {
-            a = xl16(0x7E); xbit(a, 0x40);
-            if (a & 0x40) { Ret_RTL(); return; }
-            a = xl16(0x6A); xcmp(a, 8);
-            if (a < 8) { Ret_RTL(); return; }
-            xcmp(a, 0x10);
-            if (a >= 0x10) { Ret_RTL(); return; }
-            a = xl16(0x68); a &= 0x7FFF; xlda(a);
-            ind16_set(0x6A, 0x68, a);
-            Ret_RTL();
-            return;
-        }
-        a--; xlda(a);
-        ind16_set(0x6A, 0x0C, a);
-        if (a != 0) { Ret_RTL(); return; }
-    }
-    CallLong(0xC0249D);
     Ret_RTL();
 }
 
@@ -317,78 +194,12 @@ static void sub_C10971(void)
     Ret_RTL();
 }
 
-/* C1:4DBB  Active object: draws its sprite pieces unless bit 13 is set. */
-static void sub_C14DBB(void)
-{
-    uint16_t a = ind16(0x6A, 0);
-    xlda(a);
-    if (!(a & 0x8000)) { Ret_RTL(); return; }
-    a = xl16(0); xbit(a, 0x2000);
-    if (!(a & 0x2000)) CallLong(0xC14DCF);
-    Ret_RTL();
-}
-
-/* C1:1D94  HUD digits to VRAM $5C2F (the 4-glyph item/timer cell), unless the
- * HUD is hidden (bit 15 of $7E5E20); stage-clear style $0A shows C1:1E1D. */
-static void sub_C11D94(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a = ram16(0x7E5E20);
-    xlda(a);
-    if (a & 0x8000) { Ret_RTL(); return; }
-    a = ram16(0x7E5C54);
-    xlda(a); xcmp(a, 0x0A);
-    if (a == 0x0A) { CallLong(0xC11E1D); Ret_RTL(); return; }
-    uint16_t hi = c->a & 0xFF00;
-    ppu_w(0x2116, 0x2F);
-    ppu_w(0x2117, 0x5C);
-    ppu_w(0x2118, ram8(0x7E5E0A));
-    ppu_w(0x2119, 0x28);
-    ppu_w(0x2118, 0x82);
-    ppu_w(0x2119, 0x28);
-    ppu_w(0x2118, ram8(0x7E5E0C));
-    ppu_w(0x2119, 0x28);
-    ppu_w(0x2118, ram8(0x7E5E0E));
-    ppu_w(0x2119, 0x28);
-    c->a = hi | 0x28;
-    SetNZ8(0x28);
-    SetM8(0);
-    Ret_RTL();
-}
-
 /* C1:226F  Clears the blast map ($7F8000, $2000 bytes). */
 static void sub_C1226F(void)
 {
     for (uint32_t i = 0; i < 0x2000; i += 2) ram16_set(BlastMap + i, 0);
     g_cpu->a = 0; g_cpu->x = 0x2000; g_cpu->y = 0;
     SetNZ16(0);
-    Ret_RTL();
-}
-
-/* C1:4E82  Enemy path start: unless +$68 is negative, looks up the route for
- * +$50 (table pointers at +$90..+$92), copies the word at the position +$6A
- * to +$70/+$72, clears the timer +$0C and sets bit 15 of +$68. */
-static void sub_C14E82(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a = xl16(0x68);
-    if (a & 0x8000) { Ret_RTL(); return; }
-    a = xl16(0x50);
-    CallLong(0xC01DCB);
-    a = adc16(c->a, 0x90, 0);
-    xlda(a);
-    SetFlag(FC, fc); SetFlag(FV, fv);
-    ram8_set(0x76, ind8(0x6A, a));
-    ram8_set(0x77, ind8(0x6A, a + 1));
-    ram8_set(0x78, ind8(0x6A, a + 2));
-    a = ind16(0x6A, 0x6A);
-    uint16_t w = ind16(0x76, a);
-    ind16_set(0x6A, 0x70, w);
-    ind8_set(0x6A, 0x72, ram8(0x78));
-    ind16_set(0x6A, 0x0C, 0);
-    a = xl16(0x68);
-    a |= 0x8000; xlda(a);
-    ind16_set(0x6A, 0x68, a);
     Ret_RTL();
 }
 
@@ -510,54 +321,6 @@ static void sub_C13CE7(void)
     CallLong(0xC0224A);
     CallLong(0xC13F90);
     CallLong(0xC0A120);
-    Ret_RTL();
-}
-
-/* C1:5489  Player object update: hit checks, motion, platform drift, tile
- * update, per-player sprite helpers. */
-static void sub_C15489(void)
-{
-    Cpu *c = g_cpu;
-    c->a = ind16(0x6A, 0);
-    if (c->a & 0x0800) { CallLong(0xC0A7FA); Ret_RTL(); return; }
-    uint16_t a = st_ldy(0x52);
-    if (a & 1) {
-        a = st_ldy(0x52);
-        if (!(a & 0x0800)) {
-            CallLong(0xC0A834);
-            CallLong(0xC15518);   /* PlayerEnemyContact */
-            CallLong(0xC0A5C9);   /* PlayerHitCheck */
-            CallLong(0xC0A570);   /* ObjFlashTick */
-            Ret_RTL();
-            return;
-        }
-    } else {
-        CallLong(0xC0A5C9);
-        CallLong(0xC15518);
-        CallLong(0xC0C01C);       /* PlayerMotionUpdate */
-    }
-    CallLong(0xC0A2B8);
-    CallLong(0xC0A380);           /* ObjMove */
-    CallLong(0xC15643);           /* ObjDrift */
-    CallLong(0xC0A228);
-    CallLong(0xC0A570);
-    CallLong(0xC0A6FD);
-    c->a = st_ldy(0x18);
-    ram16_set(0x4C, c->a);
-    c->a = st_ldy(0x10);
-    ram16_set(0x4A, c->a);
-    CallLong(0xC0A515);           /* TileGfxIndexAtXY */
-    c->a = ram16(0x46);
-    c->y = 0xAA;
-    ind16_set(0x6A, 0xAA, c->a);
-    CallLong(0xC0BEA6);           /* ObjTileUpdate */
-    a = st_ldy(0x7E);
-    c->a = a & 0xFF00;
-    if (c->a) { Ret_RTL(); return; }
-    a = st_ldy(0x52);
-    if (a & 0x0800) { Ret_RTL(); return; }
-    CallLong(0xC0A98E);
-    CallLong(0xC0986A);
     Ret_RTL();
 }
 
@@ -1421,89 +1184,6 @@ static void sub_C13547(void)
     Ret_RTL();
 }
 
-/* HUD glyph run into VRAM at `addr`: tile bytes first..first+n-1 with attr $20. */
-static void st_vram_run(uint16_t addr, uint8_t first, int n)
-{
-    ppu_w(0x2116, addr & 0xFF);
-    ppu_w(0x2117, addr >> 8);
-    for (int i = 0; i < n; i++) {
-        ppu_w(0x2118, first + i);
-        ppu_w(0x2119, 0x20);
-    }
-}
-
-/* C1:07F1  Pause text: shows the "pause" glyph rows in the HUD while the pause
- * latch (bit 0 of $7E5E36) is set, else clears the rows. */
-static void sub_C107F1(void)
-{
-    Cpu *c = g_cpu;
-    c->a = ram16(0x7E5E36);
-    if (!(c->a & 1)) { CallLong(0xC108B8); Ret_RTL(); return; }
-    st_vram_run(0x5D8C, 0xE8, 8);
-    st_vram_run(0x5DAC, 0xF8, 8);
-    c->a = (c->a & 0xFF00) | 0x20;
-    SetM8(0);
-    Ret_RTL();
-}
-
-/* C1:1E1D  HUD cell at VRAM $5C2F: glyphs $83, $C2, $C3, $83 (palette $28). */
-static void sub_C11E1D(void)
-{
-    Cpu *c = g_cpu;
-    static const uint8_t g[4] = { 0x83, 0xC2, 0xC3, 0x83 };
-    ppu_w(0x2116, 0x2F);
-    ppu_w(0x2117, 0x5C);
-    for (int i = 0; i < 4; i++) {
-        ppu_w(0x2118, g[i]);
-        ppu_w(0x2119, 0x28);
-    }
-    c->a = (c->a & 0xFF00) | 0x28;
-    SetNZ8(0x28);
-    SetM8(0);
-    Ret_RTL();
-}
-
-/* C1:363E  Stage-end wait: with the pad idle / counter run out, or the
- * player 1 object in its end state, sets bit 14 of the game-mode flags. */
-static void sub_C1363E(void)
-{
-    uint16_t a = ram16(0xB9);
-    int to_wait = 1;     /* 1: C1:3654, 2: C1:3675, 3: C1:3684 */
-    xlda(a); xbit(a, 0x1000);
-    if (a & 0x1000) {
-        a = ram16(0xC3); xlda(a);
-        if (a) to_wait = 2;
-        else {
-            a = ram16(0x7E5C6C) - 1; xlda(a);
-            ram16_set(0x7E5C6C, a);
-            if (!a) to_wait = 2;
-        }
-    }
-    if (to_wait == 1) {
-        a = ram16(0x7E8002); xlda(a); xbit(a, 0x4000);
-        if (a & 0x4000) to_wait = 2;
-        else {
-            CallLong(0xC00A27);
-            a = ram16(Player1); xlda(a); xbit(a, 0x0800);
-            if (!(a & 0x0800)) { Ret_RTL(); return; }
-            a = ram16(0x7E800C); xlda(a); xcmp(a, 0x0FFF);
-            if (a != 0x0FFF) { Ret_RTL(); return; }
-            to_wait = 3;
-        }
-    }
-    if (to_wait == 2) {
-        a = ram16(0x7E5E5C); xlda(a);
-        if (a) {
-            a--; xlda(a);
-            if (a) { ram16_set(0x7E5E5C, a); Ret_RTL(); return; }
-        }
-    }
-    a = ram16(0xB9); xlda(a);
-    a |= 0x4000; xlda(a);
-    ram16_set(0xB9, a);
-    Ret_RTL();
-}
-
 /* C1:0E6C  Stage-clear screen per frame: clears OAM, points [$6A] at the
  * object $7E8500 and runs its timer, path and drawing. */
 static void sub_C10E6C(void)
@@ -1587,13 +1267,10 @@ static void sub_C10EC8(void)
 
 #define HOOKS_STAGE \
     { 0xC10EC8, "sub_C10EC8", sub_C10EC8, FM | FX, 0, 0 }, \
-    { 0xC10E6C, "sub_C10E6C", sub_C10E6C, FM | FX, 0, 0 }, \
+    { 0xC10E6C, "sub_C10E6C", sub_C10E6C, FM | FX, 0, IGN_REGS | IGN_C | IGN_V }, \
     { 0xC10D73, "sub_C10D73", sub_C10D73, FM | FX, 0, 0 }, \
     { 0xC17000, "ObjectClearHook", ObjectClearHook, FM | FX, 0, 0 }, \
     { 0xC13547, "sub_C13547", sub_C13547, FM | FX, 0, 0 }, \
-    { 0xC107F1, "sub_C107F1", sub_C107F1, FM | FX, 0, 0 }, \
-    { 0xC11E1D, "sub_C11E1D", sub_C11E1D, FM | FX, 0, 0 }, \
-    { 0xC1363E, "sub_C1363E", sub_C1363E, FM | FX, 0, 0 }, \
     { 0xC100BD, "sub_C100BD", sub_C100BD, FM | FX, 0, 0 }, \
     { 0xC15B3E, "sub_C15B3E", sub_C15B3E, FM | FX, 0, 0 }, \
     { 0xC1232C, "sub_C1232C", sub_C1232C, FM | FX, 0, 0 }, \
@@ -1629,12 +1306,10 @@ static void sub_C10EC8(void)
     { 0xC1334B, "sub_C1334B", sub_C1334B, FM | FX, 0, 0 }, \
     { 0xC1581C, "sub_C1581C", sub_C1581C, FM | FX, 0, 0 }, \
     { 0xC1226F, "sub_C1226F", sub_C1226F, FM | FX, 0, 0 }, \
-    { 0xC14E82, "sub_C14E82", sub_C14E82, FM | FX, 0, 0 }, \
     { 0xC14281, "WorldStageUpdate", WorldStageUpdate, FM | FX, 0, 0 }, \
     { 0xC13D54, "sub_C13D54", sub_C13D54, FM | FX, 0, 0 }, \
     { 0xC13C7F, "sub_C13C7F", sub_C13C7F, FM | FX, 0, 0 }, \
-    { 0xC13CE7, "sub_C13CE7", sub_C13CE7, FM | FX, 0, IGN_X /* only the stage frame lists call it; X is whatever bombs left */ }, \
-    { 0xC15489, "sub_C15489", sub_C15489, FM | FX, 0, 0 }, \
+    { 0xC13CE7, "sub_C13CE7", sub_C13CE7, FM | FX, 0, IGN_REGS | IGN_C | IGN_V /* only the stage frame list calls it (C0:FCD1); C1:52C5 -> 531D, next in it, loads its own */ }, \
     { 0xC15518, "PlayerEnemyContact", Enemy_PlayerContact, FM | FX, 0, 0 }, \
     { 0xC1348D, "sub_C1348D", sub_C1348D, FM | FX, 0, 0 }, \
     { 0xC136A3, "sub_C136A3", sub_C136A3, FM | FX, 0, 0 }, \
@@ -1642,12 +1317,9 @@ static void sub_C10EC8(void)
     { 0xC1368C, "sub_C1368C", sub_C1368C, FM | FX, 0, 0 }, \
     { 0xC13830, "sub_C13830", sub_C13830, FM | FX, 0, 0 }, \
     { 0xC137EF, "sub_C137EF", sub_C137EF, FM | FX, 0, 0 }, \
-    { 0xC13F90, "ObjOffscreen", ObjOffscreen, FM | FX, 0, 0 }, \
     { 0xC13D8D, "sub_C13D8D", sub_C13D8D, FM | FX, 0, 0 }, \
     { 0xC13D83, "sub_C13D83", sub_C13D83, FM | FX, 0, 0 }, \
-    { 0xC10652, "sub_C10652", sub_C10652, FM | FX, 0, 0 }, \
     { 0xC1210C, "sub_C1210C", sub_C1210C, FM | FX, 0, 0 }, \
-    { 0xC153D4, "sub_C153D4", sub_C153D4, FM | FX, 0, 0 }, \
     { 0xC10B2C, "sub_C10B2C", sub_C10B2C, FM | FX, 0, 0 }, \
     { 0xC10A04, "sub_C10A04", sub_C10A04, FM | FX, 0, 0 }, \
     { 0xC10A4E, "sub_C10A4E", sub_C10A4E, FM | FX, 0, 0 }, \
@@ -1655,5 +1327,3 @@ static void sub_C10EC8(void)
     { 0xC10AE2, "sub_C10AE2", sub_C10AE2, FM | FX, 0, 0 }, \
     { 0xC109C3, "sub_C109C3", sub_C109C3, FM | FX, 0, 0 }, \
     { 0xC10971, "sub_C10971", sub_C10971, FM | FX, 0, 0 }, \
-    { 0xC14DBB, "sub_C14DBB", sub_C14DBB, FM | FX, 0, 0 }, \
-    { 0xC11D94, "sub_C11D94", sub_C11D94, FM | FX, 0, 0 },

@@ -103,6 +103,15 @@ void Vram::clear_layer3_map() {
     }
 }
 
+void Vram::seek(uint16_t word_address) { set_vram_address(word_address); }
+
+void Vram::write_word(uint8_t low, uint8_t high) {
+    reg(kVramData, low);
+    reg(kVramData + 1, high);
+}
+
+bool Vram::sprite_tiles_pending() { return wram::u8(kSpriteTilesDirty) != 0; }
+
 bool Vram::upload_sprite_tiles() {
     if (!wram::u8(kSpriteTilesDirty)) return false;
     dma_to_vram(DmaChannel::Sprites, kToVramWords, kSpriteTileBuffer);

@@ -1,6 +1,8 @@
 // Bombs and blasts: see bombs.hpp.
 #include "bombs.hpp"
 
+#include <utility>
+
 #include "dead_scratch.h"
 #include "items.hpp"
 #include "magnet.hpp"
@@ -72,6 +74,26 @@ std::optional<Bomb> Bomb::allocate() {
     for (int i = 0; i < kSlots; i++)
         if (!slot(i).live()) return slot(i);
     return std::nullopt;
+}
+
+void detonate_oldest(uint8_t owner) {
+    constexpr uint8_t kRemoteFuse = 2;
+    Bomb candidates[kSlots];
+    int count = 0;
+    for (int i = 0; auto bomb = listed(i); i++) {
+        if ((bomb->state() & state::Exploding) || !(bomb->state() & state::Held) || bomb->owner() != owner) continue;
+        // The lowest serial comes first; the others stay in no particular order.
+        candidates[count] = *bomb;
+        if (count > 0 && bomb->serial() < candidates[0].serial()) std::swap(candidates[0], candidates[count]);
+        if (++count == kSlots) break;
+    }
+    if (!count) return;
+    // One a magnet holds is passed over, unless there are only such.
+    Bomb next = candidates[0];
+    for (int i = 0; i < count; i++)
+        if (!(candidates[i].state() & state::Frozen)) { next = candidates[i]; break; }
+    next.fuse() = kRemoteFuse;
+    next.state() |= state::TicksAlways;
 }
 
 std::optional<Bomb> listed(int i) {
@@ -331,7 +353,7 @@ void Bomb::mark_blast(bool lit) const {
     wram::blast_map(cell()) = lit ? kReached : 0;
     for (Side s : {Side::Up, Side::Down, Side::Left, Side::Right}) {
         FlameEntry e = flame(s);
-        for (int i = 0; i < flame_length(); i++, e = e.next()) {
+        for (int i = 0; i < drawn_length(); i++, e = e.next()) {
             if (s == Side::Up && e.cell() >= kWrappedAboveMap) break;
             if (e.is_end()) break;
             if (lit) {
@@ -482,5 +504,13 @@ extern "C" void Bombs_LightSpecial(void) {
     int n = bombs::light_special_cells();
     if (n < 0) { c->a = 0; SetNZ16(0); }
     else { c->a = 0xFFFF; c->x = uint16_t(2 * n); SetNZ16(0); SetFlag(FC, 1); }
+    Ret_RTL();
+}
+
+// C0:E303: the kick is the last caller; it goes on with registers of its own.
+extern "C" void Bombs_ClearBlastMarks(void) {
+    bombs::Bomb(wram::u16(0x82)).clear_blast_map();
+    dead_scratch_poison(DEAD_BLAST_CLEAR);
+    SetM8(0);
     Ret_RTL();
 }

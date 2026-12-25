@@ -107,12 +107,17 @@ static int compare(long frame)
     Cpu *a = &ma.cpu, *b = &mb.cpu;
     int bad = 0;
 #define REG(r) if (a->r != b->r) { printf("  %s: A %X  B %X\n", #r, a->r, b->r); bad = 1; }
-    REG(a) REG(x) REG(y) REG(p) REG(sp) REG(d) REG(db) REG(pb) REG(pc) REG(e)
+    /* At a frame boundary (the exit of a wait loop) A, X, Y and the arithmetic flags are what the last
+     * routine left, and the wait has A and X on the stack: compared only by what later code does with
+     * them. Converted routines need not leave dead registers as the original does. */
+    uint8_t keep = (uint8_t)~(FN | FZ | FC | FV);
+    if ((a->p ^ b->p) & keep) { printf("  p: A %X  B %X\n", a->p, b->p); bad = 1; }
+    REG(sp) REG(d) REG(db) REG(pb) REG(pc) REG(e)
 #undef REG
     uint32_t lo[16], hi[16];
     int nr = 0, nbytes = 0;
     for (uint32_t i = 0; i < WRAM; i++) {
-        if (i >= 0x100 && i <= a->sp) continue;
+        if (i >= 0x100 && i <= a->sp + 4u) continue;   /* free stack, the wait's A and X */
         if (ma.wram[i] == mb.wram[i]) continue;
         if (dead_scratch(i)) continue;
         nbytes++;

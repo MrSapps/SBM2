@@ -33,8 +33,7 @@ LAST=$(git rev-parse -q --verify refs/publish/source || true)
   echo
   if [ -n "$LAST" ]; then git log --no-merges --format='- %s' "$LAST..$SRC"; else echo "(first snapshot; generated translations are built from baserom.sfc, not tracked)"; fi
   echo
-  echo "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
-  echo "Claude-Session: https://claude.ai/code/session_013yYRudknK2ZG55jXm78wyV"
+  echo "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 } > "$(git rev-parse --git-dir)/PUBLISH_MSG"
 C=$(git commit-tree "$TREE" -p "$PARENT" -F "$(git rev-parse --git-dir)/PUBLISH_MSG")
 git push origin "$C:refs/heads/$BR"

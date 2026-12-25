@@ -1,7 +1,7 @@
 // The player (docs/restructure-plan.md): the bomb button, the hit check, dying.
 //
 // A player is a 256-byte object in WRAM ($7E8000 + $100 * n). Replaces the asm routines
-// C0:3082 (bomb button), 3163 (too many bombs), 319A (object on the player's cell), 31EB (bomb
+// C0:2945-2B9D (the buttons for bombs), 3082 (bomb button), 3163 (too many bombs), 319A (object on the player's cell), 31EB (bomb
 // at the player), 34C0 (place a bomb), 3583 (the bomb's range), E46C (a bomb went off),
 // A5C9 (hit check) and A675 (death).
 #pragma once
@@ -50,9 +50,11 @@ constexpr uint16_t FastY = 0xA0, FastYFrac = 0xA2, FastX = 0xA4, FastXFrac = 0xA
 constexpr uint16_t Level = 0xF0;      // byte: index into the speed tables
 }  // namespace off
 
-namespace state { constexpr uint16_t Offstage = 0x0400, Dying = 0x0800; }
+namespace state { constexpr uint16_t Live = 0x8000, Offstage = 0x0400, Dying = 0x0800; }
 namespace mode { constexpr uint16_t Absent = 0x8000, Untouchable = 0x0200; }
 namespace flag { constexpr uint16_t Flashing = 0x0020, Armed = 0x0040; }
+
+enum class Arena { Battle, Stage };
 
 // A player slot: a view over WRAM (the player's 16-bit address in bank $7E).
 class Player {
@@ -66,9 +68,25 @@ public:
 
     // The player a bomb belongs to (bombs of the special thrower belong to its object).
     static Player owner_of(bombs::Bomb b);
+    // Player `n`, 0 on.
+    static Player numbered(uint8_t n) { return Player(uint16_t((n | 0x80) << 8)); }
     // C0:E46C  One of this player's bombs has gone off: it has one less out and may place more.
     void bomb_went_off() const;
 
+    // C0:A474, C1:5489  Its frame: hits, motion, the walls, the items it walks over (player_update.cpp). A
+    // battle hands it every live object, not just the players.
+    void update(Arena arena) const;
+    // C0:A98E  It stops at walls, slips round corners, kicks bombs, pushes blocks (player_walls.cpp).
+    void mind_the_walls() const;
+    // C0:AFAF  It stops at a bomb and kicks it, if it can; whether the bomb rolls off.
+    bool kick() const;
+    // C0:2945  This frame's buttons for bombs: the bomb button, detonating and stopping. (The update loops
+    // hand it every live object, not just players.)
+    void bomb_buttons() const;
+    // C0:2A7A  The detonate button sets off this player's oldest remote bomb.
+    void detonate_button() const;
+    // C0:29FD  The stop button: the bombs it kicked that still slide stop where they are.
+    void stop_button() const;
     // C0:3082  The bomb button: places a bomb if allowed and works out its blast.
     void bomb_button() const;
     // C0:A5C9  A flame (or one of the stage hazards) on the player's tile: a heart is lost and the
@@ -98,11 +116,33 @@ public:
     void pick_up_bomb() const;
     // C0:A675  The player dies (or is hurt, for the hazard kinds).
     void die() const;
+    // C0:84BB, 8E8D  A bomb hits it: it sits down stunned and loses some of what it has collected
+    // (player_items.cpp). Not while it is still shielded from the last time.
+    void knock_down() const;
+    bool shielded() const;
+    // It holds a bomb up.
+    bool lifts_bomb() const;
+    // C0:914A  Some of its things fly off: all its skulls, then others.
+    void scatter_things() const;
+    // C0:980D  It has caught something new: the disease is over, and its skull flies off.
+    void throw_off_disease() const;
+    // C1:29E0 + 2A3F  The mount takes the hit: the player flashes and stands free, the mount runs off.
+    void lose_mount() const;
 
 private:
+    void park() const;
+    void get_up() const;
+    void check_time() const;
+    bool moved() const;
+    void steer_shuttle() const;
+    void turn() const;
+    uint16_t scatter_skulls() const;
+    std::optional<uint16_t> lose_one(uint16_t sort) const;
+    std::optional<uint16_t> lose_something(uint16_t &turn) const;
+    bool new_press(uint16_t button, uint16_t held) const;
+    bool rides_a_shuttle() const;
     void eased_motion() const;
     void hazard_hurt() const;
-    void lose_mount() const;
     bool bomb_in_the_way() const;
     bool object_in_the_way() const;
     std::optional<bombs::Bomb> place_bomb() const;
@@ -121,7 +161,15 @@ void die_registers(const Player &p);
 }  // namespace player
 
 // Hook-table adapters (game.c); the player is in [$6A].
-extern "C" void Player_BombButton(void);
+extern "C" void Player_BombButtons(void);
+// C0:E432 with the player in [$70]: one of its bombs is gone.
+extern "C" void Player_BombReturned(void);
+// C0:84BB with the player in [$82], C0:980D with it in [$6A].
+extern "C" void Player_KnockDown(void);
+extern "C" void Player_ThrowOffDisease(void);
+// C0:A474, C1:5489 with it in [$6A].
+extern "C" void Player_UpdateInBattle(void);
+extern "C" void Player_UpdateInStage(void);
 extern "C" void Player_HitCheck(void);
 extern "C" void Player_Die(void);
 extern "C" void Player_MotionUpdate(void);

@@ -21,6 +21,9 @@ public:
     static std::optional<Magnet> hit_by_blast(uint16_t cell, uint16_t type);
 
     uint16_t cell() const { return wram::u16(base() + off_cell); }
+    // C1:AC2E  The magnet on `cell` takes hold of a bomb, unless it holds one already (or there is
+    // none on the cell: false).
+    static bool claim(uint16_t cell);
     // 0, 2, 4, 6: the direction it looks in (clockwise quarter turns)
     uint16_t facing() const { return wram::u16(base() + off_facing); }
 

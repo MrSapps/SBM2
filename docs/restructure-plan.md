@@ -15,11 +15,11 @@ game (or the bot) calls are plain functions in the header; everything else is fi
 | `items` | magnets, gold/switch panels, push blocks, barrels, item cells, exit gate | first (callee of bombs) |
 | `bombs` | bomb objects (`$7F2000`), BombList, fuse/animation, explosion, flame lists, blast map, owner bookkeeping | second (reworked) |
 | `player` | pad -> player object, movement, hit check, lives/hearts, bomb button (`BombButton`/`BombPlace`/`BombSetRange`) | |
-| `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | steps 1-8 done: walker core, damage and tick, dispatch/notes/contact/update loop, carriers, sight, chase legs, chase core, exact walker adapters + the chaser types $85, $82, $88, $89, $93, $8C, $8A, $97 + the walker types $86, $8B, $87, $8E and the jump pads $A0/$E0 (step 12) + the lunger $92 and the charger $81 (step 13) + a blast's hit (C1:1E54) and the exit $80 (step 14) |
+| `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | done (steps 1-18): walker core, damage and tick, dispatch/notes/contact/update loop, carriers, sight, chase legs, chase core, exact walker adapters + the chaser types $85, $82, $88, $89, $93, $8C, $8A, $97 + the walker types $86, $8B, $87, $8E and the jump pads $A0/$E0 (step 12) + the lunger $92 and the charger $81 (step 13) + a blast's hit (C1:1E54) and the exit $80 (step 14) + the mini-bosses (15-17) + the world 3 types, machines and moving bombs (step 18) |
 | `bosses` | boss objects and engines | in progress: the shared boss routines (records, hurt ticks, senses, contact), the sun (1-8), the 3-8 bouncer (`Bouncer` with its shots, seekers and eye; setup C:B33F), the 2-8 dropper, the 4-8 robot, the 5-8 final boss (`FinalBoss` with its arm, head, beam and balls; setup C:C63D spans frames like the sun's) and `BossEngine` (the spawners $AC-$AE, C:EA4F/EA76/EA9D; $AC starts the 3-8 bouncer, C:B33F) |
 | `stage` | stage header, map decode, cell maps, block respawn/destroy, arena shrink | in progress: `stage.{hpp,cpp}` has `Map` (cell lookups), `Exit` (gold panels, gate), `Setup` (layer init, run-length decoders, cell lists) and `CellBitmaps` (object cell masks, with the C0:F117 merge). `BlockRespawn` (the random block respawn: tick, animation, pick, the object-near test) and `ArenaShrink` (gate and step). `BlockDestroy` (the dissolve tick, gone, the battle replace queue) and the respawn list builders (`BlockRespawn::build_list` / `clear_list`). Left: the C0:DCB4 batch over the destroy list (its M=8 decode quirk stays in game_c0b.inc) and the cell restore C0:DDF7. The C callers (the enemy routines, the tile scans) take the lookups as values: `Stage_TileUnder` / `Stage_CentreOf` |
 | `items` | item cells, power-ups, gold panels, switches, exit gate, magnets | |
-| `hud` | score/timer digits, hearts, stage banner | |
+| `hud` | score/timer digits, the counters, the battle panels, the pause text | done: `hud.{hpp,cpp}`: `Score`, `Counters`, `Clock`, `BattlePanels`, `PauseText` (C1:07F1, 08B8, 1356-1E53; the cells are written through `core::Vram::seek` / `write_word`). Dead scratch DEAD_HUD_SPLIT, DEAD_HUD_WORDS |
 | `scenes` | title, menus, password, stage select, results (the CC bank) | in progress: `scenes.{hpp,cpp}` has `MenuCursor` (CC:15F5/1B5A), the battle character picker (CC:223A), the intro (CC:03F4-0C0B), the title (CC:0C0C-15F4), the stage select (CC:2399-26E8), starting the stage (CC:26E9-2721), the story screens (CC:356E, 36AA-37B4; the world 3-5 variants CC:35D8/362F/3675 stay interpreted: no replay reaches them), and CC:41D5-6489 (the continue screen, a battle without a winner, the battle results, the champion, the lottery, the stage preview change); the CC bank's sound calls (CC:814E-81DB) are `sound::send_*`/`Effect`. Not done: the ending (CC:37CB-41D4), no replay reaches it |
 | `sound` | sound command queue and the SPC upload (C3:A303-A657) | done: `sound.{hpp,cpp}` |
 | `video` | NMI body, OAM/VRAM/CGRAM uploads, scroll/HDMA tables, object drawing | in progress as `core` (see "Core module plan"): `core.{hpp,cpp}` has `Vram` (the VRAM uploads) |
@@ -139,8 +139,8 @@ are the shared effect-slot spawner that C0:2F1B/2196/21B0/21DC do for asm caller
 
 Also done: `sound.{hpp,cpp}` (C3:A303-A657, `sound::play`).
 
-No bridges are left: `bridge.hpp` is gone (the ember object and a dissolving block's debris are
-`items::flame_over_ember` and `Thrown::debris_of`, on `Object::spawn_from`). A module that has to call
+`bridge.hpp` holds the bridges that are left (the ember object and a dissolving block's debris are
+module code by now: `items::flame_over_ember` and `Thrown::debris_of`, on `Object::spawn_from`). A module that has to call
 unconverted game code adds the header again, with a `TODO(module)` per bridge. The enemies module
 (c0a) can use `spawn_from` / `start_animation` instead of its copies of C0:2196-21DC.
 
@@ -176,7 +176,7 @@ Step 8 (exact walker adapters): the walker routines C1:6554, 6571, 6466, 63F6, 6
 methods report what they did (`MoveStep`, `DirectionPick`/`Pick`, `Walk`, `Resume`, `Head`,
 `GenericTick`) and the adapters replay the registers of each routine the original went through,
 in order. `Enemy::dispatch` runs the routines in `Routine` natively and returns a `TypeRun`
-(`bridge::run_enemy_ai` only for the rest): the generic walker C1:62D7, $85 (C1:8A8F,
+(the rest came in step 18): the generic walker C1:62D7, $85 (C1:8A8F,
 `update_xray_chaser`: `look_through_walls`, C1:8AEB) and $82 (C1:8B35, `update_hurt_chaser`:
 `face_heading` C1:8F11, 1 px/f once over a hit). The hand-written Enemy85/Enemy82 are gone.
 Dead scratch: DEAD_WALK ($40-$45, the cell centre / neighbour cell / look words a native type
@@ -251,17 +251,11 @@ game_stage.inc) go. The shot $B2: `update_shot` (C1:BFD5 with BFDE / BFFD: the t
 tile $43 ends it; else the objects on its cell from list position $0A: a Kind with bits 8-11 ends
 it, a gadget is passed by, any other ends it (but a hidden Teleporter) and is struck when not hurt
 and its type index is below $1A or $24-$28); `ShotTick`. It leaves $5C and $82-$84 as the original.
-Still through `bridge::run_enemy_ai`: $90 (C091), $91 (BA6B), $95 (B347),
-$96 (CA78, interpreted), $98 (C473), $99 (96FA, interpreted), $9A/$9B (989E), $9C (9C66,
-interpreted), $9D (A1ED, interpreted), $9E (A43F, interpreted), $9F (A8CE),
-$A2 (A6F3), $A3 (AAC0), $A9 (AB52), $AA/$AB (CC:EA01/EA28,
-generated), $AC-$AE (CC:EA4F/EA76/EA9D: bosses.cpp `BossEngine`), $AF (B0E0), $B0 (B07D, interpreted),
-$B1 (B1AE); $B3-$BF read past the table (no routine).
 Step 15 (the callees of the mini-bosses $A4-$A8): `walk_in` (C1:6813, the walk in from the gate
 $8400 while $7E5E48 is set: `start_walk_in`, the legs aside / across / up, `WalkIn`), `throw_tick`
 (6E46: lift, aim along the heading with `aim_throw` (C5:C0B6, `rom::thrown_tile_table`),
 `throw_carried`, `finish_throw`; `ThrowTick`, `ThrowAim`), `pick_up` (715A, the bomb in [$97]:
-frozen, its cell restored, `bridge::clear_bomb_blast` = C0:E303), `play_bombs` (71FA: per bomb of
+frozen, its cell restored, `Bomb::clear_blast_map` = C0:E303), `play_bombs` (71FA: per bomb of
 the list, world 1 kicks it as a sliding $EF object, world 3 makes it a walking $B0, world 4 sets
 its fuse to 1 with the player in reach; `BombsPlay`, `BombPlay`) and the hunt `hunt_step` (7755
 and all under it to 833F: `decide_hunt`, `aim_hunt`, `pick_hunt_way`, `measure_runs`, `escape`,
@@ -289,6 +283,18 @@ registers, so `mini_boss_regs` starts from it; `leave_mini_boss_scratch` serves 
 the native update loop (`poison_type_scratch` now takes the enemy). `play_bombs` writes [$97]
 itself, as the original (the border look in the same frame clears [$97]+$BA). Hooks
 EnemyIntroTick, EnemyLifter, EnemyJuggler; game_enemies_a.inc keeps no mini-boss code.
+Step 18 (the types that report nothing; `bridge::run_enemy_ai` is gone): `Enemy::update_plain` runs
+them, one hook row a type in game.c (EnemyXX, registers ignored: only the native dispatch enters
+them), no rows for their inner routines. `enemies_hunters.cpp`: $91 `update_igniter`, $95
+`update_bomb_eater`, $96 `update_extra_life`. `enemies_world3.cpp`: $90 `update_shooter`, $98
+`update_teleporter`, the mounts they turn into (`update_mount`), $99 `update_rider`.
+`enemies_gadgets.cpp`: $9A/$9B `update_cart`, $9C `update_shuttle`, $9D `update_track_block`, $9E
+`update_lift_off`, $9F `update_furnace`, $A2 `update_push_block`, $A3 `update_spat_bomb`.
+`enemies_carried.cpp`: $A9 `update_pulled_bomb` (the magnets), $AF `update_kicked_bomb`, $B0
+`update_walking_bomb`, $B1 `update_thrown_bomb`. $AA-$AE start `BossEngine`. Dead scratch
+DEAD_PLAIN_TYPES; $46 is real state for these types and compared. game_enemies_a.inc,
+game_enemies_b.inc and game_c1b.inc are gone: `port/game_enemies.inc` only lists the adapters'
+rows. (Their bridges are gone since.)
 Step 4 (carriers): `Enemy::drop_carried` (C1:51BE), `copy_carried_tiles` (C1:525E), `drops_carried`;
 the `carried_drop` bridge is gone. Dead scratch DEAD_ALLOC ($20, $7F-$81, $85-$87) and DEAD_DROP
 ($40-$42, $58).
@@ -326,7 +332,8 @@ the C reaches by a direct call (not `CallLong`) shows as 0.
 | `Blocks` | C0:D843, DA42/DA60 (animated blocks), DB1D, DBA0, DCB4/DCDA (destroy), DD76, DD9B, DDF7, DE13, E076, E303-E3E7 (blast list clears), E42E/E432/E651 (21) | 1032 | 0 | all 8 (2-17) | stage (`BlockDestroy`) / bombs |
 | `ObjectMotion` | C0:A228-BFA9: accel, reach target, freeze/thaw, update A474, timers A6FD, wish/spawn ACD4, stop/drop AF76-AFAF, B155/B1F8, the probes, scans, slides and snaps B252-BFA9; C0:5A59 (46) | 1971 | 0 | all 8 (3-35) | objects (`Object` motion) |
 | `Walkers` | C0:C54B-D7F3: the chasing / pushed walkers (tick, near-player, blast escape CA11-CB8A, exits CBCC/CBF2, routes CD53, senses and rays D0E7-D403, targets CF7C-D04E, wander lists D441-D7F3) (68) | 3303 | 0 | m1, b1-b3, R1 | enemies |
-| `BombHandling` | C0:2945, 2975, 2994, 29C0, 29FD, 2A7A, 2AB5, 2B25 (remote bombs, fuse order) (8) | 240 | 0 | all 8 (entry 2945) | bombs / player |
+| `BombHandling` | C0:2945, 2975, 2994, 29C0, 29FD, 2A7A, 2AB5, 2B25 | 240 | 0 | all 8 (entry 2945) | **done** (player.cpp, bombs.cpp, thrown.cpp) |
+| `MovingBomb` (not in the survey) | C0:8974, 93F6, 84BB, 8537-895F, 8BDA-9354, 93A2, 980D, 9850; C1:0000, 04A0-053F, 0F81-107F, 1F95, 2F6C-3321, 3E11-3F06 | 330 | 3500 | all 8 | **done** (moving_bomb.cpp, player_items.cpp) |
 | `StageTiles` | C0:362B, 3686, 36E6, 3748/3761, 3A89-3E8A (falling-block effects), 4337 (battle tile handler) and gen 426E-52E4 (springs, conveyors, levers), 5741, 6301-6533, 65F1, 6615 (53) | 355 | 1070 | all 8 (2-32) | items / stage |
 | `Pushers` | C0:5A73-5F45 (cell-by-cell movers), 6616-68B6 (push) (18) | 453 | 22 | b1, b3, R3, R1 (1-14) | items |
 | `Stage2` | C0:69D8 and gen C0:6A45-7DD6 (CurrentStage 2's players and objects) (68) | 35 | 2980 | m1, b2 | player / items |
@@ -352,6 +359,36 @@ C0:A146 ObjScreenWrap), `Palette`'s C0:0F2C DmaPalette, `ScreenRegs`' C0:0000/00
 7. **`Nmi`**: after its callees (Vram, Palette's DmaPalette, Oam's DmaOamCh4, sound's queue pump,
    the scroll registers, the C1 NMI tasks C1:581C/5888/348D/1D94/1AAE/07F1 and CC:E2AF).
 8. **`FrameLoop`** last: boot, the mode loops, StageFrame's jsl list.
+
+### Done since the survey (2026-12-24)
+
+| module | replaces |
+|---|---|
+| `palette.cpp` (`core::Palette`) | the `Palette` row |
+| `screen.cpp` (`core::Screen`), `frame_wait.hpp` | `ScreenRegs`, `Fade` |
+| `pads.cpp`, `random.cpp` | `Pad`, C0:0CAA |
+| `match.cpp` | `Match`, C0:0D34, C1:363E |
+| `sprites.cpp` | the sprite builder, C0:2821, C1:0F10, C1:4DBB |
+| `object_list.cpp` | the lists: C0:1EB1, 1D91, 28F6, C1:540F, 0592, 05F7, 0652, 531D |
+| `object_motion.cpp` | move, drift, flash, wrap, heading, the animation scripts (C0:224A, 22E2, 249D, A120, C1:4E82, 53D4) |
+| `blocks.cpp` | the `Blocks` row, C1:0761, 03D2, 2200, C0:F428, F4A1 |
+| `player.cpp`, `bombs.cpp`, `thrown.cpp` | the `BombHandling` row, C0:E303-E3E7, E42E / E432 / E651, 8BDA |
+| `moving_bomb.cpp` | the `MovingBomb` row: a bomb that flies, rolls or rides a belt, an item that flies |
+| `player_update.cpp` | a player's frame: C0:A474, A6FD, A7FA, A834, C1:5489 |
+| `player_walls.cpp` | the part of the `ObjectMotion` row a player uses: walls, bombs, corners, kicks, pushed blocks (C0:A92A-BE75, BEFE-BFE1, C1:0143-0244) |
+| `hud.cpp` | the `Hud` row |
+| `player_items.cpp` | what a player hit by a bomb loses (C0:914A, 8F02 with its 12 handlers, 91BB, 9231, 980D) |
+
+How a slice is made: hook rows only at entries called from outside the module (with `IGN_*` where no
+caller reads the registers); what is internal becomes plain C++ calls and its rows go
+(`tools/sbm2/retire.py ADDR...` removes them with the C they named). A routine that waits for a frame
+is written with `frame_wait.hpp`. Then `tools/check_step.sh quick HOOKS`, and `full` before publishing.
+
+A replay that hangs or differs only with `SBM2_POISON=1` means a dead range that is not dead for that
+caller: give the adapter an owner of its own with only the bytes its routine wrote.
+
+The bridges left: `update_other_object` (C1:5383), `pick_up_items` (C0:986A) and `give_back_items`
+(C0:97A0).
 
 ### Hard to convert exactly
 

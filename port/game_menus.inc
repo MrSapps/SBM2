@@ -9,7 +9,6 @@ static void mn_push16(uint16_t v) { Push8(v >> 8); Push8(v & 0xFF); }
 static uint16_t mn_pull16(void) { uint16_t lo = Pull8(); return lo | (uint16_t)Pull8() << 8; }
 /* DB-relative absolute (lda.w / sta.w) accesses */
 static uint32_t mn_db(uint16_t off) { return ((uint32_t)g_cpu->db << 16) | off; }
-static uint8_t mn_r8(uint16_t off) { return ReadLong8(mn_db(off)); }
 static uint16_t mn_r16(uint16_t off) { return ReadLong16(mn_db(off)); }
 static void mn_w8(uint16_t off, uint8_t v) { WriteLong8(mn_db(off), v); }
 static void mn_w16(uint16_t off, uint16_t v) { WriteLong16(mn_db(off), v); }

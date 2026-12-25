@@ -30,7 +30,9 @@ enum class EnemyType : uint8_t {
     Rider = 0x99,           // world 3: sits on a mount made of a shot-down Shooter; hurts only while armed
     Shooter = 0x90,         // world 3: a walker that shoots; hit by a blast it becomes a mount
     Teleporter = 0x98,      // world 3: a walker that vanishes and comes back
-    Type96 = 0x96,          // dies as soon as its timer is out
+    ExtraLife = 0x96,       // wanders; the player that touches it gets a life
+    BombEater = 0x95,       // walks over bombs and eats them; heads for the nearest within 5 cells
+    Igniter = 0x91,         // a chaser; close to the player it stops and sets the cell next to it on fire
     CarrierA = 0xA4,        // carry another object and let go of it when hurt
     CarrierB = 0xA6,
     HurtChaser = 0x82,      // walks; once a hit has not killed it, it chases at 1 px a frame for good
@@ -76,6 +78,28 @@ enum class Routine : uint32_t {
     Shot = 0xC1BFD5,
     Lifter = 0xC16B90,      // the mini-bosses $A4 / $A6
     Juggler = 0xC16D3C,     // ... $A5 / $A7 / $A8
+    ExtraLife = 0xC1CA78,   // from here on: the types of update_plain()
+    BombEater = 0xC1B347,
+    Igniter = 0xC1BA6B,
+    Shooter = 0xC1C091,
+    Teleporter = 0xC1C473,
+    Rider = 0xC196FA,
+    Cart = 0xC1989E,
+    Shuttle = 0xC19C66,
+    TrackBlock = 0xC1A1ED,
+    LiftOff = 0xC1A43F,
+    Furnace = 0xC1A8CE,
+    PushBlock = 0xC1A6F3,
+    SpatBomb = 0xC1AAC0,
+    PulledBomb = 0xC1AB52,
+    KickedBomb = 0xC1B0E0,
+    WalkingBomb = 0xC1B07D,
+    ThrownBomb = 0xC1B1AE,
+    SunSpawner = 0xCCEA01,
+    DropperSpawner = 0xCCEA28,
+    BouncerSpawner = 0xCCEA4F,
+    RobotSpawner = 0xCCEA76,
+    FinalSpawner = 0xCCEA9D,
 };
 
 // The direction an enemy moves in (+$6C, bits): Left and Right are the horizontal ones.
@@ -841,15 +865,23 @@ struct ChargerTick {
     Walk walk;                          // Walking: it stood: the look around and the pick
 };
 
+// A type whose routine has nothing to tell its caller (Enemy::update_plain).
+struct PlainTick {};
+
 // What the native routine of a type did (Enemy::dispatch).
 struct TypeRun {
     Routine routine;
-    std::variant<GenericTick, ChaserTick, BlasterTick, PullerTick, SwitchChaserTick, DasherTick, LurkerTick,
+    std::variant<PlainTick, GenericTick, ChaserTick, BlasterTick, PullerTick, SwitchChaserTick, DasherTick, LurkerTick,
                  BlockLayerTick, PasserTick, JumpPadTick, LungerTick, ChargerTick, ExitTick, ShotTick, MiniBossTick> tick;
 };
 
 // The animation a chaser shows for each heading.
-struct HeadingAnims { uint16_t right, left, down, up; };
+struct HeadingAnims {
+    uint16_t right, left, down, up;
+    constexpr uint16_t of(Heading h) const {
+        return h == Heading::Right ? right : h == Heading::Left ? left : h == Heading::Down ? down : up;
+    }
+};
 constexpr HeadingAnims kHurtChaseAnims{0x16, 0x1A, 0x18, 0x14};   // C1:8F11
 constexpr HeadingAnims kChaseAnims{0x0A, 0x0E, 0x0C, 0x08};       // C1:8A48
 
@@ -982,6 +1014,9 @@ public:
     // C1:623E  The routine of this type (the table is indexed by the type's low 6 bits), and the
     // table offset it was found at.
     uint32_t ai_routine(uint16_t *table_offset = nullptr) const;
+
+    // Run one of the types that report nothing; false: `routine` is not one of them.
+    bool update_plain(Routine routine) const;
 
     // C1:9325 / 937D / 93D2 / 942A  Walk cell by cell from the enemy towards the player's cell along
     // a row or column, up to `range` steps; solid tiles and bombs stop it unless `through_walls`.
@@ -1307,6 +1342,195 @@ public:
     // bombs (lifted or played with), the linger mark, the border look; then (not carrying, not
     // hurt) the hunt while it runs, else the random walk.
     MiniBossTick update_mini_boss(MiniBoss kind) const;
+
+    // The enemies that go after something (enemies_hunters.cpp).
+    // C1:CABD  The extra life on the first player's cell: a life, and it is gone (true).
+    bool give_life() const;
+    // C1:CA78  Type $96.
+    void update_extra_life() const;
+    // C1:B389  The bomb on its cell goes (with 4 ticks of fuse or more, not exploding or frozen):
+    // its cell and blast marks are cleared and its owner may place another.
+    void eat_bomb() const;
+    // C1:B792 / B695 / B6E6 / B737  The nearest bomb within 5 cells that way, up to a solid tile:
+    // its distance ($FF: none) and slot go to the two fields.
+    void smell(Heading heading, uint16_t distance_field, uint16_t bomb_field) const;
+    // C1:B440  The way to the nearest bomb smelt.
+    std::optional<Heading> nearest_smell() const;
+    // C1:B5AE / B4C4 / B513 / B55F  Head that way unless another enemy has the next cell.
+    void turn_to_bomb(Heading heading) const;
+    // C1:B3F7  On a bomb it eats it; at the centre of a cell it looks for one.
+    void seek_bomb() const;
+    // C1:B61D  A move step (C1:6366) that only solid tiles stop, not bombs.
+    MoveStep step_over_bombs() const;
+    // C1:B347  Type $95.
+    void update_bomb_eater() const;
+    // C1:BCC1 / BCF8 / BC4E / BC85  The first player within `cells` cells that way, nothing between.
+    bool player_ahead(Heading heading, int cells) const;
+    // C1:BD2F  Stop on the cell's centre, immune, in the attack's animation.
+    void start_igniting(Heading heading) const;
+    // C1:BC12  From the centre of its cell it looks 4 cells each way for the player (true: started).
+    bool look_to_ignite() const;
+    // C1:BAF2  A player on a neighbour cell: that cell burns (once an attack).
+    void ignite_neighbour() const;
+    // C1:BB5E (the end)  The chase starts over and the burnt cell gets its floor back.
+    void end_igniting() const;
+    // C1:BAD2  The attack's part of the frame; true: nothing more this frame.
+    bool ignite_tick() const;
+    // C1:BA6B  Type $91.
+    void update_igniter() const;
+
+
+    // Shared by the machines, the mounts and the moving bombs.
+    // A new object at its position, in its palette, starting to move (C1:C790, C1D1).
+    std::optional<Object> launch(uint16_t kind) const;
+    // On the centre of its cell, showing `anim` from its start.
+    void pose_on_centre(uint16_t anim) const;
+    // C1:9C53  The animation starts over.
+    void restart_animation() const;
+    // Move, drift and note the tile: a machine's frame has no hurt timer or flash.
+    void move_and_tile() const;
+
+    // World 3 (enemies_world3.cpp): mounts and their riders.
+    // C1:C790  The rider thrown off appears.
+    void throw_rider() const;
+    // C1:C87A / C91D  It is a mount from now on.
+    void become_mount() const;
+    // C1:C0BC / C49E  Stunned by a flame it flashes, then loses its rider and is a mount. False:
+    // neither stunned nor in a flame.
+    bool stunned_tick() const;
+    // C1:C721  Nobody on it: on its cell's centre, the cell solid while the player rides another.
+    void stand_as_mount() const;
+    // C1:C983  The first player on its cell, within 8 pixels, gets on (true).
+    bool take_up_player() const;
+    // C1:CA2A  Ridden: at the player's position, looking its way (not while it jumps off).
+    void follow_player() const;
+    // C1:C0A6 / C47A + C6EE  The frame of a mount.
+    void update_mount() const;
+    // C1:C1D1  Stop, immune, and shoot that way.
+    void shoot(Heading heading) const;
+    // C1:C186  64 frames after the last shot it looks 10 cells each way for the player.
+    bool look_to_shoot() const;
+    // C1:C13F  The shooting's part of the frame (true: nothing more this frame).
+    bool shoot_tick() const;
+    // C1:C091  Type $90.
+    void update_shooter() const;
+    // C1:C59E  A cell of the stage's list, at random, that no other enemy has.
+    void pick_return_cell() const;
+    // C1:C56F  Away: after 192 frames it comes back somewhere else.
+    void away_tick() const;
+    // C1:C523  After 448 frames of walking it vanishes (true: nothing more this frame).
+    bool teleport_tick() const;
+    // C1:C473  Type $98.
+    void update_teleporter() const;
+    // C1:982B  The side with a free cell two cells away the rider lands on.
+    void pick_landing() const;
+    // C1:97C3  Thrown off.
+    void fly_off() const;
+    // C1:9748  Down: it walks from now on, or hops on when the cell is solid.
+    void land_or_bounce() const;
+    // C1:65F1 / 971C  A frame of the flight.
+    void flight_tick() const;
+    // C1:96FA  Type $99: the flight, then the generic walker.
+    void update_rider() const;
+
+    // The machines (enemies_gadgets.cpp).
+    // C1:9C2C  Ready for the next ride.
+    void reset_cart() const;
+    // C1:991F  At the end of the track the player walks up off it.
+    void let_player_off() const;
+    // C1:9A81  Take the first side the track goes on to, but not back; none: the ride is over.
+    void take_turn(uint16_t track) const;
+    // C1:9A2E  On the centre of a cell where the track does not go straight on: turn.
+    void follow_track() const;
+    // C1:99E5  Its picture and the player's, by its way.
+    void face_cart() const;
+    // C1:9954  The ride.
+    void cart_ride() const;
+    // C1:989E  Types $9A / $9B.
+    void update_cart() const;
+    // C1:A0F4 / A151 / A189 / A1C1  Go that way at its own speed.
+    void set_course(Heading heading) const;
+    // C1:A08F  The way along its lane, and the lane's end as the target.
+    void pick_lane() const;
+    // C1:9FA2  At the target cell's centre: it stands there.
+    void arrive() const;
+    // C1:9DBC / 9EDD  The player walks onto it / off it.
+    void walk_aboard() const;
+    void walk_ashore() const;
+    // C1:9CDE  Standing at an end: the player gets on or off.
+    void passenger_tick() const;
+    // C1:9C66  Types $9C / $DC.
+    void update_shuttle() const;
+    // C1:A388  The way its track goes on, and the track's end as the target.
+    void pick_track() const;
+    // C1:A233  Its cell is solid, the one behind it track again.
+    void block_track() const;
+    // C1:A2B2  The first player stands right in front of it.
+    bool player_in_front() const;
+    // C1:A279  It pushes the player on the track in front of it along.
+    void push_player() const;
+    // C1:A1ED  Types $9D / $DD.
+    void update_track_block() const;
+    // C1:A43F  Types $9E / $DE: once its first animation is over it rises three cells and is gone.
+    void update_lift_off() const;
+    // C1:A93F  The bomb below it is swallowed and comes out as a $E3 object.
+    void spit_out(bombs::Bomb bomb) const;
+    // C1:A8CE  Types $9F / $DF.
+    void update_furnace() const;
+    // C1:AAC0  Types $A3 / $E3: after 16 frames it is the bomb again, about to go off.
+    void update_spat_bomb() const;
+    // C1:A810  Both cells solid, the floor behind it, the speed towards its side.
+    void start_pushing() const;
+    // C1:A72F  Settled: the hole is filled, or the block stands on its new cell.
+    void settle_block() const;
+    // C1:A6F3  Types $A2 / $E2.
+    void update_push_block() const;
+
+    // Bombs on the move (enemies_carried.cpp).
+    // C0:8CA3  The object is gone (parked off screen).
+    void vanish_off_screen() const;
+    // The bomb stands on this object's cell, ticking.
+    void put_down_bomb(bombs::Bomb bomb) const;
+    static void work_out_blast(bombs::Bomb bomb);
+    // C0:8CF0  Worlds 1 and stage 1-7: a power spot gives it nine cells; a pulled bomb its owner's range.
+    void reset_range(bombs::Bomb bomb) const;
+    // C0:8C14  The object goes and the bomb stands where it was; in a flame it goes off at once.
+    void land_bomb(bombs::Bomb bomb) const;
+    // C1:AF56  On the centre of the cell it is pulled to.
+    bool reached_pull_cell() const;
+    // C1:AECF / AE87 / AE3F / ADF7  The magnets that look at it within four cells, and how far.
+    void look_for_magnets() const;
+    // C1:AD18  A magnet has it: it shakes until it settles.
+    void wobble() const;
+    // C1:ACD7  Next to a magnet: caught.
+    bool caught_by_magnet() const;
+    // C1:AC77  One cell on towards the magnet of `side`, which must be free to take it.
+    void pull_towards(int side) const;
+    // C1:AB6B  The magnets' part of the frame.
+    void pull_tick_by_magnets() const;
+    // C1:AF90  Its fuse, flames and items on its way.
+    void pulled_bomb_tick() const;
+    // C1:AB52  Types $A9 / $E9.
+    void update_pulled_bomb() const;
+    // C1:B18A  The bomb stands still again.
+    void stop_bomb() const;
+    // C1:B15B  Every second frame a tick of its fuse; out: it stops (true).
+    bool moving_bomb_fuse() const;
+    // C1:B05D / B11A  In a flame it stops, about to go off (true).
+    bool lit_by_flame() const;
+    // C1:B138  The next cell is solid, a bomb or taken.
+    bool kicked_bomb_blocked() const;
+    // C1:B0E0  Types $AF / $EF.
+    void update_kicked_bomb() const;
+    // C1:B07D  Type $B0: an x-ray chaser with a fuse.
+    void update_walking_bomb() const;
+    // C1:B1CA  The next entry of its flight path.
+    void follow_flight_path() const;
+    // C1:B23B  The path is over: it is a bomb again, or hops on from an occupied cell.
+    void come_down() const;
+    // C1:B1AE  Types $B1 / $F1.
+    void update_thrown_bomb() const;
+
     // C1:6571 / 6466 / 63F6  Read the neighbours, pick a random direction and start the move.
     Walk wander() const;
 
@@ -1379,7 +1603,6 @@ extern "C" void Enemy_StopAtCentre(void);
 extern "C" void Enemy_FlameCheck(void);
 extern "C" void Enemy_Hurt(void);
 extern "C" void Enemy_HurtStop(void);
-extern "C" void Enemy_Struck(void);         // the enemy in [$82]
 extern "C" void Enemy_HurtDone(void);
 extern "C" void Enemy_Dying(void);
 extern "C" void Enemy_TimerDone(void);

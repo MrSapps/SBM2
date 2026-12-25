@@ -37,10 +37,6 @@ extra C10FE4
 extra C1100B
 extra C11032
 extra C11059
-extra C113ED
-extra C114C0
-extra C11593
-extra C11666
 extra C11E54
 extra C11F41
 extra C11F95
@@ -230,7 +226,6 @@ extra CC7D4F
 extra CCE3E1
 extra CCE3EC
 extra CCE3EF
-extra C103D2
 extra CC004F
 extra CC0120
 extra CC0177
@@ -314,6 +309,25 @@ native CC0C0C CC15F4   # scenes.cpp: the title screen (CC:0C0C-15F4)
 native CC2399 CC26E8   # scenes.cpp: the stage select screen (CC:2399-26E8)
 native CC26E9 CC2721   # scenes.cpp: starting the stage (CC:26E9-2721)
 native CC356E CC35D7   # scenes.cpp: the story screen of worlds 1-2 (CC:356E)
+native C103D2 C1043E   # blocks.cpp (a bomb on an animated cell)
+native C10761 C107CA   # blocks.cpp (the dust)
+native C12200 C12268   # blocks.cpp (the item under a block)
 native CC36AA CC37B4   # scenes.cpp: the story screens' set-up, run and leave (CC:36AA-37B4)
 native CC41D5 CC6489   # scenes.cpp: continue, tie, results, champion, lottery, stage preview (CC:41D5-6489)
 native CCA90B CCB33E        # bosses.cpp (the death blast, the 2-8 boss and what it throws)
+native C1B389 C1B7E3        # enemies_hunters.cpp ($95)
+native C1BAF2 C1BD2F        # enemies_hunters.cpp ($91)
+native C1CABD               # enemies_hunters.cpp ($96)
+native C196FA C1A4FD        # enemies_world3.cpp ($99), enemies_gadgets.cpp ($9A-$9E)
+native C1A6F3 C1B2D4        # enemies_gadgets.cpp ($A2, $9F, $A3), enemies_carried.cpp ($A9, $B0, $AF, $B1)
+native C1B800               # enemies_hunters.cpp ($95: a bomb on the cell)
+native C1C091 C1CA77        # enemies_world3.cpp ($90, $98 and the mounts)
+native CCEBCA CCEBDB        # bosses.cpp (BossEngine::start)
+native C10000 C10086        # moving_bomb.cpp (a hop over a bomb)
+native C104A0 C10541        # moving_bomb.cpp (what is on its cell or heads for it)
+native C10F81 C1107F        # moving_bomb.cpp (the arrows)
+native C11F95 C12014        # moving_bomb.cpp (the enemies it lands on)
+native C12F6C C13321        # moving_bomb.cpp (missing floor, the belts of a stage)
+native C13E11 C13F06        # moving_bomb.cpp (pits, walls that send it back)
+native C11386 C119ED   # hud.cpp (the battle panels: the wins, the crowns, the pictures)
+native C11DE6 C11E53   # hud.cpp (the clock's infinity sign)

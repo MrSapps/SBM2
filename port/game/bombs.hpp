@@ -23,6 +23,7 @@ namespace off {
 constexpr uint16_t State = 0x00;   // see state::
 constexpr uint16_t Gfx = 0x02;     // index into TileGfxMap
 constexpr uint16_t Fuse = 0x04;    // ticks until it goes off
+constexpr uint16_t Serial = 0x05;  // counts the owner's bombs up (a byte, it wraps)
 constexpr uint16_t Owner = 0x06;   // player number
 constexpr uint16_t Range = 0x07;   // flame length - 1
 constexpr uint16_t Timer = 0x08;   // animation / flame countdown
@@ -76,7 +77,7 @@ private:
 // One bomb slot: a view over WRAM (the bomb's 16-bit address in bank $7F).
 class Bomb {
 public:
-    explicit Bomb(uint16_t p) : p_(p) {}
+    explicit Bomb(uint16_t p = 0) : p_(p) {}
     static Bomb slot(int i) { return Bomb(uint16_t(0x2000 + i * 0x100)); }
     // The first free slot, if any.
     static std::optional<Bomb> allocate();
@@ -86,6 +87,7 @@ public:
     wram::Ref<uint16_t> state() const { return wram::u16(base() + off::State); }
     wram::Ref<uint16_t> gfx() const { return wram::u16(base() + off::Gfx); }
     wram::Ref<uint8_t> fuse() const { return wram::u8(base() + off::Fuse); }
+    wram::Ref<uint8_t> serial() const { return wram::u8(base() + off::Serial); }
     wram::Ref<uint8_t> owner() const { return wram::u8(base() + off::Owner); }
     wram::Ref<uint8_t> range() const { return wram::u8(base() + off::Range); }
     wram::Ref<uint8_t> timer() const { return wram::u8(base() + off::Timer); }
@@ -102,7 +104,7 @@ public:
     // The flame list of one side; a blast reaches range + 1 cells.
     FlameEntry flame(Side s) const;
     int flame_length() const { return range() + 1; }
-    // The drawing loops count in a byte that wraps: a range of $FF draws 65536 entries (the count
+    // The loops over a drawn blast count in a byte that wraps: a range of $FF draws 65536 entries (the count
     // is then decremented as a word).
     int drawn_length() const { uint8_t n = uint8_t(range() + 1); return n ? n : 0x10000; }
 
@@ -143,6 +145,10 @@ std::optional<Bomb> listed(int i);
 // The position (in bytes) of a bomb in BombList.
 uint16_t list_position(Bomb b);
 
+// C0:2B25 + 2AB5  Of the remote bombs of player `owner` in BombList, the oldest goes off next. (The list is
+// made anew every other frame only: a bomb placed since is not in it yet.)
+void detonate_oldest(uint8_t owner);
+
 // C0:DEEE  BombList = the live bombs of the 40 slots, in slot order.
 void rebuild_list();
 // C0:E0AA  The per-frame update: every other frame, each bomb of BombList; stops after the
@@ -164,6 +170,7 @@ int light_special_cells();
 
 // Hook-table adapters (game.c).
 extern "C" void Bombs_BombsUpdate(void);
+extern "C" void Bombs_ClearBlastMarks(void);   // C0:E303, the bomb in [$82]
 extern "C" void Bombs_ExtendUp(void);
 extern "C" void Bombs_ExtendDown(void);
 extern "C" void Bombs_ExtendLeft(void);

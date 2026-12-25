@@ -31,6 +31,7 @@ constexpr int kEffectSlots = 28;
 constexpr uint16_t kCellLow = 0xA8, kPosLow = 0xAA;   // bytes of the cell and position a new slot clears
 constexpr uint16_t kFramesPointer = 0x76;               // the 24-bit pointer to the animation's frame table
 constexpr uint16_t kAnimSetOffset = 0x6A, kAnimDirection = 0x6E, kFrame = 0x0C, kFrameCode = 0x70;
+constexpr uint16_t kTag = 0x0A, kPalette = 0x06, kOwnPalette = 0x2A, kPictureFlags = 0x0E, kShownDirection = 0x6C;
 constexpr uint16_t kDirectionBits = 0x0F00;
 constexpr uint16_t kNextSetStep = 0x20;               // the table entry of the direction variant
 }  // namespace
@@ -49,24 +50,22 @@ std::optional<Object> Object::spawn_slot() {
 
 std::optional<Object> Object::spawn_from(uint32_t record, uint16_t tag) {
     auto o = spawn_slot();
-    if (!o) return std::nullopt;
-    o->u16(0x0A) = tag;
-    o->u16(State) = wram::rom16(record);
-    o->u16(Flags) = wram::rom16(record + 2);
-    o->u16(X) = wram::rom16(record + 4);
-    o->u16(Y) = wram::rom16(record + 6);
-    o->u16(Kind) = wram::rom16(record + 8);
-    uint16_t owner = wram::rom16(record + 0x0A);
-    o->u16(0x06) = owner;
-    o->u16(0x2A) = owner;
-    o->u16(Anim) = wram::rom16(record + 0x0C);
-    o->u16(kFrame) = 0;
-    o->u16(0x0E) = 0;
-    o->u16(Status) = 0;
-    o->u16(0x6C) = 0;
-    o->u16(kAnimDirection) = 0;
-    o->start_animation();
+    if (o) o->start_from(record, tag);
     return o;
+}
+
+void Object::start_from(uint32_t record, uint16_t tag) const {
+    auto word = [record](int i) { return wram::rom16(record + 2 * i); };
+    u16(kTag) = tag;
+    u16(State) = word(0);
+    u16(Flags) = word(1);
+    u16(X) = word(2);
+    u16(Y) = word(3);
+    u16(Kind) = word(4);
+    u16(kPalette) = u16(kOwnPalette) = word(5);
+    u16(Anim) = word(6);
+    for (uint16_t field : {kFrame, kPictureFlags, uint16_t(Status), kShownDirection, kAnimDirection}) u16(field) = 0;
+    start_animation();
 }
 
 void Object::start_animation() const {
@@ -82,6 +81,9 @@ void Object::start_animation() const {
     u8(kFrameCode + 1) = wram::rom8(code + 1);
     u8(kFrameCode + 2) = uint8_t(sets >> 16);
     u16(kFrame) = 0;
+    // The original works the frame out in the word where the enemies keep the cell they looked at last,
+    // and an enemy that picks a new direction reads it from there (C1:64D6).
+    wram::u16(wram::addr::LastCellTested) = step;
 }
 
 void Object::clear() const {
@@ -109,6 +111,41 @@ void Object::stop_x() const {
 
 void Object::stop_y() const {
     for (uint16_t f : {uint16_t(YSpeed), uint16_t(YSpeedFrac), uint16_t(0x2C), uint16_t(0x2E)}) u16(f) = 0;
+}
+
+namespace {
+constexpr uint16_t kXAccel = 0x24, kYAccel = 0x2C;      // whole word, then the fraction
+constexpr uint16_t kXLimit = 0x34, kYLimit = 0x3C;
+constexpr uint16_t kXBrakes = 0x0004, kYBrakes = 0x0008;
+constexpr uint16_t kXLimited = 0x0040, kYLimited = 0x0080;
+}  // namespace
+
+void Object::accelerate() const {
+    auto axis = [this](uint16_t speed, uint16_t accel, uint16_t brakes, uint16_t back) {
+        uint32_t change = uint32_t(u16(accel)) << 16 | u16(accel + 2);
+        if (!change) return;
+        uint32_t now = uint32_t(u16(speed)) << 16 | u16(speed + 2);
+        bool turns = false;
+        if (!(u16(State) & brakes)) now += change;
+        else if (now >= change) now -= change;
+        else now = 0, turns = true;
+        u16(speed) = uint16_t(now >> 16);
+        u16(speed + 2) = uint16_t(now);
+        if (turns) u16(State) ^= brakes | back;
+    };
+    axis(XSpeed, kXAccel, kXBrakes, RunsLeft);
+    axis(YSpeed, kYAccel, kYBrakes, RunsUp);
+}
+
+void Object::limit_speed() const {
+    auto axis = [this](uint16_t speed, uint16_t limit, uint16_t limited, uint16_t brakes) {
+        if (!(u16(State) & limited)) return;
+        // (With the fraction reached only the same whole speed counts, not a higher one.)
+        bool reached = u16(speed + 2) >= u16(limit + 2) ? u16(speed) == u16(limit) : u16(speed) > u16(limit);
+        if (reached) u16(State) = uint16_t((u16(State) ^ brakes) & ~limited);
+    };
+    axis(XSpeed, kXLimit, kXLimited, kXBrakes);
+    axis(YSpeed, kYLimit, kYLimited, kYBrakes);
 }
 
 void Object::clear_fractions() const {
@@ -175,6 +212,13 @@ extern "C" void Object_TileUpdate(void) {
     Ret_RTL();
 }
 
+extern "C" void Object_StartFrom(void) {   // C0:2196: the record's address in [$70]
+    Object(wram::u16(0x6A)).start_from(wram::ptr24(0x70), wram::u16(0x1C));
+    dead_scratch_poison(DEAD_START_ANIMATION);
+    SetM8(0);
+    Ret_RTL();
+}
+
 extern "C" void Object_StopX(void) {
     Object(wram::u16(0x6A)).stop_x();
     g_cpu->a = 0;
@@ -222,4 +266,27 @@ extern "C" void Object_NearCellCentre(void) {
     // (C1:9BFB only reads the tolerance in $52: its callers keep their own $52 and $5E across it.)
     leave_near_centre_registers(o, wram::u16(0x52));
     Ret_RTL();
+}
+
+// C1:C6D6 / C1:C6CE for the belts and the falls: the position is its cell's centre / it stops there.
+extern "C" void Object_SnapToCell(void) {
+    Object o(wram::u16(0x6A));
+    uint16_t cell = o.u16(Object::Cell);
+    stage::CellCentre at = stage::Map::centre(cell);
+    wram::u16(0x40) = cell;
+    wram::u16(0x42) = at.x;
+    wram::u16(0x44) = at.y;
+    o.u16(Object::X) = at.x;
+    o.u16(Object::Y) = at.y;
+    g_cpu->a = at.y;
+    g_cpu->y = Object::Y;
+    SetNZ16(at.y);
+    Ret_RTL();
+}
+
+extern "C" void Object_StopOnCell(void) {
+    Object o(wram::u16(0x6A));
+    o.stop_y();
+    o.stop_x();
+    Object_SnapToCell();
 }

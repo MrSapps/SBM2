@@ -39,6 +39,14 @@ public:
     static VramCopy requested();
     static void request(const VramCopy &c);
 
+    // The VRAM port, for the few cells a routine writes by hand (the status bar): sets the word address
+    // ($2116 / $2117), then every word written ($2118 / $2119) goes to the next address.
+    static void seek(uint16_t word_address);
+    static void write_word(uint8_t low, uint8_t high);
+    // Set while the sprite tile buffer waits to go up ($BB; C0:211A sends it): the NMI has no time left
+    // for more.
+    static bool sprite_tiles_pending();
+
     // C0:154B  Clears all of VRAM: a fixed-source DMA of the zero byte left in $40.
     static void clear_all();
     // C0:F354  Clears the third layer's map ($5800, 2048 words) through the data port.

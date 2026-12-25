@@ -60,45 +60,6 @@ static void sub_C10CAF(void)
     Ret_RTL();
 }
 
-/* C1:05F7  For every object of the list $7E2620: wish bits (ObjWish) ->
- * target cell offset (+/-2, +/-$80 from +$A8) into $7E2720 (0 without wish). */
-static void sub_C105F7(void)
-{
-    ram8_set(0x6C, 0x7E);
-    ram16_set(0x1C, 0);
-    fv = GetFlag(FV);
-    for (;;) {
-        uint16_t x = ram16(0x1C);
-        uint16_t p = ram16(0x7E2620 + x);
-        g_cpu->a = p; g_cpu->x = x;
-        if (p == 0xFFFF) break;
-        ram16_set(0x6A, p);
-        CallLong(0xC0A8D3);              /* ObjWish */
-        fv = GetFlag(FV);
-        uint16_t w = ram16(0x7E5BFC);
-        x = ram16(0x1C);
-        if (!w) {
-            ram16_set(0x7E2720 + x, 0);
-        } else {
-            uint16_t d = 2;
-            if (!(w & 0x100)) {
-                d = 0xFFFE;
-                if (!(w & 0x200)) {
-                    d = 0x80;
-                    if (!(w & 0x400)) d = 0xFF80;
-                }
-            }
-            ram16_set(0x7E2720 + x, adc16(d, obj_r(0xA8), 0));
-            g_cpu->y = 0xA8;
-        }
-        ram16_set(0x1C, ram16(0x1C) + 2);
-    }
-    SetFlag(FC, 1);
-    SetFlag(FV, fv);
-    SetFlag(FZ, 1); SetFlag(FN, 0);
-    Ret_RTL();
-}
-
 /* C1:0156 / C1:0143  Remember the object's pixel position in $7E5C2A-30. */
 static void sub_C10156(void)
 {
@@ -107,57 +68,6 @@ static void sub_C10156(void)
     g_cpu->y = 0x18; g_cpu->a = obj_r(0x18); SetNZ16(g_cpu->a);
     Ret_RTL();
 }
-
-/* C1:0169 / C1:01A0  Horizontal step: when +$FA is 0, takes the tile at
- * ($7E5C2C, y); unless it is $43, updates graphics and the remembered pos. */
-static void objstep_x(uint32_t helper)
-{
-    Cpu *c = g_cpu;
-    c->y = 0xFA;
-    c->a = ind8(0x6A, 0xFA); SetNZ16(c->a);
-    if (ind8(0x6A, 0xFA) == 0) {
-        ram16_set(0x4A, ram16(0x7E5C2C));
-        ram16_set(0x4C, obj_r(0x18));
-        c->y = 0x18;
-        CallLong(0xC0BFE2);              /* MapTileAtXY */
-        c->x = c->a;
-        cmp16(c->a, 0x43);
-        if (c->a == 0x43) { SetFlag(FC, 1); SetNZ16(0); Ret_RTL(); return; }
-        SetFlag(FC, fc); SetNZ16((uint16_t)(c->a - 0x43));
-        CallLong(helper);
-        CallLong(0xC0A4F7);              /* ObjCellGfx */
-        CallLong(0xC1C6CE);
-        CallLong(0xC10143);
-    }
-    Ret_RTL();
-}
-static void sub_C10169(void) { objstep_x(0xC0B94D); }
-static void sub_C101A0(void) { objstep_x(0xC0B94D); }
-
-/* C1:01D7 / C1:020E  Vertical step, same with ($x, $7E5C30). */
-static void objstep_y(void)
-{
-    Cpu *c = g_cpu;
-    c->y = 0xFA;
-    c->a = ind8(0x6A, 0xFA); SetNZ16(c->a);
-    if (ind8(0x6A, 0xFA) == 0) {
-        ram16_set(0x4C, ram16(0x7E5C30));
-        ram16_set(0x4A, obj_r(0x10));
-        c->y = 0x10;
-        CallLong(0xC0BFE2);              /* MapTileAtXY */
-        c->x = c->a;
-        cmp16(c->a, 0x43);
-        if (c->a == 0x43) { SetFlag(FC, 1); SetNZ16(0); Ret_RTL(); return; }
-        SetFlag(FC, fc); SetNZ16((uint16_t)(c->a - 0x43));
-        CallLong(0xC0B964);
-        CallLong(0xC0A4F7);
-        CallLong(0xC1C6CE);
-        CallLong(0xC10156);
-    }
-    Ret_RTL();
-}
-static void sub_C101D7(void) { objstep_y(); }
-static void sub_C1020E(void) { objstep_y(); }
 
 /* C1:0087 / C1:00A2  Write (register, value) byte pairs from a ROM list to
  * $4200+reg / $2100+reg until reg = $FF. */
@@ -218,49 +128,6 @@ static void sub_C106D8(void)
     Ret_RTL();
 }
 
-/* C1:16D2  Two 4-bit values ($7E5E66/68) picked from a ROM table become
- * VRAM words at $5C29 and $5C38, unless the HUD is hidden or +$BB is set. */
-static void sub_C116D2(void)
-{
-    uint16_t h = ram16(0x7E5E20);
-    g_cpu->a = h; SetNZ16(h);
-    if (h & 0x8000) { Ret_RTL(); return; }
-    g_cpu->a = ram8(0xBB); SetNZ16(g_cpu->a);
-    if (ram8(0xBB)) { Ret_RTL(); return; }
-    uint16_t a = PeekLong16(0xC5D432 + ((ram16(0x7E5E66) & 0xF) << 1));
-    ram16_set(0x60, a);
-    uint16_t b = PeekLong16(0xC5D432 + ((ram16(0x7E5E68) & 0xF) << 1));
-    ram16_set(0x62, b);
-    ppu_w(0x2116, 0x29); ppu_w(0x2117, 0x5C);
-    ppu_w(0x2118, a & 0xFF); ppu_w(0x2119, 0x28);
-    ppu_w(0x2116, 0x38); ppu_w(0x2117, 0x5C);
-    ppu_w(0x2118, b & 0xFF); ppu_w(0x2119, 0x28);
-    g_cpu->a = (b & 0xFF00) | 0x28; g_cpu->x = (uint16_t)((ram16(0x7E5E68) & 0xF) << 1);
-    SetFlag(FN, 0); SetFlag(FZ, 0); SetFlag(FC, 0);
-    Ret_RTL();
-}
-
-/* C1:1D41  HUD glyph cell at VRAM $5C2E (stage $04 uses C1:1DE6 instead). */
-static void sub_C11D41(void)
-{
-    uint16_t h = ram16(0x7E5E20);
-    g_cpu->a = h; SetNZ16(h);
-    if (h & 0x8000) { Ret_RTL(); return; }
-    uint16_t a = ram16(0x7E5C54);
-    g_cpu->a = a;
-    cmp16(a, 4);
-    SetFlag(FC, fc); SetNZ16((uint16_t)(a - 4));
-    if (a == 4) { CallLong(0xC11DE6); Ret_RTL(); return; }
-    ppu_w(0x2116, 0x2E); ppu_w(0x2117, 0x5C);
-    ppu_w(0x2118, ram8(0x7E5E0A)); ppu_w(0x2119, 0x28);
-    ppu_w(0x2118, 0x82); ppu_w(0x2119, 0x28);
-    ppu_w(0x2118, ram8(0x7E5E0C)); ppu_w(0x2119, 0x28);
-    ppu_w(0x2118, ram8(0x7E5E0E)); ppu_w(0x2119, 0x28);
-    g_cpu->a = (a & 0xFF00) | 0x28;
-    SetFlag(FN, 0); SetFlag(FZ, 0);
-    Ret_RTL();
-}
-
 /* C1:121B8  Picks a random cell holding tile $C2 that is not yet in the list
  * $7E3C48 (pairs cell/payload, FFFF-terminated) and appends (cell, $50). */
 static void sub_C121B8(void)
@@ -289,55 +156,6 @@ static void sub_C121B8(void)
     g_cpu->a = 0xFFFF; g_cpu->x = x + 4;
     SetNZ16(0xFFFF);
     SetFlag(FC, fc);
-    Ret_RTL();
-}
-
-/* C1:1223D  Cell $52 becomes tile $44; $50 is looked up in a ROM word table
- * and written to the graphics map at the cell's graphics index. */
-static void sub_C1223D_core(void)
-{
-    Cpu *c = g_cpu;
-    ram16_set(TileMap + ram16(0x52), 0x44);
-    uint16_t v = ram16(0x50);
-    SetFlag(FC, v >> 15);
-    ram16_set(0x50, PeekLong16(0xC5F205 + (uint16_t)(v << 1)));
-    c->a = ram16(0x52);
-    CallLong(0xC0EE1C);                  /* CellCentreXY */
-    ram16_set(0x4C, ram16(0x44));
-    ram16_set(0x4A, ram16(0x42));
-    CallLong(0xC0A515);                  /* TileGfxIndexAtXY */
-    ram16_set(TileGfxMap + ram16(0x46), ram16(0x50));
-    ram16_set(0x42, ram16(0x52));
-    c->a = ram16(0x52); c->x = ram16(0x46); SetNZ16(c->a);
-}
-static void sub_C1223D(void) { sub_C1223D_core(); Ret_RTL(); }
-
-/* C1:2200  Looks for cell $42 in the list $7E3C48; a fresh entry gets its
- * payload turned into graphics (C1:223D), anything else restores the cell.
- * Then the object [$6A] is freed. */
-static void sub_C12200(void)
-{
-    uint16_t x = 0;
-    int restore = 0;
-    fc = GetFlag(FC);
-    for (;;) {
-        uint16_t e = ram16(0x7E3C48 + x);
-        if (e & 0x8000) { restore = 1; break; }
-        cmp16(e, ram16(0x42));
-        if (e != ram16(0x42)) { x += 4; continue; }
-        ram16_set(0x52, e);
-        x += 2;
-        uint16_t p = ram16(0x7E3C48 + x);
-        SetFlag(FC, 1);
-        if (p & 0x4000) { restore = 1; break; }
-        ram16_set(0x50, p);
-        ram16_set(0x7E3C48 + x, p | 0x4000);
-        CallLong(0xC1223D);
-        break;
-    }
-    if (restore) { SetFlag(FC, fc); CallLong(0xC0DDF7); }
-    ind16_set(0x6A, 0, 0xFFFF);
-    CallLong(0xC0DD9B);
     Ret_RTL();
 }
 
@@ -958,21 +776,6 @@ static void sub_C156EC(void)
     Ret_RTL();
 }
 
-/* C1:1356  HUD refresh: in a mode with bit 13 only C1:16D2, otherwise the HUD
- * pieces in turn (unless a VRAM upload is pending in $BB). */
-static void sub_C11356(void)
-{
-    if (ram16(0xB9) & 0x2000) { CallLong(0xC116D2); Ret_RTL(); return; }
-    if (ram8(0xBB)) { Ret_RTL(); return; }
-    CallLong(0xC1195D);
-    CallLong(0xC11730);
-    CallLong(0xC115FF);
-    CallLong(0xC11386);
-    CallLong(0xC11459);
-    CallLong(0xC1152C);
-    Ret_RTL();
-}
-
 /* C1:2166  Random stage setup of the hidden-block list (stages of digit < 7):
  * for each word of the stage's ROM list picks a random $C2 cell (C1:21B8). */
 static void sub_C12166(void)
@@ -1338,67 +1141,6 @@ static void sub_C12451(void)
     Ret_RTL();
 }
 
-/* C1:3E11  Object [$6A] hits animation frame $C8 once (+2 bit 13): picks a
- * route word from C5:FC4B, sets bits and calls C0:AF76. */
-static void sub_C13E11(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a = obj_r(2);
-    c->y = 2; c->a = a;
-    SetFlag(FN, a >> 15); SetFlag(FZ, !(a & 0x2000));
-    if (a & 0x2000) { Ret_RTL(); return; }
-    uint16_t b = ind8(0x6A, 0xB4);
-    c->y = 0xB4; c->a = b;
-    cmp16(b, 0xC8);
-    SetFlag(FC, fc); SetNZ16((uint16_t)(b - 0xC8));
-    if (b != 0xC8) { Ret_RTL(); return; }
-    obj_w(2, obj_r(2) | 0x2000);
-    c->y = 0x7E;
-    uint16_t v = obj_r(0x7E);
-    cmp16(v, 0x200);
-    uint16_t x;
-    if (v == 0x200) {
-        x = 0x1E; SetFlag(FC, 1);
-    } else {
-        c->y = 0x42;
-        uint8_t m = ind8(0x6A, 0x42);
-        x = (uint16_t)((m << 1) & 0xFF);
-        SetFlag(FC, m >> 7);
-    }
-    uint16_t w = PeekLong16(0xC5FC4B + x);
-    obj_w(0x6A, w); obj_w(0x6E, w);
-    obj_w(0x0E, (obj_r(0x0E) | 0x2000) & 0x3FFF);
-    obj_w(0x0C, 0);
-    uint16_t f = obj_r(4) & 0xFFBF;
-    obj_w(4, f);
-    c->a = f; c->x = x; c->y = 4;
-    CallLong(0xC0AF76);
-    Ret_RTL();
-}
-
-/* C1:3ECD  Object [$6A] at animation frame $CA once (+2 bit 12): swaps a
- * word through the C5:EAF7 table and flips the low bits of +0. */
-static void sub_C13ECD(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a = obj_r(2);
-    c->y = 2; c->a = a;
-    SetFlag(FN, a >> 15); SetFlag(FZ, !(a & 0x1000));
-    if (a & 0x1000) { Ret_RTL(); return; }
-    uint16_t b = ind8(0x6A, 0xB4);
-    c->y = 0xB4; c->a = b;
-    cmp16(b, 0xCA);
-    SetFlag(FC, fc); SetNZ16((uint16_t)(b - 0xCA));
-    if (b != 0xCA) { Ret_RTL(); return; }
-    obj_w(2, obj_r(2) | 0x1000);
-    uint16_t x = obj_r(0x5E);
-    obj_w(0x5E, PeekLong16(0xC5EAF7 + x));
-    uint16_t z = obj_r(0) ^ 3;
-    obj_w(0, z);
-    c->y = 0x5E; c->x = x; c->a = z; SetNZ16(z);
-    Ret_RTL();
-}
-
 /* C1:490B / C1:48F4  List the cells with item $E7 (to $7E2FF0) / $0E (to
  * $7E30F0) through C0:3778. */
 static void item_list(uint16_t item, uint16_t dst)
@@ -1436,32 +1178,6 @@ static void sub_C12A93(void)
 {
     CallLong(0xC12A9C);
     CallLong(0xC12ABF);
-    Ret_RTL();
-}
-
-/* C1:19EE  HUD digit word $7E5E0A picked by the timer minute value. */
-static void sub_C119EE(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a = ram16(0x7E5C54);
-    cmp16(a, 4);
-    SetFlag(FC, fc); SetNZ16((uint16_t)(a - 4));
-    c->a = a;
-    if (a == 4) { Ret_RTL(); return; }
-    uint16_t x = 0x2886;
-    cmp16(a, 0);
-    if (a != 0) {
-        x = 0x2887; cmp16(a, 1);
-        if (a != 1) {
-            x = 0x2888; cmp16(a, 2);
-            if (a != 2) x = 0x288A;
-        }
-    }
-    SetFlag(FC, fc);
-    ram16_set(0x7E5E0A, x);
-    ram16_set(0x7E5E0C, 0x288F);
-    ram16_set(0x7E5E0E, 0x288F);
-    c->a = 0x288F; c->x = x; SetFlag(FN, 0); SetFlag(FZ, 0);
     Ret_RTL();
 }
 
@@ -1852,21 +1568,12 @@ static void sub_CC26E3(void) { anim_draw(); Ret_RTL(); }
     { 0xC10D63, "sub_C10CE6@D63", sub_C10CE6, 0, 0, NO_SHADOW }, \
     { 0xC10D72, "sub_C10CE6@D72", sub_C10CE6, 0, 0, NO_SHADOW }, \
     { 0xC10C73, "sub_C10C73", sub_C10C73, FM | FX, 0, 0 }, \
-    { 0xC10CAF, "sub_C10CAF", sub_C10CAF, FM | FX, 0, 0 }, \
-    { 0xC105F7, "sub_C105F7", sub_C105F7, FM | FX, 0, 0 }, \
+    { 0xC10CAF, "sub_C10CAF", sub_C10CAF, FM | FX, 0, IGN_REGS | IGN_C | IGN_V }, \
     { 0xC10156, "sub_C10156", sub_C10156, FM | FX, 0, 0 }, \
-    { 0xC10169, "sub_C10169", sub_C10169, FM | FX, 0, 0 }, \
-    { 0xC101A0, "sub_C101A0", sub_C101A0, FM | FX, 0, 0 }, \
-    { 0xC101D7, "sub_C101D7", sub_C101D7, FM | FX, 0, 0 }, \
-    { 0xC1020E, "sub_C1020E", sub_C1020E, FM | FX, 0, 0 }, \
     { 0xC10087, "sub_C10087", sub_C10087, 0, 0, 0 }, \
     { 0xC100A2, "sub_C100A2", sub_C100A2, 0, 0, 0 }, \
     { 0xC106D8, "sub_C106D8", sub_C106D8, FM | FX, 0, 0 }, \
-    { 0xC116D2, "sub_C116D2", sub_C116D2, FM | FX, 0, 0 }, \
-    { 0xC11D41, "sub_C11D41", sub_C11D41, FM | FX, 0, 0 }, \
     { 0xC121B8, "sub_C121B8", sub_C121B8, FM | FX, 0, 0 }, \
-    { 0xC12200, "sub_C12200", sub_C12200, FM | FX, 0, 0 }, \
-    { 0xC1223D, "sub_C1223D", sub_C1223D, FM | FX, 0, 0 }, \
     { 0xC12DDF, "sub_C12DDF", sub_C12DDF, FM | FX, 0, 0 }, \
     { 0xC10DE8, "sub_C10DE8", sub_C10DE8, FM | FX, 0, 0 }, \
     { 0xC10EEE, "sub_C10EEE", sub_C10EEE, FM | FX, 0, 0 }, \
@@ -1889,7 +1596,6 @@ static void sub_CC26E3(void) { anim_draw(); Ret_RTL(); }
     { 0xC13ACC, "sub_C13ACC", sub_C13ACC, FM | FX, 0, 0 }, \
     { 0xC13A7C, "sub_C13A7C", sub_C13A7C, FM | FX, 0, 0 }, \
     { 0xC156EC, "sub_C156EC", sub_C156EC, FM | FX, 0, 0 }, \
-    { 0xC11356, "sub_C11356", sub_C11356, FM | FX, 0, 0 }, \
     { 0xC12166, "sub_C12166", sub_C12166, FM | FX, 0, 0 }, \
     { 0xC1480F, "sub_C1480F", sub_C1480F, FM | FX, 0, 0 }, \
     { 0xC147E6, "BuildMagnetList", BuildMagnetList, FM | FX, 0, 0 }, \
@@ -1910,14 +1616,11 @@ static void sub_CC26E3(void) { anim_draw(); Ret_RTL(); }
     { 0xC12505, "sub_C12505", sub_C12505, FM | FX, 0, 0 }, \
     { 0xC12466, "sub_C12466", sub_C12466, FM | FX, 0, 0 }, \
     { 0xC12451, "sub_C12451", sub_C12451, FM | FX, 0, 0 }, \
-    { 0xC13E11, "sub_C13E11", sub_C13E11, FM | FX, 0, 0 }, \
-    { 0xC13ECD, "sub_C13ECD", sub_C13ECD, FM | FX, 0, 0 }, \
     { 0xC1490B, "sub_C1490B", sub_C1490B, FM | FX, 0, 0 }, \
     { 0xC148F4, "sub_C148F4", sub_C148F4, FM | FX, 0, 0 }, \
     { 0xC148E4, "sub_C148E4", sub_C148E4, FM | FX, 0, 0 }, \
     { 0xC15383, "sub_C15383", sub_C15383, FM | FX, 0, 0 }, \
     { 0xC12A93, "sub_C12A93", sub_C12A93, FM | FX, 0, 0 }, \
-    { 0xC119EE, "sub_C119EE", sub_C119EE, FM | FX, 0, 0 }, \
     { 0xC10734, "sub_C10734", sub_C10734, FM | FX, 0, 0 }, \
     { 0xC10B76, "sub_C10B76", sub_C10B76, FM | FX, 0, 0 }, \
     { 0xC10399, "sub_C10399", sub_C10399, FM | FX, 0, 0 }, \

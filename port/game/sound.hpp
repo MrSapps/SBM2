@@ -19,12 +19,20 @@ namespace sound {
 
 // Port 0 commands: the sound effects (the game's own numbering; docs/mechanics.md).
 enum class Effect : uint8_t {
+    Silence = 0x41,        // power-on and the return to the title (C0:0D34)
     BombExplodes = 0x42,
     BombThrown = 0x43,
+    BombKicked = 0x44,
+    BombLands = 0x45,
+    PlayerKnockedDown = 0x47,
+    ItemLands = 0x5F,
     BombPlaced = 0x48,
     BombLifted = 0x48,   // the same chime as placing
     Stage5Note = 0x6A,
+    ExtraLife = 0x4D,      // the player caught an extra life
+    LiftArrives = 0x69,    // a lift-off ($DE) has reached its cell
     ExitUnlocked = 0x4B,   // the last enemy that counts is gone and the panels are done: the exit opens
+    BlockFalls = 0x72,     // a block falls into the closing arena
     ExitOpened = 0x71,     // ... its count ran out (not worlds 1 and 3)
     JumpPadLaunch = 0x6D,  // a jump pad throws the player   // the chime of a flame crossing a note cell in stage 5
     // The scenes' sounds (CC:8193-81DB add $40 to their id; where each is played is noted).

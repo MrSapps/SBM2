@@ -39,6 +39,18 @@ std::optional<Magnet> Magnet::slot(int i) {
     return m;
 }
 
+bool Magnet::claim(uint16_t cell) {
+    for (int i = 0; i < kSlots; i++) {
+        auto magnet = slot(i);
+        if (!magnet) return false;
+        if (magnet->cell() != cell) continue;
+        if (magnet->holds_bomb()) return false;
+        wram::u16(magnet->base() + off_state) |= 1;
+        return true;
+    }
+    return false;
+}
+
 std::optional<Magnet> Magnet::hit_by_blast(uint16_t cell, uint16_t type) {
     if (type != tile_type::MagnetA && type != tile_type::MagnetB && type != tile_type::MagnetC &&
         type != tile_type::MagnetD)

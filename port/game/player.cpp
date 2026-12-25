@@ -54,13 +54,59 @@ constexpr uint32_t kObjectIndex = 0x1C;           // the caller's object index (
 constexpr uint16_t kAnimClock = 0x0C;
 constexpr uint8_t kMinFuseToLift = 4;             // a bomb about to go off cannot be picked up
 
-namespace pad { constexpr uint16_t BombButton = 0x0080; }
+namespace pad { constexpr uint16_t BombButton = 0x0080, Stop = 0x0040, Detonate = 0x8000; }
 namespace status { constexpr uint16_t Throwing = 0x0001, Hurt = 0x0002, SpecialMove = 0x0004, Dying = 0x0801, Lifting = 0x0003; }
-namespace ctrl { constexpr uint16_t Alternate = 0x0002, BombHeld = 0x0400, Hit = 0x3000, Mask = 0x3FFF; }
+namespace ctrl { constexpr uint16_t Alternate = 0x0002, BombHeld = 0x0400, StopHeld = 0x0200, DetonateHeld = 0x0800, Hit = 0x3000, Mask = 0x3FFF; }
 namespace kind { constexpr uint8_t Thrower = 2, Counts3 = 3, Counts6 = 6; }
 namespace bomb_kind { constexpr uint8_t Power = 0x02; }   // one at a time, reaches nine cells
 
 }  // namespace
+
+// ---------------------------------------------------------------------------------------------
+// The buttons
+
+void Player::bomb_buttons() const {
+    if (!(u16(off::State) & state::Live) || (u16(off::State) & state::Dying)) return;
+    if (u16(off::Status) & status::Throwing) return;
+    if ((u16(off::Mode) & mode::Absent) && !rides_a_shuttle()) return;
+    bomb_button();
+    detonate_button();
+    stop_button();
+}
+
+// C0:2975  On a shuttle platform the player counts as absent, but may still use its bombs.
+bool Player::rides_a_shuttle() const {
+    constexpr uint16_t kShuttle = 0x00DC, kPlatformState = 0xC0, kCarrying = 0x0800;
+    const Object platform(u16(off::Louie) | 0x8000);
+    return platform.u16(Object::Kind) == kShuttle && (platform.u16(kPlatformState) & kCarrying);
+}
+
+// Whether `button` went down this frame; `held` is the Ctrl bit that remembers it.
+bool Player::new_press(uint16_t button, uint16_t held) const {
+    if (!(u16(off::Pad) & button)) {
+        u16(off::Ctrl) &= uint16_t(~held);
+        return false;
+    }
+    if (u16(off::Ctrl) & held) return false;
+    u16(off::Ctrl) |= held;
+    return true;
+}
+
+void Player::detonate_button() const {
+    constexpr int kMostPlayers = 8;
+    if (new_press(pad::Detonate, ctrl::DetonateHeld)) bombs::detonate_oldest(uint8_t(number() % kMostPlayers));
+}
+
+void Player::stop_button() const {
+    if (!new_press(pad::Stop, ctrl::StopHeld)) return;
+    for (uint32_t entry = kObjectList; wram::u16(entry) != 0xFFFF; entry += 2) {
+        if (wram::u16(entry) < kFirstObject) continue;
+        const thrown::Thrown bomb{Object(wram::u16(entry))};
+        if (bomb.slides() && bomb.u16(thrown::Thrown::Owner) == number() &&
+            wram::tile(bomb.u16(Object::Cell)) != tile::BombTicking)
+            bomb.land();
+    }
+}
 
 // ---------------------------------------------------------------------------------------------
 // Bombs of a player
@@ -75,7 +121,7 @@ unsigned bombs_out() {
 
 Player Player::owner_of(bombs::Bomb b) {
     if (b.state() & bombs::state::AltAnim) return Player(0x8500);     // the special thrower's object
-    return Player(uint16_t((b.owner() | 0x80) << 8));
+    return numbered(b.owner());
 }
 
 void Player::bomb_went_off() const {
@@ -141,7 +187,7 @@ std::optional<bombs::Bomb> Player::place_bomb() const {
     b.range() = blast_range();
     uint16_t serial = u16(off::Serial) + kBombSerialStep;
     u16(off::Serial) = serial;
-    wram::u8(b.base() + 5) = uint8_t(serial);
+    b.serial() = uint8_t(serial);
     b.timer() = 1;
     b.frame() = 0;
     b.cell() = u16(off::Cell);
@@ -332,10 +378,17 @@ void die_registers(const Player &p) {
 // The hook adapters: the player is in [$6A]. Their callers ignore the registers and flags; only
 // the register widths are the original's (16 bits).
 
-extern "C" void Player_BombButton(void) {
-    player::Player(wram::u16(0x6A)).bomb_button();
+extern "C" void Player_BombButtons(void) {
+    player::Player(wram::u16(0x6A)).bomb_buttons();
+    dead_scratch_poison(DEAD_BOMB_BUTTONS);
     dead_scratch_poison(DEAD_PLAYER);
     dead_scratch_poison(DEAD_THROWN);
+    SetM8(0);
+    Ret_RTL();
+}
+
+extern "C" void Player_BombReturned(void) {
+    player::Player(wram::u16(0x70)).bomb_went_off();
     SetM8(0);
     Ret_RTL();
 }

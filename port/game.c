@@ -25,7 +25,6 @@ void DropMarker_Appear(void), DropMarker_Blink(void), LaunchPuff_Appear(void), L
 void DropperFace_Appear(void), DropperFace_Follow(void), DropperFlash_Appear(void), DropperFlash_First(void), DropperFlash_Second(void);
 void Robot_Setup(void), Robot_Idle(void), Robot_Arrive(void), Robot_Enter(void), Robot_Walk(void), Robot_Dying(void), Robot_Fading(void);
 void RobotFlash_Appear(void), RobotFlash_First(void), RobotFlash_Second(void), RobotBomb_Arm(void), RobotBomb_Fuse(void);
-void BossEngine_SpawnBouncer(void), BossEngine_SpawnRobot(void), BossEngine_SpawnFinal(void);
 void Bouncer_Setup(void), Bouncer_Descend(void), Bouncer_Bounce(void), Bouncer_Seeker(void), Bouncer_Ring(void), Bouncer_Hold(void),
     Bouncer_Chase(void), Bouncer_Hurt(void), Bouncer_Dying(void), Bouncer_Fading(void);
 void BouncerFlash_Appear(void), BouncerFlash_First(void), BouncerFlash_Second(void);
@@ -66,9 +65,11 @@ void Sound_Cmd(void), Sound_CmdRaw(void), Sound_CmdVolume(void), Sound_CmdFade(v
     Scenes_ContinueOpen(void), Scenes_ContinueChoose(void), Scenes_ContinueFade(void), Scenes_ContinueLeave(void), Scenes_ChoiceDraw(void), Scenes_ContinueTitle(void), Scenes_ContinueTitleWait(void), Scenes_ContinueAnswer(void), Scenes_ContinueRise(void),
     Scenes_ArrowAStart(void), Scenes_ArrowAShown(void), Scenes_ArrowBStart(void), Scenes_ArrowBShown(void), Scenes_PasswordDigitStep(void), Scenes_PasswordRedrawMove(void), Scenes_DrawPasswordDigits(void), Scenes_DrawDigitRow(void), Scenes_DrawPasswordCursor(void);
 /* port/game/enemies.cpp, objects.cpp */
+void Enemy_UpdateExtraLife(void), Enemy_UpdateBombEater(void), Enemy_UpdateIgniter(void), Enemy_UpdateShooter(void), Enemy_UpdateTeleporter(void), Enemy_UpdateRider(void), Enemy_UpdateCart(void), Enemy_UpdateShuttle(void), Enemy_UpdateTrackBlock(void), Enemy_UpdateLiftOff(void), Enemy_UpdateFurnace(void), Enemy_UpdatePushBlock(void), Enemy_UpdateSpatBomb(void), Enemy_UpdatePulledBomb(void), Enemy_UpdateKickedBomb(void), Enemy_UpdateWalkingBomb(void), Enemy_UpdateThrownBomb(void), Enemy_UpdateSunSpawner(void), Enemy_UpdateDropperSpawner(void), Enemy_UpdateBouncerSpawner(void), Enemy_UpdateRobotSpawner(void), Enemy_UpdateFinalSpawner(void);
 void Enemy_CellTaken(void), Enemy_UpdateGeneric(void), Enemy_ReadNeighbours(void), Enemy_PickRandomMove(void);
 void Enemy_StartMove(void), Enemy_SetVelocity(void), Enemy_ContinueMove(void), Enemy_MoveStep(void);
 void Enemy_FinishStep(void), Enemy_KeepToLane(void), Enemy_StopAtCentre(void), Object_NearCellCentre(void);
+void Object_SnapToCell(void), Object_StopOnCell(void);
 void Enemy_FlameCheck(void), Enemy_Hurt(void), Enemy_HurtStop(void), Enemy_HurtDone(void), Enemy_Dying(void);
 void Enemy_TimerDone(void), Enemy_Die(void), Enemy_DeathAnimation(void), Enemy_DyingOver(void), Enemy_CommonTick(void);
 void Enemy_AimAtPlayer(void), Enemy_StartLeg(void), Enemy_StartLegHorizontal(void), Enemy_StartLegVertical(void);
@@ -87,7 +88,7 @@ void Enemy_CatchPlayer(void), Enemy_LandPlayer(void), Enemy_ThrowPlayer(void), E
 void Enemy_SetOffRow(void), Enemy_SetOffColumn(void), Enemy_LookToCharge(void), Enemy_WatchStep(void), Enemy_ChargeStep(void), Enemy_UpdateCharger(void);
 void Enemy_StartLunge(void), Enemy_Strike(void), Enemy_LungeFrame(void), Enemy_LungeTick(void), Enemy_UpdateLunger(void);
 void Enemy_SightRow(void), Enemy_SightColumn(void), Enemy_SightRowTarget(void), Enemy_SightColumnTarget(void), Enemy_SeesPlayer(void), Enemy_SeesPlayerXRay(void);
-void Enemy_Struck(void), Enemy_UpdateExit(void), Enemy_UpdateShot(void), Enemy_WalkIn(void), Enemy_ThrowTick(void), Enemy_PickUp(void), Enemy_PlayBombs(void), Enemy_HuntStep(void), Enemy_ResetHunt(void), Enemy_Linger(void),
+void Enemy_UpdateExit(void), Enemy_UpdateShot(void), Enemy_WalkIn(void), Enemy_ThrowTick(void), Enemy_PickUp(void), Enemy_PlayBombs(void), Enemy_HuntStep(void), Enemy_ResetHunt(void), Enemy_Linger(void),
     Enemy_LookForBorder(void), Enemy_LiftContact(void),
     Enemy_IntroTick(void), Enemy_UpdateLifter(void), Enemy_UpdateJuggler(void); void Enemy_DropCarried(void), Enemy_CarriedTiles(void), Enemy_NoteCells(void), Enemy_HarmlessType(void), Enemy_OnPlayerCell(void), Enemy_PlayerContact(void), Enemy_Dispatch(void), Enemy_ObjectsUpdate(void);
 /* port/game/player.cpp */
@@ -96,16 +97,34 @@ void Stage_TileAt(void), Stage_GfxIndexAt(void), Stage_CellCentre(void), Stage_F
 void Core_VramCopy(void), Core_VramCopyBlanked(void), Core_VramClearAll(void), Core_VramClearLayer3Map(void),
     Core_VramSpriteTiles(void), Core_VramMapRows(void), Core_VramObjectTiles(void), Core_VramStageTiles(void),
     Core_VramLayer3Tiles(void), Core_VramStageMap(void), Core_VramStatusBar(void);
+/* port/game/palette.cpp */
+void Core_PaletteUpload(void), Core_PaletteClear(void), Core_PaletteLoadStage(void), Core_PaletteAnimate(void);
+/* port/game/screen.cpp, pads.cpp, random.cpp */
+void Core_ScreenMode(void), Core_ScreenShowWorld(void), Core_ScreenScroll(void), Core_ScreenOpenWindow(void),
+    Core_ScreenFadeUp(void), Core_ScreenFadeOut(void);
+void Core_PadsUpdate(void), Core_RandomNextFrame(void);
+/* port/game/match.cpp */
+void Match_Reset(void), Match_CrownLastWinner(void), Match_SwapDiseases(void), Match_CheckBattleOver(void), Match_CheckStageOver(void);
+/* port/game/hud.cpp */
+void Hud_PauseText(void), Hud_BattlePanels(void), Hud_BattleClock(void), Hud_StageClock(void), Hud_DrawScore(void),
+    Hud_UpdateScore(void), Hud_ClockTick(void), Hud_ShowBattleLength(void);
+/* port/game/sprites.cpp */
+void Sprites_Clear(void), Sprites_DrawAll(void), Sprites_DrawPlayer(void), Sprites_DrawEnemy(void), Sprites_ShareOutPlayerSlots(void),
+    Sprites_SortDrawList(void);
+/* port/game/object_motion.cpp, object_list.cpp */
+void Object_Move(void), Object_Drift(void), Object_Flash(void), Object_Wrap(void), Object_WrapOnScreen(void), Object_Heading(void), Object_UpdateCell(void), Object_TrackDirection(void), Object_ChooseAnimation(void), Object_Animate(void), Object_RestartOwnAnimation(void), Object_AnimateOwn(void);
+void Object_StartFrom(void), ObjectList_CreateStageObjects(void), ObjectList_Reset(void), ObjectList_Rebuild(void), ObjectList_RebuildForBattle(void), ObjectList_NotePlayerHeadings(void), ObjectList_NoteAllHeadings(void), ObjectList_NoteFirstPlayerHeading(void);
+void Blocks_UpdateDissolving(void), Blocks_UpdateAnimatedCells(void), Blocks_ListForRegrowth(void), Blocks_UpdateRegrowth(void), Blocks_UpdateClosingArena(void), Blocks_ListArena(void), Blocks_SweepArena(void);
 void Stage_FindGoldPanels(void), Stage_CheckGoldPanels(void), Stage_FindExitGate(void);
 void Stage_TileLayersInit(void), Stage_ListC2Tiles(void), Stage_BuildCellMaps(void), Stage_DecodeCellRuns(void), Stage_DecodeRunsAt7C(void), Stage_UnpackRuns(void);
-void Stage_CellBitmapsA(void), Stage_CellBitmapsB(void), Stage_ArenaShrinkGate(void), Stage_ArenaShrinkStep(void), Stage_RespawnAnimStep(void), Stage_RespawnPick(void), Stage_RespawnTick(void), Stage_CellNearObject(void), Stage_BlockDestroyTick(void), Stage_BlockGone(void), Stage_BlockReplaceQueue(void), Stage_ClearCellList(void), Stage_BuildRespawnList(void);
+void Stage_CellBitmapsA(void), Stage_CellBitmapsB(void);
 /* The stage lookup as a value (port/game/stage.cpp): no scratch word left behind. */
 typedef struct { uint16_t tile, cell; int carry; } StageTile;
 StageTile Stage_TileUnder(uint16_t x, uint16_t y);
 void Thrown_Scatter(void), Thrown_Debris(void);
-void Player_BombButton(void), Player_HitCheck(void), Player_Die(void);
+void Bombs_ClearBlastMarks(void), Thrown_Update(void), Thrown_UpdateDebris(void), Thrown_SkipMissingFloor(void), Player_KnockDown(void), Player_ThrowOffDisease(void), Player_BombReturned(void), Player_BombButtons(void), Player_HitCheck(void), Player_Die(void);
 void Object_TileUpdate(void), Object_StopX(void), Object_StopY(void);
-void Player_MotionUpdate(void), Player_SaveMotion(void), Player_ApplyInput(void);
+void Player_UpdateInBattle(void), Player_UpdateInStage(void), Player_MotionUpdate(void), Player_SaveMotion(void), Player_ApplyInput(void);
 
 /* --- WRAM --- */
 #define TileMap          0x7FC000   /* 2 bytes per cell, rows $80 apart */
@@ -192,82 +211,6 @@ static void PlayerTileHandler(void)
 
 /* --- multiply helpers and the RNG --- */
 
-/* C0:0D20  $44 = $40 * $42 (low 16 bits), shift-and-add from the top bit of
- * $40; leaves $40 = 0, Y = 0 and A = the last partial sum. */
-static void Mul16x16_core(void)
-{
-    uint16_t acc = ram16(0x44), m = ram16(0x40), k = ram16(0x42);
-    for (int i = 0; i < 16; i++) {
-        acc <<= 1;
-        fc = m >> 15;
-        m <<= 1;
-        if (fc) g_cpu->a = acc = adc16(k, acc, 0);
-    }
-    ram16_set(0x44, acc);
-    ram16_set(0x40, m);
-    g_cpu->y = 0;
-    SetNZ16(0);
-}
-
-static void Mul16x16(void)
-{
-    load_cv();
-    Mul16x16_core();
-    store_cv();
-    Ret_RTL();
-}
-
-/* C0:0D02  $40:$44 = (high byte of $D8) * $42, MSB first; $D8 <<= 8. */
-static void Mul8x16_core(void)
-{
-    uint16_t lo = 0, hi = 0, d8 = ram16(0xD8), k = ram16(0x42);
-    for (int i = 0; i < 8; i++) {
-        hi = hi << 1 | lo >> 15;
-        lo <<= 1;
-        fc = d8 >> 15;
-        d8 <<= 1;
-        if (fc) {
-            g_cpu->a = lo = adc16(k, lo, 0);
-            if (fc) hi++;
-        }
-    }
-    ram16_set(0x44, lo);
-    ram16_set(0x40, hi);
-    ram16_set(0xD8, d8);
-    g_cpu->y = 0;
-    SetNZ16(0);
-}
-
-static void Mul8x16(void)
-{
-    load_cv();
-    Mul8x16_core();
-    store_cv();
-    Ret_RTL();
-}
-
-/* C0:0CDF  Random: seed $D6 = ($D6 | 1) * $383; returns in A (and $40)
- * the high word of (low byte of X) * seed. Callers pass the old seed in X. */
-static void Random(void)
-{
-    Cpu *c = g_cpu;
-    load_cv();
-    SetM8(0);
-    ram16_set(0x40, ram16(0xD6) | 1);
-    ram16_set(0x42, 0x0383);
-    c->a = 0x0383;
-    Mul16x16_core();
-    uint16_t seed = ram16(0x44);
-    ram16_set(0x42, seed);
-    ram16_set(0xD6, seed);
-    ram16_set(0xD8, (uint16_t)(c->x >> 8 | c->x << 8));
-    Mul8x16_core();
-    c->a = ram16(0x40);
-    SetNZ16(c->a);
-    store_cv();
-    Ret_RTL();
-}
-
 
 
 /* --- password --- */
@@ -287,485 +230,20 @@ static uint16_t ind16(uint8_t dp, uint16_t y) { return PeekLong16(dp_ptr(dp) + y
 static void ind8_set(uint8_t dp, uint16_t y, uint8_t v) { WriteLong8(dp_ptr(dp) + y, v); }
 static void ind16_set(uint8_t dp, uint16_t y, uint16_t v) { WriteLong16(dp_ptr(dp) + y, v); }
 
-/* Register-exact helpers: lda [$6A],y (16-bit) and the 8-bit forms. */
-static uint16_t xl16(uint16_t y)
-{
-    g_cpu->y = y;
-    g_cpu->a = ind16(0x6A, y);
-    SetNZ16(g_cpu->a);
-    return g_cpu->a;
-}
-/* ldy #y; sep #$20; lda [$6A],y: low byte of A, 8-bit N/Z (M left as is). */
-static uint8_t xl8(uint16_t y)
-{
-    uint8_t v = ind8(0x6A, y);
-    g_cpu->y = y;
-    g_cpu->a = (g_cpu->a & 0xFF00) | v;
-    SetNZ8(v);
-    return v;
-}
 static void xbit(uint16_t v, uint16_t m) { SetFlag(FZ, !(v & m)); }
 static void xlda(uint16_t v) { g_cpu->a = v; SetNZ16(v); }
 static void xldx(uint16_t v) { g_cpu->x = v; SetNZ16(v); }
 static void xcmp(uint16_t a, uint16_t b) { SetNZ16(cmp16(a, b)); SetFlag(FC, fc); }
 
 
-/* C0:A077  Screen position = object x/y + the piece's signed dx/dy. Leaves
- * $4E = dy (word), A = y, Y = $84, C/V from the add, N/Z from Y. */
-static void SpritePieceOffset_core(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t dx = (int8_t)ind8(0x79, 0);
-    ram16_set(0x4E, dx);
-    ind16_set(0x6A, 0x82, adc16(ind16(0x6A, 0x10), dx, 0));
-    uint16_t dy = (int8_t)ind8(0x79, 1);
-    ram16_set(0x4E, dy);
-    c->a = adc16(ind16(0x6A, 0x18), dy, 0);
-    ind16_set(0x6A, 0x84, c->a);
-    c->y = 0x84;
-    SetNZ16(c->y);   /* ldy #$0084 is the last flag setter */
-}
-
-static void SpritePieceOffset(void)
-{
-    load_cv();
-    SpritePieceOffset_core();
-    store_cv();
-    Ret_RTL();
-}
-
-/* C0:9FFB  Priority bits $30 into attr (+$86) in scene group $40, or in
- * scene type 7 while +$52 bit 4 is set. Not while $B9 is negative. */
-static void SpritePriority_core(void)
-{
-    Cpu *c = g_cpu;
-    c->a = ram16(0xB9);
-    if (c->a & 0x8000) { SetNZ16(c->a); return; }
-    uint16_t a = ram16(0x1A) & 0xF0;
-    if (a != 0x40) {
-        uint16_t t = ram16(0x1A) & 0x0F;
-        if (t != 7) { c->a = t; SetNZ16(cmp16(t, 7)); return; }
-        fc = 1;
-        c->y = 0x52;
-        c->a = ind16(0x6A, 0x52);
-        if (!(c->a & 0x10)) { SetFlag(FN, c->a & 0x8000); SetFlag(FZ, 1); return; }
-    } else {
-        fc = 1;
-        c->a = a;
-    }
-    c->y = 0x86;
-    uint8_t v = ind8(0x6A, 0x86) | 0x30;
-    ind8_set(0x6A, 0x86, v);
-    c->a = (c->a & 0xFF00) | v;
-    SetNZ8(v);
-}
-
-static void SpritePriority(void)
-{
-    load_cv();
-    SpritePriority_core();
-    SetFlag(FC, fc);
-    Ret_RTL();
-}
-
-/* C0:A02D  Tile (+$86) and attr (+$87) from the piece, palette from +$06. */
-static void SpritePieceAttr_core(void)
-{
-    Cpu *c = g_cpu;
-    uint8_t tile = ind8(0x79, 2);
-    ram8_set(0x4E, tile);
-    c->y = 0x86;
-    ind8_set(0x6A, 0x86, (ind8(0x79, 3) & 1) | tile);
-    SpritePriority_core();
-    c->y = 0x87;
-    ind8_set(0x6A, 0x87, ind8(0x79, 4));
-    c->y = 6;
-    uint16_t pal = ind16(0x6A, 6);
-    if (pal & 0x8000) { c->a = pal; SetNZ16(pal); return; }
-    uint8_t shifted = (uint8_t)(pal << 1);
-    fc = (pal >> 7) & 1;
-    ram8_set(0x4E, shifted);
-    c->y = 0x86;
-    uint8_t v = (ind8(0x6A, 0x86) & 0xF1) | shifted;
-    ind8_set(0x6A, 0x86, v);
-    c->a = (pal & 0xFF00) | v;
-    SetNZ8(v);
-}
-
-static void SpritePieceAttr(void)
-{
-    load_cv();
-    SpritePieceAttr_core();
-    SetFlag(FC, fc);
-    Ret_RTL();
-}
-
-/* C0:A0B8  The slot's two OAM high-table bits: bit 0 = x bit 8 (+$82 bit 8),
- * bit 1 = size (piece attr bit 7), shifted into place in $7E2400 using the
- * mask table at C5:FBEB. Returns with A/X/Y 16-bit. */
-static void SpriteHighBits_core(void)
-{
-    Cpu *c = g_cpu;
-    uint8_t bits = 0;
-    if (ind16(0x6A, 0x82) & 0x100) bits |= 1;
-    if (ind8(0x79, 3) & 0x80) bits |= 2;
-    uint16_t slot = ind16(0x6A, 0x80);
-    ram16_set(0x48, slot);
-    uint16_t a16 = slot >> 2;
-    uint8_t xi = a16 & 0xFF;
-    uint8_t old = ram8(OamHigh + xi);
-    ram8_set(0x40, old);
-    uint8_t sub = slot & 3;
-    uint8_t mask = PeekLong8(0xC5FBEB + sub);
-    ram8_set(0x44, mask);
-    for (int i = 0; i < sub * 2; i++) bits <<= 1;
-    ram16_set(0x46, bits);
-    ram8_set(0x42, 0);
-    uint8_t v = (old & mask) | bits;
-    uint8_t lo = slot & 0xFF;
-    fc = (lo >> 1) & 1;
-    xi = lo >> 2;
-    ram8_set(OamHigh + xi, v);
-    c->x = xi;
-    c->y = v;
-    c->a = (a16 & 0xFF00) | v;
-    SetNZ8(v);
-    SetM8(0);
-    SetX8(0);
-}
-
-static void SpriteHighBits(void)
-{
-    load_cv();
-    SpriteHighBits_core();
-    SetFlag(FC, fc);
-    Ret_RTL();
-}
-
-/* C1:4E1E  Builds an object's OAM entry from its current sprite piece. */
-static void DrawObjectSprite(void)
-{
-    Cpu *c = g_cpu;
-    load_cv();
-    SpritePieceOffset_core();
-    int v_offset = fv;
-    SpritePieceAttr_core();
-    SpriteHighBits_core();
-    uint16_t slot = ind16(0x6A, 0x80);
-    uint16_t x = slot << 2;
-    c->x = x;
-    c->y = 4;
-    uint16_t flags = ind16(0x6A, 4);
-    if (flags & 0x40) {             /* hidden */
-        c->a = flags;
-        SetFlag(FN, flags & 0x8000);
-        SetFlag(FZ, 0);
-        SetFlag(FC, (slot >> 14) & 1);
-        SetFlag(FV, v_offset);
-        Ret_RTL();
-        return;
-    }
-    uint16_t tw = ind16(0x6A, 0x86);
-    uint16_t sum = adc16((uint16_t)(tw << 8 | tw >> 8), ind16(0x6A, 0x88), 0);
-    uint16_t nw = sum << 8 | sum >> 8;
-    ind16_set(0x6A, 0x86, nw);
-    WriteLong8(OamBuffer + x, ind8(0x6A, 0x82));
-    WriteLong8(OamBuffer + x + 1, ind8(0x6A, 0x84));
-    WriteLong8(OamBuffer + x + 2, nw >> 8);
-    WriteLong8(OamBuffer + x + 3, nw & 0xFF);
-    c->x = x + 3;
-    c->y = 0x86;
-    c->a = nw;
-    SetNZ8(nw & 0xFF);
-    store_cv();
-    Ret_RTL();
-}
-
 /* --- map scans (stage setup) --- */
 
 /* --- enemies --- */
-
-/* C0:A570  Object [$6A] flashing (+4 bit 5): +$B9 counts down ($FF = no
- * limit); while it runs, palette +6 toggles between 7 and +$2A on even
- * frames; at 0 the palette is restored and the flag cleared. */
-static void ObjFlashTick(void)
-{
-    Cpu *c = g_cpu;
-    load_cv();
-    c->y = 4;
-    uint16_t f = ind16(0x6A, 4);
-    if (!(f & 0x20)) { c->a = f; SetFlag(FN, f & 0x8000); SetFlag(FZ, 1); SetM8(0); Ret_RTL(); return; }
-    c->y = 0xB9;
-    uint8_t t = ind8(0x6A, 0xB9);
-    cmp8(t, 0xFF);
-    int restore = 0;
-    if (t != 0xFF) {
-        if (--t == 0) restore = 1;
-        else ind8_set(0x6A, 0xB9, t);
-    }
-    SetM8(0);
-    if (restore) {
-        ind16_set(0x6A, 6, ind16(0x6A, 0x2A));
-        c->y = 4;
-        c->a = ind16(0x6A, 4) & 0xFFDF;
-        ind16_set(0x6A, 4, c->a);
-        SetNZ16(c->a);
-        store_cv();
-        Ret_RTL();
-        return;
-    }
-    c->a = ram16(0x32);
-    if (c->a & 1) { SetFlag(FN, c->a & 0x8000); SetFlag(FZ, 0); store_cv(); Ret_RTL(); return; }
-    uint16_t pal = ind16(0x6A, 6);
-    cmp16(pal, 7);
-    c->a = pal == 7 ? ind16(0x6A, 0x2A) : 7;
-    c->y = 6;
-    ind16_set(0x6A, 6, c->a);
-    SetNZ16(c->y);   /* the last flag setter is ldy #$0006 */
-    store_cv();
-    Ret_RTL();
-}
-
-/* --- stage timer and score display ---
- * $7E5E10/$5E12 = minutes/seconds; $5E14 = frame counter for a second ($40
- * logic frames); $5E16..$5E1E = decimal digits scratch (10000s..1s);
- * $5E04/06/08 = timer digits m, s tens, s ones and $5E0A.. their gfx codes;
- * $5DF0..$5DF8 = score digits and $5DFA.. their gfx codes (word table at
- * C5:D432 per digit). */
-#define TimerMinutes 0x7E5E10
-#define TimerSeconds 0x7E5E12
-
-/* C1:1CA3  Decimal digits of A by repeated subtraction. Leaves A = the
- * last remainder (the ones digit) with N/Z of it, and C/V of the last sbc. */
-static void DigitSplit(uint16_t v)
-{
-    static const uint16_t kPow[4] = { 10000, 1000, 100, 10 };
-    int c = 1, ov = 0;
-    ram16_set(0x40, v);
-    for (int i = 0; i < 5; i++) ram16_set(0x7E5E16 + 2 * i, 0);
-    for (int i = 0; i < 4; i++) {
-        for (;;) {
-            uint16_t r = sbc16(ram16(0x40), kPow[i], 1);
-            c = fc; ov = fv;
-            if (r & 0x8000) break;
-            ram16_set(0x40, r);
-            ram16_set(0x7E5E16 + 2 * i, ram16(0x7E5E16 + 2 * i) + 1);
-        }
-    }
-    ram16_set(0x7E5E1E, ram16(0x40));
-    g_cpu->a = ram16(0x40);
-    SetNZ16(g_cpu->a);
-    SetFlag(FC, c); SetFlag(FV, ov);
-}
-
-static uint16_t digit_gfx(uint16_t d) { return PeekLong16(0xC5D432 + (uint16_t)(d << 1)); }
-
-/* Tail of the digit-graphics loads: asl A; tax; lda $C5D432,x. */
-static void digit_tail(uint16_t d)
-{
-    g_cpu->x = (uint16_t)(d << 1);
-    g_cpu->a = digit_gfx(d);
-    SetNZ16(g_cpu->a);
-    SetFlag(FC, d & 0x8000);
-}
-
-/* C1:1BA3  Score digits and their graphics. */
-static void ScoreDigits(void)
-{
-    DigitSplit(ram16(ScoreHundreds));
-    for (int i = 0; i < 5; i++) ram16_set(0x7E5DF0 + 2 * i, ram16(0x7E5E16 + 2 * i));
-    for (int i = 0; i < 5; i++) ram16_set(0x7E5DFA + 2 * i, digit_gfx(ram16(0x7E5DF0 + 2 * i)));
-    digit_tail(ram16(0x7E5DF8));
-    Ret_RTL();
-}
-
-/* C1:1C1A  Stage timer: unless stopped ($5E20 < 0, or $5C54 >= $0A / = 4
- * outside play), one second per $40 frames; at 0:00 $5C56 = 0 (time up). */
-static void StageTimer(void)
-{
-    Cpu *c = g_cpu;
-    c->a = ram16(0x7E5E20);
-    SetNZ16(c->a);
-    if (c->a & 0x8000) { Ret_RTL(); return; }
-    uint16_t mode = ram16(0x7E5C54);
-    c->a = mode;
-    if (ram16(0xB9) & 0x8000) {
-        SetNZ16(cmp16(mode, 4)); SetFlag(FC, fc);
-        if (mode == 4) { Ret_RTL(); return; }
-    } else {
-        SetNZ16(cmp16(mode, 0x0A)); SetFlag(FC, fc);
-        if (mode >= 0x0A) { Ret_RTL(); return; }
-    }
-    uint16_t t = ram16(0x7E5E14);
-    c->a = t;
-    SetNZ16(cmp16(t, 0x40)); SetFlag(FC, fc);
-    if (t != 0x40) {
-        ram16_set(0x7E5E14, t + 1);
-        c->a = t + 1; SetNZ16(c->a);
-        Ret_RTL(); return;
-    }
-    ram16_set(0x7E5E14, 0);
-    uint16_t sec = ram16(TimerSeconds) - 1;
-    if (!(sec & 0x8000)) ram16_set(TimerSeconds, sec);
-    else if (ram16(TimerMinutes)) {
-        ram16_set(TimerMinutes, ram16(TimerMinutes) - 1);
-        ram16_set(TimerSeconds, 59);
-    } else ram16_set(0x7E5C56, 0);
-    DigitSplit(ram16(TimerSeconds));
-    ram16_set(0x7E5E04, ram16(TimerMinutes));
-    ram16_set(0x7E5E06, ram16(0x7E5E1C));
-    ram16_set(0x7E5E08, ram16(0x7E5E1E));
-    for (int i = 0; i < 3; i++) ram16_set(0x7E5E0A + 2 * i, digit_gfx(ram16(0x7E5E04 + 2 * i)));
-    digit_tail(ram16(0x7E5E08));
-    Ret_RTL();
-}
-
 
 /* --- input ---
  * $C3/$C4 pad 1 ($C3 word), $C5-$C8 pads 2-4 low/high, $CD-$CF pad present
  * bits, $C9/$CB multitap pads 3/4 serial, $D0/$D1 their present bits, $C2
  * multitap flags ($80 port 1, $40 port 2). Player +$6E = filtered pad. */
-
-/* C0:1797  Reads the auto-joypad registers and the multitap serial lines.
- * Saves/restores P; returns A = $0080, X = X & $FF, Y = 0. */
-static void ReadJoypads_core(void)
-{
-    Cpu *c = g_cpu;
-    ram8_set(0xC2, 0);
-    while (ReadLong8(0x4212) & 1) {}
-    ram8_set(0xC4, ReadLong8(0x4219));
-    uint8_t p1 = ReadLong8(0x4218);
-    ram8_set(0xC3, p1);
-    ram8_set(0xCD, (uint8_t)((p1 & 0x0F) << 1 | (ReadLong8(0x4016) & 1)));
-    ram8_set(0xC6, ReadLong8(0x421B));
-    uint8_t p2 = ReadLong8(0x421A);
-    ram8_set(0xC5, p2);
-    uint8_t ce = p2 & 0x0F;
-    ram8_set(0xC8, ReadLong8(0x421F));
-    uint8_t p4 = ReadLong8(0x421E);
-    ram8_set(0xC7, p4);
-    uint8_t cf = p4 & 0x0F;
-    uint8_t v = ReadLong8(0x4017);
-    ram8_set(0xCE, (uint8_t)(ce << 1 | (v & 1)));
-    ram8_set(0xCF, (uint8_t)(cf << 1 | (v >> 1 & 1)));
-    WriteLong8(0x4201, 0);
-    uint16_t c9 = ram16(0xC9), cb = ram16(0xCB);
-    for (int i = 0; i < 16; i++) {
-        v = ReadLong8(0x4017);
-        c9 = c9 << 1 | (v & 1);
-        cb = cb << 1 | (v >> 1 & 1);
-    }
-    ram16_set(0xC9, c9);
-    ram16_set(0xCB, cb);
-    v = ReadLong8(0x4017);
-    ram8_set(0xD0, (uint8_t)((c9 & 0x0F) << 1 | (v & 1)));
-    ram8_set(0xD1, (uint8_t)((cb & 0x0F) << 1 | (v >> 1 & 1)));
-    WriteLong8(0x4201, 0x80);
-    c->a = 0x0080;
-    c->x &= 0xFF;
-    c->y = 0;
-}
-
-static void ReadJoypads(void) { ReadJoypads_core(); Ret_RTL(); }
-
-/* C0:1862  Multitap detection: strobes the pads and reads 16 bits of the
- * data-2 lines of both ports; all 1s then not = a tap. Saves/restores P. */
-static void MultitapCheck_core(void)
-{
-    Cpu *c = g_cpu;
-    ram8_set(0xC2, 0);
-    while (ReadLong8(0x4212) & 1) {}
-    WriteLong8(0x4016, 0);
-    WriteLong8(0x4016, 1);
-    uint8_t d3 = ram8(0xD3), d5 = ram8(0xD5), d2 = ram8(0xD2), d4 = ram8(0xD4);
-    for (int i = 0; i < 8; i++) {
-        d3 = (uint8_t)(d3 << 1 | (ReadLong8(0x4016) >> 1 & 1));
-        d5 = (uint8_t)(d5 << 1 | (ReadLong8(0x4017) >> 1 & 1));
-    }
-    WriteLong8(0x4016, 0);
-    for (int i = 0; i < 8; i++) {
-        d2 = (uint8_t)(d2 << 1 | (ReadLong8(0x4016) >> 1 & 1));
-        d4 = (uint8_t)(d4 << 1 | (ReadLong8(0x4017) >> 1 & 1));
-    }
-    ram8_set(0xD3, d3); ram8_set(0xD5, d5); ram8_set(0xD2, d2); ram8_set(0xD4, d4);
-    uint8_t a;
-    if (d3 == 0xFF && d2 != 0xFF) ram8_set(0xC2, 0x80);
-    if (d5 != 0xFF) a = d5;
-    else if (d4 == 0xFF) a = d4;
-    else { a = 0x40 | ram8(0xC2); ram8_set(0xC2, a); }
-    c->a = (c->a & 0xFF00) | a;
-    c->x = 0;
-    c->y &= 0xFF;
-}
-
-static void MultitapCheck(void) { MultitapCheck_core(); Ret_RTL(); }
-
-/* C0:1625  Player 1's pad (when it can move and pad 1 alone is plugged in)
- * minus opposite directions held together -> $C3 and +$6E. */
-static void FilterPlayer1Pad_core(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t v;
-    if ((v = ram16(Player1)) & 0x0800) { c->a = v; SetFlag(FN, v & 0x8000); SetFlag(FZ, 0); return; }
-    if ((v = ram16(Player1 + 4)) & 1) { c->a = v; SetFlag(FN, v & 0x8000); SetFlag(FZ, 0); return; }
-    if ((v = ram16(Player1 + 0x52)) & 1) { c->a = v; SetFlag(FN, v & 0x8000); SetFlag(FZ, 0); return; }
-    uint8_t cd = ram8(0xCD) & 0x1F;
-    if (cd != 1) {
-        c->a = (v & 0xFF00) | cd;
-        SetNZ8(cmp8(cd, 1));
-        SetFlag(FC, fc);
-        return;
-    }
-    uint16_t pad = ram16(0xC3);
-    ram16_set(0x40, pad);
-    if ((pad & 0x0300) == 0x0300) pad &= 0xFCFF;   /* left + right */
-    ram16_set(0x40, pad);
-    cmp16(pad & 0x0C00, 0x0C00);
-    if (fc) pad &= 0xF3FF;                         /* up + down */
-    ram16_set(0x40, pad);
-    ram16_set(0xC3, pad);
-    ram16_set(Player1 + 0x6E, pad);
-    c->a = pad;
-    SetNZ16(pad);
-    SetFlag(FC, fc);
-}
-
-static void FilterPlayer1Pad(void) { FilterPlayer1Pad_core(); SetM8(0); Ret_RTL(); }
-
-/* C0:1602  Per-frame input: pads, multitap, CC:96BB (a scripted pad value
- * from $1C76 while $1000 is set), player 1 filter; players 2-4 in battle
- * mode ($B9 < 0: C0:167C/16D3/172A). */
-static void InputUpdate(void)
-{
-    Cpu *c = g_cpu;
-    uint8_t p = c->p;
-    ReadJoypads_core();
-    c->p = p;
-    MultitapCheck_core();
-    c->p = p;
-    SetM8(0);
-    c->a = ram16(0x001000);
-    if (c->a) {
-        uint16_t sc = ram16(0x001C76);
-        c->a = sc;
-        if (sc) {
-            ram16_set(0xC3, sc & 0xFFF0);
-            c->a = 0;
-            ram16_set(0x001C76, 0);
-        }
-    }
-    SetX8(0);
-    FilterPlayer1Pad_core();
-    SetM8(0);
-    c->a = ram16(0xB9);
-    SetNZ16(c->a);
-    if (c->a & 0x8000) {
-        CallLong(0xC0167C);
-        CallLong(0xC016D3);
-        CallLong(0xC0172A);
-    }
-    Ret_RTL();
-}
 
 
 /* --- exit --- */
@@ -1073,375 +551,12 @@ static void MainLoopFrame(void)
 
 
 
-/* C0:20FA  Every OAM slot off screen (y = $E0) and the $7E2000 shadow
- * zeroed, 128 slots. Leaves A = 0, X = $200, Y = 0, Z set. */
-static void ClearOamBuffer(void)
-{
-    Cpu *c = g_cpu;
-    for (uint16_t x = 0; x < 0x200; x += 4) {
-        ram16_set(OamBuffer + x, 0xE0FF);
-        ram16_set(0x7E2000 + x, 0);
-        ram16_set(0x7E2002 + x, 0);
-    }
-    c->a = 0;
-    c->x = 0x200;
-    c->y = 0;
-    SetNZ16(0);
-    Ret_RTL();
-}
-
-/* C0:28A7  Sorts the $FFFF-terminated word list $7E2A70 by low byte,
- * largest first ($22 = position, $40 = best low byte, $42 = swap temp). */
-static void SortObjList(void)
-{
-    Cpu *c = g_cpu;
-    const uint32_t list = 0x7E2A70;
-    ram16_set(0x22, 0);
-    for (;;) {
-        uint16_t i = ram16(0x22), x = i;
-        uint16_t a = ram16(list + x);
-        if (a == 0xFFFF) {
-            c->a = a;
-            c->x = x;
-            SetNZ16(0);
-            SetFlag(FC, 1);
-            Ret_RTL();
-            return;
-        }
-        ram16_set(0x40, a & 0xFF);
-        for (;;) {
-            x += 2;
-            c->y = x;
-            a = ram16(list + x);
-            if (a == 0xFFFF) break;
-            if ((a & 0xFF) > ram16(0x40)) {
-                ram16_set(0x42, a);
-                ram16_set(list + x, ram16(list + i));
-                ram16_set(list + i, a);
-                ram16_set(0x40, a & 0xFF);
-            }
-        }
-        ram16_set(0x22, i + 2);
-    }
-}
-
-
-/* Pointers to the n entries of `stride` bytes from bank:addr whose first
- * word is not negative go to the $FFFF-ended list $7E2860 ([$6A] walks
- * them, $1E counts down). Leaves A = $6A, X = 2 * found, Y = 0. */
-static void FreeSlotList_core(uint8_t bank, uint16_t addr, uint16_t n, uint16_t stride)
-{
-    Cpu *c = g_cpu;
-    load_cv();
-    ram16_set(0x6A, addr);
-    ram8_set(0x6C, bank);
-    ram16_set(0x1E, n);
-    ram16_set(0x7E2860, 0xFFFF);
-    uint16_t x = 0;
-    do {
-        if (!(ind16(0x6A, 0) & 0x8000)) {
-            ram16_set(0x7E2860 + x, ram16(0x6A));
-            x += 2;
-            ram16_set(0x7E2860 + x, 0xFFFF);
-        }
-        ram16_set(0x6A, adc16(ram16(0x6A), stride, 0));
-        ram16_set(0x1E, ram16(0x1E) - 1);
-    } while (ram16(0x1E));
-    c->a = ram16(0x6A);
-    c->x = x;
-    c->y = 0;
-    SetM8(0);   /* rep #$20 */
-    SetNZ16(0);
-    store_cv();
-    Ret_RTL();
-}
-
-/* C0:DE63  Free entries of the 16 at $7E3D88. */
-static void FreeSlotsA(void) { FreeSlotList_core(0x7E, 0x3D88, 0x10, 0x10); }
-/* C0:DEA5  Free entries of the 32 at $7F0000. */
-static void FreeSlotsB(void) { FreeSlotList_core(0x7F, 0x0000, 0x20, 0x10); }
-
-/* C1:540F  Rebuilds the live-object lists from the 29 slots at $7E8000
- * (+$100 each; a slot is live when its first word is negative): $7E2620 =
- * object, $7E26A0 = cell +$A8, $7E2720 = target cell +$4C (both 0 for a
- * dormant object, +4 bit 15, or type +$7E = $400). $FFFF-ended; $B7 = 0. */
-static void BuildObjLists(void)
-{
-    Cpu *c = g_cpu;
-    load_cv();
-    ram16_set(0x6A, 0x8000);
-    ram8_set(0x6C, 0x7E);
-    ram16_set(0x1E, 0x1D);
-    ram16_set(0xB7, 0);
-    ram16_set(0x7E2620, 0xFFFF);
-    uint16_t x = 0;
-    do {
-        if (ind16(0x6A, 0) & 0x8000) {
-            ram16_set(0x7E2620 + x, ram16(0x6A));
-            c->y = 0x04;
-            int quiet = (ind16(0x6A, 0x04) & 0x8000) != 0;
-            if (!quiet) { c->y = 0x7E; quiet = ind16(0x6A, 0x7E) == 0x400; }
-            if (quiet) {
-                ram16_set(0x7E26A0 + x, 0);
-                ram16_set(0x7E2720 + x, 0);
-            } else {
-                c->y = 0xA8;
-                ram16_set(0x7E26A0 + x, ind16(0x6A, 0xA8));
-                c->y = 0x4C;
-                ram16_set(0x7E2720 + x, ind16(0x6A, 0x4C));
-            }
-            x += 2;
-            ram16_set(0x7E2620 + x, 0xFFFF);
-            ram16_set(0x7E26A0 + x, 0xFFFF);
-            ram16_set(0x7E2720 + x, 0xFFFF);
-        }
-        ram16_set(0x6A, adc16(ram16(0x6A), 0x100, 0));
-        ram16_set(0x1E, ram16(0x1E) - 1);
-    } while (ram16(0x1E));
-    c->a = ram16(0x6A);
-    c->x = x;
-    SetNZ16(0);
-    store_cv();
-    Ret_RTL();
-}
-
-/* C1:0F10  Draw order: $7E2A70 = the live objects, each with its +$18
- * low byte (y) in the low byte, sorted by it (C0:28A7); then each is drawn
- * front to back: types $00-$0F by C0:9C7B, others (unless +4 is negative)
- * by C1:4DBB. $9A = object being keyed, $1C = position. */
-static void DrawObjects(void)
-{
-    Cpu *c = g_cpu;
-    ram8_set(0x9C, 0x7E);
-    for (uint16_t x = 0;; x += 2) {
-        uint16_t p = ram16(0x7E2620 + x);
-        ram16_set(0x7E2A70 + x, p);
-        ram16_set(0x9A, p);
-        if (p == 0xFFFF) { c->x = x; break; }
-        c->y = 0x18;
-        ram16_set(0x7E2A70 + x, (ind16(0x9A, 0x18) & 0xFF) | p);
-    }
-    c->a = 0xFFFF;
-    CallLong(0xC028A7);
-    ram8_set(0x6C, 0x7E);
-    ram16_set(0x1C, 0);
-    for (;; ram16_set(0x1C, ram16(0x1C) + 2)) {
-        c->x = ram16(0x1C);
-        uint16_t e = ram16(0x7E2A70 + c->x);
-        if (e == 0xFFFF) break;
-        ram16_set(0x6A, e & 0xFF00);
-        c->y = 0x7E;
-        if (!(ind16(0x6A, 0x7E) & 0xF0)) { CallLong(0xC09C7B); continue; }
-        c->y = 0x04;
-        if (!(ind16(0x6A, 0x04) & 0x8000)) CallLong(0xC14DBB);
-    }
-    c->a = 0xFFFF;
-    SetNZ16(0);
-    SetFlag(FC, 1);
-    Ret_RTL();
-}
 
 
 
-/* C1:531D  Exit_Blocked bit 15 = some enemy (from list index 10) still
- * counts: type +$7E low byte set, not bit 6, +4 bit 13 clear, not a $96,
- * and a $90/$98 only while +$BE is negative. */
-static void UpdateExitBlocked(void)
-{
-    Cpu *c = g_cpu;
-    ram16_set(Exit_Blocked, ram16(Exit_Blocked) & 0x7FFF);
-    for (ram16_set(0x1C, 0x0A);; ram16_set(0x1C, ram16(0x1C) + 2)) {
-        c->x = ram16(0x1C);
-        uint16_t p = ram16(0x7E2620 + c->x);
-        if (p == 0xFFFF) {
-            c->a = p;
-            SetNZ16(0);
-            SetFlag(FC, 1);
-            Ret_RTL();
-            return;
-        }
-        ram16_set(0x6A, p);
-        c->y = 0x7E;
-        uint16_t t = ind16(0x6A, 0x7E);
-        if (!(t & 0xFF) || (t & 0x40)) continue;
-        c->y = 0x04;
-        if (ind16(0x6A, 0x04) & 0x2000) continue;
-        c->y = 0x7E;
-        if (t == 0x98 || t == 0x90) {
-            c->y = 0xBE;
-            if (ind16(0x6A, 0xBE) & 0x8000) continue;
-            SetFlag(FC, 1);
-        } else if (t == 0x96) {
-            continue;
-        } else {
-            SetFlag(FC, t >= 0x96);
-        }
-        c->a = ram16(Exit_Blocked) | 0x8000;
-        ram16_set(Exit_Blocked, c->a);
-        SetNZ16(c->a);
-        Ret_RTL();
-        return;
-    }
-}
 
 
-/* C1:0592  For each player object (+$7E bit 8): C0:A8D3 reads its pad into
- * $7E5BFC; the target cell list $7E2720 gets the cell it is heading for
- * (+$A8 one step right/left/down/up by pad bits 8/9/10/11), or 0 with no
- * direction held. */
-static void PlayerTargetCells(void)
-{
-    Cpu *c = g_cpu;
-    load_cv();
-    ram8_set(0x6C, 0x7E);
-    for (ram16_set(0x1C, 0);; ram16_set(0x1C, ram16(0x1C) + 2)) {
-        c->x = ram16(0x1C);
-        uint16_t p = ram16(0x7E2620 + c->x);
-        if (p == 0xFFFF) break;
-        ram16_set(0x6A, p);
-        c->y = 0x7E;
-        if (!(ind16(0x6A, 0x7E) & 0x100)) continue;
-        store_cv();
-        CallLong(0xC0A8D3);
-        load_cv();
-        uint16_t pad = ram16(0x7E5BFC);
-        if (!pad) {
-            c->x = ram16(0x1C);
-            ram16_set(0x7E2720 + c->x, 0);
-            continue;
-        }
-        uint16_t step = pad & 0x100 ? 2 : pad & 0x200 ? 0xFFFE : pad & 0x400 ? 0x80 : 0xFF80;
-        c->y = OBJ_CELL;
-        uint16_t t = adc16(step, ind16(0x6A, OBJ_CELL), 0);
-        c->x = ram16(0x1C);
-        ram16_set(0x7E2720 + c->x, t);
-    }
-    c->a = 0xFFFF;
-    SetNZ16(0);
-    fc = 1;
-    store_cv();
-    Ret_RTL();
-}
 
-
-/* C0:A146  Screen wrap for the object at [$6A] (live: first word
- * negative): x +$10 &= $7E5D3E, y +$18 &= $7E5D3C. Bit 12 of the first word
- * = on screen (x < $110 or >= $1E8, y < $F0 or >= $1F8, both < $200). An
- * object coming on screen gets bit 12 and loses bit 13; one going off gets
- * bit 13 and loses bit 12 if +4 bit 10 is set, else its whole $100-byte
- * slot is cleared. */
-static void ObjScreenWrap(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t f = ind16(0x6A, 0);
-    if (!(f & 0x8000)) { c->a = f; SetNZ16(f); Ret_RTL(); return; }
-    c->y = 0x10;
-    uint16_t x = ind16(0x6A, 0x10) & ram16(0x7E5D3E);
-    ind16_set(0x6A, 0x10, x);
-    c->y = 0x18;
-    uint16_t y = ind16(0x6A, 0x18) & ram16(0x7E5D3C);
-    ind16_set(0x6A, 0x18, y);
-    f = ind16(0x6A, 0);
-    /* The compares as the original makes them: A, C, N/Z are those of the
-     * last one when it returns from a compare. */
-#define CMP(v, k) (c->a = (v), SetNZ16((v) - (k)), SetFlag(FC, (v) >= (k)), (v) >= (k))
-    int on;
-    c->y = 0x18;
-    if (CMP(y, 0x200)) on = 0;
-    else if (!CMP(y, 0xF0)) on = -1;          /* y on screen: check x */
-    else on = CMP(y, 0x1F8) ? -1 : 0;
-    if (on < 0) {
-        c->y = 0x10;
-        if (CMP(x, 0x200)) on = 0;
-        else if (!CMP(x, 0x110)) on = 1;
-        else on = CMP(x, 0x1E8);
-    }
-#undef CMP
-    if (!(f & 0x1000)) {
-        if (on) {
-            f = (f | 0x1000) & 0xDFFF;
-            ind16_set(0x6A, 0, f);
-            c->a = f;
-            SetNZ16(f);
-        }
-    } else if (!on) {
-        c->y = 0x04;
-        if (!(ind16(0x6A, 0x04) & 0x400)) {
-            for (uint16_t i = 0; i < 0x100; i += 2) ind16_set(0x6A, i, 0);
-            c->a = 0;
-            c->x = 0;
-            c->y = 0x100;
-            SetNZ16(0);
-        } else {
-            f = (ind16(0x6A, 0) | 0x2000) & 0xEFFF;
-            ind16_set(0x6A, 0, f);
-            c->a = f;
-            SetNZ16(f);
-        }
-    }
-    Ret_RTL();
-}
-
-
-/* C1:4DCF  Draws an object made of +$7C sprite pieces: C0:9D93 sets up
- * the piece pointer $79; the first OAM slot +$80 comes from table C5:D862
- * by +$08, then each piece takes the next slot not yet used in this frame
- * ($7E2000 = slot taken) and is drawn by DrawObjectSprite, $79 moving 5
- * bytes per piece. */
-static void DrawPieces(void)
-{
-    Cpu *c = g_cpu;
-    CallLong(0xC09D93);
-    c->y = 0x08;
-    c->a = ind16(0x6A, 0x08);
-    SetFlag(FC, c->a & 0x8000);
-    c->x = (uint16_t)(c->a << 1);
-    c->a = PeekLong16(0xC5D862 + c->x);
-    c->y = 0x80;
-    ind16_set(0x6A, 0x80, c->a);
-    for (;;) {
-        uint16_t slot;
-        for (;;) {
-            c->y = 0x80;
-            slot = ind16(0x6A, 0x80);
-            SetFlag(FC, slot & 0x8000);
-            c->x = (uint16_t)(slot << 1);
-            if (!ram16(0x7E2000 + c->x)) break;
-            ind16_set(0x6A, 0x80, slot + 1);
-        }
-        c->a = 0xFFFF;
-        ram16_set(0x7E2000 + c->x, 0xFFFF);
-        SetNZ16(0xFFFF);
-        CallLong(0xC14E1E);
-        ram16_set(0x79, ram16(0x79) + 5);
-        c->y = 0x7C;
-        c->a = ind16(0x6A, 0x7C) - 1;
-        SetNZ16(c->a);
-        if (!c->a) break;
-        ind16_set(0x6A, 0x7C, c->a);
-    }
-    Ret_RTL();
-}
-
-
-/* C0:9D93  Piece pointer $79-$7B = the object's +$79-$7B; +$7D = 0, +$7C
- * = the piece count (first byte of the list); $79 then points past it. */
-static void PiecesStart(void)
-{
-    Cpu *c = g_cpu;
-    ram8_set(0x79, ind8(0x6A, 0x79));
-    ram8_set(0x7A, ind8(0x6A, 0x7A));
-    ram8_set(0x7B, ind8(0x6A, 0x7B));
-    ind8_set(0x6A, 0x7D, 0);
-    uint8_t n = ind8(0x79, 0);
-    ind8_set(0x6A, 0x7C, n);
-    c->a = (c->a & 0xFF00) | n;
-    c->y = 0x7C;
-    uint16_t p = ram16(0x79) + 1;
-    ram16_set(0x79, p);
-    SetNZ16(p);
-    Ret_RTL();
-}
 
 
 /* --- object list (the magnets live in port/game/magnet.cpp) --- */
@@ -1454,34 +569,11 @@ static void ObjectClear(void)
     for (uint16_t y = 0; y < 0x100; y += 2) ind16_set(0x85, y, 0);
 }
 
-/* C1:AA39  Zeroes the fields every new object starts without and points
- * +$90 (a long pointer) at C2:2A00; +$C0..$CF cleared. */
-static void ObjectInitFields(void)
-{
-    static const uint8_t zero[] = { 0x50, 0x0C, 0x0E, 0x52, 0x14, 0x16, 0x1E, 0x08, 0x6A, 0x68, 0x88, 0x2A, 0x06, 0xC0 };
-    for (unsigned i = 0; i < sizeof zero; i++) ind16_set(0x85, zero[i], 0);
-    ind8_set(0x85, 0x90, 0x00);
-    ind8_set(0x85, 0x91, 0x2A);
-    ind8_set(0x85, 0x92, 0xC2);
-    for (uint16_t y = 0xC0; y < 0xD0; y += 2) ind16_set(0x85, y, 0);
-}
-
 /* --- stage setup helpers --- */
 #define Scratch6000      0x7F6000
 #define TileItemList     0x7FE000   /* cell lists the stage setup builds (words) */
 #define NormalGameFlagDP 0xBC       /* (reused as the run marker below) */
 #define BlastCellType    0x7E5BEE   /* (reused as a destination offset below) */
-
-/* C0:1ED5  Zeroes $7E8000-$7EFFFF (the player and object slots). */
-static void ClearObjectArea(void)
-{
-    for (uint32_t i = 0; i < 0x8000; i++) ram8_set(Player1 + i, 0);
-    g_cpu->a = 0;
-    g_cpu->x = 0x8000;
-    g_cpu->y = 0;
-    SetNZ16(0);
-    Ret_RTL();
-}
 
 /* --- animated sprites (menus, ending; bank $7F state at X) ---
  * State at $7F0000 + X: +8 long pointer to the frame table (4 bytes per
@@ -1616,73 +708,6 @@ static void AnimDrawFrame(void)
         SetNZ8(ind8(0x6A, 3));
         c->a = ahi | ind8(0x6A, 3);
     }
-    Ret_RTL();
-}
-
-/* C1:1A24  The HUD's three digits: tile words for a counter ($7E80E1 & $F),
- * for $7E80F2 + 1 (at most 9) and for the lives left (Lives - 1, at most
- * 9), from table C5:D432, into $60/$62/$64 and written to VRAM words
- * $5C37 ($64), $5C3E ($62) and $5C3B ($60) with palette byte $28. */
-static void HudDigits(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t a, x = 0;
-    a = ram8(0x7E80E1) & 0x0F;
-    x = a << 1;
-    uint16_t t = PeekLong16(0xC5D432 + x);
-    ram16_set(0x60, t);
-    a = (uint16_t)((ram8(0x7E80F2) + 1) & 0x0F);       /* (a byte + 1 whose high byte only affects bits 8+) */
-    if (a >= 9) a = 9;
-    x = a << 1;
-    t = PeekLong16(0xC5D432 + x);
-    ram16_set(0x62, t);
-    a = ram16(Lives);
-    if (a) {
-        a--;
-        if (a >= 9) a = 9;
-    }
-    a &= 0x0F;
-    x = a << 1;
-    t = PeekLong16(0xC5D432 + x);
-    ram16_set(0x64, t);
-    const uint32_t bank = (uint32_t)g_cpu->db << 16;
-    WriteLong8(bank | 0x2116, 0x37);
-    WriteLong8(bank | 0x2117, 0x5C);
-    WriteLong8(bank | 0x2118, ram8(0x64));
-    WriteLong8(bank | 0x2119, 0x28);
-    WriteLong8(bank | 0x2116, 0x3E);
-    WriteLong8(bank | 0x2117, 0x5C);
-    WriteLong8(bank | 0x2118, ram8(0x62));
-    WriteLong8(bank | 0x2119, 0x28);
-    WriteLong8(bank | 0x2116, 0x3B);
-    WriteLong8(bank | 0x2117, 0x5C);
-    WriteLong8(bank | 0x2118, ram8(0x60));
-    WriteLong8(bank | 0x2119, 0x28);
-    SetM8(0);
-    c->a = (t & 0xFF00) | 0x28;
-    c->x = x;
-    SetNZ8(0x28);
-    SetFlag(FC, 0);
-    Ret_RTL();
-}
-
-/* C1:08B8  Clears two rows of 8 VRAM words, at word addresses $5D8C and
- * $5DAC (the HUD's row under the digits). */
-static void HudClearRows(void)
-{
-    const uint32_t bank = (uint32_t)g_cpu->db << 16;
-    static const uint8_t lo[2] = { 0x8C, 0xAC };
-    for (int row = 0; row < 2; row++) {
-        WriteLong8(bank | 0x2116, lo[row]);
-        WriteLong8(bank | 0x2117, 0x5D);
-        for (int i = 0; i < 8; i++) {
-            WriteLong8(bank | 0x2118, 0);
-            WriteLong8(bank | 0x2119, 0);
-        }
-    }
-    SetM8(0);
-    g_cpu->a &= 0xFF00;
-    SetNZ8(0);
     Ret_RTL();
 }
 
@@ -1823,108 +848,6 @@ static void UploadGfxRow(void)
     Ret_RTL();
 }
 
-/* C0:9F9A  Copies x (+$82), y (+$84), tile (+$87) and attribute (+$86) of
- * the object at [$6A] to its OAM slot (+$80, 4 bytes each) unless +4 bit 6
- * (hidden) is set; an object with +$52 bits 0 and 8 set and bit 12 clear
- * gets its attribute written again with bits 4-5 (priority) cleared. Also
- * reached by a jump from C0:9E05. */
-static void PieceToOamTail(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t x = (uint16_t)(ind16(0x6A, 0x80) << 2);
-    SetFlag(FC, ind16(0x6A, 0x80) & 0x4000);   /* the second asl's carry */
-    uint16_t a = ind16(0x6A, 0x04);
-    c->y = 0x04;
-    c->x = x;
-    c->a = a;
-    SetNZ16(a);
-    if (a & 0x0040) {
-        SetFlag(FZ, 0);
-        Ret_RTL();
-        return;
-    }
-    WriteLong8(OamBuffer + x, ind8(0x6A, 0x82));
-    WriteLong8(OamBuffer + x + 1, ind8(0x6A, 0x84));
-    WriteLong8(OamBuffer + x + 2, ind8(0x6A, 0x87));
-    WriteLong8(OamBuffer + x + 3, ind8(0x6A, 0x86));
-    x += 3;
-    uint16_t w = ind16(0x6A, 0x52);
-    c->x = x;
-    c->y = 0x52;
-    c->a = w;
-    SetNZ16(w);
-    if (!(w & 0x0001) || !(w & 0x0100)) {
-        SetFlag(FZ, 1);
-        Ret_RTL();
-        return;
-    }
-    if (w & 0x1000) {
-        SetFlag(FZ, 0);
-        Ret_RTL();
-        return;
-    }
-    uint8_t b = ind8(0x6A, 0x86) & 0xCF;
-    WriteLong8(OamBuffer + x, b);
-    c->y = 0x86;
-    c->a = (w & 0xFF00) | b;
-    SetNZ8(b);
-    Ret_RTL();
-}
-
-/* C0:9F8E  A sprite piece to OAM: SpritePieceOffset, SpritePieceAttr and
- * SpriteHighBits, then the copy above. */
-static void DrawPieceToOam(void)
-{
-    CallLong(0xC0A077);
-    CallLong(0xC0A02D);
-    CallLong(0xC0A0B8);
-    PieceToOamTail();
-}
-
-/* C1:1AAE  The HUD score: unless $7E5E20 is negative or $BB nonzero, runs
- * HudDigits, then writes the five digit tiles at $7E5DFA.. to VRAM word
- * $5C24 (palette byte $28), a leading $8F (zero) shown as the blank $83
- * until the first other digit, and two more $8F. $7E5DEC is the "a digit
- * was shown" flag. */
-static void HudScore(void)
-{
-    Cpu *c = g_cpu;
-    uint16_t v = ram16(0x7E5E20);
-    c->a = v;
-    SetNZ16(v);
-    if (v & 0x8000) { Ret_RTL(); return; }
-    uint16_t b = ram8(0xBB);
-    c->a = b;
-    SetNZ16(b);
-    if (b) { Ret_RTL(); return; }
-    CallLong(0xC11A24);
-    const uint32_t bank = (uint32_t)c->db << 16;
-    ram16_set(0x7E5DEC, 0);
-    WriteLong8(bank | 0x2116, 0x24);
-    WriteLong8(bank | 0x2117, 0x5C);
-    int cc = 0;
-    for (uint32_t d = 0x7E5DFA; d <= 0x7E5E02; d += 2) {
-        uint8_t digit = ram8(d), out = digit;
-        cc = digit >= 0x8F;
-        if (digit == 0x8F) {
-            if (!ram8(0x7E5DEC)) out = 0x83;
-        } else {
-            ram8_set(0x7E5DEC, 0xFF);
-        }
-        WriteLong8(bank | 0x2118, out);
-        WriteLong8(bank | 0x2119, 0x28);
-    }
-    for (int i = 0; i < 2; i++) {
-        WriteLong8(bank | 0x2118, 0x8F);
-        WriteLong8(bank | 0x2119, 0x28);
-    }
-    SetM8(0);
-    c->a = 0x28;
-    SetNZ8(0x28);
-    SetFlag(FC, cc);
-    Ret_RTL();
-}
-
 /* --- input (menus, multitap: five pads) --- */
 #define PadState 0x7F4030   /* per pad (6 bytes): +0 previous, +2 newly pressed, +4 current */
 
@@ -2050,25 +973,6 @@ static void DmaOamInit(void)
     SetM8(1);
     g_cpu->a = (g_cpu->a & 0xFF00) | 0x01;
     SetNZ8(0x01);
-    Ret_RTL();
-}
-
-/* C0:0F2C  DMA channel 5: $0200 bytes from $7E2420 into CGRAM from color 0
- * (the palette buffer). */
-static void DmaPalette(void)
-{
-    ppu_w(0x2121, 0x00);
-    ppu_w(0x4350, 0x00);
-    ppu_w(0x4352, 0x20);
-    ppu_w(0x4353, 0x24);
-    ppu_w(0x4354, 0x7E);
-    ppu_w(0x4351, 0x22);
-    ppu_w(0x4355, 0x00);
-    ppu_w(0x4356, 0x02);
-    ppu_w(0x420B, 0x20);
-    SetM8(0);
-    g_cpu->a = (g_cpu->a & 0xFF00) | 0x20;
-    SetNZ8(0x20);
     Ret_RTL();
 }
 
@@ -2199,104 +1103,14 @@ static void ObjClearFracXY(void)
 /* --- object movement and enemy hurt (object at [$6A]) --- */
 #define IGN_REGS (IGN_A | IGN_X | IGN_Y | IGN_NZ)
 
-/* The 32-bit position/velocity adds: a 16-bit fraction word then the whole
- * word with the carry. add = 1: pos += vel, else pos -= vel. */
-static uint16_t obj_add32(uint16_t posWhole, uint16_t posFrac, uint16_t velWhole, uint16_t velFrac, int add)  /* (the velocity as words) */
-{
-    uint16_t lo, hi;
-    if (add) {
-        lo = adc16(velFrac, obj_r(posFrac), 0);
-        obj_w(posFrac, lo);
-        hi = adc16(velWhole, obj_r(posWhole), fc);
-    } else {
-        lo = sbc16(obj_r(posFrac), velFrac, 1);
-        obj_w(posFrac, lo);
-        hi = sbc16(obj_r(posWhole), velWhole, fc);
-    }
-    obj_w(posWhole, hi);
-    return hi;
-}
-
-/* C0:A3E0  x += velocity (+$14.+$16), or x -= when +0 bit 0 is set. */
-static void ObjMoveX(void)
-{
-    load_cv();
-    uint16_t hi = obj_add32(0x10, 0x12, obj_r(0x14), obj_r(0x16), !(ind16(0x6A, 0) & 1));
-    store_cv();
-    g_cpu->a = hi; g_cpu->y = 0x10; SetNZ16(hi);
-    Ret_RTL();
-}
-
-/* C0:A39F  y += velocity (+$1C.+$1E), or y -= when +0 bit 1 is set. */
-static void ObjMoveY(void)
-{
-    load_cv();
-    uint16_t hi = obj_add32(0x18, 0x1A, obj_r(0x1C), obj_r(0x1E), !(ind16(0x6A, 0) & 2));
-    store_cv();
-    g_cpu->a = hi; g_cpu->y = 0x18; SetNZ16(hi);
-    Ret_RTL();
-}
-
-/* C0:A380  Moves the object by its velocities. */
-static void ObjMove(void)
-{
-    uint16_t v = obj_r(0x14) | obj_r(0x16);
-    g_cpu->a = v; g_cpu->y = 0x16; SetNZ16(v);
-    if (v) CallLong(0xC0A3E0);
-    v = obj_r(0x1C) | obj_r(0x1E);
-    g_cpu->a = v; g_cpu->y = 0x1E; SetNZ16(v);
-    if (v) CallLong(0xC0A39F);
-    Ret_RTL();
-}
-
-/* C1:5643  A moving platform carries the object: when +4 bit 11 is set and
- * $7E5D2A bits 8-11 say so, x (+$10.+$12) -+ $7E5D26.28 and y (+$18.+$1A)
- * -+ $7E5D22.24 (bit 8 left, 9 right, 10 up, 11 down). */
-/* ldy #yf; lda [$6A],y; clc/sec; adc/sbc.l fracAddr; sta; ldy #yw; lda; adc/sbc.l wholeAddr; sta */
-static void drift_op(uint16_t yf, uint16_t yw, uint32_t addrF, uint32_t addrW, int add)
-{
-    uint16_t lo = xl16(yf);
-    lo = add ? adc16(lo, ram16(addrF), 0) : sbc16(lo, ram16(addrF), 1);
-    xlda(lo); SetFlag(FC, fc); SetFlag(FV, fv);
-    ind16_set(0x6A, yf, lo);
-    uint16_t hi = xl16(yw);
-    hi = add ? adc16(hi, ram16(addrW), fc) : sbc16(hi, ram16(addrW), fc);
-    xlda(hi); SetFlag(FC, fc); SetFlag(FV, fv);
-    ind16_set(0x6A, yw, hi);
-}
-
-static void ObjDrift(void)
-{
-    uint16_t a = xl16(0x04);
-    xbit(a, 0x0800);
-    if (!(a & 0x0800)) { Ret_RTL(); return; }
-    a = ram16(0x7E5D2A); xlda(a); a &= 0x0F00; xlda(a);
-    if (!a) { Ret_RTL(); return; }
-    a = ram16(0x7E5D2A); xlda(a); xbit(a, 0x0100);
-    if (a & 0x0100) drift_op(0x12, 0x10, 0x7E5D28, 0x7E5D26, 0);
-    else {
-        xbit(a, 0x0200);
-        if (a & 0x0200) drift_op(0x12, 0x10, 0x7E5D28, 0x7E5D26, 1);
-    }
-    a = ram16(0x7E5D2A); xlda(a); xbit(a, 0x0400);
-    if (a & 0x0400) drift_op(0x1A, 0x18, 0x7E5D24, 0x7E5D22, 0);
-    else {
-        xbit(a, 0x0800);
-        if (a & 0x0800) drift_op(0x1A, 0x18, 0x7E5D24, 0x7E5D22, 1);
-    }
-    Ret_RTL();
-}
-
 /* --- per-work-item routine files (kept apart so they can be written in parallel) --- */
-#include "game_enemies_a.inc"
-#include "game_enemies_b.inc"
+#include "game_enemies.inc"
 #include "game_menus.inc"
 #include "game_objects.inc"
 #include "game_stage.inc"
 #include "game_c0a.inc"
 #include "game_c0b.inc"
 #include "game_c1a.inc"
-#include "game_c1b.inc"
 #include "game_cc.inc"
 #include "game_dead.inc"
 
@@ -2304,20 +1118,12 @@ const Hook g_hooks[] = {
     { 0xC0BFE2, "MapTileAtXY",       Stage_TileAt,      FM | FX, 0, 0 },
     { 0xC14031, "PlayerTileHandler", PlayerTileHandler, FX,      0, 0 },
     { 0xC12335, "CheckGoldPanels",   Stage_CheckGoldPanels, FM | FX, 0, 0 },
-    { 0xC00D20, "Mul16x16",          Mul16x16,          FM | FX, 0, 0 },
-    { 0xC00D02, "Mul8x16",           Mul8x16,           FM | FX, 0, 0 },
-    { 0xC00CDF, "Random",            Random,            FX,      0, 0 },
     /* port/game/bombs.cpp */
     { 0xC0323F, "BlastExtendUp",     Bombs_ExtendUp,    FM | FX, 0, 0 },
     { 0xC032E5, "BlastExtendDown",   Bombs_ExtendDown,  FM | FX, 0, 0 },
     { 0xC03386, "BlastExtendLeft",   Bombs_ExtendLeft,  FM | FX, 0, 0 },
     { 0xC03423, "BlastExtendRight",  Bombs_ExtendRight, FM | FX, 0, 0 },
     { 0xCC1926, "CheckPassword",     Scenes_CheckPassword, FX,   0, 0 },
-    { 0xC0A077, "SpritePieceOffset", SpritePieceOffset, FM | FX, 0, 0 },
-    { 0xC09FFB, "SpritePriority",    SpritePriority,    FM | FX, 0, 0 },
-    { 0xC0A02D, "SpritePieceAttr",   SpritePieceAttr,   FX,      0, 0 },
-    { 0xC0A0B8, "SpriteHighBits",    SpriteHighBits,    FM | FX, 0, 0 },
-    { 0xC14E1E, "DrawObjectSprite",  DrawObjectSprite,  FM | FX, 0, 0 },
     { 0xC0A515, "TileGfxIndexAtXY",  Stage_GfxIndexAt,  FM | FX, 0, 0 },
     /* core.cpp: VRAM uploads (exact registers) */
     { 0xC01514, "VramCopy",          Core_VramCopy,          0,       0, 0 },
@@ -2331,14 +1137,81 @@ const Hook g_hooks[] = {
     { 0xC0F314, "VramLayer3Tiles",   Core_VramLayer3Tiles,   FM | FX, 0, 0 },
     { 0xC0F64D, "VramStageMap",      Core_VramStageMap,      FM | FX, 0, 0 },
     { 0xC0F8B3, "VramStatusBar",     Core_VramStatusBar,     FM | FX, 0, 0 },
+    /* palette.cpp: the last three are called by the stage loops (and the scenes' set-up), which load
+     * their own registers next */
+    { 0xC00F2C, "PaletteUpload",     Core_PaletteUpload,    0,       0, 0 },
+    { 0xC01582, "PaletteClear",      Core_PaletteClear,     FM | FX, 0, IGN_A | IGN_Y | IGN_NZ },
+    { 0xC01446, "PaletteLoadStage",  Core_PaletteLoadStage, FX,      0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC00617, "PaletteAnimate",    Core_PaletteAnimate,   FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    /* screen.cpp, pads.cpp: called by the stage loops, the stage's start and the NMI bodies, which
+     * load their own registers next */
+    { 0xC0F02A, "ScreenMode",        Core_ScreenMode,       FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC00000, "ScreenShowWorld",   Core_ScreenShowWorld,  FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC0159E, "ScreenScroll",      Core_ScreenScroll,     FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC0096C, "ScreenOpenWindow",  Core_ScreenOpenWindow, FX,      0, IGN_NZ | IGN_C | IGN_V },
+    { 0xC00C36, "ScreenFadeUp",      Core_ScreenFadeUp,     0,       0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC00BD6, "ScreenFadeOut",     Core_ScreenFadeOut,    0,       0, NO_SHADOW },
+    { 0xC00BE5, "ScreenFadeOut@1",   Core_ScreenFadeOut,    0,       0, NO_SHADOW },
+    { 0xC00C04, "ScreenFadeOut@2",   Core_ScreenFadeOut,    0,       0, NO_SHADOW },
+    { 0xC00C2A, "ScreenFadeOut@3",   Core_ScreenFadeOut,    0,       0, NO_SHADOW },
+    { 0xC01602, "PadsUpdate",        Core_PadsUpdate,       0,       0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC00CAA, "RandomNextFrame",   Core_RandomNextFrame,  FM | FX, 0, 0 },
+    /* match.cpp: called by the stage loops */
+    { 0xC00D34, "MatchReset",        Match_Reset,           FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC00B8A, "MatchCrownLastWinner", Match_CrownLastWinner, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC005EA, "MatchSwapDiseases", Match_SwapDiseases,    FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC00A38, "MatchCheckBattleOver", Match_CheckBattleOver, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC1363E, "MatchCheckStageOver",  Match_CheckStageOver,  FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    /* sprites.cpp */
+    /* hud (hud.cpp): the NMI bodies and the stage loops call them and load their own registers next */
+    { 0xC107F1, "HudPauseText",     Hud_PauseText,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC11356, "HudBattlePanels",  Hud_BattlePanels,      FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC11D41, "HudBattleClock",   Hud_BattleClock,       FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC11D94, "HudStageClock",    Hud_StageClock,        FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC11AAE, "HudScore",         Hud_DrawScore,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC11BA3, "HudScoreGlyphs",   Hud_UpdateScore,       FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC11C1A, "HudClockTick",     Hud_ClockTick,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC119EE, "HudBattleLength",  Hud_ShowBattleLength,  FM | FX, 0, 0 },   /* (C0:0D55 leaves its X) */
+    { 0xC020FA, "SpritesClear",      Sprites_Clear,         FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC10F10, "SpritesDrawAll",    Sprites_DrawAll,       FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC09C7B, "SpritesDrawPlayer", Sprites_DrawPlayer,    FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC14DBB, "SpritesDrawEnemy",  Sprites_DrawEnemy,     FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC02821, "SpritesShareOutSlots", Sprites_ShareOutPlayerSlots, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC028A7, "SpritesSortDrawList",  Sprites_SortDrawList,  FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    /* object_motion.cpp, object_list.cpp */
+    { 0xC0A380, "ObjectMove",            Object_Move,                 FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC15643, "ObjectDrift",           Object_Drift,                FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC0A570, "ObjectFlash",           Object_Flash,                FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC0A146, "ObjectWrap",            Object_Wrap,                 FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC13F90, "ObjectWrapOnScreen",    Object_WrapOnScreen,         FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC0A8D3, "ObjectHeading",         Object_Heading,              FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC0A4F7, "ObjectUpdateCell",      Object_UpdateCell,           FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC022E2, "ObjectTrackDirection",  Object_TrackDirection,       FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC0224A, "ObjectChooseAnim",      Object_ChooseAnimation,      FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC0A120, "ObjectAnimate",         Object_Animate,              FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC14E82, "ObjectRestartOwnAnim",  Object_RestartOwnAnimation,  FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC153D4, "ObjectAnimateOwn",      Object_AnimateOwn,           FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC02196, "ObjectStartFrom",       Object_StartFrom,            FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC01D91, "ObjectListCreate",      ObjectList_CreateStageObjects, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC01EB1, "ObjectListReset",       ObjectList_Reset,            0,       0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC1540F, "ObjectListRebuild",     ObjectList_Rebuild,          FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC028F6, "ObjectListBattle",      ObjectList_RebuildForBattle, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC10592, "ObjectListPlayers",     ObjectList_NotePlayerHeadings, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC105F7, "ObjectListHeadings",    ObjectList_NoteAllHeadings,  FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC10652, "ObjectListFirst",       ObjectList_NoteFirstPlayerHeading, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
+    { 0xC0DCB4, "BlocksDissolve", Blocks_UpdateDissolving, FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0DA42, "BlocksAnimate", Blocks_UpdateAnimatedCells, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0F428, "BlocksListGrowing", Blocks_ListForRegrowth, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0D8E8, "BlocksGrow", Blocks_UpdateRegrowth, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0F4A1, "BlocksListArena", Blocks_ListArena, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0E076, "BlocksSweepArena", Blocks_SweepArena, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0D843, "BlocksCloseArena", Blocks_UpdateClosingArena, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC037E2, "FindTileInMap",     Stage_FindTile,     FM | FX, 0, 0 },
     { 0xC03778, "FindItemInMap",     Stage_FindItem,     FM | FX, 0, 0 },
     { 0xC12558, "FindGoldPanels",    Stage_FindGoldPanels, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     { 0xC12A9C, "FindExitGate",      Stage_FindExitGate, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     { 0xC15028, "EnemyDie",          Enemy_Die,         FM | FX, 0, 0 },
     { 0xC141A8, "PlayerOnExitTile",  PlayerOnExitTile,  FM | FX, 0, 0 },
-    { 0xC0A570, "ObjFlashTick",      ObjFlashTick,      FM | FX, 0, 0 },
-    { 0xC11E54, "EnemyStruck",       Enemy_Struck,      FM | FX, 0, 0 },
     { 0xC0FCA4, "StageFrame",        StageFrame,        FM | FX, 0, NO_SHADOW },
     { 0xC0FCC1, "StageFrame@call",   StageFrame,        0, 0, NO_SHADOW, 22, 4 },
     { 0xC0FD31, "StageFrame@FD31",   StageFrame,        0, 0, NO_SHADOW },
@@ -2367,28 +1240,20 @@ const Hook g_hooks[] = {
     { 0xC14ED5, "EnemyTimerDone", Enemy_TimerDone, FM | FX, 0, 0 },
     /* port/game/player.cpp: BombPlace, TooManyBombs, ObjectOnPlayerCell, BombAtPlayer and
      * BombSetRange are only reached from it */
-    { 0xC03082, "BombButton",        Player_BombButton, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    { 0xC01797, "ReadJoypads",       ReadJoypads,       0,       0, 0 },
-    { 0xC01862, "MultitapCheck",     MultitapCheck,     0,       0, 0 },
-    { 0xC01625, "FilterPlayer1Pad",  FilterPlayer1Pad,  FX,      0, 0 },
-    { 0xC01602, "InputUpdate",       InputUpdate,       0,       0, 0 },
-    { 0xC11C1A, "StageTimer",        StageTimer,        FM | FX, 0, 0 },
-    { 0xC11BA3, "ScoreDigits",       ScoreDigits,       FM | FX, 0, 0 },
-    { 0xC020FA, "ClearOamBuffer",    ClearOamBuffer,    FM | FX, 0, 0 },
-    { 0xC028A7, "SortObjList",       SortObjList,       FM | FX, 0, 0 },
+    { 0xC0A474, "PlayerUpdateBattle", Player_UpdateInBattle, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC15489, "PlayerUpdateStage", Player_UpdateInStage, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC02945, "BombButtons", Player_BombButtons, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0E432, "BombReturned", Player_BombReturned, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0E303, "BombClearMarks", Bombs_ClearBlastMarks, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC08974, "BombMoves", Thrown_Update, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC093F6, "ItemFlies", Thrown_UpdateDebris, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC12F6C, "BombSkipsHoles", Thrown_SkipMissingFloor, FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC084BB, "PlayerKnockDown", Player_KnockDown, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC0980D, "PlayerThrowsOffDisease", Player_ThrowOffDisease, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC15624, "HarmlessTypeCheck", Enemy_HarmlessType, FM | FX, 0, 0 },
     { 0xC1558E, "EnemyOnPlayerCell", Enemy_OnPlayerCell, FM | FX, 0, 0 },
-    { 0xC0DE63, "FreeSlotsA",        FreeSlotsA,        FM | FX, 0, 0 },
-    { 0xC0DEA5, "FreeSlotsB",        FreeSlotsB,        FX, 0, 0 },
-    { 0xC1540F, "BuildObjLists",     BuildObjLists,     FM | FX, 0, 0 },
-    { 0xC10F10, "DrawObjects",       DrawObjects,       FM | FX, 0, 0 },
     { 0xC164FE, "EnemyNoteCells",    Enemy_NoteCells,    FM | FX, 0, 0 },
-    { 0xC1531D, "UpdateExitBlocked", UpdateExitBlocked, FM | FX, 0, 0 },
-    { 0xC152C5, "ObjectsUpdate",     Enemy_ObjectsUpdate, FM | FX, 0, 0 },
-    { 0xC10592, "PlayerTargetCells", PlayerTargetCells, FM | FX, 0, 0 },
-    { 0xC0A146, "ObjScreenWrap",     ObjScreenWrap,     FM | FX, 0, 0 },
-    { 0xC14DCF, "DrawPieces",        DrawPieces,        FM | FX, 0, 0 },
-    { 0xC09D93, "PiecesStart",       PiecesStart,       FM | FX, 0, 0 },
+    { 0xC152C5, "ObjectsUpdate",     Enemy_ObjectsUpdate, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },   /* one caller, C0:FCD5; C1:0F10, next, takes no registers */
     /* port/game/bombs.cpp: the whole bomb/blast module behind this one entry (DEE7, DEEE, DF30,
      * E0F0 and E980 are only reached from it). Its callers, the stage loops, ignore A/X/Y/flags. */
     { 0xC0E0AA, "BombsUpdate",       Bombs_BombsUpdate, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
@@ -2481,9 +1346,6 @@ const Hook g_hooks[] = {
     { 0xCCC554, "RobotBomb_Arm", RobotBomb_Arm, FM | FX, 0, BOSS_STATE },
     { 0xCCC596, "RobotBomb_Fuse", RobotBomb_Fuse, FM | FX, 0, BOSS_STATE },
     /* The spawner types $AC-$AE (from the enemy dispatch, interpreted: exact registers). */
-    { 0xCCEA4F, "BossEngineSpawnBouncer", BossEngine_SpawnBouncer, 0, 0, 0 },
-    { 0xCCEA76, "BossEngineSpawnRobot", BossEngine_SpawnRobot, 0, 0, 0 },
-    { 0xCCEA9D, "BossEngineSpawnFinal", BossEngine_SpawnFinal, 0, 0, 0 },
     { 0xCCC63D, "FinalBossSetup", FinalBoss_Setup, 0, 0, NO_SHADOW },
     { 0xCCC77C, "FinalBossSetup@CCC77C", FinalBoss_Setup, FX, FM, NO_SHADOW },
     { 0xCCC794, "FinalBossSetup@CCC794", FinalBoss_Setup, FX, FM, NO_SHADOW },
@@ -2577,46 +1439,28 @@ const Hook g_hooks[] = {
     { 0xCC9C76, "BossNoDieWhileP1Dies", Boss_KeepAlive, 0, 0, 0 },
     { 0xCCA6E9, "BossHurtTick2",  Boss_HurtTick2,    FX, 0, 0 },
     { 0xCCA5BC, "BossHurtTick",   Boss_HurtTick,     FX, 0, 0 },
-    { 0xCCA266, "BossFlameSense", Boss_SenseFlames,  FX, 0, 0 },
-    { 0xCC96D9, "BossBombObjHit", Boss_SenseThrownBombs, FX, 0, 0 },
+    { 0xCCA266, "BossFlameSense", Boss_SenseFlames,  FX, 0, IGN_C | IGN_V },
+    { 0xCC96D9, "BossBombObjHit", Boss_SenseThrownBombs, FX, 0, IGN_C | IGN_V },
     { 0xCCE73D, "BossMoveXFacing", Boss_MoveXFacing, 0,  0, 0 },
     { 0xCCE3A1, "CCE3A1",         Boss_AnchorSprites, 0, 0, 0 },
     { 0xCCE36E, "CCE36E",         Boss_AnchorSpritesDefault, 0, 0, 0 },
     { 0xCCA538, "BossContactP1",  Boss_TouchPlayer,  FX, 0, 0 },
-    { 0xC0D843, "ArenaShrinkGate",   Stage_ArenaShrinkGate, FM | FX, 0, 0 },
-    { 0xC0D5BB, "ArenaShrinkStep",   Stage_ArenaShrinkStep, FM | FX, 0, 0 },
-    { 0xC0D9F0, "CellNearObject",    Stage_CellNearObject,  FM | FX, 0, 0 },
-    { 0xC0D88F, "RespawnAnimStep",   Stage_RespawnAnimStep, FM | FX, 0, 0 },
-    { 0xC0D98D, "RespawnPick",       Stage_RespawnPick,     FM | FX, 0, 0 },
-    { 0xC0D8E8, "StageRespawnTick",  Stage_RespawnTick,     FM | FX, 0, 0 },
-    { 0xC0DCDA, "BlockDestroyTick",  Stage_BlockDestroyTick, FM | FX, 0, 0 },
-    { 0xC0DD76, "BlockGone",         Stage_BlockGone,       FM | FX, 0, 0 },
-    { 0xC0DE13, "BlockReplaceQueue", Stage_BlockReplaceQueue, FM | FX, 0, 0 },
-    { 0xC0F415, "ClearCellList",     Stage_ClearCellList,   FM | FX, 0, 0 },
-    { 0xC0F428, "BuildRespawnList",  Stage_BuildRespawnList, FM | FX, 0, 0 },
     { 0xC0EE1C, "CellCentreXY",      Stage_CellCentre,      FM | FX, 0, 0 },
-    { 0xC01ED5, "ClearObjectArea",   ClearObjectArea,   FM | FX, 0, 0 },
     { 0xC0F5AF, "TileLayersInit",    Stage_TileLayersInit,    FM | FX, 0, 0 },
     { 0xC12139, "FindTileC2",        Stage_ListC2Tiles,        FM | FX, 0, 0 },
     { 0xC0F2A0, "DecodeCellRuns",    Stage_DecodeCellRuns,    FM | FX, 0, IGN_V },
     { 0xC0F6E5, "BuildCellMaps",     Stage_BuildCellMaps,     FX, 0, 0 },
     { 0xCC7D95, "UnpackRuns",        Stage_UnpackRuns,        FX, 0, 0 },
-    { 0xC11A24, "HudDigits",         HudDigits,         FX,      0, 0 },
-    { 0xC108B8, "HudClearRows",      HudClearRows,      0,       0, 0 },
     { 0xC1340A, "TileAnimNextDma",   TileAnimNextDma,   FM | FX, 0, 0 },
     { 0xC13367, "TileAnimTick",      TileAnimTick,      FM | FX, 0, 0 },
     { 0xC02024, "DecodeRunsAt7C",    Stage_DecodeRunsAt7C,    FM | FX, 0, IGN_V },
     { 0xC15888, "UploadGfxRow",      UploadGfxRow,      FM | FX, 0, 0 },
-    { 0xC161E8, "EnemyDispatch",     Enemy_Dispatch,     FX,      0, 0 },
-    { 0xC09F8E, "DrawPieceToOam",    DrawPieceToOam,    FM | FX, 0, 0 },
-    { 0xC09F9A, "PieceToOamTail",     PieceToOamTail,    FM | FX, 0, 0 },
-    { 0xC11AAE, "HudScore",          HudScore,          FM | FX, 0, 0 },
+    { 0xC161E8, "EnemyDispatch",     Enemy_Dispatch,     FX,      0, IGN_REGS | IGN_C | IGN_V },
     { 0xCC75EB, "PadEdges",          PadEdges,          0,       0, 0 },
     { 0xCCE7AF, "ScanEntries",       ScanEntries,       FX,      0, 0 },
     { 0xCC7731, "WriteScrollRegs",   WriteScrollRegs,   0,       0, 0 },
     { 0xCC779A, "DmaOam",            DmaOam,            0,       0, 0 },
     { 0xCC77CF, "DmaOamInit",         DmaOamInit,        0,       0, 0 },
-    { 0xC00F2C, "DmaPalette",        DmaPalette,        0,       0, 0 },
     { 0xCC6B07, "DrawCursorColumn",  DrawCursorColumn,  FX,      0, 0 },
     { 0xCC1BD7, "DrawPasswordCursor", Scenes_DrawPasswordCursor, FX, 0, 0 },
     { 0xCC6A8A, "MenuCursorMove",     MenuCursorMove,    0,       0, 0 },
@@ -2625,6 +1469,8 @@ const Hook g_hooks[] = {
     { 0xC163E8, "ObjClearFracXY",    ObjClearFracXY,    FM | FX, 0, 0 },
     { 0xC16554, "EnemyCellTaken",    Enemy_CellTaken,   FM | FX, 0, 0 },
     { 0xC19BFB, "NearCellCentre",    Object_NearCellCentre, FM | FX, 0, 0 },
+    { 0xC1C6D6, "ObjSnapToCell",     Object_SnapToCell,     FM | FX, 0, IGN_C | IGN_V },
+    { 0xC1C6CE, "ObjStopAndSnap",    Object_StopOnCell,     FM | FX, 0, IGN_C | IGN_V },
     { 0xC177AD, "EnemyKeepToLane",   Enemy_KeepToLane,  FM | FX, 0, 0 },
     { 0xC18074, "EnemyStopAtCentre", Enemy_StopAtCentre, FM | FX, 0, 0 },
     { 0xC16571, "EnemyReadNeighbours", Enemy_ReadNeighbours, FM | FX, 0, 0 },
@@ -2634,11 +1480,30 @@ const Hook g_hooks[] = {
     { 0xC163BB, "EnemyContinueMove", Enemy_ContinueMove, FM | FX, 0, 0 },
     { 0xC16366, "EnemyMoveStep",     Enemy_MoveStep,    FM | FX, 0, 0 },
     { 0xC16315, "EnemyFinishStep",   Enemy_FinishStep,  FM | FX, 0, 0 },
+    /* the enemy types that report nothing: only the type dispatch (native) enters them */
+    { 0xC1CA78, "Enemy96", Enemy_UpdateExtraLife, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1B347, "Enemy95", Enemy_UpdateBombEater, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1BA6B, "Enemy91", Enemy_UpdateIgniter, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1C091, "Enemy90", Enemy_UpdateShooter, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1C473, "Enemy98", Enemy_UpdateTeleporter, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC196FA, "Enemy99", Enemy_UpdateRider, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1989E, "Enemy9A", Enemy_UpdateCart, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC19C66, "Enemy9C", Enemy_UpdateShuttle, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1A1ED, "Enemy9D", Enemy_UpdateTrackBlock, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1A43F, "Enemy9E", Enemy_UpdateLiftOff, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1A8CE, "Enemy9F", Enemy_UpdateFurnace, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1A6F3, "EnemyA2", Enemy_UpdatePushBlock, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1AAC0, "EnemyA3", Enemy_UpdateSpatBomb, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1AB52, "EnemyA9", Enemy_UpdatePulledBomb, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1B0E0, "EnemyAF", Enemy_UpdateKickedBomb, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1B07D, "EnemyB0", Enemy_UpdateWalkingBomb, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xC1B1AE, "EnemyB1", Enemy_UpdateThrownBomb, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xCCEA01, "EnemyAA", Enemy_UpdateSunSpawner, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xCCEA28, "EnemyAB", Enemy_UpdateDropperSpawner, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xCCEA4F, "EnemyAC", Enemy_UpdateBouncerSpawner, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xCCEA76, "EnemyAD", Enemy_UpdateRobotSpawner, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
+    { 0xCCEA9D, "EnemyAE", Enemy_UpdateFinalSpawner, FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
     { 0xC162D7, "EnemyGeneric",      Enemy_UpdateGeneric, FM | FX, 0, 0 },
-    { 0xC0A3E0, "ObjMoveX",          ObjMoveX,          FM | FX, 0, 0 },
-    { 0xC0A39F, "ObjMoveY",          ObjMoveY,          FM | FX, 0, 0 },
-    { 0xC0A380, "ObjMove",           ObjMove,           FM | FX, 0, 0 },
-    { 0xC15643, "ObjDrift",          ObjDrift,          FM | FX, 0, 0 },
     { 0xC15177, "EnemyHurtStop",  Enemy_HurtStop, FM | FX, 0, 0 },
     { 0xC15110, "EnemyHurt",      Enemy_Hurt, FM | FX, 0, 0 },
     { 0xC14F25, "EnemyHurtDone",  Enemy_HurtDone, FM | FX, 0, 0 },
@@ -2650,15 +1515,13 @@ const Hook g_hooks[] = {
     { 0xC0C055, "PlayerSaveMotion",  Player_SaveMotion,  FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     { 0xC0C2CE, "PlayerApplyInput",  Player_ApplyInput,  FM | FX, 0, 0 },
     { 0xC0C01C, "PlayerMotionUpdate", Player_MotionUpdate, FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
-    HOOKS_ENEMIES_A
-    HOOKS_ENEMIES_B
+    HOOKS_ENEMIES
     HOOKS_MENUS
     HOOKS_OBJECTS
     HOOKS_STAGE
     HOOKS_C0A
     HOOKS_C0B
     HOOKS_C1A
-    HOOKS_C1B
     HOOKS_CC
     { 0xCC73ED, "AnimDrawFrame",     AnimDrawFrame,     FX,      0, 0 },
 };

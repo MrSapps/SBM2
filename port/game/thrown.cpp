@@ -3,6 +3,7 @@
 #include "sound.hpp"
 
 #include "dead_scratch.h"
+#include "enemies.hpp"
 #include "rom.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
@@ -24,9 +25,17 @@ constexpr uint32_t kCurrentStage = 0x1A;
 
 constexpr uint16_t kThrowerOwner = 0x2A;
 constexpr uint16_t kLiftedY = 0x10;               // a thrown bomb starts this far above its thrower
-constexpr uint16_t kFlying = 0x10;                // its +$52
+constexpr uint16_t kFlying = 0x10, kSliding = 0x20;   // its +$52
+// The conveyor arena ($7E5D60 bit 15): the cells of its two levers, and how far each has been pulled.
+constexpr uint32_t kConveyors = 0x7E5D60;
+constexpr uint32_t kUpperLever = 0x7E5CC4, kLowerLever = 0x7E5CC6;
+constexpr uint16_t kUpperLeverCell = 0x0410, kLowerLeverCell = 0x0510;
+constexpr uint16_t kLeverPulled = 0;
 constexpr uint16_t kSlidingState = 0x9400, kSlidingMode = 0x0200;
 constexpr uint16_t kSlidingOwnerCopy = 0xE0, kSlidingCell = 0xA8, kSlidingWord = 0x46;
+constexpr uint16_t kMotionFlags = 0x000F;         // State: which way it moves, whether it brakes
+constexpr uint16_t kRollingSpeed = 2;
+constexpr uint16_t kArrowState = 0xC0, kNotOnArrow = 0x8000;
 constexpr uint16_t kDefaultDistance = 3, kScatterDistance = 1, kLastDistance = 5;
 constexpr uint16_t kBattleFirst = 2, kStageFirst = 3;   // the nearest cell the search looks at
 constexpr uint16_t kStepAcross = 2, kStepDown = 0x80;   // cell offsets of a step right / down
@@ -35,9 +44,15 @@ constexpr uint16_t kFacingMask = 0x1F, kRandomMask = 0x1E;
 constexpr uint16_t kBeltOwnerMask = 0x0F;
 constexpr uint32_t kRollingCounter = 0x7E5C12;    // steps through the frame's random table (also the burn counter)
 constexpr uint16_t kDebrisRaise = 0x0E;           // debris starts this far above the cell's centre
-constexpr uint16_t kDebrisCode = 0x160A;
 constexpr uint16_t kDebrisDistance = 3;
 constexpr uint16_t kDebrisFacingRight = 0, kDebrisFacingLeft = 4, kDebrisFacingOther = 2;
+
+// The rolling counter picks one of the frame's random words, and that a direction.
+uint16_t next_direction() {
+    uint16_t roll = (wram::u16(kRollingCounter) + 2) & kRandomMask;
+    wram::u16(kRollingCounter) = roll;
+    return rom::scatter_direction(wram::u16(kFrameRandom + roll) & kRandomMask);
+}
 
 bool player_on(uint16_t cell) {
     for (uint16_t p = 0x8000; p < 0x8400; p += 0x100)
@@ -92,8 +107,7 @@ void Thrown::start_over(Object thrower) {
 void Thrown::aim(uint16_t direction, uint16_t distance) {
     u16(Facing) = direction;
     u16(State) = u16(State) | rom::flight_flags(direction);
-    uint32_t path = rom::throw_path(distance, direction);
-    for (int i = 0; i < 3; i++) u8(Path + i) = uint8_t(path >> (8 * i));
+    set_path(rom::throw_path(distance, direction));
 }
 
 // A thrown bomb: aimed, with the distance kept and the bomb's own sprite.
@@ -129,6 +143,23 @@ std::optional<Thrown> Thrown::scatter_from(Object dying, uint16_t tag) {
     return t;
 }
 
+bool Thrown::slides() const { return u16(Status) & kSliding; }
+
+// C0:8CC6  A bomb thrown onto one of the levers pulls it.
+void Thrown::pull_lever() const {
+    if (!(u16(Status) & kFlying)) return;
+    if (u16(Cell) == kUpperLeverCell) wram::u16(kUpperLever) = kLeverPulled;
+    else if (u16(Cell) == kLowerLeverCell) wram::u16(kLowerLever) = kLeverPulled;
+}
+
+void Thrown::land() const {
+    if (wram::u16(kConveyors) & 0x8000) pull_lever();
+    const enemy::Enemy object(ptr());       // (the enemies' bombs land the same way)
+    object.note_gfx_cell();
+    update_tile();
+    object.land_bomb(bombs::Bomb(u16(Bomb)));
+}
+
 std::optional<Thrown> Thrown::slide_from(bombs::Bomb on_belt, uint16_t tag) {
     on_belt.state() = on_belt.state() | bombs::state::Frozen;
     wram::u16(kCellLeftBehind) = on_belt.cell();
@@ -156,6 +187,69 @@ std::optional<Thrown> Thrown::slide_from(bombs::Bomb on_belt, uint16_t tag) {
     return t;
 }
 
+std::optional<Thrown> Thrown::bounce_off(bombs::Bomb bomb, uint16_t tag) {
+    bomb.state() = bomb.state() | bombs::state::Frozen;
+    auto spawned = Object::spawn_from(rom::kThrownRecord, tag);
+    if (!spawned) return std::nullopt;
+    Thrown t(*spawned);
+    t.u16(kSlidingWord) = wram::u16(kBeltLoopWord);
+    t.u16(Cell) = bomb.cell();
+    t.u16(Bomb) = bomb.ptr();
+    t.u16(Owner) = bomb.owner() & kBeltOwnerMask;
+    t.u16(Status) = kFlying;
+    stage::CellCentre c = stage::Map::centre(bomb.cell());
+    t.u16(X) = c.x;
+    t.u16(Y) = uint16_t(c.y - kDebrisRaise);
+    t.stop_x();
+    t.stop_y();
+    t.aim(next_direction(), kScatterDistance);
+    uint8_t set = bomb.state() & bombs::state::AnimSet;
+    t.u8(BombKind) = set;
+    t.u16(Sprite) = rom::bomb_sprite(set);
+    t.u16(Timer) = 0;
+    stage::Map::restore(bomb.cell(), bomb.gfx());
+    bomb.clear_blast_map();
+    return t;
+}
+
+void Thrown::roll_off(Object pusher, uint16_t cell, uint16_t direction, uint16_t step) const {
+    u16(kSlidingWord) = step;
+    u16(Cell) = cell;
+    const stage::CellCentre c = stage::Map::centre(cell);
+    u16(X) = c.x;
+    u16(Y) = c.y & wram::u16(kYMask);
+    stop_x();
+    stop_y();
+    u16(Facing) = direction;
+    u16(State) = u16(State) | rom::flight_flags(direction) | (pusher.u16(State) & kMotionFlags);
+    u16(direction == Right || direction == Left ? XSpeed : YSpeed) = kRollingSpeed;
+    u16(Timer) = 0;
+}
+
+std::optional<Thrown> Thrown::roll_from(bombs::Bomb bomb, Object kicker, uint16_t direction, uint16_t step, uint16_t tag) {
+    bomb.state() = bomb.state() | bombs::state::Frozen;
+    bomb.clear_blast_map();
+    auto spawned = Object::spawn_from(rom::kThrownRecord, tag);
+    if (!spawned) return std::nullopt;
+    const Thrown t(*spawned);
+    t.roll_off(kicker, bomb.cell(), direction, step);
+    t.u16(Bomb) = bomb.ptr();
+    t.u16(Owner) = bomb.owner() & kBeltOwnerMask;
+    t.u16(Status) = kSliding;
+    t.u16(kArrowState) = kNotOnArrow;
+    t.u16(Mode) = 0;
+    const uint8_t set = bomb.state() & bombs::state::AnimSet;
+    t.u8(BombKind) = set;
+    t.u16(Sprite) = rom::bomb_sprite(set);
+    stage::Map::restore(bomb.cell(), bomb.gfx());
+    sound::play(sound::Effect::BombKicked);
+    return t;
+}
+
+uint16_t Thrown::spin(uint16_t direction) {
+    return (direction & Right) ? kDebrisFacingRight : (direction & Left) ? kDebrisFacingLeft : kDebrisFacingOther;
+}
+
 std::optional<Thrown> Thrown::debris_of(uint16_t cell, uint16_t gfx, uint16_t tag) {
     auto spawned = Object::spawn_from(rom::kDebrisRecord, tag);
     if (!spawned) return std::nullopt;
@@ -163,14 +257,12 @@ std::optional<Thrown> Thrown::debris_of(uint16_t cell, uint16_t gfx, uint16_t ta
     stage::CellCentre c = stage::Map::centre(cell);
     t.u16(X) = c.x;
     t.u16(Y) = uint16_t(c.y - kDebrisRaise);
-    t.u16(DebrisCode) = kDebrisCode;
+    t.u16(DebrisCode) = item_picture::Skull;
     t.stop_x();
     t.stop_y();
-    uint16_t roll = (wram::u16(kRollingCounter) + 2) & kRandomMask;
-    wram::u16(kRollingCounter) = roll;
-    uint16_t direction = rom::scatter_direction(wram::u16(kFrameRandom + roll) & kRandomMask);
+    uint16_t direction = next_direction();
     t.aim(direction, kDebrisDistance);
-    t.u16(Sprite) = (direction & Right) ? kDebrisFacingRight : (direction & Left) ? kDebrisFacingLeft : kDebrisFacingOther;
+    t.u16(Sprite) = spin(direction);
     stage::Map::restore(cell, gfx);
     return t;
 }

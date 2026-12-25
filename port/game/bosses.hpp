@@ -830,8 +830,10 @@ public:
         Bouncer,  // C:B33F  the 3-8 boss
         Robot,    // C:BE05  the 4-8 arena
         Final,    // C:C63D  the 5-8 final boss
+        Sun,      // C:97F0  the 1-8 sun
+        Dropper,  // C:A9EE  the 2-8 boss
     };
-    // C:EC05 / EC40 / EC7B
+    // C:EC05 / EC40 / EC7B / EB8F / EBCA
     static void start(Kind boss, uint32_t spawner);
     // C:EB31  All records free; the list's two end records (they do nothing) linked.
     static void reset();
@@ -840,9 +842,6 @@ public:
 };
 
 extern "C" {
-void BossEngine_SpawnBouncer(void);   // C:EA4F
-void BossEngine_SpawnRobot(void);     // C:EA76
-void BossEngine_SpawnFinal(void);     // C:EA9D
 void Sun_Setup(void);                 // C:97F0 (and where its tile uploads return to)
 void Explosion_Start(void);           // C:A90B
 void Explosion_Burst(void);           // C:A92E

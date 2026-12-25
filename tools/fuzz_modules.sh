@@ -20,7 +20,7 @@ LIGHT=(
   MenuCursorStep,PasswordCursorStep,CursorStepUnique,DrawPasswordCursor   # scenes (cursor words come through pointers)
 )
 HOOKS=(
-  BombButton,PlayerHitCheck,PlayerDie                              # player
+  BombButtons,BombReturned,BombClearMarks,BombMoves,ItemFlies,BombSkipsHoles,PlayerKnockDown,PlayerThrowsOffDisease,PlayerHitCheck,PlayerDie                              # player
   PlayerMotionUpdate,PlayerSaveMotion,PlayerApplyInput             # player_motion
   ObjTileUpdate,ObjStopX,ObjStopY                                  # objects
   NearCellCentre,EnemyCellTaken,EnemyReadNeighbours                # enemies
@@ -44,8 +44,8 @@ HOOKS=(
   Enemy8E,Enemy8ETryStep,Enemy8EMoveStep,Enemy8EPickDir            # enemies ($8E)
   JumpPad,JumpPadLand,JumpPadThrow,PlayerGrab                      # enemies (the jump pads $A0 / $E0)
   Enemy92,Enemy92Pre,Enemy92Attack,Enemy92AttackHit,Enemy92StartAttack   # enemies ($92)
-  EnemyStruck                                                      # enemies (a blast hits an enemy)
   EnemyType0                                                       # enemies (the exit $80)
+  Enemy96,Enemy95,Enemy91                                          # enemies_hunters
   EnemyShotB2                                                      # enemies (the shot $B2)
   EnemyWalkIn,EnemyThrowTick,EnemyPickUp,EnemyPlayBombs,EnemyHuntStep,EnemyResetHunt,EnemyLinger,EnemyLookForBorder,EnemyLiftContact,EnemyIntroTick,EnemyLifter,EnemyJuggler                          # enemies (the mini-bosses $A4-$A8)
   EnemyType1,ChargeStep,ChargeCheck,ChargeSight,ChargeHoriz,ChargeVert   # enemies ($81)
@@ -62,7 +62,11 @@ HOOKS=(
   FinalBoss_Appear,FinalBoss_Patrol,FinalBoss_Slam,FinalBoss_Volley,FinalBoss_Collapse,FinalBoss_Pose,FinalBoss_Brighten,FinalBoss_Hold,FinalBoss_Descend,FinalBoss_Burst,FinalBoss_Vanish,FinalBoss_Reform,FinalBoss_Fly,FinalBoss_Hurt,FinalBoss_Dying,FinalBoss_Silence,FinalBoss_Escape,FinalBoss_Over   # bosses (the 5-8 final boss)
   FinalBossArm_Appear,FinalBossArm_Hang,FinalBossArm_Drop,FinalBossArm_Hold,FinalBossArm_Lift,FinalBossArm_Sink,FinalBossArm_Fall,FinalBossArm_Gone,FinalBossHead_Appear,FinalBossHead_Watch,FinalBossHead_Fallen,FinalBossHead_Rise,FinalBossHead_Rest,FinalBossHead_Flash,FinalBossHead_Fade,FinalBossBeam_Appear,FinalBossBeam_Fall   # bosses (the final boss's arms, head, beam)
   FinalBall_Drop,FinalBall_Blink,FinalBall_HandOver,FinalBall_TakeOver,FinalBall_Roll   # bosses (the final boss's balls)
-  BossEngineSpawnBouncer,BossEngineSpawnRobot,BossEngineSpawnFinal      # bosses (the spawners)
+  EnemyAA,EnemyAB,EnemyAC,EnemyAD,EnemyAE                          # enemies (the boss spawners)
+  Enemy90,Enemy98,Enemy99                                          # enemies (world 3: mounts and riders)
+  Enemy9A,Enemy9C,Enemy9D,Enemy9E,Enemy9F,EnemyA2,EnemyA3          # enemies (the machines)
+  EnemyA9,EnemyAF,EnemyB0,EnemyB1                                  # enemies (bombs on the move)
+  ObjSnapToCell,ObjStopAndSnap                                     # objects
   Bouncer_Descend,Bouncer_Bounce,Bouncer_Seeker,Bouncer_Ring,Bouncer_Hold,Bouncer_Chase,Bouncer_Hurt,Bouncer_Dying,Bouncer_Fading,BouncerFlash_Appear,BouncerFlash_First,BouncerFlash_Second   # bosses (the 3-8 bouncer)
   BouncerShot_Appear,BouncerShot_Fly,BouncerSeeker_Appear,BouncerSeeker_Seek,BouncerSeeker_Burst,BouncerEye_Appear,BouncerEye_Open,BouncerEye_Watch   # bosses (its shots, seekers and eye)
   ThrownScatter,ThrownDebris                                       # thrown
@@ -73,11 +77,19 @@ HOOKS=(
   SoundQueuePush,SoundCmd,SoundCmdRaw,SoundCmdVol,SoundCmdFade     # sound
   VramCopy,VramCopyBlanked,VramClearAll,VramClearLayer3Map,VramSpriteTiles,VramMapRows   # core (VRAM uploads)
   VramObjectTiles,VramStageTiles,VramLayer3Tiles,VramStageMap,VramStatusBar   # core (the stage's uploads)
+  PaletteUpload,PaletteClear,PaletteLoadStage,PaletteAnimate       # palette
+  ScreenMode,ScreenShowWorld,ScreenScroll,ScreenOpenWindow,ScreenFadeUp,PadsUpdate,RandomNextFrame   # screen, pads, random
+  SpritesClear,SpritesDrawAll,SpritesDrawPlayer,SpritesDrawEnemy,SpritesShareOutSlots,SpritesSortDrawList   # sprites
+  ObjectMove,ObjectDrift,ObjectFlash,ObjectWrap,ObjectWrapOnScreen,ObjectHeading,ObjectUpdateCell,ObjectTrackDirection,ObjectChooseAnim,ObjectAnimate,ObjectRestartOwnAnim,ObjectAnimateOwn,ObjectStartFrom,ObjectListCreate,ObjectListReset,ObjectListRebuild,ObjectListBattle,ObjectListPlayers,ObjectListHeadings,ObjectListFirst   # objects
+  PlayerUpdateBattle,PlayerUpdateStage                             # player (the walls)
+  HudPauseText,HudBattlePanels,HudBattleClock,HudStageClock,HudScore,HudScoreGlyphs,HudClockTick,HudBattleLength   # hud
+  MatchReset,MatchCrownLastWinner,MatchSwapDiseases,MatchCheckBattleOver,MatchCheckStageOver   # match
   Sound11,Sound12,Sound1B,Sound1C,Sound1D,Sound0C,Sound2F,Sound13,Sound30
   CheckPassword,PasswordDigitStep,PasswordRedrawMove,DrawPasswordDigits,DrawDigitRow   # scenes
   ListCursorStepHorizontal,ListCursorStepVertical,OptionRowStep,OptionRowStepFloor,OptionRowStepFloorB,RecordCountStep   # scenes
   CellMapsA,CellMapsB                                # stage (cell bit maps)
   IntroBannerHold,IntroBannerOpen,IntroBannerZoom,IntroEmblemOpen,IntroEmblemRun,IntroEmblemSecond,IntroFade,IntroOpen,IntroReturnA,IntroReturnB,IntroReturnC,IntroSecondFade,IntroSecondOpen,IntroSecondRun,IntroSecondSprite1,IntroSecondSprite2,IntroSecondSprite3,IntroSecondSprite4,IntroSecondSprite5,IntroSkip,IntroSkipHold,IntroSprite1,IntroSprite2,IntroSprite3,IntroSprite4,IntroSprite5,IntroSpriteDrift,IntroSpriteShow,IntroSpriteWait,IntroWait   # scenes
+  BlocksDissolve,BlocksAnimate,BlocksListGrowing,BlocksGrow,BlocksCloseArena,BlocksListArena,BlocksSweepArena   # blocks
   TitleOpen,TitleOpenWaited,TitleRestart,TitleReopen,TitleSettle,TitleHold,TitleHoldWaited,TitleReady,TitleBackSprite1,TitleBackSprite2,TitleBackRun,TitleLogo1,TitleLogo2,TitleLogo3,TitleLogo4,TitleLogo5,TitleLogoRun,TitleMenu,TitleDemo,TitleLeave,TitleSecretCode,TitleCursorOpen,TitleCursor,TitleCursorMove,TitleCursorMoving   # scenes
   StageSelectOpen,StageSelectChoose,StageSelectConfirm,StageSelectFlash,StageSelectLeave,StageSelectArrowsAppear,StageSelectArrows,StageSelectDrawFrame,ArrowAStart,ArrowAShown,ArrowBStart,ArrowBShown,AnimDrawFrame   # scenes
   StageStart,StageRestart,StageRestartSetup   # scenes (stage start)

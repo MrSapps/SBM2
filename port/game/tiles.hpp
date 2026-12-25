@@ -50,8 +50,16 @@ constexpr uint16_t BeltFirst = 0x17;       // conveyor belts: $17-$1E
 constexpr uint16_t BeltEnd = 0x1F;
 }  // namespace cell_item
 
+// The items' pictures (TileGfxMap codes of a cell an item lies on).
+namespace item_picture {
+constexpr uint16_t ExtraBomb = 0x1600, LongerFlame = 0x1602, PierceBomb = 0x1604, FullFlame = 0x1606, BombPass = 0x1608;
+constexpr uint16_t Skull = 0x160A, RemoteBomb = 0x160E, BlockPass = 0x1620, Speed = 0x1622, Kick = 0x1624;
+constexpr uint16_t Glove = 0x1626, JellyBomb = 0x1628, PowerBomb = 0x162A;
+}  // namespace item_picture
+
 // GameModeFlags ($B9).
 namespace game_mode {
 constexpr uint16_t Battle = 0x8000;
+constexpr uint16_t TeamBattle = 0x2000;    // (a battle of two teams)
 constexpr uint16_t BombsWait = 0x4000;     // bombs without TicksInPause stop ticking
 }  // namespace game_mode

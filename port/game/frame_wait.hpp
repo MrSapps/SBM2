@@ -1,0 +1,43 @@
+// Waiting for the next frame in the middle of a routine.
+//
+// The machine is copied at every frame boundary (the bot looks ahead by running copies), so a
+// routine must hold no C++ state while it waits: it returns, and its hook runs again at the exit of
+// the wait. The original's wait is a loop on NmiCount,
+//
+//     phx, pha, ldx #1, [loop:] lda NmiCount, [compare:] cmp NmiCount, beq compare, [exit:] dex, ...
+//
+// of which only compare / beq is left to the frame driver. A routine that waits is written as
+//
+//     switch (g_entry_pc) {
+//     default:       ...  begin_frame_wait(compare);  return;
+//     case exit:     end_frame_wait();  ...
+//     }
+//
+// with a hook row at its entry and at each exit. Between the two, A and X are on the game's stack
+// like the original's.
+#pragma once
+#include "wram.hpp"
+
+namespace core {
+
+inline void push16(uint16_t v) { Push8(uint8_t(v >> 8)); Push8(uint8_t(v)); }
+inline uint16_t pull16() { const uint8_t low = Pull8(); return uint16_t(low | Pull8() << 8); }
+
+inline void begin_frame_wait(uint32_t compare) {
+    SetM8(0);
+    SetX8(0);
+    push16(g_cpu->x);
+    push16(g_cpu->a);
+    g_cpu->x = 1;
+    g_cpu->a = wram::u16(wram::addr::NmiCount);
+    SetNZ16(g_cpu->a);
+    JumpLong(compare);
+}
+
+inline void end_frame_wait() {
+    g_cpu->a = pull16();
+    g_cpu->x = pull16();
+    SetNZ16(g_cpu->x);
+}
+
+}  // namespace core

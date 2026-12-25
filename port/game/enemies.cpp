@@ -1,8 +1,10 @@
 #include "enemies.hpp"
 
 #include "bombs.hpp"
+#include "bosses.hpp"
 #include "bridge.hpp"
 #include "dead_scratch.h"
+#include "object_list.hpp"
 #include "rom.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
@@ -432,7 +434,7 @@ TimerResult Enemy::timer_done(std::optional<sound::Command> *burst) const {
     }
     if (f & uint16_t(AnimFlag::Bursting)) {
         uint16_t kind = u16(Kind);
-        if (kind == uint16_t(EnemyType::Type96)) {
+        if (kind == uint16_t(EnemyType::ExtraLife)) {
             die();
             return TimerResult::Died;
         }
@@ -506,9 +508,9 @@ std::optional<sound::Command> Enemy::end_dying() const {
 
 void Enemy::common_tick() const {
     if (u16(AnimFlags) & uint16_t(AnimFlag::Hurt)) timer_done();
-    bridge::object_move(ptr());
-    bridge::object_drift(ptr());
-    bridge::object_flash_tick(ptr());
+    move();
+    drift();
+    flash();
     update_tile();
 }
 
@@ -777,13 +779,6 @@ void struck_regs(const Enemy &e, Blow blow) {
     SetFlag(FC, false);
 }
 }  // namespace
-
-extern "C" void Enemy_Struck(void) {
-    Enemy e(wram::u16(0x82));
-    struck_regs(e, e.struck());
-    leave();
-}
-
 
 extern "C" void Enemy_Dying(void) {
     Enemy e = current();
@@ -1161,7 +1156,7 @@ Touch Enemy::touch_player(const player::Player &p) {
     wram::u16(wram::addr::HazardKind) = 0;
     if (!on_cell(p.u16(off::Cell)).enemy) return Touch::Clear;
     if (p.u16(off::Mount) & 0x8000) {
-        bridge::dismount_player(p.ptr());
+        p.lose_mount();
         return Touch::Dismounted;
     }
     uint8_t hearts = p.u8(off::Hearts);
@@ -1191,9 +1186,8 @@ uint32_t Enemy::ai_routine(uint16_t *table_offset) const {
 std::optional<TypeRun> Enemy::dispatch() const {
     if (!awake_screen()) return std::nullopt;
     wram::u16(kDispatchGuard) = wram::u16(kDispatchGuard) & 0x7FFF;
-    uint16_t offset;
-    uint32_t routine = ai_routine(&offset);
-    switch (Routine(routine)) {
+    Routine routine = Routine(ai_routine());
+    switch (routine) {
     case Routine::Generic: return TypeRun{Routine::Generic, update_generic()};
     case Routine::XRayChaser: return TypeRun{Routine::XRayChaser, update_xray_chaser()};
     case Routine::HurtChaser: return TypeRun{Routine::HurtChaser, update_hurt_chaser()};
@@ -1216,9 +1210,38 @@ std::optional<TypeRun> Enemy::dispatch() const {
     case Routine::Shot: return TypeRun{Routine::Shot, update_shot()};
     case Routine::Lifter: return TypeRun{Routine::Lifter, update_mini_boss(MiniBoss::Lifter)};
     case Routine::Juggler: return TypeRun{Routine::Juggler, update_mini_boss(MiniBoss::Juggler)};
+    default: break;
     }
-    bridge::run_enemy_ai(ptr(), routine, offset, uint8_t(routine >> 16));
-    return std::nullopt;
+    if (update_plain(routine)) return TypeRun{routine, PlainTick{}};
+    return std::nullopt;                                    // (no other routine is in the table)
+}
+
+bool Enemy::update_plain(Routine routine) const {
+    switch (routine) {
+    case Routine::ExtraLife: update_extra_life(); return true;
+    case Routine::BombEater: update_bomb_eater(); return true;
+    case Routine::Igniter: update_igniter(); return true;
+    case Routine::Shooter: update_shooter(); return true;
+    case Routine::Teleporter: update_teleporter(); return true;
+    case Routine::Rider: update_rider(); return true;
+    case Routine::Cart: update_cart(); return true;
+    case Routine::Shuttle: update_shuttle(); return true;
+    case Routine::TrackBlock: update_track_block(); return true;
+    case Routine::LiftOff: update_lift_off(); return true;
+    case Routine::Furnace: update_furnace(); return true;
+    case Routine::PushBlock: update_push_block(); return true;
+    case Routine::SpatBomb: update_spat_bomb(); return true;
+    case Routine::PulledBomb: update_pulled_bomb(); return true;
+    case Routine::KickedBomb: update_kicked_bomb(); return true;
+    case Routine::WalkingBomb: update_walking_bomb(); return true;
+    case Routine::ThrownBomb: update_thrown_bomb(); return true;
+    case Routine::SunSpawner: BossEngine::start(BossEngine::Kind::Sun, base()); return true;
+    case Routine::DropperSpawner: BossEngine::start(BossEngine::Kind::Dropper, base()); return true;
+    case Routine::BouncerSpawner: BossEngine::start(BossEngine::Kind::Bouncer, base()); return true;
+    case Routine::RobotSpawner: BossEngine::start(BossEngine::Kind::Robot, base()); return true;
+    case Routine::FinalSpawner: BossEngine::start(BossEngine::Kind::Final, base()); return true;
+    default: return false;
+    }
 }
 
 LineOfSight Enemy::look_along(Axis axis, Note note, uint16_t range, bool through_walls) const {
@@ -2109,8 +2132,8 @@ Throw Enemy::throw_player() const {
 JumpPadTick Enemy::update_jump_pad() const {
     JumpPadTick tick{};
     tick.cell_before = u16(Cell);
-    bridge::object_move(ptr());
-    bridge::object_drift(ptr());
+    move();
+    drift();
     update_tile();
     tick.moves = u16(off_move);
     if (tick.moves & kPadFlying) {
@@ -2240,8 +2263,8 @@ constexpr uint16_t kListEndMark = 0x8000;       // rom::exit_keeps_kind: the end
 
 ExitTick Enemy::update_exit() const {
     ExitTick tick{};
-    bridge::object_drift(ptr());
-    bridge::object_flash_tick(ptr());
+    drift();
+    flash();
     tick.cell_before = u16(Cell);
     update_tile();
     if (!(wram::u16(wram::addr::Exit_Blocked) & 0x8000)) {
@@ -2675,9 +2698,9 @@ BlastWait Enemy::wait_after_blast() const {
 
 AttackTick Enemy::attack(BlastKind kind) const {
     AttackTick tick{false, false, {}, BlastWait::NotBlasted};
-    bridge::object_drift(ptr());
+    drift();
     update_tile();
-    bridge::object_flash_tick(ptr());
+    flash();
     u16(kAttackCount) = 0;          // ($88 clears it only when it attacks: reset_ai clears it too)
     if (wram::tile(u16(Cell)) & kNoBlastTile) {
         reset_ai();                 // (the original then keeps the high byte of +$C0: it is clear)
@@ -2722,7 +2745,7 @@ BlasterTick Enemy::update_blaster(BlastKind kind) const {
 }
 
 bool update_objects() {
-    bridge::update_exit_blocked();
+    object_list::update_exit_blocked();
     bool sleeping = false;
     for (uint16_t index = kFirstEnemyEntry;; index += 2) {
         wram::u16(kListPosition) = index;
@@ -2745,7 +2768,9 @@ bool update_objects() {
             if (auto run = e.dispatch()) poison_type_scratch(e, *run);
             e.note_cells();
         }
-        bridge::animate_object(p);
+        e.restart_own_animation();
+        e.wrap();
+        e.animate_own();
     }
 }
 // ---------------------------------------------------------------------------------------------
@@ -2957,7 +2982,7 @@ void Enemy::pick_up(uint16_t bomb) const {
     b.state() = uint16_t(b.state() | bombs::state::Frozen);
     stage::Map::restore(b.cell(), b.gfx());
     u16(kCarriedWord) = bomb;
-    bridge::clear_bomb_blast(bomb);
+    bombs::Bomb(bomb).clear_blast_map();
 }
 
 // The bombs of the special thrower: by the world, a mini-boss kicks them at the player (world 1),
@@ -3124,7 +3149,7 @@ void Enemy::finish_bomb_object(const Object &o, uint16_t bomb, uint16_t kind) co
     o.u16(AnimNumber) = kBombObjectAnim;
     for (uint16_t i = 0; i < 3; i++) o.u8(AiRoutine + i) = u8(AiRoutine + i);
     o.u16(kCarriedWord) = bomb;
-    bridge::clear_bomb_blast(bomb);
+    bombs::Bomb(bomb).clear_blast_map();
 }
 
 // The hunt of a mini-boss (C1:7755 and under it): from the centre of each cell it heads for the
@@ -3638,7 +3663,7 @@ IntroTick Enemy::intro_tick() const {
     if (!wram::u16(kIntroRunning)) return t;
     t.running = true;
     update_tile();
-    bridge::object_flash_tick(ptr());
+    flash();
     t.walk = walk_in();
     return t;
 }
@@ -5938,6 +5963,10 @@ void run_type(Routine routine) {
     case Routine::Shot: run.tick = e.update_shot(); break;
     case Routine::Lifter: run.tick = e.update_mini_boss(enemy::MiniBoss::Lifter); break;
     case Routine::Juggler: run.tick = e.update_mini_boss(enemy::MiniBoss::Juggler); break;
+    default:
+        e.update_plain(routine);
+        run.tick = enemy::PlainTick{};
+        break;
     }
     entry.finish(e, run);
     Ret_RTL();
@@ -5953,12 +5982,22 @@ void attack_adapter(BlastKind kind) {
 }
 }  // namespace
 
+// The types of update_plain() leave none of the words the original used on the way.
+static void poison_plain_scratch() {
+    for (int owner : {DEAD_WALK, DEAD_SIGHT, DEAD_CHASE, DEAD_ENEMIES, DEAD_ENEMY_CELL, DEAD_ALLOC, DEAD_PLAIN_TYPES})
+        dead_scratch_poison(owner);
+}
+
 // The native routines of the update loop leave nothing for asm: only the scratch they did not
 // write is poisoned (SBM2_POISON), the cell words and the look's direction included. (The exit
 // leaves its scratch as the original: it is not all dead.)
 static void poison_type_scratch(const enemy::Enemy &e, const enemy::TypeRun &run) {
     if (auto *boss = std::get_if<enemy::MiniBossTick>(&run.tick)) {
         leave_mini_boss_scratch(e, *boss);
+        return;
+    }
+    if (std::holds_alternative<enemy::PlainTick>(run.tick)) {
+        poison_plain_scratch();
         return;
     }
     Written w;
@@ -6001,6 +6040,38 @@ extern "C" void Enemy_UpdateLunger(void) { run_type(Routine::Lunger); }
 extern "C" void Enemy_UpdateCharger(void) { run_type(Routine::Charger); }
 extern "C" void Enemy_UpdateExit(void) { run_type(Routine::Exit); }
 extern "C" void Enemy_UpdateShot(void) { run_type(Routine::Shot); }
+// The types that report nothing: their callers read no register.
+namespace {
+void run_plain(Routine routine) {
+    current().update_plain(routine);
+    poison_plain_scratch();
+    Ret_RTL();
+}
+}  // namespace
+extern "C" {
+void Enemy_UpdateExtraLife(void) { run_plain(Routine::ExtraLife); }
+void Enemy_UpdateBombEater(void) { run_plain(Routine::BombEater); }
+void Enemy_UpdateIgniter(void) { run_plain(Routine::Igniter); }
+void Enemy_UpdateShooter(void) { run_plain(Routine::Shooter); }
+void Enemy_UpdateTeleporter(void) { run_plain(Routine::Teleporter); }
+void Enemy_UpdateRider(void) { run_plain(Routine::Rider); }
+void Enemy_UpdateCart(void) { run_plain(Routine::Cart); }
+void Enemy_UpdateShuttle(void) { run_plain(Routine::Shuttle); }
+void Enemy_UpdateTrackBlock(void) { run_plain(Routine::TrackBlock); }
+void Enemy_UpdateLiftOff(void) { run_plain(Routine::LiftOff); }
+void Enemy_UpdateFurnace(void) { run_plain(Routine::Furnace); }
+void Enemy_UpdatePushBlock(void) { run_plain(Routine::PushBlock); }
+void Enemy_UpdateSpatBomb(void) { run_plain(Routine::SpatBomb); }
+void Enemy_UpdatePulledBomb(void) { run_plain(Routine::PulledBomb); }
+void Enemy_UpdateKickedBomb(void) { run_plain(Routine::KickedBomb); }
+void Enemy_UpdateWalkingBomb(void) { run_plain(Routine::WalkingBomb); }
+void Enemy_UpdateThrownBomb(void) { run_plain(Routine::ThrownBomb); }
+void Enemy_UpdateSunSpawner(void) { run_plain(Routine::SunSpawner); }
+void Enemy_UpdateDropperSpawner(void) { run_plain(Routine::DropperSpawner); }
+void Enemy_UpdateBouncerSpawner(void) { run_plain(Routine::BouncerSpawner); }
+void Enemy_UpdateRobotSpawner(void) { run_plain(Routine::RobotSpawner); }
+void Enemy_UpdateFinalSpawner(void) { run_plain(Routine::FinalSpawner); }
+}
 namespace {
 void set_off_adapter(Axis axis) {
     Enemy e = current();

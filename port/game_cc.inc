@@ -949,29 +949,6 @@ static void CCEB31(void)
     Ret_RTL();
 }
 
-/* CC:EB8F  Starts the boss engine when no boss exists: reset, clear slots, controller object at
- * $1000 (code CC:97F0, +$2A = the pointer $7F..$81), BossStageClear = BossP1Invuln = 0. */
-static void CCEB8F(void)
-{
-    Cpu *c = g_cpu;
-    SetM8(0);
-    uint16_t b = ram16(0x1000);
-    if (b) { c->a = b; SetNZ16(b); Ret_RTL(); return; }
-    CallLong(0xCCEB31);
-    CallLong(0xCCE95E);
-    SetM8(0);
-    c->x = 0x1000;
-    ram16_set(0x102A, ram16(0x7F));
-    ram8_set(0x102C, ram8(0x81));
-    ram16_set(0x1000, 0x97F0);
-    ram8_set(0x1002, 0xCC);
-    ram16_set(0x1C70, 0);
-    ram16_set(0x1C72, 0);
-    c->a = 0;
-    SetNZ16(0);
-    Ret_RTL();
-}
-
 /* CC:14C0  Password screen button repeat counter ($1CCF), sound $0D when held long enough. */
 static void CC14C0(void)
 {
@@ -1968,7 +1945,84 @@ static void CC5466(void)
     Ret_RTL();
 }
 
+/* --- boss code (bank CC): X = the boss object in low WRAM ($001000...), D = 0 --- */
+#define BX16(x, off) ram16((uint16_t)((x) + (off)))
+#define BX16_SET(x, off, v) ram16_set((uint16_t)((x) + (off)), (v))
+
+/* Box test: the box [$6D] (x0, x1, y0, y1 relative to the boss at X) against the point
+ * (px, py) (+$1000 bias); carry set = inside. $46 = last compare value. */
+static void BossBoxTest(uint16_t x, uint16_t px, uint16_t py, int hits)
+{
+    Cpu *c = g_cpu;
+    uint32_t box = ram16(0x6D) | (uint32_t)ram8(0x6F) << 16;
+    load_cv();
+    if (hits) c->y = 0x10;
+    uint16_t lim = adc16(px, 0x1000, 0);
+    ram16_set(0x46, lim);
+    uint16_t v = adc16(BX16(x, 0x11), PeekLong16(box), 0);
+    SetFlag(FV, fv);
+    c->a = v; SetNZ16(cmp16(v, lim)); SetFlag(FC, fc);
+    if (v >= lim) goto no;
+    c->y = 2;
+    v = adc16(BX16(x, 0x11), PeekLong16(box + 2), 0);
+    SetFlag(FV, fv);
+    v--;
+    c->a = v; SetNZ16(cmp16(v, lim)); SetFlag(FC, fc);
+    if (v < lim) goto no;
+    if (hits) c->y = 0x18;
+    lim = adc16(py, 0x1000, 0);
+    SetFlag(FV, fv);
+    ram16_set(0x46, lim);
+    c->y = 4;
+    v = adc16(BX16(x, 0x14), PeekLong16(box + 4), 0);
+    SetFlag(FV, fv);
+    c->a = v; SetNZ16(cmp16(v, lim)); SetFlag(FC, fc);
+    if (v >= lim) goto no;
+    c->y = 6;
+    v = adc16(BX16(x, 0x14), PeekLong16(box + 6), 0);
+    SetFlag(FV, fv);
+    v--;
+    c->a = v; SetNZ16(cmp16(v, lim)); SetFlag(FC, fc);
+    if (v < lim) goto no;
+    SetFlag(FC, 1);
+    return;
+no:
+    SetFlag(FC, 0);
+}
+
+/* CC:A573 BoxHasP1  Box [$6D] against P1's position ($7E8010 / $7E8018); carry = inside. */
+static void BoxHasP1(void)
+{
+    SetM8(0);
+    BossBoxTest(g_cpu->x, ram16(0x7E8010), ram16(0x7E8018), 0);
+    Ret_RTL();
+}
+
+/* CC:9775  Same against the object at [$70] (+$10 / +$18). */
+static void BossBoxHitsObj(void)
+{
+    SetM8(0);
+    BossBoxTest(g_cpu->x, ind16(0x70, 0x10), ind16(0x70, 0x18), 1);
+    Ret_RTL();
+}
+
+/* CC:9F42  Copies the controller's position ($1011/$1014) to the object. */
+static void BossFollowCtl(void)
+{
+    SetM8(0);
+    uint16_t x = g_cpu->x;
+    BX16_SET(x, 0x11, ram16(0x1011));
+    BX16_SET(x, 0x14, ram16(0x1014));
+    g_cpu->a = ram16(0x1014);
+    SetNZ16(g_cpu->a);
+    Ret_RTL();
+}
+
+
 #define HOOKS_CC \
+    { 0xCCA573, "BoxHasP1",          BoxHasP1,          FX, 0, 0 }, \
+    { 0xCC9775, "BossBoxHitsObj",    BossBoxHitsObj,    FX, 0, 0 }, \
+    { 0xCC9F42, "BossFollowCtl",     BossFollowCtl,     FX, 0, 0 }, \
     { 0xCCE2AF, "CCE2AF", CCE2AF, 0, 0, 0 }, \
     { 0xCCE3D0, "CCE3D0", CCE3D0, FX, 0, 0 }, \
     { 0xCCE32E, "CCE32E", CCE32E, FX, 0, 0 }, \
@@ -2003,7 +2057,6 @@ static void CC5466(void)
     { 0xCC55F4, "CC55F4", CC55F4, 0, 0, 0 }, \
     { 0xCC1ABA, "DrawDigitRow", Scenes_DrawDigitRow, FX, 0, 0 }, \
     { 0xCCEB31, "BossEngineReset", CCEB31, FX, 0, 0 }, \
-    { 0xCCEB8F, "CCEB8F", CCEB8F, 0, 0, 0 }, \
     { 0xCC14C0, "CC14C0", CC14C0, 0, 0, 0 }, \
     { 0xCC7CC2, "CC7CC2", CC7CC2, 0, 0, 0 }, \
     { 0xCC7C4B, "CC7C4B", CC7C4B, 0, 0, 0 }, \

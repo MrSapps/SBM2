@@ -50,6 +50,25 @@ inline uint16_t scatter_direction(uint16_t random) { return wram::rom16(0xC5FC6D
 inline uint32_t throw_path(uint16_t distance, uint16_t direction) {
     return wram::rom24(wram::rom24(0xC5CAA0u + distance * 4u) + direction * 2u);
 }
+// ... of a bomb that bounces off a player or jumps again, and of an item that flies off.
+inline uint32_t bounce_path(uint16_t distance, uint16_t direction) {
+    return wram::rom24(wram::rom24(0xC5C9B0u + uint16_t(distance * 4u)) + uint16_t(direction * 2u));
+}
+inline uint32_t item_path(uint16_t distance, uint16_t direction) {
+    return wram::rom24(wram::rom24(0xC5C0B6u + distance * 4u) + direction * 2u);
+}
+// A random distance for them (by a random even number), and the ways back: of a rolling bomb, off a
+// player, off a wall that sends things back.
+inline uint16_t flight_distance(uint16_t random) { return wram::rom16(0xC5EE0Fu + random); }
+inline uint16_t turned_back(uint16_t direction) { return wram::rom16(0xC5ECBFu + uint16_t(direction * 2u)); }
+inline uint16_t opposite(uint16_t direction) { return wram::rom16(0xC5FAB5u + direction); }
+inline uint16_t sent_back(uint16_t direction) { return wram::rom16(0xC5EAF7u + direction); }
+// The animation of a bomb (by its kind) or an item that falls into a pit.
+inline uint16_t falling_bomb(uint8_t kind) { return wram::rom16(0xC5FC4Bu + uint8_t(kind << 1)); }
+inline uint16_t falling_item() { return wram::rom16(0xC5FC69u); }
+// What a player who is knocked down loses: how many things, and the sort (Player::lose_one) a turn takes.
+inline uint8_t losses(uint16_t turn) { return wram::rom8(0xC5EDFFu + turn) & 0x0F; }
+inline uint16_t loss_sort(uint16_t turn) { return wram::rom16(0xC5EDDDu + turn * 2u) / 4; }
 // What a player does with a bomb it throws: its pose by facing, and the one for picking it up.
 inline uint16_t throw_pose(uint16_t facing) { return wram::rom16(0xC5EE41u + facing); }
 inline uint16_t lift_pose(uint16_t facing) { return wram::rom16(0xC5EE2Fu + facing); }
@@ -58,6 +77,9 @@ inline uint16_t bomb_sprite(uint8_t set) { return wram::rom16(0xC5FC29u + uint8_
 
 // The record a dissolving block's debris starts from, and the ember object's table.
 constexpr uint32_t kDebrisRecord = 0xC2015F;
+constexpr uint32_t kPushedBlockRecord = 0xC2016D;
+// One of the four directions (pad bits), by a random number 0-3.
+inline uint16_t random_direction(uint16_t random) { return wram::rom16(0xC5D848u + random * 2u); }
 inline uint16_t ember_data(uint16_t i) { return wram::rom16(0xC2DC89u + i * 2u); }
 
 // Stage 5: cells whose flame plays a note ($FFFF ends the list).
@@ -86,6 +108,34 @@ inline uint16_t jump_pad_throw_y(uint16_t i) { return wram::rom16(0xC5D8D8u + i 
 inline uint16_t jump_pad_throw_x(uint16_t i) { return wram::rom16(0xC5D8E0u + i * 2u); }
 inline uint16_t heading_step(uint16_t h) { return wram::rom16(0xC5D930u + h * 4u); }
 
+// A mount's walking animation by the way its rider faces (C5:D952).
+inline uint16_t mount_anim(uint16_t facing) { return wram::rom16(0xC5D952u + facing); }
+// The rider thrown off a mount, by the side it lands on (0 right, 1 left, 2 down, 3 up, 4 where it
+// is): C5:D964 its x speed and fraction, y speed, and the fraction added to the y speed each frame;
+// C5:D98C its State bits.
+inline uint16_t rider_flight(uint16_t side, uint16_t i) { return wram::rom16(0xC5D964u + uint16_t(side * 8 + i * 2)); }
+inline uint16_t rider_flight_state(uint16_t side) { return wram::rom16(0xC5D98Cu + uint16_t(side * 2)); }
+// A track cart, by the side it came from: its picture in the open (C5:D8F0) and on tile $66
+// (C5:D8E8), and the player's on it (C5:D8F8).
+inline uint16_t cart_tunnel_anim(uint16_t side) { return wram::rom16(0xC5D8E8u + uint16_t(side * 2)); }
+inline uint16_t cart_anim(uint16_t side) { return wram::rom16(0xC5D8F0u + uint16_t(side * 2)); }
+inline uint16_t cart_player_sprite(uint16_t side) { return wram::rom16(0xC5D8F8u + uint16_t(side * 2)); }
+// The shuttle platform, by the heading (bits) it came with: the pad direction that boards it (the
+// way back; C5:E41E), the player's State bits on the way aboard (C5:E3B6) and ashore (C5:E3C8).
+inline uint16_t boarding_direction(uint16_t heading) { return wram::rom16(0xC5E41Eu + uint16_t(heading * 2)); }
+inline uint16_t boarding_state(uint16_t heading) { return wram::rom16(0xC5E3B6u + uint16_t(heading * 2)); }
+inline uint16_t leaving_state(uint16_t heading) { return wram::rom16(0xC5E3C8u + uint16_t(heading * 2)); }
+// A pushed block, by the side it goes to (0 right, 1 left, 2 down, 3 up): State bits, speeds.
+inline uint16_t push_state(uint16_t side) { return wram::rom16(0xC5D8CCu + uint16_t(side * 2)); }
+inline uint16_t push_speed_x(uint16_t side) { return wram::rom16(0xC5D8BCu + uint16_t(side * 4)); }
+inline uint16_t push_speed_y(uint16_t side) { return wram::rom16(0xC5D8BEu + uint16_t(side * 4)); }
+// How a bomb shakes once a magnet has it, a frame at a time ($8000 ends it): up / right (C5:D880),
+// down / left (C5:D88E).
+inline uint16_t magnet_wobble(uint16_t step) { return wram::rom16(0xC5D880u + uint16_t(step * 2)); }
+inline uint16_t magnet_wobble_back(uint16_t step) { return wram::rom16(0xC5D88Eu + uint16_t(step * 2)); }
+// The flight path of a hop of one cell towards `heading` (bits).
+inline uint32_t hop_path(uint16_t heading) { return wram::rom24(wram::rom24(0xC5C0B6u) + uint16_t(heading * 4)); }
+
 // Enemies: the types that never hurt on contact ($FFFF-ended list, C5:D850), and the table of the
 // per-type routines (C1:623E, 3 bytes a type, indexed by the type's low 6 bits).
 inline uint16_t enemy_never_hurts(uint16_t position) { return wram::rom16(0xC5D850u + position); }
@@ -100,5 +150,37 @@ inline uint32_t thrown_tile_table(uint16_t distance) {
     uint16_t entry = distance >= 3 && distance < 6 ? distance : 3;
     return wram::rom24(0xC5C0B6u + entry * 4u);
 }
+
+// Dissolving blocks: the pictures of a type, by byte offset; kDissolved ends them.
+constexpr uint16_t kDissolved = 0xFFFF;
+inline uint16_t dissolving_block_gfx(uint8_t type, uint8_t offset) {
+    return wram::rom16(0xC50000u + wram::rom16(0xC5F3EDu + uint8_t(type << 1)) + offset);
+}
+// The picture of an item lying on the floor.
+inline uint16_t item_gfx(uint16_t item) { return wram::rom16(0xC5F205u + uint16_t(item << 1)); }
+
+// Soft blocks that grow back: whether a stage has them, the pictures by byte offset (kGrown: the last
+// one was shown), and the frames to the next block by a random even number.
+constexpr uint16_t kGrown = 0x8000;
+inline bool blocks_grow_back(uint16_t stage) { return wram::rom16(0xC5E2A6u + uint16_t(stage << 1)); }
+inline uint16_t growing_block_gfx(uint16_t offset) { return wram::rom16(0xC5E386u + offset); }
+inline uint16_t regrowth_delay(uint16_t random) { return wram::rom16(0xC5E366u + random); }
+
+// The closing arena: the order its places are filled in, the pictures of a falling block (kLanded: the
+// last one was shown), and the floor cells of arena 3 that change.
+constexpr uint8_t kLastPlace = 0xFF, kPlayersOnly = 0xFE;
+constexpr uint16_t kLanded = 0x8000;
+inline uint8_t closing_place(uint16_t i) { return wram::rom8(0xC5E1C9u + i); }
+inline uint16_t falling_block_gfx(uint16_t i) { return wram::rom16(0xC5E25Au + uint16_t(i << 1)); }
+// Every cell of the arena, by byte offset (bit 15 ends the list).
+inline uint16_t arena_cell(uint16_t offset) { return wram::rom16(0xC5D46Au + offset); }
+constexpr uint32_t kClosingFloorFrames = 0xC5E264;
+inline uint16_t closing_floor_cell(uint16_t i) { return wram::rom16(0xC5E286u + i * 2u); }
+inline uint16_t closing_floor_gfx(uint16_t i) { return wram::rom16(0xC5E296u + i * 2u); }
+
+// The status bar's digits: the map word (tile in the low byte, attributes above) that shows a digit
+// 0-9 (C5:D432; the original indexes it by the digit doubled in 16 bits, so a larger value reads on
+// into the ROM).
+inline uint16_t hud_digit(uint16_t digit) { return wram::rom16(0xC5D432u + uint16_t(digit * 2u)); }
 
 }  // namespace rom

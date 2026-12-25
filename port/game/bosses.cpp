@@ -136,24 +136,6 @@ void run(uint32_t addr, uint16_t record) {
     SetX8(0);
     CallLong(addr);
 }
-// Takes a bomb out of the list and the map (C0:E42E, then C0:DDF7 for its cell).
-void remove_bomb(uint16_t bomb, uint16_t a) {
-    wram::u16(0x6A) = bomb;
-    wram::u8(0x6C) = kBombMark;
-    g_cpu->a = a;
-    uint16_t keep = wram::u16(0x70);    // C0:E42E leaves the bomb's owner there
-    uint8_t keep_bank = wram::u8(0x72);
-    CallLong(0xC0E42E);
-    wram::u16(0x70) = keep;
-    wram::u8(0x72) = keep_bank;
-}
-void restore_bomb_cell(uint16_t bomb) {
-    wram::u16(0x42) = wram::u16(kBombBank << 16 | uint16_t(bomb + kBombCell));
-    wram::u16(0x44) = wram::u16(kBombBank << 16 | uint16_t(bomb + kBombGfx));
-    g_cpu->a = wram::u16(kBombBank << 16 | uint16_t(bomb + kBombGfx));
-    g_cpu->y = 2;
-    CallLong(0xC0DDF7);
-}
 void start_script(uint16_t rec, uint16_t script, uint8_t bank = kScriptBank) {
     wram::u16(0x6A) = script;
     wram::u8(0x6C) = bank;
@@ -395,8 +377,9 @@ bool Boss::eat_bomb(uint16_t cell, uint16_t tile) const {
         if (wram::u16(record + kBombCell) != cell) continue;
         if (wram::u16(record) & kBombBusy) return false;
         wram::u16(record) = 0;
-        asm_::remove_bomb(bomb, 0);
-        asm_::restore_bomb_cell(bomb);
+        const bombs::Bomb eaten(bomb);
+        player::Player::numbered(eaten.owner()).bomb_went_off();
+        stage::Map::restore(eaten.cell(), eaten.gfx());
         return true;
     }
 }
@@ -425,7 +408,7 @@ Boss::Thrown Boss::sense_thrown_bomb(uint16_t pointer, uint32_t box) const {
     uint16_t gone = uint16_t(bomb & 0xFF00) | kBombMark;
     wram::u16(kBombBank << 16 | bomb) = gone;
     wram::u16(object) = gone;
-    asm_::remove_bomb(bomb, gone);
+    player::Player::numbered(bombs::Bomb(bomb).owner()).bomb_went_off();
     if (!(wram::u16(object + kObjectKind) & kKindNoHit)) hit() = 0xFFFF;
     return Thrown::Hit;
 }
@@ -2739,7 +2722,7 @@ void BouncerEye::watch() const {
 // The boss engine
 
 namespace {
-constexpr uint16_t kBossFirstStates[] = {0xB33F, 0xBE05, 0xC63D};
+constexpr uint16_t kBossFirstStates[] = {0xB33F, 0xBE05, 0xC63D, 0x97F0, 0xA9EE};
 constexpr uint16_t kListHead = 0x1040, kListEndRecord = 0x1080;
 constexpr uint16_t kIdleState = 0xEB8E;     // an empty routine: the list's ends run it
 constexpr uint8_t kHeadPriority = 0x00, kEndPriority = 0xFF;
@@ -3173,32 +3156,7 @@ void anchor(uint16_t anchor_x, uint16_t anchor_y) {
 }
 }  // namespace
 
-namespace {
-// C:EA4F / EA76 / EA9D: the spawner object is in [$6A] (kept); the routines leave A = its pointer
-// (the last pull), X = the controller when a boss was started, and the carry of the reset's last
-// compare then. The copy of the pointer at $7F is dead scratch (DEAD_ALLOC).
-void spawn_boss(BossEngine::Kind boss) {
-    uint32_t spawner = wram::ptr24(0x6A);
-    bool starts = wram::u16(kBossController) == 0;
-    BossEngine::start(boss, spawner);
-    dead_scratch_poison(DEAD_ALLOC);
-    dead_scratch_poison(DEAD_BOSSES);
-    dead_scratch_poison(DEAD_BOSS_CHILD);
-    if (starts) {
-        g_cpu->x = kBossController;
-        SetFlag(FC, 1);
-    }
-    SetM8(0);
-    g_cpu->a = uint16_t(spawner);
-    SetNZ16(uint16_t(spawner));
-    Ret_RTL();
-}
-}  // namespace
-
 extern "C" {
-void BossEngine_SpawnBouncer(void) { spawn_boss(BossEngine::Kind::Bouncer); }
-void BossEngine_SpawnRobot(void) { spawn_boss(BossEngine::Kind::Robot); }
-void BossEngine_SpawnFinal(void) { spawn_boss(BossEngine::Kind::Final); }
 void Boss_InsertChild(void) {   // C:E655
     finish_insert(Boss(g_cpu->x).insert_child(wram::ptr24(0x6A), wram::u8(0x40)));
 }
@@ -3235,7 +3193,7 @@ void Boss_SenseFlames(void) {   // C:A266
     uint16_t timer = boss.hurt_timer();
     Exit e = entry_registers();
     uint32_t points = wram::ptr24(0x70);
-    bool ate = boss.sense_flames(points);
+    boss.sense_flames(points);
     dead_scratch_poison(DEAD_BOSS_FLAME);
     if (timer) {                            // the boss is flashing: nothing is sensed
         e.a = e.flags_of = timer;
@@ -3244,9 +3202,6 @@ void Boss_SenseFlames(void) {   // C:A266
     }
     uint16_t count = 0;
     while (wram::rom16(points + 4 * count) != kSenseEnd) ++count;
-    // The last point leaves the overflow flag of its tile lookup (clear) or, when it ate a bomb,
-    // that of the bomb routines (still in the registers); the end of the list compares the marker.
-    if (count) e.v = ate ? GetFlag(FV) : false;
     e.a = kSenseEnd;
     e.y = uint16_t(4 * count);
     e.flags_of = 0;
@@ -3269,8 +3224,6 @@ void Boss_SenseThrownBombs(void) {   // C:96D9
     if (hit_object) {                       // the bomb is gone; A is its kind flags or the hit mark
         uint16_t kind = wram::u16(kObjectBank << 16 | uint16_t(hit_object + kObjectKind));
         e.y = kObjectKind;
-        e.c = GetFlag(FC);                  // (the bomb routine's)
-        e.v = GetFlag(FV);
         e.a = e.flags_of = (kind & kKindNoHit) ? kind : kListEnd;
         leave(record, e);
         return;

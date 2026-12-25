@@ -190,7 +190,7 @@ Boss::Hurt Boss::hurt_tick(HurtFlash flash) const {
         return Hurt::Flashing;
     }
     if (!hit()) return Hurt::None;
-    sound::send_effect(sound::Effect::BossHurt);   // (as the routine at C:815D does: the callers see its registers)
+    sound::play(sound::Effect::BossHurt);   // (as the routine at C:815D does: the callers see its registers)
     hurt_timer() = kHurtFlashFrames;
     flash_palette(flash);
     return Hurt::Struck;

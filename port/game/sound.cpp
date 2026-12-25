@@ -3,7 +3,6 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "dead_scratch.h"
 
 extern "C" {
 #include "hook.h"
@@ -159,11 +158,12 @@ void queue_reset_after_upload() {
     wram::u8(kUploading) = 0;
     wram::u8(kEchoEffect) = Apu::read(Port::Command) ^ kRepeatFlip;
     wram::u8(kEchoPortCommand) = Apu::read(Port::Data) ^ kRepeatFlip;
+    SetFlag(FI, 0);   // (the upload ends with interrupts enabled, whatever its caller had)
 }
 
 }  // namespace
 
-bool Queue::push(Command &c) {
+bool Queue::push(Command c) {
     if (c.port0) {
         if (c.port0 == wram::u8(kLastEffect)) c.port0 ^= kRepeatFlip;
         wram::u8(kLastEffect) = c.port0;
@@ -182,9 +182,6 @@ bool Queue::push(Command &c) {
     wram::u16(kTail) = uint16_t(at + kEntrySize) & kRingMask;
     return true;
 }
-
-uint16_t Queue::tail() { return wram::u16(kTail); }
-uint16_t Queue::head() { return wram::u16(kHead); }
 
 void Queue::pump() {
     uint16_t head = wram::u16(kHead);
@@ -206,10 +203,7 @@ void Queue::pump() {
     wram::u16(kHead) = uint16_t(head + kEntrySize) & kRingMask;
 }
 
-void play(Effect e) {
-    Command c = Command::effect(e);
-    Queue::push(c);
-}
+void play(Effect e) { Queue::push(Command::effect(e)); }
 
 void upload_boot() {
     wram::u16(kTail) = 0;
@@ -231,105 +225,42 @@ bool upload_music_pack(uint32_t pack) {
     g_cpu->db = 0;
     up.finish_music_pack();
     queue_reset_after_upload();
-    SetFlag(FI, 0);   // (the upload ends with interrupts enabled, whatever its caller had)
     return true;
 }
 
 }  // namespace sound
 
+namespace sound {
+void send_raw(uint8_t command) { Queue::push({command, 0, 0, 0}); }
+void send_volume() { Queue::push(Command::volume()); }
+void send_fade() { Queue::push(Command::fade()); }
+}  // namespace sound
+
 // --- hook adapters ---------------------------------------------------------------------------
 
 namespace {
-constexpr uint32_t kCommandBytes = 0x40;     // the caller's command: $40..$43
-constexpr uint32_t kPackPointer = 0x70;      // C3:A385's argument: $70..$72
-}  // namespace
+constexpr uint32_t kCommandBytes = 0x40;     // where the original's callers put a command: $40..$43
+constexpr uint32_t kPackPointer = 0x70;      // ... and a music pack: $70..$72
+constexpr uint8_t kEffectBias = 0x40;
 
-namespace sound {
-// The body of C3:A4B5 on the command in [$40..$43], with the registers a caller may read: A = the
-// new tail (or the slot index when full), C = the slot index + 4 reached the head, N/Z from the X
-// the routine restores.
-void push_scratch_command() {
-    Cpu *c = g_cpu;
-    Command cmd{wram::u8(kCommandBytes), wram::u8(kCommandBytes + 1), wram::u8(kCommandBytes + 2),
-                wram::u8(kCommandBytes + 3)};
-    uint16_t next = uint16_t(Queue::tail() + 4), head = Queue::head();
-    bool stored = Queue::push(cmd);
-    wram::u8(kCommandBytes) = cmd.port0;
-    wram::u8(kCommandBytes + 1) = cmd.port1;
-    SetM8(0);
-    c->a = stored ? uint16_t(next & 0x3F) : next;
-    SetNZ16(c->x);
-    SetFlag(FC, next >= head);
-}
-
-namespace {
-void set_command(uint8_t port0, uint8_t port1, uint8_t port2) {
-    wram::u8(kCommandBytes) = port0;
-    wram::u8(kCommandBytes + 1) = port1;
-    wram::u8(kCommandBytes + 2) = port2;
-    wram::u8(kCommandBytes + 3) = 0;
+void queue_command_bytes() {
+    sound::Command c{wram::u8(kCommandBytes), wram::u8(kCommandBytes + 1), wram::u8(kCommandBytes + 2), wram::u8(kCommandBytes + 3)};
+    sound::Queue::push(c);
 }
 }  // namespace
 
-// CC:815D  The routine takes the id in A and adds $40 (carry clear) to get the port-0 command.
-void send_effect(Effect e) {
-    constexpr uint8_t kIdBias = 0x40;
-    SetM8(1);
-    uint8_t id = uint8_t(e) - kIdBias;
-    uint16_t sum = uint16_t(id) + kIdBias;
-    set_command(uint8_t(sum), 0, 0);
-    g_cpu->a = (g_cpu->a & 0xFF00) | uint8_t(sum);
-    SetFlag(FV, (~(id ^ kIdBias) & (id ^ sum) & 0x80) != 0);
-    push_scratch_command();
-}
-
-void send_raw(uint8_t command) {
-    SetM8(1);
-    set_command(command, 0, 0);
-    push_scratch_command();
-}
-
-void send_volume() {
-    SetM8(1);
-    Command c = Command::volume();
-    set_command(c.port0, c.port1, c.port2);
-    g_cpu->a = (g_cpu->a & 0xFF00) | c.port2;
-    push_scratch_command();
-}
-
-void send_fade() {
-    SetM8(1);
-    Command c = Command::fade();
-    set_command(c.port0, c.port1, c.port2);
-    g_cpu->a = (g_cpu->a & 0xFF00) | c.port2;
-    push_scratch_command();
-}
-}  // namespace sound
-
-extern "C" void Sound_QueuePush(void) {
-    sound::push_scratch_command();
-    Ret_RTL();
-}
-
-extern "C" void Sound_Cmd(void) {
-    sound::send_effect(sound::Effect(uint8_t(g_cpu->a) + 0x40));
-    Ret_RTL();
-}
-extern "C" void Sound_CmdRaw(void) {
-    sound::send_raw(uint8_t(g_cpu->a));
-    Ret_RTL();
-}
-extern "C" void Sound_CmdVolume(void) {
-    sound::send_volume();
-    Ret_RTL();
-}
-extern "C" void Sound_CmdFade(void) {
-    sound::send_fade();
-    Ret_RTL();
-}
-// The one-effect entries CC:8193-81DB: A = the id, then CC:815D.
+extern "C" {
+void Sound_QueuePush(void) { queue_command_bytes(); Ret_RTL(); }
+void Sound_Cmd(void) { sound::play(sound::Effect(uint8_t(g_cpu->a + kEffectBias))); Ret_RTL(); }
+void Sound_CmdRaw(void) { sound::send_raw(uint8_t(g_cpu->a)); Ret_RTL(); }
+void Sound_CmdVolume(void) { sound::send_volume(); Ret_RTL(); }
+void Sound_CmdFade(void) { sound::send_fade(); Ret_RTL(); }
+void Sound_QueuePump(void) { sound::Queue::pump(); Ret_RTL(); }
+void Sound_UploadBoot(void) { sound::upload_boot(); Ret_RTL(); }
+void Sound_UploadPack(void) { sound::upload_music_pack(wram::ptr24(kPackPointer)); Ret_RTL(); }
+// The one-effect entries CC:8193-81DB.
 #define EFFECT_HOOK(name, effect) \
-    extern "C" void name(void) { sound::send_effect(sound::Effect::effect); Ret_RTL(); }
+    void name(void) { sound::play(sound::Effect::effect); Ret_RTL(); }
 EFFECT_HOOK(Sound_MenuMove, MenuMove)
 EFFECT_HOOK(Sound_MenuConfirm, MenuConfirm)
 EFFECT_HOOK(Sound_PasswordRejected, PasswordRejected)
@@ -340,49 +271,4 @@ EFFECT_HOOK(Sound_CueAccepted, CueAccepted)
 EFFECT_HOOK(Sound_CueCountdownEnd, CueCountdownEnd)
 EFFECT_HOOK(Sound_CueCountdown, CueCountdown)
 #undef EFFECT_HOOK
-
-// The caller is the NMI body, which reads no flag the pump leaves.
-extern "C" void Sound_QueuePump(void) {
-    sound::Queue::pump();
-    SetM8(0);
-    SetX8(0);
-    Ret_RTL();
-}
-
-extern "C" void Sound_UploadBoot(void) {
-    Cpu *c = g_cpu;
-    sound::upload_boot();
-    uint8_t v = wram::u8(0x1C88);
-    dead_scratch_poison(DEAD_SOUND);
-    SetM8(1);
-    SetX8(0);
-    c->a = v;
-    SetNZ8(v);
-    SetFlag(FC, 1);
-    SetFlag(FI, 0);
-    Ret_RTL();
-}
-
-extern "C" void Sound_UploadPack(void) {
-    Cpu *c = g_cpu;
-    uint32_t pack = wram::u16(kPackPointer) | uint32_t(wram::u8(kPackPointer + 2)) << 16;
-    SetFlag(FC, 1);
-    if (!sound::upload_music_pack(pack)) {
-        // Already loaded: the routine returns after comparing the pack pointers.
-        SetM8(0);
-        c->a = wram::u16(kPackPointer + 1);
-        SetNZ16(0);
-        SetFlag(FZ, 1);
-        Ret_RTL();
-        return;
-    }
-    uint8_t v = wram::u8(0x1C88);
-    dead_scratch_poison(DEAD_SOUND);
-    SetM8(1);
-    SetX8(0);
-    c->a = v;
-    SetNZ8(v);
-    SetFlag(FC, 1);
-    SetFlag(FI, 0);
-    Ret_RTL();
 }

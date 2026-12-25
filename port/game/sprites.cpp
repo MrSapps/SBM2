@@ -3,7 +3,6 @@
 
 #include <initializer_list>
 
-#include "dead_scratch.h"
 #include "hardware.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
@@ -364,7 +363,6 @@ void share_out_player_slots() {
 
 namespace {
 void leave() {
-    dead_scratch_poison(DEAD_SPRITES);
     SetM8(0);
     Ret_RTL();
 }
@@ -372,8 +370,8 @@ Object current_object() { return Object(wram::u16(0x6A)); }
 }  // namespace
 
 extern "C" void Sprites_Clear(void) { sprites::clear(); SetM8(0); Ret_RTL(); }                  // C0:20FA
-extern "C" void Sprites_DrawAll(void) { sprites::draw_all(); dead_scratch_poison(DEAD_DRAW_ORDER); leave(); }                       // C1:0F10
+extern "C" void Sprites_DrawAll(void) { sprites::draw_all(); leave(); }                       // C1:0F10
 extern "C" void Sprites_DrawPlayer(void) { sprites::draw_player(current_object()); leave(); }   // C0:9C7B
 extern "C" void Sprites_DrawEnemy(void) { sprites::draw_enemy(current_object()); leave(); }     // C1:4DBB
-extern "C" void Sprites_ShareOutPlayerSlots(void) { sprites::share_out_player_slots(); dead_scratch_poison(DEAD_DRAW_ORDER); SetM8(0); Ret_RTL(); }   // C0:2821
+extern "C" void Sprites_ShareOutPlayerSlots(void) { sprites::share_out_player_slots(); SetM8(0); Ret_RTL(); }   // C0:2821
 extern "C" void Sprites_SortDrawList(void) { sprites::sort_draw_list(); SetM8(0); Ret_RTL(); }  // C0:28A7

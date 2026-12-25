@@ -12,22 +12,22 @@ game (or the bot) calls are plain functions in the header; everything else is fi
 
 | module | what it owns | status |
 |---|---|---|
-| `items` | magnets, gold/switch panels, push blocks, barrels, item cells, exit gate | first (callee of bombs) |
-| `bombs` | bomb objects (`$7F2000`), BombList, fuse/animation, explosion, flame lists, blast map, owner bookkeeping | second (reworked) |
-| `player` | pad -> player object, movement, hit check, lives/hearts, bomb button (`BombButton`/`BombPlace`/`BombSetRange`) | |
+| `items` | magnets, gold/switch panels, push blocks, barrels, item cells, exit gate | done |
+| `bombs` | bomb objects (`$7F2000`), BombList, fuse/animation, explosion, flame lists, blast map, owner bookkeeping | done |
+| `player` | pad -> player object, movement, hit check, lives/hearts, bomb button (`BombButton`/`BombPlace`/`BombSetRange`) | done |
 | `enemies` | `Enemy` over `Object`: walker core, damage, per-type AI (steps below) | done (steps 1-18): walker core, damage and tick, dispatch/notes/contact/update loop, carriers, sight, chase legs, chase core, exact walker adapters + the chaser types $85, $82, $88, $89, $93, $8C, $8A, $97 + the walker types $86, $8B, $87, $8E and the jump pads $A0/$E0 (step 12) + the lunger $92 and the charger $81 (step 13) + a blast's hit (C1:1E54) and the exit $80 (step 14) + the mini-bosses (15-17) + the world 3 types, machines and moving bombs (step 18) |
-| `bosses` | boss objects and engines | in progress: the shared boss routines (records, hurt ticks, senses, contact), the sun (1-8), the 3-8 bouncer (`Bouncer` with its shots, seekers and eye; setup C:B33F), the 2-8 dropper, the 4-8 robot, the 5-8 final boss (`FinalBoss` with its arm, head, beam and balls; setup C:C63D spans frames like the sun's) and `BossEngine` (the spawners $AC-$AE, C:EA4F/EA76/EA9D; $AC starts the 3-8 bouncer, C:B33F) |
-| `stage` | stage header, map decode, cell maps, block respawn/destroy, arena shrink | in progress: `stage.{hpp,cpp}` has `Map` (cell lookups), `Exit` (gold panels, gate), `Setup` (layer init, run-length decoders, cell lists) and `CellBitmaps` (object cell masks, with the C0:F117 merge). `BlockRespawn` (the random block respawn: tick, animation, pick, the object-near test) and `ArenaShrink` (gate and step). `BlockDestroy` (the dissolve tick, gone, the battle replace queue) and the respawn list builders (`BlockRespawn::build_list` / `clear_list`). Left: the C0:DCB4 batch over the destroy list (its M=8 decode quirk stays in game_c0b.inc) and the cell restore C0:DDF7. The C callers (the enemy routines, the tile scans) take the lookups as values: `Stage_TileUnder` / `Stage_CentreOf` |
-| `items` | item cells, power-ups, gold panels, switches, exit gate, magnets | |
+| `bosses` | boss objects and engines | done: the shared boss routines (records, hurt ticks, senses, contact), the sun (1-8), the 3-8 bouncer (`Bouncer` with its shots, seekers and eye; setup C:B33F), the 2-8 dropper, the 4-8 robot, the 5-8 final boss (`FinalBoss` with its arm, head, beam and balls; setup C:C63D spans frames like the sun's) and `BossEngine` (the spawners $AC-$AE, C:EA4F/EA76/EA9D; $AC starts the 3-8 bouncer, C:B33F) |
+| `stage` | stage header, map decode, cell maps, block respawn/destroy, arena shrink | done: `stage.{hpp,cpp}` has `Map` (cell lookups), `Exit` (gold panels, gate), `Setup` (layer init, run-length decoders, cell lists) and `CellBitmaps` (object cell masks, with the C0:F117 merge). `BlockRespawn` (the random block respawn: tick, animation, pick, the object-near test) and `ArenaShrink` (gate and step). `BlockDestroy` (the dissolve tick, gone, the battle replace queue) and the respawn list builders (`BlockRespawn::build_list` / `clear_list`). Left: the C0:DCB4 batch over the destroy list (its M=8 decode quirk stays in game_c0b.inc) and the cell restore C0:DDF7. The C callers (the enemy routines, the tile scans) take the lookups as values: `Stage_TileUnder` / `Stage_CentreOf` |
+| `items` | item cells, power-ups, gold panels, switches, exit gate, magnets | done |
 | `hud` | score/timer digits, the counters, the battle panels, the pause text | done: `hud.{hpp,cpp}`: `Score`, `Counters`, `Clock`, `BattlePanels`, `PauseText` (C1:07F1, 08B8, 1356-1E53; the cells are written through `core::Vram::seek` / `write_word`). Dead scratch DEAD_HUD_SPLIT, DEAD_HUD_WORDS |
-| `menu` | the widgets the CC bank's screens share: the pointers and counts beside the rows, the option rows' pictures, the continue screen's choice and countdown, the tile blocks and their lists, the menu pads | done for the drawers and the pads: `menu.{hpp,cpp}`: `PointerColumn` (CC:6B07, 6C2B), `CountColumn` (6CC2), `OptionPictures` (661F, 69C1, 79CB, 79FE, 7A31, 7982), `ChoiceColumn` (44EE), `draw_countdown` (43E2), `TileBlocks` (7A9E, 7B24, 7BC3 and the lists 7A64, 7AEA, 7B8B), `Pads` (75EB); `TaskPosition` (the fixed-point adds 7E75, 7E88, 7ED3); scenes.cpp has the pointer cursor step (6A8A) and the options task (1F52) |
+| `menu` | the widgets the CC bank's screens share: the pointers and counts beside the rows, the option rows' pictures, the continue screen's choice and countdown, the tile blocks and their lists, the menu pads | done for the drawers and the pads: `menu.{hpp,cpp}`: `PointerColumn` (CC:6B07, 6C2B), `CountColumn` (6CC2), `OptionPictures` (661F, 69C1, 79CB, 79FE, 7A31, 7982), `ChoiceColumn` (44EE), `draw_countdown` (43E2), `TileBlocks` (7A9E, 7B24, 7BC3 and the lists 7A64, 7AEA, 7B8B), `Pads` (75EB); `TaskPosition` (the fixed-point adds 7E75, 7E88, 7ED3); `menu_cursor` has the pointer cursor step (6A8A) and the options task (1F52) |
 | `scene_graphics` | what a scene loads while its screen is off | done: `scene_graphics.{hpp,cpp}`: `Loader` (CC:7C1A palettes, 7C4B banks with 7CC2 their copy, 7784 scroll, 7DED registers, 6105 nibbles, 613A rows); `core::Vram` gained the scene channel and the byte-step writes |
-| `scene_tasks` | the scenes' task records and animated sprites | done: `scene_tasks.{hpp,cpp}`: `TaskList` (CC:7810, 780A insert, 78F0 find, 791F clear), `Animation` (72C0 start, 73ED draw a frame, 72EA draw pieces); scenes.cpp calls the classes. The graphics loaders are `scene_graphics`. Not done: the scheduler (CC:0054) |
-| `scenes` | title, menus, password, stage select, results (the CC bank) | in progress: `scenes.{hpp,cpp}` has `MenuCursor` (CC:15F5/1B5A), the battle character picker (CC:223A), the intro (CC:03F4-0C0B), the title (CC:0C0C-15F4), the stage select (CC:2399-26E8), starting the stage (CC:26E9-2721), the story screens (CC:356E, 36AA-37B4; the world 3-5 variants CC:35D8/362F/3675 stay interpreted: no replay reaches them), and CC:41D5-6489 (the continue screen, a battle without a winner, the battle results, the champion, the lottery, the stage preview change); the CC bank's sound calls (CC:814E-81DB) are `sound::send_*`/`Effect`; the menu widgets are `menu.{hpp,cpp}` (see `menu` below). Not done: the ending (CC:37CB-41D4), no replay reaches it |
-| `ending` | the ending (CC:37B5-41D4) | done: `ending.cpp`: the story picture, the turning wheel, the credits typed on a mode 7 plane, the sprite shower, the last and epilogue pictures, as scene tasks (hook rows `Ending*`, `BackdropScroll`); no replay reaches it, so only fuzz checks it |
+| `scene_tasks` | the scenes' task records and animated sprites | done: `scene_tasks.{hpp,cpp}`: `TaskList` (CC:7810, 780A insert, 78F0 find, 791F clear), `Animation` (72C0 start, 73ED draw a frame, 72EA draw pieces); the screens call the classes. The graphics loaders are `scene_graphics`. The scheduler (CC:0054) is `scene_loop` |
+| `scenes` | title, menus, password, stage select, results (the CC bank) | done: one file per screen, on `scene::Task` (`scene.{hpp,cpp}`): `intro_screens`, `title_screen` + `title_sprites`, `password_screen`, `battle_menu`, `arena_select` + `arena_preview`, `scene_start`, `story_map`, `continue_screen`, `tie_screen`, `results_screen`, `champion_screen` + `champion_crowd`, `lottery_screen` |
+| `ending` | the ending (CC:37B5-41D4) | done: `ending_pictures`, `ending_wheel`, `ending_credits`, `ending_cast`; no replay is known to reach it, so only fuzz checks it |
 | `sound` | sound command queue and the SPC upload (C3:A303-A657) | done: `sound.{hpp,cpp}` |
-| `video` | NMI body, OAM/VRAM/CGRAM uploads, scroll/HDMA tables, object drawing | in progress as `core` (see "Core module plan"): `core.{hpp,cpp}` has `Vram` (the VRAM uploads) |
-| `frame` | the frame driver: `StageFrame`, `MainLoopFrame`, boot (`ResetBoot`), wait points | part of `core` (`FrameLoop`, last in its order) |
+| `video` | NMI body, OAM/VRAM/CGRAM uploads, scroll/HDMA tables, object drawing | done: `core` (`Vram`), `nmi`, `sprites`, `screen`, `palette_fades` |
+| `frame` | the frame driver: `StageFrame`, `MainLoopFrame`, boot (`ResetBoot`), wait points | done: `game_flow`, `scene_loop`, `frame_wait.hpp` |
 
 Order: callees before callers (`items`, then `bombs`, then `player`, `hud`, `stage`), `scenes` last.
 
@@ -84,16 +84,17 @@ Every step must leave these identical (the second column is the reference):
 * the bot: `agent_game` scenario (0 deaths, same frame count).
 
 Dead scratch mask: `sbm2 --check` (WRAM hash), `hybrid` (frame compare) and the per-hook shadow
-compare skip the direct-page ranges listed in `port/game_dead.inc` (`port/dead_scratch.h`), each
+compare skip the direct-page ranges listed in `port/dead_scratch.inc` (`port/dead_scratch.h`), each
 with the module that stops writing it and the reason it is dead. Everything real stays compared
 exactly: objects, maps, players, score, RNG, timers, VRAM / OAM / CGRAM. How a range gets in:
 
 1. `SBM2_SCRATCHLOG=1 hybrid -c ...` lists, per hook, the low-RAM bytes it leaves different from
    the interpreter (and adopts the interpreter's value so the run continues in step).
-2. The module's adapter calls `dead_scratch_poison(owner)` as it returns; with `SBM2_POISON=1` that
-   fills the owner's ranges with $A5. If any later code read such a byte the replays would
-   diverge from the interpreter -- so a range stays only while `sbm2 --check` / `hybrid -c` on
-   R4, R1, R3 and battle1-3 (and a bot run) still match.
+2. With `SBM2_POISON=1` the checkers fill every range with $A5 at the end of each frame of the native
+   machine. If any code read such a byte before writing it the replays would diverge from the
+   interpreter -- so a range stays only while `sbm2 --check` / `hybrid` on R4, R1, R3, battle1-3 and
+   the menus still match. (Two tile uploads keep their arguments in the direct page while they wait
+   for a frame; nothing is filled during those waits.)
 
 Fuzzing the adapters (unit tests of what each routine does). Replays only reach the situations the
 bot happened to play (the eased stage, a thrower, a hurt rider never occur). `hybrid` can also force
@@ -305,7 +306,10 @@ the `carried_drop` bridge is gone. Dead scratch DEAD_ALLOC ($20, $7F-$81, $85-$8
 
 ## Core module plan (survey, 2026-12-09)
 
-What is left of bank C0 lives in three files: `port/game_c0a.inc` (5.4k lines, hand-written C with
+(History: this describes the code before the conversion. All of it is converted; "The way to the end" has the
+state now.)
+
+What was left of bank C0 lived in three files: `port/game_c0a.inc` (5.4k lines, hand-written C with
 `C0A_Sub*` names), `port/game_c0b.inc` (7.7k lines: readable C in its first 1.9k lines, then 69
 `L_C0xxxx` routines lifted instruction by instruction), and the generated `port/game_c0a_gen.inc`
 (196 `G_` entries from `tools/sbm2/hookgen_c0a_entries.txt`, 8.8k lines). The survey grouped every
@@ -370,31 +374,32 @@ One full check per batch; fuzz and a quick check per slice.
 
 - **A. Retire.** Dead rows and helpers (`HOOKS_C0B_OFF`, rows shadowed by generated ones, `ObjSense*`,
   unused `L_*`/`gx_*`/`mn_*`). The enemies' `*_regs` adapters and the reports that only feed them, once
-  `hybrid -X` shows no interpreted caller; then split `enemies.cpp` by family and `bosses.cpp` by boss.
+  `hybrid -X` shows no interpreted caller; then split `enemies.cpp` by family (`bosses.cpp` is split by boss).
 - **B. Stage setup.** `stage_setup` (C0:F05B-F815, 1CEA-2007, DDF7), `stage_objects` (C1:2B33-2F2E, 2ABF),
   `stage_lists` (C1:2451-2675, 210C-21B8), `stage_start` (C1:3978-3C17, 56EC, 0319, 0399, 0E8D),
   `battle_setup` (C0:0D55, 190D-1B9B).
 - **C. Stage frame leftovers.** `scroll`, the switch panels (C1:232C-2413), `tile_animation` (done), the stage intro (0CE6; done).
 - **D. Boss engine.** Done.
-- **E. Scenes.** Loaders, ending, task scheduler; take the register plumbing out of `scenes.cpp` and split it
-  by screen; the generated CC code and `game_cc.inc` are done;
-  what is left is `scenes.cpp` and `ending.cpp`. Extend the fuzz profiles first: the menu runs cover little.
+- **E. Scenes.** Done: one module per screen.
 - **F. NMI.** Done.
 - **G. FrameLoop.** Done (`game_flow`, `scene_loop`). The SNES stack image and the wait's pc stay the only
   stored continuation (the twin compares them, the bot copies the machine with memcpy): no coroutines, no
   threads.
 
 **2026-12-25: nothing of the game is generated or interpreted any more.** `game.c` is the hook table and
-`game_dead.inc` the dead-scratch list; the other `port/game_*.inc` files are not compiled, and the build needs no
-ROM. `hybrid -X` on battle1, menus1-6 and a whole stage run reports only the empty routine a frame wait goes
-through (C1:00BD) and one branch after the title's wait (CC:0D15). What is left is form: `scenes.cpp` and `ending.cpp`
-(E), the size of `enemies.cpp` and `bosses.cpp` (A).
+`dead_scratch.inc` the dead-scratch list; the old `port/game_*.inc` files and their generators are deleted, and the build
+needs no ROM. `hybrid -X` on battle1, menus1-6 and a whole stage run reports only the empty routine a frame wait goes
+through (C1:00BD) and one branch after the title's wait (CC:0D15). `enemies.cpp` is
+split by family too, and the hook adapters rebuild no registers.
 
-Checker gaps to close on the way: the dead-scratch mask is one union for all hooks (mask by the hook's owner
-instead), and `sbm2 --check` hashes WRAM only (VRAM, OAM and CGRAM: `hybrid -c`, `-T -V`).
+`ObjectsUpdate` is not fuzzed as a whole: among thirty random objects one always starts a search that has no end in
+the original either. The routines it calls are fuzzed one by one, and `hybrid -c` compares it in the replays.
+
+Checker gaps: the dead-scratch mask is one union for all hooks, and `sbm2 --check` hashes WRAM only (VRAM, OAM and CGRAM: `hybrid -c`, `-T -V`).
 
 Finished means: no `port/game_*.inc` and no generated game code; `game.c` is only the hook table; no
-`CallLong`, `g_cpu` or `CO_*` in `port/game` outside hook adapters; `hybrid -X` reports nothing interpreted
+`g_cpu` in `port/game` outside hook adapters and the frame waits (`CallLongC` is how a routine that waits is
+called: it names where to go on); `hybrid -X` reports nothing interpreted
 outside wait loops; no `.cpp` over about 800 lines, no header over about 300; the full check, the fuzz runs
 and the bot scenario pass.
 
@@ -452,9 +457,9 @@ and the bot scenario pass.
 | `crowd.cpp` | arena 2: players that touch push each other (C0:69D8-7DD6, 7EAE-821B) |
 | `computer_player.cpp` | the players the game plays itself (C0:C54B-D51F, C1:06D8, 7CA9-7F62) |
 | `battle_frame.cpp` | the objects' part of a battle frame (C0:1E1D) |
-| `menu.cpp` | the menu widgets: CC:6A8A (in scenes.cpp), 6B07, 6C2B, 6CC2, 661F, 69C1, 7982, 79CB, 79FE, 7A31, 44EE, 43E2, 1F52 (in scenes.cpp), 75EB, 7A64, 7AEA, 7B8B, 7A9E, 7B24, 7BC3; the dormant duplicates of CC:5032 and 5466 |
+| `menu.cpp` | the menu widgets: CC:6A8A, 6B07, 6C2B, 6CC2, 661F, 69C1, 7982, 79CB, 79FE, 7A31, 44EE, 43E2, 1F52, 75EB, 7A64, 7AEA, 7B8B, 7A9E, 7B24, 7BC3; the dormant duplicates of CC:5032 and 5466 |
 | `scene_graphics.cpp` | the loaders: CC:7C1A, 7C4B, 7CC2, 7784, 7DED, 6105, 613A |
-| `ending.cpp` | the ending's tasks: CC:37B5 (backdrop scroll), 37CB-41BC; CC:3E41 (the text row wipe, now `Vram::clear_low_bytes`) |
+| `ending_*.cpp` | the ending's tasks: CC:37CB-41BC (the backdrop scroll CC:37B5 is `story_map::scroll_sky`); CC:3E41 (the text row wipe, now `Vram::clear_low_bytes`) |
 | `scene_tasks.cpp` | the task records and animations: CC:7810, 780A, 78F0, 791F, 72C0, 73ED, 72EA; the dormant `sub_CC2550` hook in game_c1a.inc |
 | `tile_runs`, `stage_setup` | C0:1EE8-2024, F05B-F2A0, F36F-F3E4, F5AF-F601, F672-F840, C1:0EEE: the tiles and maps of a stage or battle (the "cell bitmaps" lay the blocks' tiles on the floor cell) |
 | `stage_objects`, `special_cells` | C1:2A93-2F2E, 2451-2675, 226F: a level's objects with their tiles and palettes (each loaded once), the exit gate, the lists of cells that are something special, and the blast map |
@@ -469,14 +474,13 @@ and the bot scenario pass.
 | dead code | the disabled and shadowed hooks, unused helpers, the generated entries at wait loops (about 5,200 lines) |
 
 How a slice is made: hook rows only at entries called from outside the module (with `IGN_*` where no
-caller reads the registers); what is internal becomes plain C++ calls and its rows go
-(`tools/sbm2/retire.py ADDR...` removes them with the C they named). A routine that waits for a frame
+caller reads the registers); what is internal becomes plain C++ calls and its rows go. A routine that waits for a frame
 is written with `frame_wait.hpp`. Then `tools/check_step.sh quick HOOKS`, and `full` before publishing.
 
 A replay that hangs or differs only with `SBM2_POISON=1` means a dead range that is not dead for that
-caller: give the adapter an owner of its own with only the bytes its routine wrote.
+caller: take the range out of `port/dead_scratch.inc`.
 
-No bridge is left; `bridge.hpp` only sets the current object.
+No bridge is left, and `bridge.hpp` is gone.
 
 ### Hard to convert exactly
 

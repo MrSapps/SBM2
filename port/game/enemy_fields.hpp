@@ -22,6 +22,8 @@ constexpr uint16_t KeptHitPoints = 0xBB;        // byte: the hit points while it
 constexpr uint16_t Mount = 0xBE;                // a Shooter or Teleporter: the bits of mount::
 constexpr uint16_t Chase = 0xD0;                // bit 7: it chases for good
 constexpr uint16_t FacingShown = 0xDA;          // the heading its animation was last set for
+constexpr uint16_t SavedAnim = 0x66;            // the walking animation, kept while it is hurt or lifts
+constexpr uint16_t CarriedWord = 0xBC;          // what a carrier holds (a bomb), or what a dropped object came from
 }  // namespace field
 
 namespace mount {
@@ -29,6 +31,21 @@ constexpr uint16_t Turned = 0x8000;             // shot down: a mount
 constexpr uint16_t Ridden = 0x4000;             // ... the player sits on it
 constexpr uint16_t Stunned = 0x0001;            // a flame has just reached it
 }  // namespace mount
+
+constexpr uint16_t kFlashing = 0x0020;          // Flags: it is flashing (just hit): immune for now
+constexpr uint16_t kRestartAnim = uint16_t(AnimFlag::Restart);
+constexpr uint16_t kWalkingAnim = 0x0C;         // the animation of a walker
+constexpr uint16_t kRowStep = 2;                // the cell offset of one column to the right
+constexpr uint16_t kColumnStep = 0x80;          // ... and of one row down
+constexpr uint16_t kBand = 0x01F8;              // positions compare in 8-pixel bands
+// The cell an enemy tested last for other enemies (cell_taken / try_continue / try_pick_direction).
+// This is real game state, not scratch: an earlier enemy's test changes what a later one may pick.
+constexpr uint32_t kLastCellTested = wram::addr::LastCellTested;
+// The stage's sight words: the range of a look and (bit 15) whether it goes through walls; the
+// looks that set them leave them there.
+constexpr uint32_t kSightRangeWord = 0x7E5D96;
+constexpr uint32_t kSightFlagsWord = 0x7E5D98;
+constexpr uint16_t kSightThroughWalls = 0x8000;
 
 constexpr uint8_t kImmune = 0xFF;               // hit points: flames do nothing
 constexpr uint16_t kAnimationOver = 0x0FFF;     // Timer: the animation has ended

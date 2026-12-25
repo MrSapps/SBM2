@@ -3,7 +3,6 @@
 
 #include <optional>
 
-#include "dead_scratch.h"
 #include "objects.hpp"
 #include "player.hpp"
 #include "stage.hpp"
@@ -142,7 +141,6 @@ void put_next() {
 // C0:9615; the battle's frame loop takes no registers from it.
 extern "C" void FieldItems_PutNext(void) {
     field_items::put_next();
-    dead_scratch_poison(DEAD_FIELD_ITEMS);
     SetM8(0);
     Ret_RTL();
 }

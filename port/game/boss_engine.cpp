@@ -1,7 +1,6 @@
 #include "boss_engine.hpp"
 
 #include "core.hpp"
-#include "dead_scratch.h"
 #include "frame_wait.hpp"
 #include "palette_fades.hpp"
 #include "player.hpp"
@@ -150,7 +149,6 @@ extern "C" void BossEngine_UploadTiles(void) {
     WriteLong8(kLineTablesOn, 0);
     core::Vram::copy_for_boss({wram::u16(0x73), kTiles, kBytes});
     WriteLong8(kLineTablesOn, wram::u8(kLineTables));
-    dead_scratch_poison(DEAD_BOSS_SETUP);
     SetM8(1);
     Ret_RTL();
 }

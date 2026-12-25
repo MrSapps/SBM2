@@ -86,25 +86,10 @@ void clear_sprites() {
 
 // ---- adapters ----
 
-namespace {
-void leave_a8(uint8_t low) {
-    SetM8(1);
-    g_cpu->a = uint16_t((g_cpu->a & 0xFF00) | low);
-    SetNZ8(low);
-    Ret_RTL();
+extern "C" {
+void SceneScreen_TurnOff(void) { scene_screen::turn_off(); Ret_RTL(); }
+void SceneScreen_ApplyFade(void) { scene_screen::apply_fade(); Ret_RTL(); }
+void SceneScreen_WriteScroll(void) { scene_screen::write_scroll(); Ret_RTL(); }
+void SceneScreen_UploadSprites(void) { scene_screen::upload_sprites(); Ret_RTL(); }
+void SceneScreen_ClearSprites(void) { scene_screen::clear_sprites(); Ret_RTL(); }
 }
-constexpr uint8_t kChannel0 = 0x01;   // (the last value the DMA routines load)
-}  // namespace
-
-extern "C" void SceneScreen_TurnOff(void) { scene_screen::turn_off(); leave_a8(scene_screen::kScreenOff); }
-extern "C" void SceneScreen_ApplyFade(void) {
-    scene_screen::apply_fade();
-    leave_a8(wram::u8(scene_screen::kFadeLevel));
-}
-extern "C" void SceneScreen_WriteScroll(void) {
-    scene_screen::write_scroll();
-    g_cpu->a = scene_screen::first_line(scene_screen::kScroll2Y);
-    leave_a8(uint8_t(g_cpu->a >> 8));
-}
-extern "C" void SceneScreen_UploadSprites(void) { scene_screen::upload_sprites(); leave_a8(kChannel0); }
-extern "C" void SceneScreen_ClearSprites(void) { scene_screen::clear_sprites(); leave_a8(kChannel0); }

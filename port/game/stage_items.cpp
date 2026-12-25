@@ -2,7 +2,6 @@
 
 #include <cstdint>
 
-#include "dead_scratch.h"
 #include "random.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
@@ -175,13 +174,11 @@ void hide_items() {
 
 extern "C" void Stage_ThinOutBlocks(void) {    // C0:F50D
     stage::thin_out_blocks();
-    dead_scratch_poison(DEAD_STAGE_ITEMS);
     SetM8(0);
     Ret_RTL();
 }
 extern "C" void Stage_HideItems(void) {        // C0:1CEA
     stage::hide_items();
-    dead_scratch_poison(DEAD_STAGE_ITEMS);
     SetM8(0);
     Ret_RTL();
 }

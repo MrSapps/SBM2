@@ -86,34 +86,21 @@ uint8_t Pull8(void);
 void Ret_RTL(void);
 void Ret_RTS(void);
 void JumpLong(uint32_t addr);
-/* JSL into ROM code (interpreted, hooks still active) and wait for its RTL. */
-void CallLong(uint32_t addr);
 
 /* Continuation routines: the way to write a routine that may span frames
  * (a wait loop inside a callee) with no native state across the frame.
  * One C function is registered in the hook table at its entry and at the
  * return address of every call that may cross a frame (the address of the
  * instruction after the jsl). It switches on g_entry_pc, the address it was
- * entered at:
- *     CO_BEGIN;  ...  CO_CALL(0xCC7235, 0xCC0066);  ...  CO_END;
- * CO_CALL runs the jsl like the original (return address on the SNES stack);
- * if the callee returns, the code goes on inline; if it reaches a frame
- * boundary first, the function returns at once, the interpreter (or the
- * native frame driver) carries on, and when the callee returns to ret the
- * hook there enters the function again at that case. Values that live
- * across a CO_CALL must live where the original keeps them (registers,
- * WRAM, SNES stack), never in C locals or statics. The case labels jump
- * into blocks (allowed in C), so no initialised locals across a CO_CALL. */
+ * entered at.
+ * CallLongC runs the jsl like the original (return address on the SNES stack).
+ * True: the callee returned, go on inline. False: it reached a frame boundary
+ * first; return at once. The frame driver carries on, and when the callee
+ * returns to `ret` the hook there enters the function again. What lives across
+ * the call must live where the original keeps it (WRAM, the SNES stack), never
+ * in locals or statics. */
 extern uint32_t g_entry_pc;
 int CallLongC(uint32_t addr, uint32_t ret);
-#define CO_BEGIN switch (g_entry_pc) { default:
-#define CO_CALL(addr, ret) do { if (!CallLongC(addr, ret)) return; } while (0); \
-    __attribute__((fallthrough)); case ret:
-#define CO_END }
-/* Set when a plain CallLong ran through a frame boundary (a bug: that call
- * must be a CO_CALL); hybrid reports it. */
-extern long g_calllong_crossed;
-extern uint32_t g_calllong_crossed_at;
 
 /* Table of all hooks (game.c). */
 extern const Hook g_hooks[];
@@ -161,7 +148,7 @@ extern long g_fuzz_done_calls;
 int hook_fuzz_finished(void);
 int hook_fuzz_set(const char *spec);   /* "ADDR=VAL[:w]": ADDR = hex offset in bank $7E; returns 0 on success */
 
-/* Native mode (port/native.c): CallLong / the frame driver run the hook at the current PC
+/* Native mode (port/native.c): CallLongC / the frame driver run the hook at the current PC
  * directly instead of going through snes_step. hook_exec returns 1 if a hook ran. */
 extern int g_native;
 int hook_exec(Snes *s);

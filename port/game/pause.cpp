@@ -2,7 +2,6 @@
 
 #include <cstdint>
 
-#include "dead_scratch.h"
 #include "frame_wait.hpp"
 #include "hud.hpp"
 #include "pads.hpp"
@@ -76,7 +75,6 @@ extern "C" void Pause_Update(void) {
         core::Pads::update();
     }
     const bool held = pause::update();
-    dead_scratch_poison(DEAD_PAUSE);
     if (held) return core::begin_frame_wait(kWait);
     SetM8(0);
     Ret_RTL();

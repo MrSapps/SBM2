@@ -1,7 +1,6 @@
 // Random numbers: see random.hpp.
 #include "random.hpp"
 
-#include "dead_scratch.h"
 #include "wram.hpp"
 
 namespace core {

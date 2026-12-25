@@ -2,7 +2,6 @@
 #include "stage.hpp"
 
 #include <initializer_list>
-#include "dead_scratch.h"
 
 extern "C" {
 #include "hook.h"
@@ -204,6 +203,6 @@ extern "C" void Stage_FindItem(void) { find(stage::Layer::Floor); }
 extern "C" void Stage_CheckGoldPanels(void) { stage::Exit::check_gold_panels(); Ret_RTL(); }
 
 #define STAGE_SETUP_ADAPTER(NAME, CALL) \
-    extern "C" void NAME(void) { stage::Setup::CALL(); dead_scratch_poison(DEAD_STAGE_SETUP); Ret_RTL(); }
-extern "C" void Stage_UnpackRuns(void) { bool carry; uint16_t last = stage::Setup::unpack_runs(&carry); SetFlag(FC, carry); SetM8(0); g_cpu->a = last; g_cpu->y = 0x2000; SetNZ16(0); dead_scratch_poison(DEAD_STAGE_SETUP); Ret_RTL(); }
+    extern "C" void NAME(void) { stage::Setup::CALL(); Ret_RTL(); }
+extern "C" void Stage_UnpackRuns(void) { bool carry; uint16_t last = stage::Setup::unpack_runs(&carry); SetFlag(FC, carry); SetM8(0); g_cpu->a = last; g_cpu->y = 0x2000; SetNZ16(0); Ret_RTL(); }
 

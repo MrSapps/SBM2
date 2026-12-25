@@ -26,7 +26,7 @@ enum class At : uint32_t {
 };
 constexpr uint32_t kTitleWait = 0xCC0177, kAfterStageWait = 0xCC2777;
 
-constexpr uint32_t kPlay = 0xC0FA82, kNextStage = 0xCC26E9, kStageAgain = 0xCC270F;   // (game_flow.cpp, scenes.cpp)
+constexpr uint32_t kPlay = 0xC0FA82, kNextStage = 0xCC26E9, kStageAgain = 0xCC270F;   // (game_flow.cpp, this file)
 
 // The code of a screen's own task.
 constexpr uint32_t kScreenTask = 0x7F0000;
@@ -211,6 +211,20 @@ void start_battle() {
     start_play(teams ? game_mode::Battle | game_mode::TeamBattle : uint16_t(game_mode::Battle));
 }
 
+// ---- into the stage ----
+
+// CC:26E9, 26FC, 270F  The scenes run in the game mode of the scenes; the mode that was played is put back and
+// the stage code goes on: with the next stage, or with the same stage or battle again (the registers of the
+// picture chip are set up again for the last).
+constexpr uint32_t kStageNextCode = 0xC0FD7C, kStageAgainCode = 0xC0FBD1;
+constexpr uint32_t kRegistersSetUp = 0x7E5C40;
+
+void return_to_play(uint32_t code, bool set_up_registers) {
+    wram::u16(kRegistersSetUp) = set_up_registers ? 1 : 0;
+    wram::u16(addr::GameModeFlags) = uint16_t(wram::u16(kModePlayed));
+    JumpLong(code);
+}
+
 }  // namespace
 }  // namespace scene_start
 
@@ -231,5 +245,9 @@ void SceneStart_Step(void) {
 void SceneStart_Demo(void) { SetM8(0); SetX8(0); scene_start::start_demo(); }
 void SceneStart_NewGame(void) { SetM8(0); SetX8(0); scene_start::start_new_game(); }
 void SceneStart_Battle(void) { SetM8(0); SetX8(0); scene_start::start_battle(); }
+
+void Scenes_StageStart(void) { SetM8(0); SetX8(0); scene_start::return_to_play(scene_start::kStageNextCode, false); }
+void Scenes_StageRestart(void) { SetM8(0); SetX8(0); scene_start::return_to_play(scene_start::kStageAgainCode, false); }
+void Scenes_StageRestartSetup(void) { SetM8(0); SetX8(0); scene_start::return_to_play(scene_start::kStageAgainCode, true); }
 
 }

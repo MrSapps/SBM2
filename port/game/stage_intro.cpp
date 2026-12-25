@@ -31,8 +31,6 @@ constexpr uint16_t kScreenMode = 1;
 constexpr uint32_t kScreenDisplay = 0x2100;
 constexpr uint8_t kScreenOff = 0x80;
 
-constexpr uint32_t kCurrentObject = 0x6A;              // a 24-bit pointer
-
 // The picture's object, in the first slot of the spawned ones.
 constexpr uint16_t kPicture = 0x8500;
 constexpr uint16_t kState = 0x9000, kFlags = 0x0C00;
@@ -56,11 +54,6 @@ constexpr uint32_t kColours = 0xC1D886;
 }  // namespace rom
 
 Object picture() { return Object(kPicture); }
-
-void make_current() {
-    wram::u16(kCurrentObject) = kPicture;
-    wram::u8(kCurrentObject + 2) = 0x7E;
-}
 
 void prepare() {
     core::end_frame_wait();
@@ -102,7 +95,6 @@ bool run_frame() {
 }  // namespace
 
 void place_picture() {
-    make_current();
     const Object p = picture();
     p.clear();
     p.u16(Object::State) = kState;
@@ -139,7 +131,6 @@ void slide_picture() {
 
 void draw_picture() {
     sprites::clear();
-    make_current();
     const Object p = picture();
     p.restart_own_animation();
     p.animate_own();

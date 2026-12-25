@@ -4,7 +4,7 @@
 #include <utility>
 
 #include "bombs.hpp"
-#include "enemies.hpp"
+#include "enemies_hunters.hpp"
 #include "enemy_fields.hpp"
 #include "rom.hpp"
 #include "sound.hpp"
@@ -49,7 +49,7 @@ std::optional<bombs::Bomb> bomb_on(uint16_t cell) {
 // ---------------------------------------------------------------------------------------------
 // $96: the extra life
 
-bool Enemy::give_life() const {
+bool Hunter::give_life() const {
     if (u16(Cell) != Object(kPlayerOne).u16(Cell) || (u16(AnimFlags) & kBusyAnim)) return false;
     u16(State) = 0;
     wram::u16(wram::addr::Lives) += 1;
@@ -57,14 +57,14 @@ bool Enemy::give_life() const {
     return true;
 }
 
-void Enemy::update_extra_life() const {
+void Hunter::update_extra_life() const {
     if (!give_life()) update_generic();
 }
 
 // ---------------------------------------------------------------------------------------------
 // $95: the bomb eater
 
-void Enemy::eat_bomb() const {
+void Hunter::eat_bomb() const {
     auto bomb = bomb_on(u16(Cell));
     if (!bomb || (bomb->state() & kCannotEat) || bomb->fuse() < kTooLateToEat) return;
     stage::Map::restore(bomb->cell(), bomb->gfx());
@@ -73,7 +73,7 @@ void Enemy::eat_bomb() const {
     bomb->state() = 0;
 }
 
-void Enemy::smell(Heading heading, uint16_t distance_field, uint16_t bomb_field) const {
+void Hunter::smell(Heading heading, uint16_t distance_field, uint16_t bomb_field) const {
     u16(bomb_field) = 0;
     u8(distance_field) = kNoBomb;
     uint16_t cell = u16(Cell);
@@ -89,7 +89,7 @@ void Enemy::smell(Heading heading, uint16_t distance_field, uint16_t bomb_field)
     }
 }
 
-std::optional<Heading> Enemy::nearest_smell() const {
+std::optional<Heading> Hunter::nearest_smell() const {
     struct Scent { uint8_t distance; Heading heading; };
     std::array<Scent, 4> scents{};
     for (int i = 0; i < 4; i++) scents[i] = {u8(kNoses[i].distance_field), kNoses[i].heading};
@@ -103,7 +103,7 @@ std::optional<Heading> Enemy::nearest_smell() const {
     return scents.back().heading;
 }
 
-void Enemy::turn_to_bomb(Heading heading) const {
+void Hunter::turn_to_bomb(Heading heading) const {
     uint16_t next = uint16_t(u16(Cell) + step_towards(heading));
     wram::u16(wram::addr::LastCellTested) = next;
     if (cell_taken(next)) return;
@@ -115,7 +115,7 @@ void Enemy::turn_to_bomb(Heading heading) const {
     set_velocity();
 }
 
-void Enemy::seek_bomb() const {
+void Hunter::seek_bomb() const {
     if (has(Move::Hurt)) return;
     if (wram::tile(u16(Cell)) == tile::BombTicking) {
         eat_bomb();
@@ -127,47 +127,33 @@ void Enemy::seek_bomb() const {
     if (heading && *heading != this->heading()) turn_to_bomb(*heading);
 }
 
-MoveStep Enemy::step_over_bombs() const {
-    MoveStep step{Reach::NotThere, std::nullopt, StepResult::Walking};
+void Hunter::step_over_bombs() const {
     keep_to_lane();
     if (!(wram::tile(target_cell()) & tile::Solid)) {
-        if (u16(Cell) != target_cell()) return step;
-        if (!near_cell_centre(rom::enemy_centre_tolerance(u16(off_speed)))) return step;
+        if (u16(Cell) != target_cell()) return;
+        if (!near_cell_centre(rom::enemy_centre_tolerance(u16(off_speed)))) return;
         uint16_t next = uint16_t(u16(Cell) + u16(off_step));
         wram::u16(wram::addr::LastCellTested) = next;
         if (!(wram::tile(next) & tile::Solid) && !cell_taken(next)) {
             u16(off_target) = next;
-            return step;
+            return;
         }
     }
     stop_for_a_while(Move(0x7F00), kStandStill);
-    step.result = StepResult::Stopped;
-    return step;
 }
 
-void Enemy::update_bomb_eater() const {
+void Hunter::update_bomb_eater() const {
     flame_and_tick();
     seek_bomb();
-    if (resume_after_hurt() == Resume::Frozen) return;
-    walk_with(&Enemy::step_over_bombs);
+    if (frozen_by_hurt()) return;
+    if (moving()) step_over_bombs();
+    else wander();
 }
 
 // ---------------------------------------------------------------------------------------------
 // $91: the igniter
 
-bool Enemy::player_ahead(Heading heading, int cells) const {
-    uint16_t cell = u16(Cell);
-    for (int i = 0; i < cells; i++) {
-        cell = uint16_t(cell + step_towards(heading));
-        if (heading == Heading::Up && cell >= kMapEnd) return false;
-        uint16_t tile = wram::tile(cell);
-        if ((tile & tile::Solid) || tile == tile::BombTicking) return false;
-        if (cell == Object(kPlayerOne).u16(Cell)) return true;
-    }
-    return false;
-}
-
-void Enemy::start_igniting(Heading heading) const {
+void Hunter::start_igniting(Heading heading) const {
     u16(AnimNumber) = kAttackAnims.of(heading);
     stop_on_cell_centre();
     u16(off_action) = 0;
@@ -180,7 +166,7 @@ void Enemy::start_igniting(Heading heading) const {
     u16(kAttack) |= kAttacking;
 }
 
-bool Enemy::look_to_ignite() const {
+bool Hunter::look_to_ignite() const {
     if (Object(kPlayerOne).u16(State) & player::state::Dying) return false;
     if (!near_cell_centre(rom::enemy_centre_tolerance(u16(off_speed)))) return false;
     for (Heading heading : kLookOrder)
@@ -191,7 +177,7 @@ bool Enemy::look_to_ignite() const {
     return false;
 }
 
-void Enemy::ignite_neighbour() const {
+void Hunter::ignite_neighbour() const {
     if (u16(kAttack) & kStruck) return;
     for (Heading heading : kLookOrder) {
         uint16_t cell = uint16_t(u16(Cell) + step_towards(heading));
@@ -204,7 +190,7 @@ void Enemy::ignite_neighbour() const {
     }
 }
 
-void Enemy::end_igniting() const {
+void Hunter::end_igniting() const {
     u16(kAttack) = 0;
     u16(field::Chase) = 0;
     u16(off_move) = 0;
@@ -220,7 +206,7 @@ void Enemy::end_igniting() const {
     wram::tile(cell) = wram::cell_item(cell);
 }
 
-bool Enemy::ignite_tick() const {
+bool Hunter::ignite_tick() const {
     if (has(Move::Hurt)) return false;
     if (!(u16(kAttack) & kAttacking)) return look_to_ignite();
     if (u16(Timer) == kAnimationOver) {
@@ -231,16 +217,16 @@ bool Enemy::ignite_tick() const {
     return true;
 }
 
-void Enemy::update_igniter() const {
+void Hunter::update_igniter() const {
     flame_and_tick();
     if (ignite_tick()) return;
-    if (resume_after_hurt() == Resume::Frozen) return;
+    if (frozen_by_hurt()) return;
     if (u16(field::Chase) & kChases) {
         face_heading(kChaseAnims);
         chase_update();
         return;
     }
-    if (look_through_walls().in_sight()) u16(field::Chase) |= kChases;
+    if (look_through_walls()) u16(field::Chase) |= kChases;
     walk();
 }
 

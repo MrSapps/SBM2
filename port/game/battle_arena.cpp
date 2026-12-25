@@ -2,7 +2,6 @@
 #include "battle_arena.hpp"
 
 #include "crowd.hpp"
-#include "dead_scratch.h"
 #include "objects.hpp"
 #include "player.hpp"
 #include "stage.hpp"
@@ -289,28 +288,11 @@ void update() {
     }
 }
 
-// Arena 2 leaves the last player as the current object, bank and all.
-static void leave_last_player() {
-    constexpr uint32_t kCurrentObject = 0x6A, kLastPlayer = wram::addr::Player1 + 0x300;
-    wram::u16(kCurrentObject) = uint16_t(kLastPlayer);
-    wram::u8(kCurrentObject + 2) = uint8_t(kLastPlayer >> 16);
-}
-
-void update_frame() {
-    update();
-    if (current() == Id::Tunnels) leave_last_player();
-}
-
 }  // namespace battle_arena
 
 // C0:36E6
 extern "C" void BattleArena_Update(void) {
-    battle_arena::update_frame();
-    dead_scratch_poison(DEAD_BATTLE_ARENA);
-    if (battle_arena::current() == battle_arena::Id::Tunnels) {
-        dead_scratch_poison(DEAD_CROWD);
-        battle_arena::leave_last_player();
-    }
+    battle_arena::update();
     SetM8(0);
     Ret_RTL();
 }

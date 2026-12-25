@@ -24,7 +24,7 @@ namespace code {
 constexpr uint16_t kDrawPointers = 0x1EDB, kDrawPlayers = 0x1EF5, kDrawTeams = 0x1F0B, kDrawRules = 0x1F21;
 constexpr uint16_t kMatch = 0x1F52, kShowTeams = 0x1FCA, kTeams = 0x2002, kShowPlayers = 0x20BE, kPlayers = 0x20F6;
 constexpr uint16_t kOpenRules = 0x2286, kShowRules = 0x22D5, kRules = 0x22F7, kArena = 0x2399;
-constexpr uint16_t kArrows[] = {0x24F8, 0x267F, 0x261B};   // (scenes.cpp)
+constexpr uint16_t kArrows[] = {0x24F8, 0x267F, 0x261B};
 }  // namespace code
 
 constexpr uint32_t kSongs = 0xC3A267;
@@ -50,7 +50,7 @@ bool plays(unsigned player) { return settings::of_player(choice::kPlayedBy, play
 
 void confirm(Task t, uint16_t next) {
     t.go_on_at(next);
-    sound::send_effect(sound::Effect::MenuConfirm);
+    sound::play(sound::Effect::MenuConfirm);
 }
 
 // ---- it opens ----
@@ -138,7 +138,7 @@ void show_teams(Task t) {
 void pick_teams(Task t) {
     if (scene::confirmed()) {
         if ((plays(0) || plays(1)) && (plays(2) || plays(3))) return confirm(t, code::kOpenRules);
-        sound::send_effect(sound::Effect::PasswordRejected);
+        sound::play(sound::Effect::PasswordRejected);
     } else if (scenes::pressed(scenes::Pad::B)) {
         return t.go_on_at(code::kDrawPointers);
     }
@@ -159,7 +159,7 @@ void pick_players(Task t) {
         unsigned players = 0;
         for (unsigned n = 0; n < settings::kPlayers; n++) players += plays(n);
         if (players >= 2) return confirm(t, code::kOpenRules);
-        sound::send_effect(sound::Effect::PasswordRejected);
+        sound::play(sound::Effect::PasswordRejected);
     }
     for (unsigned n = 0; n < settings::kPlayers; n++) {
         if (!(wram::u16(kPressedByPlayer + 6 * n) & uint16_t(scenes::Pad::Select))) continue;

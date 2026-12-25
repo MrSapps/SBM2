@@ -1,6 +1,5 @@
 #include "scene_random.hpp"
 
-#include "dead_scratch.h"
 #include "wram.hpp"
 
 namespace scene_random {
@@ -24,16 +23,7 @@ uint16_t below(uint16_t range) { return uint16_t(uint32_t(next()) * range >> 16)
 }  // namespace scene_random
 
 // The screens read the number in A and the flags it leaves.
-static void leave_number(uint16_t number) {
-    SetM8(0);
-    g_cpu->a = number;
-    SetNZ16(number);
-    Ret_RTL();
-}
-extern "C" void SceneRandom_Next(void) { leave_number(scene_random::next()); }      // CC:5A92
-extern "C" void SceneRandom_Below(void) {                                           // CC:5A61  (the range in Y)
-    const uint16_t number = scene_random::below(g_cpu->y);
-    dead_scratch_poison(DEAD_SCENE_RANDOM);
-    g_cpu->y = 0;
-    leave_number(number);
+extern "C" {
+void SceneRandom_Next(void) { g_cpu->a = scene_random::next(); Ret_RTL(); }              // CC:5A92
+void SceneRandom_Below(void) { g_cpu->a = scene_random::below(g_cpu->y); Ret_RTL(); }    // CC:5A61  (the range in Y)
 }

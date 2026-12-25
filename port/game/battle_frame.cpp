@@ -2,7 +2,6 @@
 #include "battle_frame.hpp"
 
 #include "computer_player.hpp"
-#include "dead_scratch.h"
 #include "object_kinds.hpp"
 #include "object_list.hpp"
 #include "objects.hpp"
@@ -72,7 +71,6 @@ void update_objects() {
 
 extern "C" void BattleFrame_UpdateObjects(void) {   // C0:1E1D
     battle_frame::update_objects();
-    dead_scratch_poison(DEAD_BATTLE_FRAME);
     SetM8(0);
     Ret_RTL();
 }
@@ -80,7 +78,6 @@ extern "C" void BattleFrame_UpdateObjects(void) {   // C0:1E1D
 // C0:C54B with the player in [$6A]
 extern "C" void ComputerPlayer_Think(void) {
     player::ComputerPlayer(player::Player(wram::u16(0x6A))).think();
-    dead_scratch_poison(DEAD_COMPUTER_PLAYER);
     SetM8(0);
     Ret_RTL();
 }

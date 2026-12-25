@@ -78,7 +78,7 @@ constexpr uint32_t kSceneShown = 0xC0;                 // (nmi.cpp)
 constexpr uint32_t kStageShown = 0x7E5D42;             // the stage the game wants (stage_reset.cpp)
 constexpr uint32_t kDemoStage = 0x7E5C6E;
 constexpr uint16_t kDemoStages = 4;
-constexpr uint32_t kSetUpAgain = 0x7E5C40;             // the scenes ask for the title's set-up (scenes.cpp)
+constexpr uint32_t kSetUpAgain = 0x7E5C40;             // the scenes ask for the title's set-up
 constexpr uint32_t kPlayerFlags = addr::Player1 + 2;
 constexpr uint16_t kPlayerStageLeft = 0x4000;
 
@@ -327,7 +327,7 @@ void GameFlow::begin_battle_frame() {
     blocks::regrowth::update();
     stage::HurryUp::tick();
     blocks::closing_arena::update();
-    battle_arena::update_frame();
+    battle_arena::update();
     battle_frame::update_objects();
     stage::ExtraObjects::run();
     blocks::update_dissolving();

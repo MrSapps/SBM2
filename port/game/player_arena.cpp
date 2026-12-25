@@ -7,7 +7,6 @@
 #include "battle_arena.hpp"
 #include "crowd.hpp"
 #include "blocks.hpp"
-#include "dead_scratch.h"
 #include "objects.hpp"
 #include "player.hpp"
 #include "wram.hpp"
@@ -759,7 +758,6 @@ void Player::go_on_in_arena() const {
 namespace {
 player::Player current() { return player::Player(wram::u16(0x6A)); }
 void leave() {
-    dead_scratch_poison(DEAD_PLAYER_ARENA);
     SetM8(0);
     Ret_RTL();
 }

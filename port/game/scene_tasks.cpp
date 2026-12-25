@@ -84,7 +84,6 @@ class Far {
 public:
     Far(uint32_t bank, uint16_t word) : bank_(uint8_t(bank)), word_(word) {}
     uint8_t at(uint32_t offset) const { return PeekLong8((uint32_t(bank_) << 16) + word_ + offset); }
-    uint16_t word() const { return word_; }
     void advance(uint16_t by) { word_ = uint16_t(word_ + by); }
 
 private:
@@ -207,8 +206,6 @@ public:
             pieces_.advance(kPieceSize);
         } while (--count_ & kLowByteMask);
     }
-    uint16_t end() const { return pieces_.word(); }
-    bool end_overflowed() const { return overflowed_; }
 
 private:
     void draw_piece() {
@@ -241,195 +238,75 @@ private:
         oam.put(attributes);
         if (attributes_in & kWide) high_bits += kSizeBit;
         OamSlot::finish(high_bits);
-        overflowed_ = end_sum_overflows(pieces_.word());
     }
-    static bool end_sum_overflows(uint16_t word) { return !(word & 0x8000) && ((word + kPieceSize) & 0x8000); }
 
     static constexpr uint8_t kCyclingPalette = 0x08;
     uint16_t task_;
     Far pieces_;
     unsigned count_;
     bool whole_frame_;
-    bool overflowed_ = false;
 };
 
+// A list of pieces: their count, then the pieces. (The original draws a frame of none as nothing; pieces drawn
+// without their frame are counted down from the count, so none would be 256.)
+enum class Draw { WholeFrame, PiecesOnly };
+void draw_list(uint16_t task, Far list, Draw how) {
+    const uint8_t count = list.at(0);
+    if (!count && how == Draw::WholeFrame) return;
+    list.advance(1);
+    PieceDrawer(task, list, count, how == Draw::WholeFrame).draw();
+}
+
 }  // namespace
 
-Animation::FrameEnd Animation::draw_frame() const {
+bool Animation::draw_frame() const {
     const uint32_t script = wram::ptr24(record(task_, kScript));
     const uint8_t script_low = uint8_t(script), script_high = uint8_t(script >> 8), bank = uint8_t(script >> 16);
-    const unsigned low = uint8_t(wram::u8(record(task_, kFrame)) << kFrameShift) + script_low;
-    const uint32_t table = (uint32_t(bank) << 16) | uint32_t(uint8_t(script_high + (low > 0xFF))) << 8 | (low & 0xFF);
-    // (V of the byte add that made the table's high byte)
-    bool overflow = script_high == 0x7F && low > 0xFF;
+    // (the original adds the frame's offset a byte at a time: it wraps inside 256 bytes, its carry goes on)
+    const auto frame_entry = [&](uint8_t frame) {
+        const unsigned low = uint8_t(frame << kFrameShift) + script_low;
+        return (uint32_t(bank) << 16) | uint32_t(uint8_t(script_high + (low > 0xFF))) << 8 | (low & 0xFF);
+    };
+    const uint32_t table = frame_entry(wram::u8(record(task_, kFrame)));
     const Far pieces_pointer(table >> 16, uint16_t(table));
-    const Far pieces(pieces_pointer.at(2), uint16_t(pieces_pointer.at(0) | pieces_pointer.at(1) << 8));
-    const uint8_t count = pieces.at(0);
-    FrameEnd end{FrameEnd::Step::Waiting, count != 0, 0, overflow, 0, table};
-    if (count) {
-        Far first = pieces;
-        first.advance(1);
-        PieceDrawer drawer(task_, first, count, true);
-        drawer.draw();
-        end.pieces_end = drawer.end();
-        end.overflow = drawer.end_overflowed();
-    }
-    const uint8_t delay = uint8_t(wram::u8(record(task_, kDelay)) - 1);
-    end.delay = delay;
-    if (delay) {
-        wram::u8(record(task_, kDelay)) = delay;
-        return end;
-    }
+    draw_list(task_, Far(pieces_pointer.at(2), uint16_t(pieces_pointer.at(0) | pieces_pointer.at(1) << 8)), Draw::WholeFrame);
+
+    if (--wram::u8(record(task_, kDelay))) return false;
     const uint8_t next = uint8_t(wram::u8(record(task_, kFrame)) + 1);
-    uint32_t entry;
-    if (next >= wram::u8(record(task_, kFrames))) {
-        end.step = FrameEnd::Step::Wrapped;
-        wram::u8(record(task_, kFrame)) = 0;
-        entry = script;
-    } else {
-        end.step = FrameEnd::Step::Advanced;
-        wram::u8(record(task_, kFrame)) = next;
-        const unsigned moved = uint8_t(next << kFrameShift) + script_low;
-        entry = (uint32_t(bank) << 16) | uint32_t(uint8_t(script_high + (moved > 0xFF))) << 8 | (moved & 0xFF);
-        end.overflow = script_high == 0x7F && moved > 0xFF;
-    }
-    end.table = entry;
-    end.delay = PeekLong8(entry + kFrameDelay);
-    wram::u8(record(task_, kDelay)) = end.delay;
-    return end;
+    const bool wrapped = next >= wram::u8(record(task_, kFrames));
+    wram::u8(record(task_, kFrame)) = wrapped ? 0 : next;
+    wram::u8(record(task_, kDelay)) = PeekLong8((wrapped ? script : frame_entry(next)) + kFrameDelay);
+    return wrapped;
 }
 
-Animation::PiecesEnd Animation::draw_pieces() const {
+void Animation::draw_pieces() const {
     const Far table(wram::u8(record(task_, kScript) + 2), wram::u16(record(task_, kScript)));
-    const Far list(table.at(2), uint16_t(table.at(0) | table.at(1) << 8));
-    const uint8_t count = list.at(0);
-    Far first = list;
-    first.advance(1);
-    PieceDrawer drawer(task_, first, count, false);
-    drawer.draw();
-    return {drawer.end(), drawer.end_overflowed()};
-}
-
-// ---- the registers the originals leave ----
-
-namespace {
-constexpr uint32_t kDpPointer = 0x6A;      // the script, code or frame table the routines take or leave here
-constexpr uint32_t kDpPriority = 0x40;
-constexpr uint32_t kDpRecord = 0x70;       // the record a find or an insert leaves (24 bits: word, bank)
-constexpr uint32_t kDpRecordBank = 0x72;
-constexpr uint8_t kRecordBank = 0x7F;
-constexpr uint16_t kFirstRecord = kHead;
-constexpr uint16_t kYAfterFrame = 3, kYAfterEmptyFrame = 2, kYAfterInsert = 6;
-
-void leave_record_pointer(uint16_t at) {
-    wram::u16(kDpRecord) = at;
-    wram::u8(kDpRecordBank) = kRecordBank;
-}
-}  // namespace
-
-void leave_start(uint32_t script, uint16_t task) {
-    const uint16_t frames = uint16_t(script + 1);
-    const uint8_t delay = wram::u8(record(task, kDelay));
-    wram::u16(kDpPointer) = frames;
-    SetM8(true);
-    g_cpu->a = uint16_t(frames & 0xFF00) | delay;
-    g_cpu->y = kFrameDelay;
-    SetNZ8(delay);
-}
-
-void leave_frame(const Animation::FrameEnd &end, uint16_t a_before) {
-    wram::u16(kDpPointer) = uint16_t(end.table);
-    wram::u8(kDpPointer + 2) = uint8_t(end.table >> 16);
-    SetM8(true);
-    g_cpu->y = (end.step != Animation::FrameEnd::Step::Waiting || end.pieces) ? kYAfterFrame : kYAfterEmptyFrame;
-    g_cpu->a = uint16_t((end.pieces ? end.pieces_end : a_before) & 0xFF00) | end.delay;
-    SetNZ8(end.delay);
-    SetFlag(FC, end.step == Animation::FrameEnd::Step::Wrapped);
-    SetFlag(FV, end.overflow);
-}
-
-void leave_found(std::optional<uint16_t> found) {
-    wram::u16(kDpRecord) = kFirstRecord;
-    wram::u8(kDpRecordBank) = kRecordBank;
-    SetM8(false);
-    SetFlag(FV, 0);
-    if (!found) {
-        g_cpu->a = g_cpu->y = kListEnd;
-        SetNZ16(0);          // (the compare of the last offset with the end)
-        SetFlag(FC, 1);
-        return;
-    }
-    leave_record_pointer(*found);
-    g_cpu->y = uint16_t(*found - kFirstRecord);
-    g_cpu->a = *found;
-    SetNZ16(*found);
-    SetFlag(FC, 0);
-}
-
-void leave_inserted(std::optional<uint16_t> inserted) {
-    SetM8(false);
-    SetFlag(FV, 0);
-    if (!inserted) {         // (the original never gets here)
-        g_cpu->a = g_cpu->y = kListEnd;
-        SetFlag(FC, 1);
-        return;
-    }
-    leave_record_pointer(*inserted);
-    g_cpu->y = kYAfterInsert;
-    g_cpu->a = *inserted;
-    SetNZ16(*inserted);
-    SetFlag(FC, 0);
-}
-
-void leave_cleared(uint16_t) {
-    SetM8(false);
-    g_cpu->y = 0;
-    g_cpu->a = kNone;
-    SetNZ16(kNone);
-}
-
-void leave_pieces(const Animation::PiecesEnd &end) {
-    SetM8(true);
-    g_cpu->a = end.end;
-    g_cpu->y = kYAfterFrame;
-    SetNZ8(0);
-    SetFlag(FC, 0);
-    SetFlag(FV, end.overflow);
+    draw_list(task_, Far(table.at(2), uint16_t(table.at(0) | table.at(1) << 8)), Draw::PiecesOnly);
 }
 
 }  // namespace scene_task
 
-// ---- hook adapters: the code generated from the ROM calls these ----
+// ---- hook adapters (for the fuzz) ----
 
-extern "C" void SceneTasks_AnimStart(void) {
-    const uint32_t script = wram::ptr24(0x6A);
-    scene_task::Animation(g_cpu->x).start(script);
-    scene_task::leave_start(script, g_cpu->x);
+namespace {
+using scene_task::Animation;
+using scene_task::TaskList;
+constexpr uint32_t kDpPointer = 0x6A, kDpPriority = 0x40;    // where the original's callers put a script or a task's code
+constexpr uint16_t kNoRecord = 0x1000;   // (the length of the list)
+
+void answer(std::optional<uint16_t> record) {
+    g_cpu->a = record.value_or(kNoRecord);
+    SetFlag(FC, !record);
     Ret_RTL();
 }
-extern "C" void SceneTasks_AnimDrawFrame(void) {
-    const uint16_t a = g_cpu->a;
-    scene_task::leave_frame(scene_task::Animation(g_cpu->x).draw_frame(), a);
-    Ret_RTL();
-}
-extern "C" void SceneTasks_AnimDrawPieces(void) {
-    scene_task::leave_pieces(scene_task::Animation(g_cpu->x).draw_pieces());
-    Ret_RTL();
-}
-extern "C" void SceneTasks_FindRecord(void) {
-    scene_task::leave_found(scene_task::TaskList::find(wram::u16(0x6A)));
-    Ret_RTL();
-}
-extern "C" void SceneTasks_Insert(void) {
-    scene_task::leave_inserted(scene_task::TaskList::insert(wram::ptr24(0x6A), wram::u8(0x40), g_cpu->x));
-    Ret_RTL();
-}
-extern "C" void SceneTasks_InsertDefault(void) {
-    wram::u8(0x40) = scene_task::TaskList::kDefaultPriority;
-    SceneTasks_Insert();
-}
-extern "C" void SceneTasks_Clear(void) {
-    scene_task::TaskList::clear();
-    scene_task::leave_cleared(g_cpu->x);
-    Ret_RTL();
+}  // namespace
+
+extern "C" {
+void SceneTasks_AnimStart(void) { Animation(g_cpu->x).start(wram::ptr24(kDpPointer)); Ret_RTL(); }
+void SceneTasks_AnimDrawFrame(void) { SetFlag(FC, Animation(g_cpu->x).draw_frame()); Ret_RTL(); }
+void SceneTasks_AnimDrawPieces(void) { Animation(g_cpu->x).draw_pieces(); Ret_RTL(); }
+void SceneTasks_FindRecord(void) { answer(TaskList::find(wram::u16(kDpPointer))); }
+void SceneTasks_Insert(void) { answer(TaskList::insert(wram::ptr24(kDpPointer), wram::u8(kDpPriority), g_cpu->x)); }
+void SceneTasks_InsertDefault(void) { answer(TaskList::insert(wram::ptr24(kDpPointer), g_cpu->x)); }
+void SceneTasks_Clear(void) { TaskList::clear(); Ret_RTL(); }
 }

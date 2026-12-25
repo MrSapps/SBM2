@@ -1,7 +1,6 @@
 // The dispatch by kind: see object_kinds.hpp.
 #include "object_kinds.hpp"
 
-#include "dead_scratch.h"
 #include "player.hpp"
 #include "thrown.hpp"
 
@@ -37,9 +36,7 @@ void update_in_stage(Object o) {
 // C0:8230 with the object in [$6A]; the update loops take no registers from it.
 extern "C" void ObjectKinds_Update(void) {
     const Object o(wram::u16(0x6A));
-    const bool player = !(o.u16(Object::Kind) & 0xFF00);
     object_kinds::update_by_kind(o);
-    dead_scratch_poison(player ? DEAD_PUSHED_OFF : DEAD_MOVING_BOMB);
     SetM8(0);
     Ret_RTL();
 }

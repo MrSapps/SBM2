@@ -1,6 +1,5 @@
 // A player on a cell that has turned solid is thrown off it: it flies on, cell by cell, until it comes
 // down on one it can stand on (player.hpp).
-#include "dead_scratch.h"
 #include "objects.hpp"
 #include "player.hpp"
 #include "wram.hpp"
@@ -189,7 +188,6 @@ void Player::leave_solid_cell(Arena arena) const {
 namespace {
 player::Player current() { return player::Player(wram::u16(0x6A)); }
 void leave() {
-    dead_scratch_poison(DEAD_PUSHED_OFF);
     SetM8(0);
     Ret_RTL();
 }

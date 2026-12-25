@@ -158,7 +158,11 @@ static int compare(long frame)
                 break;
             }
     }
-    if (memcmp(ma.dma, mb.dma, sizeof ma.dma)) { printf("  DMA registers differ\n"); bad = 1; }
+    for (size_t i = 0; i < sizeof ma.dma; i++) {
+        const uint8_t a = ((const uint8_t *)ma.dma)[i], b = ((const uint8_t *)mb.dma)[i];
+        if (i % 16 == 7 && i / 16 != 1) continue;   /* $43x7: only HDMA reads it, and the game runs that on channel 1 alone */
+        if (a != b) { printf("  DMA byte %02X: A %02X  B %02X\n", (unsigned)i, a, b); bad = 1; }
+    }
     if (ma.wram_addr != mb.wram_addr) { printf("  $2181 address differs\n"); bad = 1; }
     if (bad) printf("frame %ld: A and B differ (last hook run in B: %s)\n", frame,
                     g_last_hook >= 0 ? g_hooks[g_last_hook].name : "none");
@@ -334,6 +338,7 @@ int main(int argc, char **argv)
         }
         if (g_hook_check_failed) { printf("frame %ld: shadow check failed\n", n); bad = 1; break; }
         if (compare(n)) { bad = 1; break; }
+        dead_scratch_poison(mb.wram, (uint32_t)mb.cpu.pb << 16 | mb.cpu.pc);
         for (int k = 0; k < ndumps; k++) if (dump_at[k] == n) dump_wram(dump_path[k]);
         if (rf && n >= ref_start && fread(ref, 1, WRAM, rf) == WRAM) {
             ref_frames++;
@@ -359,9 +364,6 @@ int main(int argc, char **argv)
     else if (!bad) printf("OK: %ld logic frames match\n", n);
     if (pads) printf("pad log: %u of %u entries used, %u did not fit\n", ma.pad_pos, len, ma.pad_desync);
     if (strict) hook_strict_report();
-    if (g_calllong_crossed)
-        printf("CallLong crossed a frame boundary %ld times (first: call to %06X): make those CO_CALLs\n",
-               g_calllong_crossed, g_calllong_crossed_at);
     if (hooks) {
         printf("hook calls (fallbacks):\n");
         for (int i = 0; i < g_nhooks; i++)

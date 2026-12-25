@@ -1,6 +1,5 @@
 // What a player has collected, and how it loses it (player.hpp): a bomb that hits the player knocks
 // skulls and other items out of it.
-#include "dead_scratch.h"
 #include "player.hpp"
 #include "wram.hpp"
 #include "sound.hpp"
@@ -330,14 +329,12 @@ void Player::pick_up_item() const {
 
 extern "C" void Player_KnockDown(void) {
     player::Player(wram::u16(0x82)).knock_down();
-    dead_scratch_poison(DEAD_ITEM_LOSS);
     SetM8(0);
     Ret_RTL();
 }
 
 extern "C" void Player_ThrowOffDisease(void) {
     player::Player(wram::u16(0x6A)).throw_off_disease();
-    dead_scratch_poison(DEAD_ITEM_LOSS);
     SetM8(0);
     Ret_RTL();
 }

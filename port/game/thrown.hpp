@@ -86,6 +86,9 @@ public:
 
 private:
     static uint16_t spin(uint16_t direction);     // the animation of an item that flies that way
+    // A new item stands still, but keeps the fraction of the y speed its slot's last object had (the original
+    // clears the whole pixels twice instead).
+    void stop_new() const;
     void set_path(uint32_t path) const;
     bool follow_path() const;
     void fall() const;

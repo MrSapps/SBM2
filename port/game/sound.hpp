@@ -41,6 +41,7 @@ enum class Effect : uint8_t {
     Stage5Note = 0x6A,
     FuseLit = 0x6A,        // world 2: the fuse cells burn
     ExtraLife = 0x4D,      // the player caught an extra life
+    ExtraStagesOpened = 0x4D,   // the title's secret code worked
     PauseToggled = 0x4D,
     LiftArrives = 0x69,    // a lift-off ($DE) has reached its cell
     ExitUnlocked = 0x4B,   // the last enemy that counts is gone and the panels are done: the exit opens
@@ -84,14 +85,11 @@ enum class Port : uint8_t { Command = 0, Data = 1, ArgLow = 2, ArgHigh = 3 };
 class Queue {
 public:
     // Puts a command on the ring. A command equal to the last one of its kind goes out with bit 7
-    // flipped (the chip tells a repeat from "nothing new" by the change); `c` is updated to what
-    // was queued. Returns false when the ring is full and the command is dropped.
-    static bool push(Command &c);
+    // flipped (the chip tells a repeat from "nothing new" by the change).
+    // Returns false when the ring is full and the command is dropped.
+    static bool push(Command c);
     // Once per frame: sends the oldest queued command if the chip has echoed the previous one.
     static void pump();
-    // Ring positions (byte indices, multiples of 4): where the next command goes / is read from.
-    static uint16_t tail();
-    static uint16_t head();
 };
 
 // Queue one effect (what the game calls to make a sound).
@@ -103,18 +101,14 @@ void upload_boot();
 // the pack already loaded. Returns false when it was already loaded.
 bool upload_music_pack(uint32_t pack);
 
-// CC:815D  The scenes' sound calls (CC:814E-CC:81DB): fill the command bytes [$40..$43] and push,
-// leaving the registers the asm routines leave (the callers read none that matter, the shadow
-// check compares them).
-void send_effect(Effect e);
+// The scenes' other sound calls (CC:814E-CC:81DB).
 void send_raw(uint8_t command);   // CC:814E
-void push_scratch_command();      // C3:A4B5 on the command bytes in [$40..$43] (the registers a caller may read)
 void send_volume();               // CC:816F  (0, $18, $7E, 0)
 void send_fade();                 // CC:8182  (0, $12, 0, 0)
 
 }  // namespace sound
 
-// Hook adapters (hook table entries; they keep the original registers where a caller reads them).
+// Hook adapters (for the fuzz).
 extern "C" {
 void Sound_QueuePush(void);     // C3:A4B5, command in [$40..$43]
 void Sound_QueuePump(void);     // C3:A436, called by the NMI body

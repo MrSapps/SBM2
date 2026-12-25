@@ -1,6 +1,7 @@
 // What the scenes' tasks are written with: see scene.hpp.
 #include "scene.hpp"
 
+#include "frame_wait.hpp"
 #include "menu.hpp"
 #include "scene_graphics.hpp"
 #include "scene_screen.hpp"
@@ -9,19 +10,12 @@
 namespace scene {
 namespace {
 
-constexpr uint32_t kFrameCount = 0x7F4006, kPressed = 0x7F402E;
+constexpr uint32_t kFrameCount = 0x7F4006, kPressed = 0x7F402E, kPressedOnAnyPad = 0x7F402C;
 constexpr uint16_t kStart = 0x1000, kA = 0x0080;
-
-constexpr uint32_t kListPointer = 0x70;                // where the loaders read their list (scene_graphics.hpp)
 
 // The brightness of the scenes, and the fades that run.
 constexpr uint32_t kFadeLevel = 0x7F4003, kFades = 0x7F4004, kBrightness = 0x30;
 constexpr uint8_t kLit = 0x0F, kFadeInRuns = 1, kFadeOutRuns = 2;
-
-void set_list(uint32_t list) {
-    wram::u16(kListPointer) = uint16_t(list);
-    wram::u8(kListPointer + 2) = uint8_t(list >> 16);
-}
 
 void set_level(uint8_t level) {
     wram::u8(kFadeLevel) = level;
@@ -67,7 +61,13 @@ void Task::leave_for(uint16_t code) const {
 }
 
 bool Task::draw() const {
-    return scene_task::Animation(record_).draw_frame().step == scene_task::Animation::FrameEnd::Step::Wrapped;
+    return scene_task::Animation(record_).draw_frame();
+}
+
+std::optional<Task> find(uint16_t code) {
+    const auto record = scene_task::TaskList::find(code);
+    if (!record) return std::nullopt;
+    return Task(*record);
 }
 
 void run(void (*step)(Task)) {
@@ -80,12 +80,27 @@ void run(void (*step)(Task)) {
     Ret_RTL();
 }
 
+void run_waiting(bool (*step)(Task), uint32_t loop) {
+    SetM8(0);
+    SetX8(0);
+    const uint16_t record = g_cpu->x;
+    const bool waits = step(Task(record));
+    g_cpu->x = record;
+    if (waits) return core::begin_frame_wait(loop);
+    SetM8(0);
+    Ret_RTL();
+}
+
+void load_banks(uint32_t list) { scene_graphics::Loader::load_banks(list); }
+void load_palettes(uint32_t list) { scene_graphics::Loader::load_palettes(list); }
+
 void load_graphics(const Graphics &g) {
-    set_list(g.banks);
-    scene_graphics::Loader::load_banks();
-    set_list(g.palettes);
-    scene_graphics::Loader::load_palettes();
-    if (g.blocks) menu::TileBlocks::draw_list_plain(g.blocks);
+    load_banks(g.banks);
+    load_palettes(g.palettes);
+    if (g.blocks) {
+        if (g.winners_colour) menu::TileBlocks::draw_list_coloured(g.blocks);
+        else menu::TileBlocks::draw_list_plain(g.blocks);
+    }
     scene_graphics::Loader::clear_scroll();
 }
 
@@ -96,6 +111,7 @@ void play_music(uint32_t song_pack, uint8_t tune) {
 
 bool fading() { return wram::u8(kFades) != 0; }
 bool confirmed() { return wram::u16(kPressed) & (kStart | kA); }
+bool confirmed_on_any_pad() { return wram::u16(kPressedOnAnyPad) & (kStart | kA); }
 uint16_t frame_count() { return wram::u16(kFrameCount); }
 
 void copy_colours(uint32_t from, uint16_t to_offset, uint16_t bytes) {
@@ -108,4 +124,5 @@ extern "C" {
 void Scene_FadeIn(void) { scene::run(scene::fade_in); }     // CC:724F
 void Scene_FadeOut(void) { scene::run(scene::fade_out); }   // CC:7290
 void Scene_Idle(void) { Ret_RTL(); }
+void Scene_DrawFrame(void) { scene::run([](scene::Task t) { t.draw(); }); }
 }

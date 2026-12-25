@@ -17,8 +17,7 @@ Id current();
 // The four doors, in the order of their counters.
 enum class Door { Top, Bottom, Right, Left };
 
-// C0:36E6  Each frame of a battle: the arena's machinery, and what it leaves for the routines after it.
-void update_frame();
+// C0:36E6  Each frame of a battle: the arena's machinery.
 void update();
 // A player goes through: the door's animation starts.
 void open(Door door);

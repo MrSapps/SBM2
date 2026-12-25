@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "hook.h"
-#include "dead_scratch.h"
+#include "dead_scratch.inc"
 
 Snes *g_snes;
 Cpu *g_cpu;
@@ -63,7 +63,7 @@ void JumpLong(uint32_t addr)
     if (g_snes->prof_entry) g_snes->prof_entry[addr & 0xFFFFFF]++;
 }
 
-/* A native hook that calls the interpreter (CallLong/CallLongC) and never gets its return: a run
+/* A native hook that calls the interpreter (CallLongC) and never gets its return: a run
  * into code that waits for an NMI that cannot come, say.  Name the hook and stop, so a hang is
  * never mistaken for a slow run. */
 #define SPIN_LIMIT 200000000L
@@ -75,32 +75,6 @@ static void spin_abort(int owner, const char *what, uint32_t addr, uint32_t pc)
            name, haddr, what, addr, SPIN_LIMIT, pc);
     fflush(NULL);
     exit(4);
-}
-
-/* The callee returns to $7F:FFFF (never code), which ends the call. */
-void CallLong(uint32_t addr)
-{
-    Snes *s = g_snes;
-    Cpu *c = g_cpu;
-    uint8_t *ram = g_ram;
-    uint16_t sp0 = c->sp;
-    Push8(0x7F);
-    Push8(0xFF);
-    Push8(0xFE);
-    JumpLong(addr);
-    hook_strict_run_break();
-    /* (s_depth is left alone: inside a shadow-checked call it is already
-     * up; under a NO_SHADOW driver the hooks reached here get checked.) */
-    long spin = 0;
-    int owner = g_last_hook;   /* the hook that made this call (nested hooks overwrite g_last_hook) */
-    while (!(c->pb == 0x7F && c->pc == 0xFFFF && c->sp == sp0)) {
-        if (++spin > SPIN_LIMIT) spin_abort(owner, "CallLong", addr, (uint32_t)c->pb << 16 | c->pc);
-        if (!(g_native && hook_exec(s))) snes_step(s);
-        uint32_t pc = (uint32_t)c->pb << 16 | c->pc;
-        if (s->wait_at[pc & 0xFFFF] && snes_wait_point(s, pc) == WAIT_EXIT && !g_calllong_crossed++)
-            g_calllong_crossed_at = addr;
-    }
-    g_snes = s; g_cpu = c; g_ram = ram;
 }
 
 void (*g_hook_observer)(uint32_t addr);
@@ -115,8 +89,6 @@ void hook_observe(uint32_t addr, uint16_t x)
 }
 
 uint32_t g_entry_pc;
-long g_calllong_crossed;
-uint32_t g_calllong_crossed_at;
 
 int CallLongC(uint32_t addr, uint32_t ret)
 {
@@ -426,7 +398,7 @@ static void fuzz_profile_boss_callee(Snes *s, const Hook *h)
     s_fuzz_x = 0x1000;
 }
 
-/* The scene tasks of the CC bank (scenes.cpp) that draw their record's animation. */
+/* The scene tasks of the CC bank that draw their record's animation. */
 static int is_scene_task(const char *name)
 {
     static const char *const prefixes[] = { "StageStart", "StageRestart", "StoryMap", "SceneFade", "Password", "BattleMenu", "Continue", "Choice", "Tie", "Results", "Tally",
@@ -1690,7 +1662,7 @@ static void fuzz_profile_scene_graphics(Snes *s, const Hook *h)
     (void)r;
 }
 
-/* scenes.cpp, the ending's tasks (CC:37B5-41D4): a task record with its animation (as the scene tasks' list), small
+/* ending_*.cpp, the ending's tasks (CC:37B5-41D4): a task record with its animation (as the scene tasks' list), small
  * waits so the steps happen, the fade flag, the frame and scroll words, the wheel's zoom and angle, the credits'
  * text at its real place in the ROM, the shower's sprite on or near the screen */
 static void fuzz_profile_ending(Snes *s, const Hook *h)
@@ -1901,6 +1873,17 @@ static void fuzz_profile_tile_animation(Snes *s, const Hook *h)
         put16(p, 0, 0x4000 + rnd() % 0x400); put16(p, 2, 0x4828 + 0x20 * (rnd() % 0x80)); p[4] = 0x7E;
     }
     s->cpu.db = (rnd() & 1) ? 0x80 : 0x00;
+}
+
+/* The field's border on its four sides: some looks ahead go on until they meet it. */
+static void fuzz_field_border(uint8_t *w)
+{
+    for (int i = 0; i < 32; i++) {
+        for (uint32_t map = 0x1C000; map <= 0x1D000; map += 0x1000) {   /* the tiles, and the items under them */
+            put16(w, map + 2 * i, 0xC6); put16(w, map + 0xF80 + 2 * i, 0xC6);
+            put16(w, map + 0x80 * i, 0xC6); put16(w, map + 0x3E + 0x80 * i, 0xC6);
+        }
+    }
 }
 
 static void fuzz_profile(Snes *s, const Hook *h)
@@ -2853,6 +2836,17 @@ static void fuzz_profile(Snes *s, const Hook *h)
             if (rnd() % 3) { o[0x50] = 0; o[0x51] = 0; }
         }
         if (is_plain_type(h->name)) fuzz_profile_plain_type(w, h->name, o, cell);
+        if (!strcmp(h->name, "EnemyLiftContact") || !strcmp(h->name, "EnemyThrowTick") || !strcmp(h->name, "EnemyLifter")) {
+            /* the look before a throw goes on until the field's border: without one it never ends */
+            fuzz_field_border(w);
+        }
+        /* the table of routines has $33 entries; past it the original jumps into other data */
+        if (!strcmp(h->name, "EnemyDispatch")) {
+            char type[8];
+            snprintf(type, sizeof type, "Enemy%02X", 0x80 | rnd() % 0x33);
+            put16(o, 0x7E, strtoul(type + 5, 0, 16));
+            if (is_plain_type(type)) fuzz_profile_plain_type(w, type, o, cell);
+        }
         if (sight) {
             /* the first player somewhere in the map: in the enemy's row or column band half the time */
             uint8_t *p1 = w + 0x8000;
@@ -2935,6 +2929,8 @@ static void fuzz_call(Snes *s, int idx, int seed, int call)
           | ((rnd() & 1) ? FZ : 0) | ((rnd() & 1) ? FN : 0);
     c->a = rnd(); c->x = rnd() & 0x1FFE; c->y = rnd() & 0x1FFE;
     if (s_fuzz_x >= 0) c->x = (uint16_t)s_fuzz_x;
+    /* the exit of a frame wait is the `dex` of its loop: the wait's counter is 1 there, as in the game */
+    if (strstr(h->name, "Waited")) c->x = 1;
     Push8(pbk); Push8(ret >> 8); Push8(ret);
     c->pb = h->addr >> 16; c->pc = h->addr & 0xFFFF;
     dispatch_inner(s);
@@ -2992,7 +2988,7 @@ static int dispatch_inner(Snes *s)
 
 /* Strict mode (hybrid -X): every instruction the interpreter runs on the strict machine that
  * is not part of an NMI wait loop is counted, grouped into runs (a run starts when interpreting
- * resumes after a hook, a wait loop or a CallLong; its key is the first PC). */
+ * resumes after a hook, a wait loop or a call; its key is the first PC). */
 static Snes *s_strict;
 static int s_strict_abort;
 static int s_in_run;

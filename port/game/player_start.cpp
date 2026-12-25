@@ -1,7 +1,6 @@
 // The players as a stage or a battle starts: see stage_start.hpp.
 #include "stage_start.hpp"
 
-#include "dead_scratch.h"
 #include "player.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
@@ -231,7 +230,7 @@ void keep_kit() {
 
 }  // namespace stage
 
-static void players_placed() { dead_scratch_poison(DEAD_STAGE_START); SetM8(0); Ret_RTL(); }
+static void players_placed() { SetM8(0); Ret_RTL(); }
 extern "C" void Stage_PlacePlayer(void) { stage::place_player(); players_placed(); }                          // C1:3C17
 extern "C" void Stage_PlacePlayersForBattle(void) { stage::place_players_for_battle(); players_placed(); }    // C0:1B9B
 extern "C" void Stage_KeepKit(void) { stage::keep_kit(); players_placed(); }                                  // C1:3B07

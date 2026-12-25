@@ -1,7 +1,6 @@
 // The music of a stage's start: see stage_start.hpp.
 #include "stage_start.hpp"
 
-#include "dead_scratch.h"
 #include "sound.hpp"
 #include "wram.hpp"
 #include "wram_names.hpp"
@@ -43,7 +42,7 @@ void play_battle_music() { play(rom::music_pack(rom::battle_music(level())), Tun
 
 }  // namespace stage
 
-static void music_started() { dead_scratch_poison(DEAD_SOUND); SetM8(0); Ret_RTL(); }
+static void music_started() { SetM8(0); Ret_RTL(); }
 extern "C" void Stage_PlayMusic(void) { stage::play_stage_music(); music_started(); }            // C1:0319
 extern "C" void Stage_PlayIntroMusic(void) { stage::play_intro_music(); music_started(); }       // C1:0E8D
 extern "C" void Stage_PlayBattleMusic(void) { stage::play_battle_music(); music_started(); }     // C1:0399

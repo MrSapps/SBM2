@@ -2,7 +2,6 @@
 #include "scene_graphics.hpp"
 
 #include "core.hpp"
-#include "dead_scratch.h"
 #include "frame_wait.hpp"
 #include "hardware.hpp"
 #include "scene_screen.hpp"
@@ -38,88 +37,78 @@ constexpr uint16_t kNibbleSourceBytes = 0x2000;
 constexpr unsigned kRows = 32, kRowBytes = 32;
 constexpr uint16_t kRowStep = 0x80;
 
-// The list pointer in $70, read the way the loaders do: the word steps (the bank stays).
-class ListCursor {
+// A list of 24-bit pointers, read one after the other (inside the list's bank).
+class Pointers {
 public:
-    ListCursor() : bank_(wram::u8(kList + 2)) {}
-    uint32_t take_pointer() {
-        const uint32_t at = (uint32_t(bank_) << 16) + wram::u16(kList);
-        const uint32_t p = PeekLong8(at) | PeekLong8(at + 1) << 8 | PeekLong8(at + 2) << 16;
-        wram::u16(kList) = uint16_t(wram::u16(kList) + 3);
+    explicit Pointers(uint32_t list) : bank_(list & 0xFF0000), at_(uint16_t(list)) {}
+    uint32_t next() {
+        const uint32_t p = PeekLong24(bank_ + at_);
+        at_ = uint16_t(at_ + 3);
         return p;
     }
 
 private:
-    uint8_t bank_;
+    uint32_t bank_;
+    uint16_t at_;
 };
 
 }  // namespace
 
-uint16_t Loader::load_palettes() {
-    ListCursor list;
-    uint32_t at = kPaletteBuffer;
-    uint16_t last = 0;
-    uint32_t pointer = 0;
+void Loader::load_palettes(uint32_t list) {
+    Pointers pointers(list);
     for (unsigned row = 0; row < kPalettes; row++) {
-        pointer = list.take_pointer();
-        for (uint16_t i = 0; i < kPaletteBytes; i += 2) {
-            last = PeekLong8(pointer + i) | PeekLong8(pointer + i + 1) << 8;
-            wram::u16(at) = last;
-            at += 2;
-        }
+        const uint32_t colours = pointers.next();
+        for (uint16_t i = 0; i < kPaletteBytes; i += 2)
+            wram::u16(kPaletteBuffer + row * kPaletteBytes + i) = PeekLong16(colours + i);
     }
-    wram::u16(kSource) = uint16_t(pointer);
-    wram::u8(kSource + 2) = uint8_t(pointer >> 16);
-    return last;
 }
 
 void Loader::upload_bank(uint32_t source, uint16_t vram) {
     Vram::copy_for_scene({vram, source, kBankBytes});
 }
 
-void Loader::load_banks() {
-    ListCursor list;
-    auto bank = [&](uint16_t vram) {
-        wram::u16(kVramWord) = vram;
-        const uint32_t pointer = list.take_pointer();
-        wram::u16(kUnpackSource) = uint16_t(pointer);
-        wram::u8(kUnpackSource + 2) = uint8_t(pointer >> 16);
-        bool carry;
-        stage::Setup::unpack_runs(&carry);
+void Loader::unpack_runs(uint32_t source) {
+    wram::u16(kUnpackSource) = uint16_t(source);
+    wram::u8(kUnpackSource + 2) = uint8_t(source >> 16);
+    bool carry;
+    stage::Setup::unpack_runs(&carry);
+}
+
+bool Loader::upload_block(uint32_t source, uint16_t vram, uint32_t returns) {
+    constexpr uint32_t kUploadBlock = 0xCC7D41;
+    wram::u16(kVramWord) = vram;
+    wram::u16(kSource) = uint16_t(source);
+    wram::u8(kSource + 2) = uint8_t(source >> 16);
+    return CallLongC(kUploadBlock, returns);
+}
+
+void Loader::load_banks(uint32_t list) {
+    Pointers pointers(list);
+    const auto bank = [&](uint16_t vram) {
+        unpack_runs(pointers.next());
         upload_bank(kUnpacked, vram);
     };
     for (uint16_t vram = 0; vram != kLowBanksEnd; vram += kBankStep) bank(vram);
     for (uint16_t vram = kHighBanksStart; vram != kHighBanksEnd; vram += kBankStep) bank(vram);
-    wram::u16(kVramWord) = kHighBanksEnd;
-    wram::u16(kSource) = uint16_t(kUnpacked);   // (the copy's source, left for what runs next)
-    wram::u8(kSource + 2) = uint8_t(kUnpacked >> 16);
-    dead_scratch_poison(DEAD_SCENE_GRAPHICS);
 }
 
 void Loader::clear_scroll() {
     for (unsigned i = 0; i < kScrollWords; i++) wram::u16(kScroll + 2 * i) = 0;
 }
 
-uint8_t Loader::write_registers() {
-    uint8_t reg = 0;
-    for (unsigned at = 0; PeekLong8(kRegisterTable + at) != kTableEnd; at += 2) {
-        reg = PeekLong8(kRegisterTable + at);
-        hw::write(kPictureRegisters + reg, PeekLong8(kRegisterTable + at + 1));
-    }
-    return reg;
+void Loader::write_registers() {
+    for (uint32_t at = kRegisterTable; PeekLong8(at) != kTableEnd; at += 2)
+        hw::write(kPictureRegisters + PeekLong8(at), PeekLong8(at + 1));
 }
 
-uint8_t Loader::unpack_nibbles(uint32_t source) {
+void Loader::unpack_nibbles(uint32_t source) {
     Vram::set_word_increment();
     Vram::seek(0);
-    uint8_t low = 0;
     for (uint16_t i = 0; i != kNibbleSourceBytes; i++) {
         const uint8_t v = PeekLong8(source + i);
         Vram::write_word(0, v >> 4);
-        low = v & 0x0F;
-        Vram::write_word(0, low);
+        Vram::write_word(0, v & 0x0F);
     }
-    return low;
 }
 
 void Loader::copy_rows(uint32_t source) {
@@ -130,100 +119,25 @@ void Loader::copy_rows(uint32_t source) {
         for (unsigned i = 0; i < kRowBytes; i++) Vram::write_low_byte(PeekLong8(source + row * kRowBytes + i));
         word = uint16_t(word + kRowStep);
     }
-    dead_scratch_poison(DEAD_SCENE_GRAPHICS);
-}
-
-// ---- the registers the originals leave ----
-
-void leave_palettes(uint16_t last_colour) {
-    SetM8(false);
-    g_cpu->a = last_colour;
-    g_cpu->y = kPaletteBytes;
-    SetNZ16(g_cpu->x);   // (the plx)
-    SetFlag(FC, 1);
-}
-
-void leave_banks() {
-    SetM8(false);
-    g_cpu->a = kHighBanksEnd;
-    g_cpu->y = kBankBytes;
-    SetNZ16(0);
-    SetFlag(FC, 1);
-    SetFlag(FV, 1);      // (the last step, $7000 + $1000, overflows as a signed sum)
-}
-
-void leave_bank_upload() {
-    SetM8(true);
-    g_cpu->a = uint16_t(g_cpu->a & 0xFF00) | 1;   // (the channel's start bit)
-    SetNZ8(1);
-}
-
-void leave_scroll() {
-    SetM8(false);
-    g_cpu->a = 0;
-    SetNZ16(0);
-}
-
-void leave_registers(uint8_t last_register) {
-    SetM8(false);
-    g_cpu->a = uint16_t(g_cpu->a & 0xFF00) | kTableEnd;
-    g_cpu->y = last_register;
-    SetNZ16(g_cpu->x);
-    SetFlag(FC, 1);
-}
-
-void leave_nibbles(uint8_t last_nibble) {
-    SetM8(true);
-    g_cpu->a = uint16_t(g_cpu->a & 0xFF00) | last_nibble;
-    g_cpu->y = kNibbleSourceBytes;
-    SetNZ16(0);
-    SetFlag(FC, 1);
-}
-
-void leave_rows() {
-    SetM8(true);
-    g_cpu->a = uint16_t(kRows * kRowStep);
-    g_cpu->y = uint16_t(kRows * kRowBytes);
-    SetNZ8(0);
-    SetFlag(FC, 0);
-    SetFlag(FV, 0);
 }
 
 }  // namespace scene_graphics
 
-// ---- hook adapters ----
+// ---- hook adapters (for the fuzz; the block's upload waits for a frame, so the game runs that one) ----
 
-extern "C" void SceneGraphics_LoadPalettes(void) {
-    scene_graphics::leave_palettes(scene_graphics::Loader::load_palettes());
-    Ret_RTL();
-}
-extern "C" void SceneGraphics_LoadBanks(void) {
-    scene_graphics::Loader::load_banks();
-    scene_graphics::leave_banks();
-    Ret_RTL();
-}
-extern "C" void SceneGraphics_UploadBank(void) {
-    scene_graphics::Loader::upload_bank(wram::ptr24(0x6A), wram::u16(0x40));
-    scene_graphics::leave_bank_upload();
-    Ret_RTL();
-}
-extern "C" void SceneGraphics_ClearScroll(void) {
-    scene_graphics::Loader::clear_scroll();
-    scene_graphics::leave_scroll();
-    Ret_RTL();
-}
-extern "C" void SceneGraphics_WriteRegisters(void) {
-    scene_graphics::leave_registers(scene_graphics::Loader::write_registers());
-    Ret_RTL();
-}
-extern "C" void SceneGraphics_UnpackNibbles(void) {
-    scene_graphics::leave_nibbles(scene_graphics::Loader::unpack_nibbles(wram::ptr24(0x6A)));
-    Ret_RTL();
-}
-extern "C" void SceneGraphics_CopyRows(void) {
-    scene_graphics::Loader::copy_rows(wram::ptr24(0x6A));
-    scene_graphics::leave_rows();
-    Ret_RTL();
+using scene_graphics::Loader;
+using scene_graphics::kList;
+using scene_graphics::kSource;
+using scene_graphics::kVramWord;
+
+extern "C" {
+void SceneGraphics_LoadPalettes(void) { Loader::load_palettes(wram::ptr24(kList)); Ret_RTL(); }
+void SceneGraphics_LoadBanks(void) { Loader::load_banks(wram::ptr24(kList)); Ret_RTL(); }
+void SceneGraphics_UploadBank(void) { Loader::upload_bank(wram::ptr24(kSource), wram::u16(kVramWord)); Ret_RTL(); }
+void SceneGraphics_ClearScroll(void) { Loader::clear_scroll(); Ret_RTL(); }
+void SceneGraphics_WriteRegisters(void) { Loader::write_registers(); Ret_RTL(); }
+void SceneGraphics_UnpackNibbles(void) { Loader::unpack_nibbles(wram::ptr24(kSource)); Ret_RTL(); }
+void SceneGraphics_CopyRows(void) { Loader::copy_rows(wram::ptr24(kSource)); Ret_RTL(); }
 }
 
 extern "C" void SceneGraphics_UploadBlock(void) {

@@ -1,7 +1,7 @@
 // Bombs on the move, which the enemy update runs as objects of their own: pulled by a magnet
 // ($A9 / $E9), kicked ($AF / $EF) or walking ($B0) for a mini-boss, thrown along a path ($B1 / $F1).
 #include "bombs.hpp"
-#include "enemies.hpp"
+#include "enemies_carried.hpp"
 #include "enemy_fields.hpp"
 #include "magnet.hpp"
 #include "wram.hpp"
@@ -68,7 +68,7 @@ uint8_t type_of(uint16_t tile) { return tile & tile::TypeMask; }
 // ---------------------------------------------------------------------------------------------
 // Landing
 
-void Enemy::vanish_off_screen() const {
+void MovingBomb::vanish_off_screen() const {
     u16(State) = 0;
     u16(player::off::Mode) = 0;
     stop_x();
@@ -77,7 +77,7 @@ void Enemy::vanish_off_screen() const {
     u16(Y) = kOffScreenY;
 }
 
-void Enemy::put_down_bomb(bombs::Bomb bomb) const {
+void MovingBomb::put_down_bomb(bombs::Bomb bomb) const {
     uint16_t cell = u16(Cell);
     bomb.cell() = cell;
     wram::tile(cell) = tile::BombTicking;
@@ -85,12 +85,12 @@ void Enemy::put_down_bomb(bombs::Bomb bomb) const {
     bomb.state() &= uint16_t(~bombs::state::Frozen);
 }
 
-void Enemy::work_out_blast(bombs::Bomb bomb) {
+void MovingBomb::work_out_blast(bombs::Bomb bomb) {
     for (bombs::Side side : {bombs::Side::Up, bombs::Side::Down, bombs::Side::Left, bombs::Side::Right})
         bomb.extend(side);
 }
 
-void Enemy::reset_range(bombs::Bomb bomb) const {
+void MovingBomb::reset_range(bombs::Bomb bomb) const {
     uint16_t stage = wram::u16(wram::addr::CurrentStage);
     if (stage != 6 && (stage & 0xF0) != 0x10) return;
     for (uint32_t spot = kPowerSpots; !(wram::u16(spot) & 0x8000); spot += 4)
@@ -101,7 +101,7 @@ void Enemy::reset_range(bombs::Bomb bomb) const {
     if (u16(Kind) == kPulledKind) bomb.range() = first_player().u8(player::off::Range);
 }
 
-void Enemy::land_bomb(bombs::Bomb bomb) const {
+void MovingBomb::land_bomb(bombs::Bomb bomb) const {
     vanish_off_screen();
     put_down_bomb(bomb);
     bool battle = wram::u16(wram::addr::GameModeFlags) & game_mode::Battle;
@@ -117,13 +117,13 @@ void Enemy::land_bomb(bombs::Bomb bomb) const {
 // ---------------------------------------------------------------------------------------------
 // $A9 / $E9: a bomb a magnet pulls
 
-bool Enemy::reached_pull_cell() const {
+bool MovingBomb::reached_pull_cell() const {
     if (target_cell() != u16(Cell) || !near_cell_centre(kPullTolerance)) return false;
     stop_on_cell_centre();
     return true;
 }
 
-void Enemy::look_for_magnets() const {
+void MovingBomb::look_for_magnets() const {
     for (const MagnetSide &side : kSides) {
         uint16_t cell = u16(Cell);
         u16(side.distance_field) = kNoMagnet;
@@ -141,7 +141,7 @@ void Enemy::look_for_magnets() const {
     }
 }
 
-void Enemy::wobble() const {
+void MovingBomb::wobble() const {
     if (u16(off_move) & kSettled) return;
     uint16_t by = u16(kCaughtBy), step = u16(kWobbleStep);
     u16(kWobbleStep) = uint16_t(step + 1);
@@ -151,7 +151,7 @@ void Enemy::wobble() const {
     else u16(by == 0 || by == 2 ? Y : X) += offset;
 }
 
-bool Enemy::caught_by_magnet() const {
+bool MovingBomb::caught_by_magnet() const {
     for (uint16_t i = 0; i < kMagnets; i++) {
         if (u16(kSides[i].distance_field) != 0) continue;
         u16(kCaughtBy) = i;
@@ -163,7 +163,7 @@ bool Enemy::caught_by_magnet() const {
     return false;
 }
 
-void Enemy::pull_towards(int side) const {
+void MovingBomb::pull_towards(int side) const {
     if (!(u16(off_move) & kClaimed) && !Magnet::claim(u16(kSides[side].magnet_field))) return;
     Heading heading = kSides[side].heading;
     bool along_x = heading == Heading::Right || heading == Heading::Left;
@@ -175,7 +175,7 @@ void Enemy::pull_towards(int side) const {
     u16(off_move) |= kClaimed;
 }
 
-void Enemy::pull_tick_by_magnets() const {
+void MovingBomb::pull_tick_by_magnets() const {
     if (!reached_pull_cell()) return;
     look_for_magnets();
     if (u16(off_move) & kCaught) {
@@ -194,7 +194,7 @@ void Enemy::pull_tick_by_magnets() const {
     }
 }
 
-void Enemy::pulled_bomb_tick() const {
+void MovingBomb::pulled_bomb_tick() const {
     bombs::Bomb bomb(u16(kPulledBomb));
     bool counts = (wram::u16(kFrameParity) & 1) && !(wram::u16(wram::addr::GameModeFlags) & game_mode::BombsWait);
     if (counts && bomb.fuse() != 1) bomb.fuse() = uint8_t(bomb.fuse() - 1);
@@ -212,7 +212,7 @@ void Enemy::pulled_bomb_tick() const {
     if (!bomb.held() && bomb.fuse() == 1) land_bomb(bomb);
 }
 
-void Enemy::update_pulled_bomb() const {
+void MovingBomb::update_pulled_bomb() const {
     move_and_tile();
     note_gfx_cell();
     pull_tick_by_magnets();
@@ -222,14 +222,14 @@ void Enemy::update_pulled_bomb() const {
 // ---------------------------------------------------------------------------------------------
 // $AF / $EF: a kicked bomb, and $B0: a walking one
 
-void Enemy::stop_bomb() const {
+void MovingBomb::stop_bomb() const {
     bombs::Bomb bomb(u16(kMoverBomb));
     bomb.state() |= kLifted;
     note_gfx_cell();
     land_bomb(bomb);
 }
 
-bool Enemy::moving_bomb_fuse() const {
+bool MovingBomb::moving_bomb_fuse() const {
     if (wram::u16(kFrameParity) & 1) return false;
     bombs::Bomb bomb(u16(kMoverBomb));
     if (bomb.fuse() > 1) {
@@ -240,14 +240,14 @@ bool Enemy::moving_bomb_fuse() const {
     return true;
 }
 
-bool Enemy::lit_by_flame() const {
+bool MovingBomb::lit_by_flame() const {
     if (wram::tile(u16(Cell)) != tile::Flame) return false;
     bombs::Bomb(u16(kMoverBomb)).fuse() = 1;
     stop_bomb();
     return true;
 }
 
-bool Enemy::kicked_bomb_blocked() const {
+bool MovingBomb::kicked_bomb_blocked() const {
     uint16_t next = uint16_t(u16(Cell) + u16(off_step));
     wram::u16(wram::addr::LastCellTested) = next;
     uint16_t tile = wram::tile(next);
@@ -259,14 +259,14 @@ bool Enemy::kicked_bomb_blocked() const {
     return false;
 }
 
-void Enemy::update_kicked_bomb() const {
+void MovingBomb::update_kicked_bomb() const {
     common_tick();
     wram::u16(thrown::kTileUnderMovingBomb) = wram::tile(u16(Cell));
     if (moving_bomb_fuse() || lit_by_flame()) return;
     if (kicked_bomb_blocked()) stop_bomb();
 }
 
-void Enemy::update_walking_bomb() const {
+void MovingBomb::update_walking_bomb() const {
     common_tick();
     wram::u16(thrown::kTileUnderMovingBomb) = wram::tile(u16(Cell));
     if (moving_bomb_fuse() || lit_by_flame()) return;
@@ -274,14 +274,14 @@ void Enemy::update_walking_bomb() const {
         chase_update();
         return;
     }
-    if (look_through_walls().in_sight()) u16(field::Chase) |= kChases;
-    if (!walk().stepped) u16(AnimNumber) = kWalkingBombAnim;
+    if (look_through_walls()) u16(field::Chase) |= kChases;
+    if (walk() != Walked::Stepped) u16(AnimNumber) = kWalkingBombAnim;
 }
 
 // ---------------------------------------------------------------------------------------------
 // $B1 / $F1: a bomb a mini-boss threw
 
-void Enemy::follow_flight_path() const {
+void MovingBomb::follow_flight_path() const {
     if (u16(off_move) & kLanding) return;
     uint32_t path = wram::ptr24(base() + kFlightPath);
     u16(Flags) &= uint16_t(~kInvisible);
@@ -296,7 +296,7 @@ void Enemy::follow_flight_path() const {
     u16(kFlightPath) += kPathEntry;
 }
 
-void Enemy::come_down() const {
+void MovingBomb::come_down() const {
     u16(off_move) |= kLanding;
     update_tile();
     uint16_t cell = u16(Cell);
@@ -320,7 +320,7 @@ void Enemy::come_down() const {
     for (int i = 0; i < 3; i++) u8(kFlightPath + i) = uint8_t(hop >> (8 * i));
 }
 
-void Enemy::update_thrown_bomb() const {
+void MovingBomb::update_thrown_bomb() const {
     if (!(u16(State) & 0x8000)) return;
     follow_flight_path();
     common_tick();

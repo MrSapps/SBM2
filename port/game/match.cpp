@@ -3,7 +3,6 @@
 
 #include <utility>
 
-#include "dead_scratch.h"
 #include "objects.hpp"
 #include "player.hpp"
 #include "sound.hpp"
@@ -168,7 +167,6 @@ void find_winner() {
 
 namespace {
 void leave() {
-    dead_scratch_poison(DEAD_MATCH);
     SetM8(0);
     Ret_RTL();
 }

@@ -2,7 +2,6 @@
 
 #include <cstdint>
 
-#include "dead_scratch.h"
 #include "stage.hpp"
 #include "wram.hpp"
 #include "wram_names.hpp"
@@ -81,7 +80,6 @@ void clear_blast_map() {
 
 extern "C" void Stage_FindSpecialCells(void) {   // C1:2451
     stage::find_special_cells();
-    dead_scratch_poison(DEAD_STAGE_SPAWN);
     SetM8(0);
     Ret_RTL();
 }

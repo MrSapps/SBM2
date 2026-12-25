@@ -331,6 +331,7 @@ int main(int argc, char **argv)
             frames_done++;
             if (headless) {
                 if (o.check) printf("%ld %016llx\n", frames_done, (unsigned long long)wram_hash());
+                if (o.check && !o.interp) dead_scratch_poison(m.wram, uint32_t(m.cpu.pb) << 16 | m.cpu.pc);
             } else {
                 ppu_vblank(&m);
                 for (int y = 1; y <= 224; y++) ppu_line(&m, y);

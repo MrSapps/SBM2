@@ -584,7 +584,7 @@ give the bot all it needs without knowing a boss's states:
 
 The stage's spawn list (C5:DB84 by stage) puts a type `$AC` object at
 (400, 80). Its routine (C:EA4F) starts the boss engine with the setup
-C:B33F (`Bouncer` in bosses.cpp). This is not the sun: the sun's code
+C:B33F (`Bouncer` in boss_bouncer.cpp). This is not the sun: the sun's code
 (C:97F0, 9A85...) runs only on 1-8 (type `$AA`).
 
 * HP 11 (`+$20` = `$0B`, set by the setup). The body is a picture in

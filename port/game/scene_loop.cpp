@@ -26,7 +26,6 @@ constexpr uint32_t kFrameWait = 0xCC004C;
 constexpr uint32_t kTasks = 0x7F0000;                  // the records: the code to run, ...
 constexpr uint32_t kNext = 0x06;                       // ... the next record's offset
 constexpr uint16_t kListHead = scene_task::kRecordSize, kListEnd = 0xFFFF;
-constexpr uint32_t kTaskCode = 0x6A;                   // the code of the task that runs
 
 constexpr uint32_t kNextScene = 0x7F003C;              // its code, once a task has asked for one
 constexpr uint32_t kSpriteCursor = 0x7F4000;           // the next free sprite of the buffer (scene_tasks.cpp)
@@ -45,7 +44,6 @@ void write_pointer(uint32_t at, uint32_t pointer) {
 // The task in the record at `task` runs. False when it waits: the loop is then entered again at `returns`.
 bool run_task(uint16_t task, At returns) {
     const uint32_t code = wram::ptr24(kTasks + task);
-    write_pointer(kTaskCode, code);
     SetM8(0);
     SetX8(0);
     g_cpu->x = task;                                   // (what a task knows itself by)

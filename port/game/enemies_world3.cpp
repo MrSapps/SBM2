@@ -1,6 +1,6 @@
 // World 3: the shooter ($90) and the teleporter ($98), which a blast turns into mounts the player can
 // ride, and the rider ($99) such a blast throws off.
-#include "enemies.hpp"
+#include "enemies_world3.hpp"
 #include "enemy_fields.hpp"
 #include "rom.hpp"
 #include "stage.hpp"
@@ -72,34 +72,10 @@ uint16_t distance(uint16_t a, uint16_t b) {
 
 }  // namespace
 
-std::optional<Object> Enemy::launch(uint16_t kind) const {
-    auto o = Object::allocate();
-    if (!o) return std::nullopt;
-    o->clear();
-    o->u16(State) = kNewObject;
-    o->u16(Flags) = kLaunchedFlags;
-    o->u16(X) = u16(X);
-    o->u16(Y) = u16(Y);
-    o->u16(field::NormalPalette) = u16(field::NormalPalette);
-    o->u16(field::Palette) = u16(field::NormalPalette);
-    o->u16(Kind) = kind;
-    o->u16(kLaunchedAt) = kLaunched;
-    o->u16(AnimNumber) = kLaunchedAnim;
-    return o;
-}
-
-void Enemy::pose_on_centre(uint16_t anim) const {
-    stop_on_cell_centre();
-    u16(off_action) = 0;
-    u16(AnimNumber) = anim;
-    u16(Timer) = 0;
-    u16(AnimFlags) = 0;
-}
-
 // ---------------------------------------------------------------------------------------------
 // The mount a Shooter or Teleporter turns into
 
-void Enemy::throw_rider() const {
+void World3Enemy::throw_rider() const {
     auto rider = launch(uint16_t(EnemyType::Rider));
     if (!rider) return;
     rider->u16(field::FrameCount) = wram::u16(kRiderFrames);
@@ -110,7 +86,7 @@ void Enemy::throw_rider() const {
     rider->u16(off_speed_frac) = wram::rom16(kRiderRecord + 6) & 0xFF00;
 }
 
-void Enemy::become_mount() const {
+void World3Enemy::become_mount() const {
     u16(field::Mount) |= mount::Turned;
     for (int i = 0; i < 3; i++) u8(AiRoutine + i) = u8(kTurnedLook + i);
     stop_y();
@@ -122,7 +98,7 @@ void Enemy::become_mount() const {
     u8(field::FlashTime) = 0;
 }
 
-bool Enemy::stunned_tick() const {
+bool World3Enemy::stunned_tick() const {
     if (u16(field::Mount) & mount::Stunned) {
         if (u16(Timer) == kAnimationOver) {
             stop_on_cell_centre();
@@ -138,7 +114,7 @@ bool Enemy::stunned_tick() const {
     return true;
 }
 
-void Enemy::stand_as_mount() const {
+void World3Enemy::stand_as_mount() const {
     if (u16(Flags) & kOffScreen) return;
     uint16_t cell = u16(Cell);
     stage::CellCentre at = stage::Map::centre(cell);
@@ -148,7 +124,7 @@ void Enemy::stand_as_mount() const {
     wram::tile(cell) = blocks ? kMountTile : uint16_t(wram::cell_item(cell));
 }
 
-bool Enemy::take_up_player() const {
+bool World3Enemy::take_up_player() const {
     Object p = first_player();
     uint16_t cell = u16(Cell);
     if (cell != p.u16(Cell) || distance(u16(X), p.u16(X)) >= kMountReach || distance(u16(Y), p.u16(Y)) >= kMountReach)
@@ -164,7 +140,7 @@ bool Enemy::take_up_player() const {
     return true;
 }
 
-void Enemy::follow_player() const {
+void World3Enemy::follow_player() const {
     Object p = first_player();
     if (p.u16(player::off::Anim) == kJumpingPose) return;
     u16(X) = p.u16(X);
@@ -178,7 +154,7 @@ void Enemy::follow_player() const {
     u16(AnimFlags) &= uint16_t(~uint16_t(AnimFlag::Restart));
 }
 
-void Enemy::update_mount() const {
+void World3Enemy::update_mount() const {
     common_tick();
     if (!(u16(field::Mount) & mount::Ridden)) {
         stand_as_mount();
@@ -196,7 +172,7 @@ void Enemy::update_mount() const {
 // ---------------------------------------------------------------------------------------------
 // $90: the shooter
 
-void Enemy::shoot(Heading heading) const {
+void World3Enemy::shoot(Heading heading) const {
     auto shot = launch(uint16_t(EnemyType::Shot));
     if (!shot) return;
     u16(kBusy) |= kShooting;
@@ -219,7 +195,7 @@ void Enemy::shoot(Heading heading) const {
     for (int i = 0; i < 3; i++) shot->u8(AiRoutine + i) = u8(AiRoutine + i);
 }
 
-bool Enemy::look_to_shoot() const {
+bool World3Enemy::look_to_shoot() const {
     if (first_player().u16(State) & player::state::Dying) return false;
     uint16_t reload = u16(kReload);
     if (reload < kReloadFrames) {
@@ -235,7 +211,7 @@ bool Enemy::look_to_shoot() const {
     return false;
 }
 
-bool Enemy::shoot_tick() const {
+bool World3Enemy::shoot_tick() const {
     if (!(u16(kBusy) & kShooting) && !look_to_shoot()) return false;
     if (u16(Timer) == kAnimationOver) {                     // the shot's animation is over: walk on
         u16(off_move) = 0;
@@ -247,7 +223,7 @@ bool Enemy::shoot_tick() const {
     return true;
 }
 
-void Enemy::update_shooter() const {
+void World3Enemy::update_shooter() const {
     if (!(u16(kBusy) & kBusyBits)) {
         if (u16(field::Mount) & mount::Turned) {
             update_mount();
@@ -262,7 +238,7 @@ void Enemy::update_shooter() const {
 // ---------------------------------------------------------------------------------------------
 // $98: the teleporter
 
-void Enemy::pick_return_cell() const {
+void World3Enemy::pick_return_cell() const {
     for (uint16_t i = wram::u16(wram::addr::RandomWord) & 0xFE;; i = (i + 2) & 0xFE) {
         uint16_t cell = wram::u16(kReturnCells + i);
         wram::u16(wram::addr::LastCellTested) = cell;
@@ -276,7 +252,7 @@ void Enemy::pick_return_cell() const {
     }
 }
 
-void Enemy::away_tick() const {
+void World3Enemy::away_tick() const {
     uint16_t frames = uint16_t(u16(kAwayFrames) + 1);
     u16(kAwayFrames) = frames;
     if (frames < kStayAwayFor) return;
@@ -295,7 +271,7 @@ void Enemy::away_tick() const {
     u16(off_target) = u16(Cell);
 }
 
-bool Enemy::teleport_tick() const {
+bool World3Enemy::teleport_tick() const {
     if (u16(field::Mount) & (mount::Turned | mount::Stunned)) return false;
     uint16_t walked = uint16_t(u16(kWalkedFrames) + 1);
     u16(kWalkedFrames) = walked;
@@ -317,7 +293,7 @@ bool Enemy::teleport_tick() const {
     return true;
 }
 
-void Enemy::update_teleporter() const {
+void World3Enemy::update_teleporter() const {
     if (u16(field::Mount) & mount::Turned) {
         update_mount();
         return;
@@ -330,7 +306,7 @@ void Enemy::update_teleporter() const {
 // ---------------------------------------------------------------------------------------------
 // $99: the rider
 
-void Enemy::pick_landing() const {
+void World3Enemy::pick_landing() const {
     update_tile();
     uint16_t cell = u16(Cell);
     uint16_t side = 0;
@@ -347,7 +323,7 @@ void Enemy::pick_landing() const {
     u16(kLandingCell) = cell;
 }
 
-void Enemy::fly_off() const {
+void World3Enemy::fly_off() const {
     u16(kBusy) |= kLaunchedBit;
     pick_landing();
     uint16_t side = u16(kLandingSide);
@@ -359,7 +335,7 @@ void Enemy::fly_off() const {
     u16(Y) -= kRiseFrom;
 }
 
-void Enemy::land_or_bounce() const {
+void World3Enemy::land_or_bounce() const {
     stop_x();
     stop_y();
     update_tile();
@@ -381,7 +357,7 @@ void Enemy::land_or_bounce() const {
     }
 }
 
-void Enemy::flight_tick() const {
+void World3Enemy::flight_tick() const {
     if (u16(AnimFlags) & uint16_t(AnimFlag::Hurt)) timer_done();
     accelerate();
     move();
@@ -397,7 +373,7 @@ void Enemy::flight_tick() const {
     if (u16(Cell) == u16(kLandingCell)) land_or_bounce();
 }
 
-void Enemy::update_rider() const {
+void World3Enemy::update_rider() const {
     if (!(u16(kBusy) & kLaunchedBit)) fly_off();
     else if (!(u16(kBusy) & kLanded)) flight_tick();
     else update_generic();

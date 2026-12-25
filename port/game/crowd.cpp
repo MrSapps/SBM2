@@ -110,16 +110,20 @@ public:
         return true;
     }
 
-    // C0:7C7C, 7D29  Puts the members in order. (The original takes along what the draw list holds behind them.)
+    // C0:7C7C, 7D29  Puts the members in order. (The original takes along what the draw list holds behind
+    // the end, which nobody reads.)
     void arrange() const {
-        constexpr int kCopied = 5;
         for (int i = 0; i <= kPlayers; i++) {
             const uint16_t member = i < kPlayers ? uint16_t(wram::u16(kMembers + 2 * i)) : uint16_t(0);
             wram::u16(kDrawList + 2 * i) = member ? uint16_t(member | (Player(member & 0x8F00).u16(axis_.position) & 0xFF)) : kListEnd;
             if (!member) break;
         }
         sprites::sort_draw_list();
-        for (int i = 0; i < kCopied; i++) entry(i) = wram::u16(kDrawList + 2 * i);
+        for (int i = 0; i <= kPlayers; i++) {
+            const uint16_t member = wram::u16(kDrawList + 2 * i);
+            entry(i) = member;
+            if (member == kListEnd) break;
+        }
     }
 
 private:

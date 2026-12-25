@@ -1,7 +1,6 @@
 // The colours: see palette.hpp.
 #include "palette.hpp"
 
-#include "dead_scratch.h"
 #include "hardware.hpp"
 #include "player.hpp"
 #include "tiles.hpp"
@@ -216,33 +215,11 @@ void Palette::set_light(bool on) {
 
 }  // namespace core
 
-// ---- hook adapters. The callers of the last three are the stage loops, which load their own
-// registers next (rows with IGN_*); all leave a 16-bit accumulator. ----
+// ---- hook adapters (for the fuzz) ----
 
-extern "C" void Core_PaletteUpload(void) {   // C0:0F2C: A low = the channel's bit
-    core::Palette::upload();
-    SetM8(0);
-    g_cpu->a = (g_cpu->a & 0xFF00) | 0x20;
-    SetNZ8(0x20);
-    Ret_RTL();
-}
-
-extern "C" void Core_PaletteClear(void) {   // C0:1582
-    core::Palette::clear_screen_colours();
-    SetM8(0);
-    Ret_RTL();
-}
-
-extern "C" void Core_PaletteLoadStage(void) {   // C0:1446
-    core::Palette::load_stage();
-    dead_scratch_poison(DEAD_PALETTE);
-    SetM8(0);
-    Ret_RTL();
-}
-
-extern "C" void Core_PaletteAnimate(void) {   // C0:0617
-    core::Palette::animate();
-    dead_scratch_poison(DEAD_PALETTE);
-    SetM8(0);
-    Ret_RTL();
+extern "C" {
+void Core_PaletteUpload(void) { core::Palette::upload(); Ret_RTL(); }                 // C0:0F2C
+void Core_PaletteClear(void) { core::Palette::clear_screen_colours(); Ret_RTL(); }    // C0:1582
+void Core_PaletteLoadStage(void) { core::Palette::load_stage(); Ret_RTL(); }          // C0:1446
+void Core_PaletteAnimate(void) { core::Palette::animate(); Ret_RTL(); }               // C0:0617
 }

@@ -2,7 +2,8 @@
 // shuttle platform ($9C / $DC), the track block ($9D / $DD), the lift-off ($9E / $DE), the furnace
 // ($9F / $DF), a sliding push block ($A2 / $E2) and the bomb a furnace spits out ($A3 / $E3).
 #include "bombs.hpp"
-#include "enemies.hpp"
+#include "enemies_carried.hpp"
+#include "enemies_gadgets.hpp"
 #include "enemy_fields.hpp"
 #include "rom.hpp"
 #include "sound.hpp"
@@ -121,28 +122,17 @@ bool still_counting(const Object &o, uint16_t field) {
 
 }  // namespace
 
-void Enemy::restart_animation() const {
-    u16(Timer) = 0;
-    u16(AnimFlags) &= uint16_t(~uint16_t(AnimFlag::Restart));
-}
-
-void Enemy::move_and_tile() const {
-    move();
-    drift();
-    update_tile();
-}
-
 // ---------------------------------------------------------------------------------------------
 // $9A / $9B: the track carts
 
-void Enemy::reset_cart() const {
+void Machine::reset_cart() const {
     stop_speeds(*this);
     u16(off_move) = kSetUp;
     u16(AnimNumber) = kCartIdleAnim;
     restart_animation();
 }
 
-void Enemy::let_player_off() const {
+void Machine::let_player_off() const {
     Object p = first_player();
     if (still_counting(*this, kLeaveCount)) {
         p.u16(Y) -= 1;
@@ -153,7 +143,7 @@ void Enemy::let_player_off() const {
     u16(off_move) = 0;
 }
 
-void Enemy::take_turn(uint16_t track) const {
+void Machine::take_turn(uint16_t track) const {
     stop_speeds(*this);
     for (const Turn &turn : kTurns) {
         uint16_t step = step_towards(turn.heading);
@@ -173,7 +163,7 @@ void Enemy::take_turn(uint16_t track) const {
     u16(kLeaveCount) = kCartLeave;
 }
 
-void Enemy::follow_track() const {
+void Machine::follow_track() const {
     uint16_t track = (u16(Kind) & kTypeIndex) == kCartA ? kTrackA : kTrackB;
     uint16_t cell = u16(Cell);
     if (wram::cell_item(uint16_t(cell + u16(kCartStep))) == track) return;
@@ -184,7 +174,7 @@ void Enemy::follow_track() const {
     take_turn(track);
 }
 
-void Enemy::face_cart() const {
+void Machine::face_cart() const {
     uint16_t side = u16(kWayBack);
     uint16_t anim = wram::tile(u16(Cell)) == kTunnel ? rom::cart_tunnel_anim(side) : rom::cart_anim(side);
     if (u16(AnimNumber) == anim) return;
@@ -193,7 +183,7 @@ void Enemy::face_cart() const {
     hold_player_in_pose(player::off::Sprite, rom::cart_player_sprite(side));
 }
 
-void Enemy::cart_ride() const {
+void Machine::cart_ride() const {
     move_and_tile();
     bool runs = u16(off_move) & kCartRuns;
     if (!runs) {                                            // it sets off downwards
@@ -215,7 +205,7 @@ void Enemy::cart_ride() const {
     p.u16(Y) = u16(Y);
 }
 
-void Enemy::update_cart() const {
+void Machine::update_cart() const {
     update_tile();
     uint16_t state = u16(off_move);
     if (!(state & kSetUp)) {
@@ -244,7 +234,7 @@ void Enemy::update_cart() const {
 // ---------------------------------------------------------------------------------------------
 // $9C / $DC: the shuttle platform; what the track block shares with it
 
-void Enemy::set_course(Heading heading) const {
+void Machine::set_course(Heading heading) const {
     bool along_x = heading == Heading::Right || heading == Heading::Left;
     uint16_t sign = along_x ? RunsLeft : RunsUp;
     bool back = heading == Heading::Left || heading == Heading::Up;
@@ -255,7 +245,7 @@ void Enemy::set_course(Heading heading) const {
     u16(off_heading) = uint16_t(heading);
 }
 
-void Enemy::pick_lane() const {
+void Machine::pick_lane() const {
     update_tile();
     uint16_t cell = u16(Cell);
     // It stands at one end: it goes the way opposite to the first side that is open floor.
@@ -275,7 +265,7 @@ void Enemy::pick_lane() const {
     }
 }
 
-void Enemy::arrive() const {
+void Machine::arrive() const {
     if ((u16(off_move) & kAtEnd) || u16(Cell) != target_cell()) return;
     stage::CellCentre at = stage::Map::centre(u16(Cell));
     uint16_t bits = u16(off_heading);
@@ -291,7 +281,7 @@ void Enemy::arrive() const {
     u16(along_x ? XSpeedFrac : YSpeedFrac) = 0;
 }
 
-void Enemy::walk_aboard() const {
+void Machine::walk_aboard() const {
     Object p = first_player();
     uint16_t way = rom::boarding_direction(u16(off_heading));
     bool there = way & 0x100   ? p.u16(X) >= u16(X)
@@ -308,7 +298,7 @@ void Enemy::walk_aboard() const {
     stop_speeds(p);
 }
 
-void Enemy::walk_ashore() const {
+void Machine::walk_ashore() const {
     Object p = first_player();
     uint16_t heading = u16(off_heading);
     uint16_t gone = heading & 1   ? uint16_t(p.u16(X) - u16(X))
@@ -322,7 +312,7 @@ void Enemy::walk_ashore() const {
     u16(off_move) &= 0xF00F;
 }
 
-void Enemy::passenger_tick() const {
+void Machine::passenger_tick() const {
     Object p = first_player();
     uint16_t heading = u16(off_heading);
     if (u16(off_move) & kAboard) {
@@ -352,7 +342,7 @@ void Enemy::passenger_tick() const {
     else p.u16(X) = u16(X);
 }
 
-void Enemy::update_shuttle() const {
+void Machine::update_shuttle() const {
     move_and_tile();
     u16(kStarted) = kMoves;
     if (u16(off_move) & kCarrying) {
@@ -373,7 +363,7 @@ void Enemy::update_shuttle() const {
 // ---------------------------------------------------------------------------------------------
 // $9D / $DD: the track block
 
-void Enemy::pick_track() const {
+void Machine::pick_track() const {
     update_tile();
     uint16_t cell = u16(Cell), track = wram::u16(kTrackCode);
     for (Heading way : {Heading::Right, Heading::Left, Heading::Down, Heading::Up}) {
@@ -387,14 +377,14 @@ void Enemy::pick_track() const {
     }
 }
 
-void Enemy::block_track() const {
+void Machine::block_track() const {
     uint16_t cell = u16(Cell), heading = u16(off_heading);
     wram::tile(cell) = kTrackBlock;
     uint16_t behind = uint16_t(cell - step_towards(heading_of(heading)));
     if ((wram::tile(behind) & kTileCode) == kTrack) wram::tile(behind) = kTrack;
 }
 
-bool Enemy::player_in_front() const {
+bool Machine::player_in_front() const {
     Object p = first_player();
     auto near = [&](uint16_t field) {
         uint16_t d = uint16_t(u16(field) - p.u16(field));
@@ -404,7 +394,7 @@ bool Enemy::player_in_front() const {
     return (u16(off_heading) >= uint16_t(Heading::Down) || near(X)) && near(Y);
 }
 
-void Enemy::push_player() const {
+void Machine::push_player() const {
     Object p = first_player();
     bool on_track = p.u8(player::off::Tile) == kTrack;
     if (on_track && (p.u16(player::off::Mount) & kPushed)) return;
@@ -425,7 +415,7 @@ void Enemy::push_player() const {
     p.u16(along_x ? kPushXFrac : kPushYFrac) = u16(off_speed_frac);
 }
 
-void Enemy::update_track_block() const {
+void Machine::update_track_block() const {
     move_and_tile();
     block_track();
     if (!(u16(off_move) & kSetUp)) {
@@ -442,7 +432,7 @@ void Enemy::update_track_block() const {
 // ---------------------------------------------------------------------------------------------
 // $9E / $DE: the lift-off
 
-void Enemy::update_lift_off() const {
+void Machine::update_lift_off() const {
     move_and_tile();
     uint16_t state = u16(off_move);
     if (state & kArrived) {
@@ -467,7 +457,7 @@ void Enemy::update_lift_off() const {
 // ---------------------------------------------------------------------------------------------
 // $9F / $DF: the furnace, and $A3 / $E3: the bomb it spits out
 
-void Enemy::spit_out(bombs::Bomb bomb) const {
+void Machine::spit_out(bombs::Bomb bomb) const {
     uint16_t animations = bomb.state() & bombs::state::AnimSet;
     if (auto spit = Object::allocate()) {
         spit->clear();
@@ -495,7 +485,7 @@ void Enemy::spit_out(bombs::Bomb bomb) const {
     u16(AnimFlags) = 0;
 }
 
-void Enemy::update_furnace() const {
+void Machine::update_furnace() const {
     drift();
     update_tile();
     uint16_t machine = wram::u16(wram::addr::World2MachineState);
@@ -516,15 +506,15 @@ void Enemy::update_furnace() const {
         }
 }
 
-void Enemy::update_spat_bomb() const {
+void Machine::update_spat_bomb() const {
     move_and_tile();
     if (still_counting(*this, kSpitCount)) return;
     u16(YSpeed) = 0;
     u16(State) = 0;
     note_gfx_cell();
     bombs::Bomb bomb(u16(kSpitBomb));
-    put_down_bomb(bomb);
-    work_out_blast(bomb);
+    MovingBomb(ptr()).put_down_bomb(bomb);
+    MovingBomb::work_out_blast(bomb);
     bomb.state() |= bombs::state::TicksAlways;
     bomb.fuse() = 1;
 }
@@ -532,7 +522,7 @@ void Enemy::update_spat_bomb() const {
 // ---------------------------------------------------------------------------------------------
 // $A2 / $E2: a push block on its way to the next cell
 
-void Enemy::start_pushing() const {
+void Machine::start_pushing() const {
     u16(off_move) |= kSetUp;
     uint16_t from = u16(Cell), to = uint16_t(from + u16(kPushStep));
     u16(kPushFrom) = from;
@@ -551,7 +541,7 @@ void Enemy::start_pushing() const {
     u16(YSpeedFrac) = rom::push_speed_y(side);
 }
 
-void Enemy::settle_block() const {
+void Machine::settle_block() const {
     if (u16(Timer) != kAnimationOver) return;
     uint16_t gfx = note_gfx_cell(), cell = u16(Cell);
     bool filled = u16(kCovered) == tile::Hole;
@@ -562,7 +552,7 @@ void Enemy::settle_block() const {
     u16(State) = 0;
 }
 
-void Enemy::update_push_block() const {
+void Machine::update_push_block() const {
     move_and_tile();
     uint16_t state = u16(off_move);
     if (!(state & kSetUp)) {

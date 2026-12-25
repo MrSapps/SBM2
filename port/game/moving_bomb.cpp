@@ -2,7 +2,7 @@
 // rolls after a kick or rides a belt, and of what flies off a blown up or knocked over thing.
 #include "blocks.hpp"
 #include "bombs.hpp"
-#include "enemies.hpp"
+#include "enemies_carried.hpp"
 #include "player.hpp"
 #include "rom.hpp"
 #include "sound.hpp"
@@ -10,7 +10,6 @@
 #include "thrown.hpp"
 #include "tiles.hpp"
 
-#include "dead_scratch.h"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
@@ -174,7 +173,7 @@ bool Thrown::follow_path() const {
 // C1:3E86  It falls; when it is out of sight the bomb is gone and its owner may place another.
 void Thrown::fall() const {
     if (u16(Object::Timer) != kAnimationOver) return;     // (not Thrown::Timer)
-    enemy::Enemy(ptr()).vanish_off_screen();
+    enemy::MovingBomb(ptr()).vanish_off_screen();
     if (u16(Kind) == kDebris) return;
     bombs::Bomb bomb(u16(Bomb));
     player::Player::numbered(bomb.owner()).bomb_went_off();
@@ -669,7 +668,7 @@ void Thrown::update_debris() const {
     }
     wram::tile_gfx(u16(kGfxCell)) = u16(DebrisCode);
     wram::tile(cell) = tile::Item;
-    enemy::Enemy(ptr()).vanish_off_screen();
+    enemy::MovingBomb(ptr()).vanish_off_screen();
 }
 
 std::optional<Thrown> Thrown::item_from(Object loser, uint16_t picture, uint16_t count) {
@@ -679,10 +678,7 @@ std::optional<Thrown> Thrown::item_from(Object loser, uint16_t picture, uint16_t
     t.u16(X) = loser.u16(X);
     t.u16(Y) = uint16_t(loser.u16(Y) - kItemLift) & wram::u16(kYMask);
     t.u16(DebrisCode) = picture;
-    uint16_t y_fraction = t.u16(YSpeedFrac);      // (the original clears the whole speed twice instead)
-    t.stop_x();
-    t.stop_y();
-    t.u16(YSpeedFrac) = y_fraction;
+    t.stop_new();
     uint16_t random = wram::u16(kFrameRandom + count * 2u) & kRandomMask;
     uint16_t direction = rom::scatter_direction(random);
     t.u16(Facing) = direction;
@@ -700,7 +696,6 @@ std::optional<Thrown> Thrown::item_from(Object loser, uint16_t picture, uint16_t
 
 namespace {
 void leave_moving_bomb() {
-    dead_scratch_poison(DEAD_MOVING_BOMB);
     SetM8(0);
     Ret_RTL();
 }
@@ -718,7 +713,6 @@ extern "C" void Thrown_UpdateDebris(void) {
 
 extern "C" void Thrown_SkipMissingFloor(void) {
     thrown::Thrown(Object(wram::u16(0x6A))).skip_missing_floor();
-    dead_scratch_poison(DEAD_OBJECTS);
     SetM8(0);
     Ret_RTL();
 }

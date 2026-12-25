@@ -2,7 +2,6 @@
 #include "menu.hpp"
 
 #include "core.hpp"
-#include "dead_scratch.h"
 #include "rom.hpp"
 #include "wram.hpp"
 
@@ -49,10 +48,6 @@ constexpr uint32_t kPadPrevious = 0, kPadPressed = 2, kPadCurrent = 4;
 // The pad words the game reads every frame (core::Pads): the buttons and what is plugged in.
 constexpr uint32_t kButtons = 0xC3, kPlugged = 0xCD;
 constexpr uint8_t kPluggedMask = 0x1F, kStandardPad = 0x01;
-
-// Direct page words the unconverted screens hand their arguments in.
-constexpr uint32_t kHighestPointers = 0x6D, kValuePointers = 0x73, kDrawOffset = 0x46;
-constexpr uint32_t kListPointer = 0x70;
 
 // ---- the pointer ----
 
@@ -188,16 +183,12 @@ void ChoiceColumn::draw(uint16_t selected) {
     }
 }
 
-uint16_t draw_countdown(uint16_t frames_left) {
+void draw_countdown(uint16_t frames_left) {
     Vram::set_word_increment();
     Vram::seek(kCountdownVram);
     const uint16_t pair = uint16_t((frames_left & kCountdownMask) >> kCountdownShift);
-    uint16_t tile = 0;
-    for (unsigned digit = 0; digit < kCountdownTiles; digit++) {
-        tile = rom::scene_tile(rom::countdown_tile(uint16_t(pair + digit)));
-        Vram::write_word(tile);
-    }
-    return tile;
+    for (unsigned digit = 0; digit < kCountdownTiles; digit++)
+        Vram::write_word(rom::scene_tile(rom::countdown_tile(uint16_t(pair + digit))));
 }
 
 // ---- the option rows ----
@@ -258,42 +249,26 @@ void TileBlocks::draw_small(const Block &b) {
     }
 }
 
-bool TileBlocks::draw_list_plain(uint32_t list) {
+void TileBlocks::draw_list_plain(uint32_t list) {
     Vram::set_word_increment();
     Stream s(list);
-    bool drawn = false;
     const uint32_t table = s.u24();
-    for (;;) {
-        const uint32_t tiles = s.u24();
-        if (!tiles) return drawn;
-        draw_plain({tiles, table, s.u16()});
-        drawn = true;
-    }
+    while (const uint32_t tiles = s.u24()) draw_plain({tiles, table, s.u16()});
 }
 
-bool TileBlocks::draw_list_coloured(uint32_t list) {
+void TileBlocks::draw_list_coloured(uint32_t list) {
     Vram::set_word_increment();
     Stream s(list);
-    bool drawn = false;
     const uint32_t table = s.u24();
-    for (;;) {
-        const uint32_t tiles = s.u24();
-        if (!tiles) return drawn;
-        draw_coloured({tiles, table, s.u16()});
-        drawn = true;
-    }
+    while (const uint32_t tiles = s.u24()) draw_coloured({tiles, table, s.u16()});
 }
 
-bool TileBlocks::draw_list_small(uint32_t list) {
+void TileBlocks::draw_list_small(uint32_t list) {
     Vram::set_word_increment();
     Stream s(list);
-    bool drawn = false;
-    for (;;) {
-        const uint32_t table = s.u24();
-        if (!table) return drawn;
+    while (const uint32_t table = s.u24()) {
         const uint32_t tiles = s.u24();
         draw_small({tiles, table, s.u16()});
-        drawn = true;
     }
 }
 
@@ -303,31 +278,22 @@ namespace {
 constexpr uint32_t kTasks = 0x7F0000;
 constexpr uint32_t kXFixed = 0x10, kYFixed = 0x13;    // 3 bytes: the fraction, then the whole pixels
 constexpr uint32_t kTaskMirror = 0x1F;
-constexpr uint32_t kScratchWord = 0x40;                   // the routines leave their word here; later tasks read it
 constexpr uint8_t kMirrored = 0x80;
 
 // A fixed-point number of 3 bytes plus a signed 16-bit speed (as fixed point of 2 bytes): the sum of the
 // low two bytes carries into (or borrows from) the top byte.
-TaskPosition::Moved add_fixed(uint32_t at, uint16_t speed) {
-    const uint16_t low = wram::u16(at);
-    const uint32_t sum = uint32_t(low) + speed;
-    const uint16_t result = uint16_t(sum);
-    const bool carry = sum > 0xFFFF;
-    const bool negative = speed & 0x8000;
-    wram::u16(at) = result;
-    TaskPosition::Moved moved{result, carry, (~(low ^ speed) & (low ^ result) & 0x8000) != 0, carry != negative, 0};
-    if (moved.carried) {
-        moved.top = uint8_t(wram::u8(at + 2) + (negative ? -1 : 1));
-        wram::u8(at + 2) = moved.top;
-    }
-    return moved;
+void add_fixed(uint32_t at, uint16_t speed) {
+    const uint32_t sum = uint32_t(wram::u16(at)) + speed;
+    const bool carry = sum > 0xFFFF, negative = speed & 0x8000;
+    wram::u16(at) = uint16_t(sum);
+    if (carry != negative) wram::u8(at + 2) += negative ? -1 : 1;
 }
 }  // namespace
 
-TaskPosition::Moved TaskPosition::move_x(uint16_t speed) const { wram::u16(kScratchWord) = speed; return add_fixed(kTasks + task_ + kXFixed, speed); }
-TaskPosition::Moved TaskPosition::move_y(uint16_t speed) const { wram::u16(kScratchWord) = speed; return add_fixed(kTasks + task_ + kYFixed, speed); }
+void TaskPosition::move_x(uint16_t speed) const { add_fixed(kTasks + task_ + kXFixed, speed); }
+void TaskPosition::move_y(uint16_t speed) const { add_fixed(kTasks + task_ + kYFixed, speed); }
 bool TaskPosition::mirrored() const { return wram::u8(kTasks + task_ + kTaskMirror) & kMirrored; }
-TaskPosition::Moved TaskPosition::move_x_mirrored(uint16_t speed) const { return move_x(mirrored() ? uint16_t(-speed) : speed); }
+void TaskPosition::move_x_mirrored(uint16_t speed) const { move_x(mirrored() ? uint16_t(-speed) : speed); }
 
 // ---- the pads ----
 
@@ -345,131 +311,30 @@ void Pads::update() {
     }
     wram::u16(kAnyPressed) = any_pressed;
     const uint16_t winner = wram::u16(kWinner) & (kWinnerColours - 1);
-    wram::u16(kScratchWord) = winner;   // (left behind in $40: the title menu's cursor row adds it, CC:15EA)
+    wram::u16(kLeftOver) = winner;
     wram::u16(kWinnersPressed) = PeekLong16(rom::pad_pressed_address(winner));
-}
-
-void leave_moved(const TaskPosition::Moved &moved) {
-    SetM8(false);   // (rep #$20 at the end)
-    SetFlag(FV, moved.overflow);
-    SetFlag(FC, moved.carry);
-    if (moved.carried) {
-        g_cpu->a = uint16_t(moved.sum & 0xFF00) | moved.top;   // (the top byte, loaded as a byte, then stepped)
-        SetNZ8(moved.top);
-    } else {
-        g_cpu->a = moved.sum;
-        SetNZ16(moved.sum);
-    }
-}
-
-void leave_blocks_drawn() {
-    SetFlag(FC, 1);   // (the last block's compare)
-    SetFlag(FV, 0);   // (and the address sum before it)
-}
-
-void leave_rows_drawn(uint16_t rows, bool pictures, bool overflow) {
-    g_cpu->a = rows;
-    SetNZ16(g_cpu->x);   // (the plx)
-    SetFlag(FC, 1);      // (cmp #rows, equal)
-    SetFlag(FV, overflow);
-    if (pictures) g_cpu->y = uint16_t(3 * (rows - 1) + 1);
 }
 
 }  // namespace menu
 
-// ---- hook adapters: the code generated from the ROM calls these and loads its own registers next ----
-//
-// The routines leave the data bank and X as they find them, and the registers they compute (A, Y and the
-// flags) exactly as the original does: the generated tasks that end on one of these calls return them.
+// ---- hook adapters (for the fuzz) ----
 
 namespace {
-
 using menu::OptionPictures;
+using menu::TaskPosition;
 using menu::TileBlocks;
-
-void finish(bool bytes, DeadOwner scratch) {
-    dead_scratch_poison(scratch);
-    SetM8(bytes);
-    Ret_RTL();
-}
-
-// The set-ups leave in the direct page the words they handed the draw, for the screen's next steps.
-void leave_setup(uint32_t highest, uint32_t values, uint32_t cursor, uint16_t offset) {
-    wram::u16(menu::kHighestPointers) = uint16_t(highest);
-    wram::u8(menu::kHighestPointers + 2) = uint8_t(highest >> 16);
-    wram::u16(menu::kListPointer) = uint16_t(cursor);
-    wram::u8(menu::kListPointer + 2) = 0;
-    wram::u16(menu::kValuePointers) = uint16_t(values);
-    wram::u8(menu::kValuePointers + 2) = uint8_t(values >> 16);
-    wram::u16(menu::kDrawOffset) = offset;
-}
-
+constexpr uint32_t kList = 0x70, kSpeed = 0x40;      // where the original's callers put a list and a task's speed
 }  // namespace
 
-extern "C" void Menu_OptionFirst(void) {                                                    // CC:79CB
-    leave_setup(menu::kFirstHighest, menu::kFirstValues, menu::kListCursors[1], menu::kFirst.offset);
-    OptionPictures::draw_first();
-    menu::leave_rows_drawn(menu::OptionPictures::kRows, true);
-    finish(false, DEAD_MENU_DRAW);
-}
-extern "C" void Menu_OptionSecond(void) {                                                   // CC:79FE
-    leave_setup(menu::kFirstHighest, menu::kFirstValues, menu::kListCursors[1], menu::kSecond.offset);
-    OptionPictures::draw_second();
-    menu::leave_rows_drawn(menu::OptionPictures::kRows, true);
-    finish(false, DEAD_MENU_DRAW);
-}
-extern "C" void Menu_OptionThird(void) {                                                    // CC:7A31
-    leave_setup(menu::kThirdHighest, menu::kThirdValues, menu::kListCursors[2], menu::kThird.offset);
-    OptionPictures::draw_third();
-    menu::leave_rows_drawn(menu::OptionPictures::kRows, true);
-    finish(false, DEAD_MENU_DRAW);
-}
-extern "C" void Menu_OptionPointers(void) {                                                 // CC:7982
-    OptionPictures::draw_pointers();
-    menu::leave_rows_drawn(menu::PointerColumn::kRows);
-    // (the last list's cursor and offset stay in the direct page)
-    wram::u16(menu::kListPointer) = uint16_t(menu::kListCursors[menu::kLists - 1]);
-    wram::u8(menu::kListPointer + 2) = 0;
-    wram::u16(menu::kDrawOffset) = menu::kListOffsets[menu::kLists - 1];
-    finish(false, DEAD_MENU_DRAW);
-}
-extern "C" void Menu_Pads(void) {                                                           // CC:75EB
-    menu::Pads::update();
-    // (the registers the winner's pad lookup leaves: its pointer table index, the pad word, the sum's flags)
-    const uint16_t winner = wram::u16(menu::kWinner) & (menu::kWinnerColours - 1);
-    g_cpu->y = uint16_t(3 * winner + 1);
-    g_cpu->a = wram::u16(menu::kWinnersPressed);
-    SetNZ16(g_cpu->a);
-    SetFlag(FC, 0);
-    SetFlag(FV, 0);
-    // ($40 keeps the winner's colour: the title menu's cursor row reads it later, CC:15EA)
-    dead_scratch_poison(DEAD_MENU_PADS);
-    SetM8(false);
-    Ret_RTL();
-}
-extern "C" void Menu_ListPlain(void) {                                                      // CC:7A64
-    if (TileBlocks::draw_list_plain(wram::ptr24(menu::kListPointer))) menu::leave_blocks_drawn();
-    dead_scratch_poison(DEAD_MENU_LISTS);
-    finish(false, DEAD_MENU_DRAW);
-}
-extern "C" void Menu_ListSmall(void) {                                                      // CC:7B8B
-    if (TileBlocks::draw_list_small(wram::ptr24(menu::kListPointer))) menu::leave_blocks_drawn();
-    dead_scratch_poison(DEAD_MENU_LISTS);
-    finish(false, DEAD_MENU_DRAW);
-}
-
-// The speed of the tasks' movement comes in $40 (the scene sets it before every step).
-namespace {
-void finish_movement() {
-    SetM8(false);
-    Ret_RTL();
-}
-}  // namespace
-extern "C" void Menu_MoveX(void) { menu::leave_moved(menu::TaskPosition(g_cpu->x).move_x(wram::u16(menu::kScratchWord))); finish_movement(); }   // CC:7E88
-extern "C" void Menu_MoveY(void) { menu::leave_moved(menu::TaskPosition(g_cpu->x).move_y(wram::u16(menu::kScratchWord))); finish_movement(); }   // CC:7ED3
-extern "C" void Menu_MoveXMirrored(void) {                                                                              // CC:7E75
-    const menu::TaskPosition task(g_cpu->x);
-    const uint16_t speed = wram::u16(menu::kScratchWord);
-    menu::leave_moved(task.move_x_mirrored(speed));
-    finish_movement();
+extern "C" {
+void Menu_OptionFirst(void) { OptionPictures::draw_first(); Ret_RTL(); }
+void Menu_OptionSecond(void) { OptionPictures::draw_second(); Ret_RTL(); }
+void Menu_OptionThird(void) { OptionPictures::draw_third(); Ret_RTL(); }
+void Menu_OptionPointers(void) { OptionPictures::draw_pointers(); Ret_RTL(); }
+void Menu_Pads(void) { menu::Pads::update(); Ret_RTL(); }
+void Menu_ListPlain(void) { TileBlocks::draw_list_plain(wram::ptr24(kList)); Ret_RTL(); }
+void Menu_ListSmall(void) { TileBlocks::draw_list_small(wram::ptr24(kList)); Ret_RTL(); }
+void Menu_MoveX(void) { TaskPosition(g_cpu->x).move_x(wram::u16(kSpeed)); Ret_RTL(); }
+void Menu_MoveY(void) { TaskPosition(g_cpu->x).move_y(wram::u16(kSpeed)); Ret_RTL(); }
+void Menu_MoveXMirrored(void) { TaskPosition(g_cpu->x).move_x_mirrored(wram::u16(kSpeed)); Ret_RTL(); }
 }

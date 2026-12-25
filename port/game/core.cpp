@@ -38,15 +38,13 @@ constexpr uint16_t kLayer3Map = 0x5800, kLayer3MapWords = 0x0800;
 // C0:154B: a fixed-source DMA of the byte at $00:0040, $FF00 bytes from word address 0.
 constexpr VramCopy kClearAll = {0x0000, 0x000040, 0xFF00};
 
-// The direct page words C0:1514 takes its copy from.
-constexpr uint32_t kCopyVram = 0x6A, kCopySource = 0x6D, kCopyBytes = 0x40;
 // C0:154B's zero byte (also the source of its DMA).
 constexpr uint32_t kZeroByte = 0x40;
 // Set by C0:9E7D when the sprite tile buffer was rebuilt; C0:211A clears it.
 constexpr uint32_t kSpriteTilesDirty = 0xBB;
 // GameModeFlags bit 11: C0:F60E sends no map rows (what the mode is is not known).
 constexpr uint16_t kModeHoldsMap = 0x0800;
-constexpr uint16_t kModeTeamBattle = 0x2000;          // (scenes.cpp: kTeamBattle)
+constexpr uint16_t kModeTeamBattle = 0x2000;          // (game_mode::TeamBattle)
 
 
 void set_vram_address(uint16_t vram) { hw::write16(kVramAddress, vram); }
@@ -57,24 +55,8 @@ void dma_to_vram(DmaChannel ch, uint8_t mode, const VramCopy &c) {
     hw::run({uint8_t(ch), mode, kVramDataPort, c.source, c.bytes});
 }
 
-// The stage's uploads ask for their copy the way an asm caller does, then make it.
-void blanked_upload(const VramCopy &c) {
-    Vram::request(c);
-    Vram::copy_blanked(c);
-}
 
 }  // namespace
-
-VramCopy Vram::requested() {
-    return {wram::u16(kCopyVram), wram::ptr24(kCopySource), wram::u16(kCopyBytes)};
-}
-
-void Vram::request(const VramCopy &c) {
-    wram::u16(kCopyVram) = c.vram;
-    wram::u16(kCopySource) = uint16_t(c.source);
-    wram::u8(kCopySource + 2) = uint8_t(c.source >> 16);
-    wram::u16(kCopyBytes) = c.bytes;
-}
 
 void Vram::copy(const VramCopy &c) { dma_to_vram(DmaChannel::Upload, kToVramWords, c); }
 
@@ -147,10 +129,10 @@ void Vram::upload_visible_map_rows() {
                 {uint16_t(kStageMap.vram + row * 2), kStageMap.source + row * 4u, kBytes});
 }
 
-void Vram::upload_object_tiles() { blanked_upload(kObjectTiles); }
-void Vram::upload_stage_tiles() { blanked_upload(kStageTiles); }
-void Vram::upload_layer3_tiles() { blanked_upload(kLayer3Tiles); }
-void Vram::upload_stage_map() { blanked_upload(kStageMap); }
+void Vram::upload_object_tiles() { Vram::copy_blanked(kObjectTiles); }
+void Vram::upload_stage_tiles() { Vram::copy_blanked(kStageTiles); }
+void Vram::upload_layer3_tiles() { Vram::copy_blanked(kLayer3Tiles); }
+void Vram::upload_stage_map() { Vram::copy_blanked(kStageMap); }
 
 void Vram::upload_status_bar() {
     clear_layer3_map();
@@ -158,102 +140,26 @@ void Vram::upload_status_bar() {
     const uint32_t rows = !(mode & game_mode::Battle) ? kStatusBarNormal
                           : (mode & kModeTeamBattle)  ? kStatusBarTeam
                                                       : kStatusBarBattle;
-    blanked_upload({kStatusBarVram, rows, kStatusBarBytes});
+    Vram::copy_blanked({kStatusBarVram, rows, kStatusBarBytes});
 }
 
 }  // namespace core
 
 // ---- hook adapters: the original's exit registers (asm callers may read A and the flags) ----
 
-namespace {
+// The copy the original's callers ask C0:1514 for, in the direct page.
+static core::VramCopy requested() { return {wram::u16(0x6A), wram::ptr24(0x6D), wram::u16(0x40)}; }
 
-// Every routine ends in `rep #$20`. The copies leave the low byte of A at the last value they
-// loaded (8-bit), the high byte as it was.
-void leave_a8(uint8_t low) {
-    SetM8(0);
-    g_cpu->a = uint16_t((g_cpu->a & 0xFF00) | low);
-    SetNZ8(low);
-}
-
-// What a copy leaves in A: the last value it loaded, its channel's bit for $420B.
-constexpr uint8_t start_bit(core::DmaChannel ch) { return uint8_t(1u << uint8_t(ch)); }
-constexpr uint8_t kStartChannel7 = start_bit(core::DmaChannel::Upload);
-
-}  // namespace
-
-extern "C" void Core_VramCopy(void) {   // C0:1514
-    core::Vram::copy(core::Vram::requested());
-    leave_a8(kStartChannel7);
-    Ret_RTL();
-}
-
-extern "C" void Core_VramCopyBlanked(void) {   // C0:150B
-    core::Vram::copy_blanked(core::Vram::requested());
-    leave_a8(kStartChannel7);
-    Ret_RTL();
-}
-
-extern "C" void Core_VramClearAll(void) {   // C0:154B
-    core::Vram::clear_all();
-    leave_a8(start_bit(core::DmaChannel::Sprites));
-    Ret_RTL();
-}
-
-extern "C" void Core_VramClearLayer3Map(void) {   // C0:F354: Y counted down to 0 (dey: N clear, Z set)
-    core::Vram::clear_layer3_map();
-    SetM8(0);
-    g_cpu->a &= 0xFF00;
-    g_cpu->y = 0;
-    SetNZ16(0);
-    Ret_RTL();
-}
-
-extern "C" void Core_VramSpriteTiles(void) {   // C0:211A: A low = $BB (0), or the channel's bit once sent
-    leave_a8(core::Vram::upload_sprite_tiles() ? start_bit(core::DmaChannel::Sprites) : 0);
-    Ret_RTL();
-}
-
-extern "C" void Core_VramMapRows(void) {   // C0:F60E
-    const uint16_t mode = wram::u16(wram::addr::GameModeFlags);
-    if (core::Vram::upload_map_rows()) {
-        g_cpu->a = mode;
-        leave_a8(start_bit(core::DmaChannel::Map));
-    } else {
-        // lda GameModeFlags / bit #$0800: N from the mode, Z clear (the bit is set)
-        g_cpu->a = mode;
-        SetNZ16(mode);
-    }
-    Ret_RTL();
-}
-
-extern "C" void Core_VramObjectTiles(void) {   // C0:207C
-    core::Vram::upload_object_tiles();
-    leave_a8(kStartChannel7);
-    Ret_RTL();
-}
-
-extern "C" void Core_VramStageTiles(void) {   // C0:F2F5
-    core::Vram::upload_stage_tiles();
-    leave_a8(kStartChannel7);
-    Ret_RTL();
-}
-
-extern "C" void Core_VramLayer3Tiles(void) {   // C0:F314
-    core::Vram::upload_layer3_tiles();
-    leave_a8(kStartChannel7);
-    Ret_RTL();
-}
-
-extern "C" void Core_VramStageMap(void) {   // C0:F64D
-    core::Vram::upload_stage_map();
-    leave_a8(kStartChannel7);
-    Ret_RTL();
-}
-
-extern "C" void Core_VramStatusBar(void) {   // C0:F8B3: A high byte from its `lda GameModeFlags`, Y = 0 (C0:F354)
-    core::Vram::upload_status_bar();
-    g_cpu->a = wram::u16(wram::addr::GameModeFlags);
-    g_cpu->y = 0;
-    leave_a8(kStartChannel7);
-    Ret_RTL();
+extern "C" {
+void Core_VramCopy(void) { core::Vram::copy(requested()); Ret_RTL(); }                  // C0:1514
+void Core_VramCopyBlanked(void) { core::Vram::copy_blanked(requested()); Ret_RTL(); }   // C0:150B
+void Core_VramClearAll(void) { core::Vram::clear_all(); Ret_RTL(); }                                // C0:154B
+void Core_VramClearLayer3Map(void) { core::Vram::clear_layer3_map(); Ret_RTL(); }                   // C0:F354
+void Core_VramSpriteTiles(void) { core::Vram::upload_sprite_tiles(); Ret_RTL(); }                   // C0:211A
+void Core_VramMapRows(void) { core::Vram::upload_map_rows(); Ret_RTL(); }                           // C0:F60E
+void Core_VramObjectTiles(void) { core::Vram::upload_object_tiles(); Ret_RTL(); }                   // C0:207C
+void Core_VramStageTiles(void) { core::Vram::upload_stage_tiles(); Ret_RTL(); }                     // C0:F2F5
+void Core_VramLayer3Tiles(void) { core::Vram::upload_layer3_tiles(); Ret_RTL(); }                   // C0:F314
+void Core_VramStageMap(void) { core::Vram::upload_stage_map(); Ret_RTL(); }                         // C0:F64D
+void Core_VramStatusBar(void) { core::Vram::upload_status_bar(); Ret_RTL(); }                       // C0:F8B3
 }

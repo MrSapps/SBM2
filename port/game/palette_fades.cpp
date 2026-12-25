@@ -1,6 +1,5 @@
 #include "palette_fades.hpp"
 
-#include "dead_scratch.h"
 #include "wram.hpp"
 #include "wram_names.hpp"
 
@@ -98,16 +97,9 @@ void step() {
 
 }  // namespace palette_fades
 
-static void fades_done() { dead_scratch_poison(DEAD_PALETTE_FADES); SetM8(0); Ret_RTL(); }
-extern "C" void PaletteFades_Reset(void) { palette_fades::reset(); fades_done(); }      // CC:E95E
-extern "C" void PaletteFades_Step(void) { palette_fades::step(); fades_done(); }        // CC:E7AF
-// CC:E998  A: the palette, Y: the speed, [$6A]: the colours. The screens go on with the last word stored.
-extern "C" void PaletteFades_Start(void) {
-    const uint32_t to = wram::ptr24(0x6A);
-    palette_fades::start(uint8_t(g_cpu->a), to, uint8_t(g_cpu->y));
-    SetM8(0);
-    g_cpu->a = uint16_t(to >> 8);
-    SetNZ16(g_cpu->x);
-    SetFlag(FC, 0);
-    Ret_RTL();
+extern "C" {
+void PaletteFades_Reset(void) { palette_fades::reset(); Ret_RTL(); }      // CC:E95E
+void PaletteFades_Step(void) { palette_fades::step(); Ret_RTL(); }        // CC:E7AF
+// CC:E998  A: the palette, Y: the speed, [$6A]: the colours.
+void PaletteFades_Start(void) { palette_fades::start(uint8_t(g_cpu->a), wram::ptr24(0x6A), uint8_t(g_cpu->y)); Ret_RTL(); }
 }

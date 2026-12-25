@@ -51,7 +51,7 @@ verify: build/port/verify $(PORT_TRACE)
 
 # Hybrid port: interpreter vs interpreter + native routines, frame-step mode.
 HYBRID_SRC := port/hybrid.c port/native.c port/hook.c port/game.c port/snes.c port/cpu.c port/ppu.c
-GAME_INC := port/game_dead.inc
+GAME_INC := port/dead_scratch.inc
 # The structured game modules (port/game/*.cpp, docs/restructure-plan.md): compiled once, linked
 # into every target that has the game (hybrid, play, sbm2, agentrun). No exceptions / RTTI, so
 # no libstdc++ is needed.

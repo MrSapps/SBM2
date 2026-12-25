@@ -4,7 +4,6 @@
 
 #include "blocks.hpp"
 #include "core.hpp"
-#include "dead_scratch.h"
 #include "stage_items.hpp"
 #include "stage_start.hpp"
 #include "tile_runs.hpp"
@@ -230,7 +229,7 @@ void build_field() {
 
 }  // namespace stage
 
-static void setup_done() { dead_scratch_poison(DEAD_STAGE_SETUP); dead_scratch_poison(DEAD_STAGE_START); SetM8(0); Ret_RTL(); }
+static void setup_done() { SetM8(0); Ret_RTL(); }
 extern "C" void Stage_LoadObjectTiles(void) { stage::load_object_tiles(); setup_done(); }     // C0:1EE8
 extern "C" void Stage_LoadIntroTiles(void) { stage::load_intro_tiles(); setup_done(); }       // C1:0EEE
 extern "C" void Stage_LoadBackground(void) { stage::load_background(); setup_done(); }        // C0:F1E0

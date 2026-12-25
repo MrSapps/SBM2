@@ -4,7 +4,6 @@
 #include <algorithm>
 
 #include "core.hpp"
-#include "dead_scratch.h"
 #include "player.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
@@ -323,17 +322,13 @@ void finish() {
     SetM8(0);
     Ret_RTL();
 }
-void finish(DeadOwner scratch) {
-    dead_scratch_poison(scratch);
-    finish();
-}
 }  // namespace
 
 extern "C" void Hud_PauseText(void) { hud::PauseText::draw(); finish(); }                       // C1:07F1
-extern "C" void Hud_BattlePanels(void) { hud::BattlePanels::draw(); finish(DEAD_HUD_WORDS); }   // C1:1356
+extern "C" void Hud_BattlePanels(void) { hud::BattlePanels::draw(); finish(); }   // C1:1356
 extern "C" void Hud_BattleClock(void) { hud::Clock::draw_in_battle(); finish(); }               // C1:1D41
 extern "C" void Hud_StageClock(void) { hud::Clock::draw_in_stage(); finish(); }                 // C1:1D94
-extern "C" void Hud_DrawScore(void) { hud::Score::draw(); finish(DEAD_HUD_WORDS); }             // C1:1AAE
-extern "C" void Hud_UpdateScore(void) { hud::Score::update_glyphs(); finish(DEAD_HUD_SPLIT); }  // C1:1BA3
-extern "C" void Hud_ClockTick(void) { hud::Clock::tick(); finish(DEAD_HUD_SPLIT); }             // C1:1C1A
+extern "C" void Hud_DrawScore(void) { hud::Score::draw(); finish(); }             // C1:1AAE
+extern "C" void Hud_UpdateScore(void) { hud::Score::update_glyphs(); finish(); }  // C1:1BA3
+extern "C" void Hud_ClockTick(void) { hud::Clock::tick(); finish(); }             // C1:1C1A
 extern "C" void Hud_ShowBattleLength(void) { hud::Clock::show_battle_length(); finish(); }       // C1:19EE

@@ -1,5 +1,4 @@
 // What every object does in a frame: moving, wrapping round the stage, blinking, animating (objects.hpp).
-#include "dead_scratch.h"
 #include "objects.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
@@ -236,11 +235,6 @@ void Object::animate_own() const {
 
 namespace {
 Object current() { return Object(wram::u16(0x6A)); }
-void leave(int owner) {
-    dead_scratch_poison(owner);
-    SetM8(0);
-    Ret_RTL();
-}
 void leave() { SetM8(0); Ret_RTL(); }
 }  // namespace
 
@@ -249,10 +243,10 @@ extern "C" void Object_Drift(void) { current().drift(); leave(); }              
 extern "C" void Object_Flash(void) { current().flash(); leave(); }                    // C0:A570
 extern "C" void Object_Wrap(void) { current().wrap(); leave(); }                      // C0:A146
 extern "C" void Object_WrapOnScreen(void) { current().wrap_on_screen(); leave(); }    // C1:3F90
-extern "C" void Object_Heading(void) { current().heading(); leave(DEAD_HEADING); }    // C0:A8D3
-extern "C" void Object_UpdateCell(void) { current().update_cell(); leave(DEAD_OBJECT_CELL); }              // C0:A4F7
-extern "C" void Object_TrackDirection(void) { current().track_direction(); leave(DEAD_ANIMATION); }        // C0:22E2
-extern "C" void Object_ChooseAnimation(void) { current().choose_animation(); leave(DEAD_ANIMATION); }      // C0:224A
-extern "C" void Object_Animate(void) { current().animate(); leave(DEAD_ANIMATION); }                       // C0:A120
-extern "C" void Object_RestartOwnAnimation(void) { current().restart_own_animation(); leave(DEAD_ANIMATION); }   // C1:4E82
-extern "C" void Object_AnimateOwn(void) { current().animate_own(); leave(DEAD_ANIMATION); }                // C1:53D4
+extern "C" void Object_Heading(void) { current().heading(); leave(); }    // C0:A8D3
+extern "C" void Object_UpdateCell(void) { current().update_cell(); leave(); }              // C0:A4F7
+extern "C" void Object_TrackDirection(void) { current().track_direction(); leave(); }        // C0:22E2
+extern "C" void Object_ChooseAnimation(void) { current().choose_animation(); leave(); }      // C0:224A
+extern "C" void Object_Animate(void) { current().animate(); leave(); }                       // C0:A120
+extern "C" void Object_RestartOwnAnimation(void) { current().restart_own_animation(); leave(); }   // C1:4E82
+extern "C" void Object_AnimateOwn(void) { current().animate_own(); leave(); }                // C1:53D4

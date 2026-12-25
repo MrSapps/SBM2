@@ -37,11 +37,6 @@ public:
     static void copy(const VramCopy &c);
     // C0:150B  Turns the screen off (forced blank), then the general copy.
     static void copy_blanked(const VramCopy &c);
-    // The copy asm callers ask C0:1514 for: the word address in $6A, the source in $6D-$6F and
-    // the length in $40 (direct page; the stage's uploads fill the same words as they go).
-    static VramCopy requested();
-    static void request(const VramCopy &c);
-
     // The VRAM port, for the few cells a routine writes by hand (the status bar): sets the word address
     // ($2116 / $2117), then every word written ($2118 / $2119) goes to the next address.
     static void seek(uint16_t word_address);

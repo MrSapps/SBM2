@@ -2,7 +2,6 @@
 #include "player.hpp"
 
 #include "bombs.hpp"
-#include "dead_scratch.h"
 #include "objects.hpp"
 #include "stage.hpp"
 #include "sound.hpp"
@@ -388,9 +387,6 @@ void Player::die() const {
 
 extern "C" void Player_BombButtons(void) {
     player::Player(wram::u16(0x6A)).bomb_buttons();
-    dead_scratch_poison(DEAD_BOMB_BUTTONS);
-    dead_scratch_poison(DEAD_PLAYER);
-    dead_scratch_poison(DEAD_THROWN);
     SetM8(0);
     Ret_RTL();
 }
@@ -403,8 +399,6 @@ extern "C" void Player_BombReturned(void) {
 
 extern "C" void Player_HitCheck(void) {
     player::Player(wram::u16(0x6A)).hit_check();
-    dead_scratch_poison(DEAD_PLAYER);
-    dead_scratch_poison(DEAD_OBJECTS);
     SetM8(0);
     Ret_RTL();
 }

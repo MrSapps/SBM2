@@ -69,7 +69,7 @@ void MenuCursor::run(Axis axis, void (*redraw)(uint16_t at)) const {
     if (kind == Step::Kind::AtLimit) return;
     const bool moved = kind == Step::Kind::Moved;
     if (redraw && (moved || wram::u16(kFrameCount) % kPointerPeriod == 0)) redraw(wram::u16(cursor_));
-    if (moved) sound::send_effect(sound::Effect::MenuMove);
+    if (moved) sound::play(sound::Effect::MenuMove);
 }
 
 void MenuCursor::run_rows(menu::PointerColumn::Where where, uint16_t offset) const {
@@ -77,7 +77,7 @@ void MenuCursor::run_rows(menu::PointerColumn::Where where, uint16_t offset) con
     if (kind == Step::Kind::AtLimit) return;
     const bool moved = kind == Step::Kind::Moved;
     if (moved || wram::u16(kFrameCount) % kPointerPeriod == 0) menu::PointerColumn::draw(where, offset, wram::u16(cursor_));
-    if (moved) sound::send_effect(sound::Effect::MenuMove);
+    if (moved) sound::play(sound::Effect::MenuMove);
 }
 
 bool OptionRows::step() const {
@@ -98,7 +98,7 @@ bool OptionRows::step() const {
 void OptionRows::run(menu::OptionPictures::Where where, uint16_t offset) const {
     if (!step()) return;
     menu::OptionPictures::draw(where, {lists_.highest, lists_.values}, offset);
-    sound::send_effect(sound::Effect::MenuMove);
+    sound::play(sound::Effect::MenuMove);
 }
 
 void pick_next_character(uint32_t pick) {

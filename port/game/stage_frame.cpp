@@ -1,7 +1,6 @@
 // A frame of a stage: see stage_frame.hpp.
 #include "stage_frame.hpp"
 
-#include "dead_scratch.h"
 #include "object_list.hpp"
 #include "objects.hpp"
 #include "player.hpp"
@@ -64,13 +63,6 @@ bool waits_for_boss() {
 
 }  // namespace
 
-// The objects' update goes on with player 1 as the current object, bank and all.
-static void leave_player() {
-    constexpr uint32_t kCurrentObject = 0x6A;
-    wram::u16(kCurrentObject) = uint16_t(addr::Player1);
-    wram::u8(kCurrentObject + 2) = uint8_t(addr::Player1 >> 16);
-}
-
 void update_player() {
     constexpr uint16_t kDrawOrder = 0x08, kFrontmost = 0x18;
     object_list::rebuild();
@@ -94,15 +86,12 @@ void update_player() {
     object.choose_animation();
     object.wrap_on_screen();
     object.animate();
-    leave_player();
 }
 
 }  // namespace stage_frame
 
 extern "C" void StageFrame_UpdatePlayer(void) {
     stage_frame::update_player();
-    dead_scratch_poison(DEAD_STAGE_WORLD);
-    stage_frame::leave_player();
     SetM8(0);
     Ret_RTL();
 }

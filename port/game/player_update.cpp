@@ -1,7 +1,6 @@
 // A frame of a player (player.hpp): what holds it up, its motion, the time running out, the walls.
 //
 // Replaces C0:A474, A6FD, A7FA, A834 and C1:5489.
-#include "dead_scratch.h"
 #include "bombs.hpp"
 #include "enemies.hpp"
 #include "field_items.hpp"
@@ -124,7 +123,6 @@ void Player::update(Arena arena) const {
 namespace {
 void update(player::Arena arena) {
     player::Player(wram::u16(0x6A)).update(arena);
-    dead_scratch_poison(DEAD_PLAYER_UPDATE);
     SetM8(0);
     Ret_RTL();
 }

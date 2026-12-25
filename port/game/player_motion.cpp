@@ -1,7 +1,6 @@
 // The player's motion: what the pad and the floor do to its speed each frame (C0:C01C and below).
 // The speeds only; moving by them is the generic object move. Also used by the pad-driven objects
 // that share the layout (a thawed enemy, the demo players).
-#include "dead_scratch.h"
 #include "objects.hpp"
 #include "player.hpp"
 #include "wram.hpp"
@@ -203,7 +202,6 @@ void Player::update_motion() const {
 
 extern "C" void Player_MotionUpdate(void) {
     player::Player(wram::u16(0x6A)).update_motion();
-    dead_scratch_poison(DEAD_MOTION);
     SetM8(0);
     Ret_RTL();
 }
@@ -216,7 +214,6 @@ extern "C" void Player_SaveMotion(void) {
 
 extern "C" void Player_ApplyInput(void) {
     player::Player(wram::u16(0x6A)).apply_input();
-    dead_scratch_poison(DEAD_MOTION);
     SetM8(0);
     Ret_RTL();
 }

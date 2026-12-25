@@ -3,7 +3,6 @@
 
 #include <algorithm>
 
-#include "dead_scratch.h"
 #include "wram.hpp"
 #include "wram_names.hpp"
 
@@ -59,7 +58,6 @@ void load_window() {
 
 extern "C" void Stage_LoadWindow(void) {   // C1:3978
     stage::load_window();
-    dead_scratch_poison(DEAD_STAGE_START);
     SetM8(0);
     Ret_RTL();
 }

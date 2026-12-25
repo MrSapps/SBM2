@@ -3,7 +3,6 @@
 
 #include <utility>
 
-#include "dead_scratch.h"
 #include "items.hpp"
 #include "magnet.hpp"
 #include "player.hpp"
@@ -431,7 +430,7 @@ void light_special_cells() {
 // Hook-table adapters: the asm entry points.
 
 extern "C" void Bombs_BombsUpdate(void) {
-    if (bombs::update_all()) { dead_scratch_poison(DEAD_BOMBS); dead_scratch_poison(DEAD_THROWN); }
+    bombs::update_all();
     SetM8(0);
     Ret_RTL();
 }
@@ -448,7 +447,6 @@ extern "C" void Bombs_LightSpecial(void) { bombs::light_special_cells(); Ret_RTL
 // C0:E303
 extern "C" void Bombs_ClearBlastMarks(void) {
     bombs::Bomb(wram::u16(0x82)).clear_blast_map();
-    dead_scratch_poison(DEAD_BLAST_CLEAR);
     SetM8(0);
     Ret_RTL();
 }

@@ -1,6 +1,5 @@
 #include "magnet.hpp"
 
-#include "dead_scratch.h"
 #include "rom.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"

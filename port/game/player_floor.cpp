@@ -3,7 +3,6 @@
 // Replaces C1:4031 with the routines of its table (C1:408C, 40B9, 4153, 41A8), C0:53DD-55E0 (belts) and
 // C0:6376-654A (the belts of world 3).
 #include "blocks.hpp"
-#include "dead_scratch.h"
 #include "objects.hpp"
 #include "player.hpp"
 #include "wram.hpp"
@@ -212,7 +211,6 @@ void Player::mind_the_belts() const {
 // C0:6376 with the player in [$6A] (the battle stages reach it through a table)
 extern "C" void Player_MindTheBelts(void) {
     player::Player(wram::u16(0x6A)).mind_the_belts();
-    dead_scratch_poison(DEAD_STAGE_WORLD);
     SetM8(0);
     Ret_RTL();
 }

@@ -3,7 +3,6 @@
 //
 // Replaces C0:46E3-4C60 (without 4C0C's other callers), C0:5A73-5F24 and C0:5F45.
 #include "blocks.hpp"
-#include "dead_scratch.h"
 #include "objects.hpp"
 #include "player.hpp"
 #include "wram.hpp"
@@ -332,7 +331,6 @@ void Player::fly_off_spring() const {
 namespace {
 player::Player current() { return player::Player(wram::u16(0x6A)); }
 void leave() {
-    dead_scratch_poison(DEAD_SPRING);
     SetM8(0);
     Ret_RTL();
 }

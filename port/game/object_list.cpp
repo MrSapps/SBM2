@@ -3,7 +3,6 @@
 
 #include <initializer_list>
 
-#include "dead_scratch.h"
 #include "objects.hpp"
 #include "sprites.hpp"
 #include "tiles.hpp"
@@ -144,7 +143,6 @@ void update_exit_blocked() {
 
 namespace {
 void leave() {
-    dead_scratch_poison(DEAD_OBJECT_LIST);
     SetM8(0);
     SetX8(0);
     Ret_RTL();
@@ -154,7 +152,6 @@ void leave() {
 extern "C" void ObjectList_Reset(void) { object_list::reset(); leave(); }                             // C0:1EB1
 extern "C" void ObjectList_CreateStageObjects(void) {   // C0:1D91
     object_list::create_stage_objects();
-    dead_scratch_poison(DEAD_STAGE_OBJECTS);
     leave();
 }
 extern "C" void ObjectList_Rebuild(void) { object_list::rebuild(); leave(); }                         // C1:540F
@@ -164,8 +161,7 @@ extern "C" void ObjectList_NotePlayerHeadings(void) {   // C1:0592
     leave();
 }
 extern "C" void ObjectList_NoteAllHeadings(void) { object_list::note_all_headings(); leave(); }       // C1:05F7
-extern "C" void ObjectList_NoteFirstPlayerHeading(void) {   // C1:0652: the caller goes on with player 1 in [$6A]
+extern "C" void ObjectList_NoteFirstPlayerHeading(void) {   // C1:0652
     object_list::note_first_player_heading();
     leave();
-    wram::u16(0x6A) = uint16_t(wram::addr::Player1);
 }

@@ -4,7 +4,6 @@
 #include <optional>
 
 #include "core.hpp"
-#include "dead_scratch.h"
 #include "objects.hpp"
 #include "stage.hpp"
 #include "tile_runs.hpp"
@@ -248,6 +247,6 @@ void place_exit_gate() {
 
 }  // namespace stage
 
-static void placed() { dead_scratch_poison(DEAD_STAGE_SPAWN); SetM8(0); Ret_RTL(); }
+static void placed() { SetM8(0); Ret_RTL(); }
 extern "C" void Stage_SpawnLevelObjects(void) { stage::spawn_level_objects(); placed(); }     // C1:2B33
 extern "C" void Stage_PlaceExitGate(void) { stage::place_exit_gate(); placed(); }             // C1:2A93

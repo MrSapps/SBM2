@@ -1,6 +1,5 @@
 #include "objects.hpp"
 
-#include "dead_scratch.h"
 #include "wram.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
@@ -204,7 +203,6 @@ extern "C" void Object_TileUpdate(void) { Object(wram::u16(0x6A)).update_tile();
 
 extern "C" void Object_StartFrom(void) {   // C0:2196: the record's address in [$70]
     Object(wram::u16(0x6A)).start_from(wram::ptr24(0x70), wram::u16(0x1C));
-    dead_scratch_poison(DEAD_START_ANIMATION);
     SetM8(0);
     Ret_RTL();
 }

@@ -2,7 +2,6 @@
 #include "blocks.hpp"
 
 #include "bombs.hpp"
-#include "dead_scratch.h"
 #include "objects.hpp"
 #include "player.hpp"
 #include "wram.hpp"
@@ -632,7 +631,6 @@ void update_animated_cells() {
 
 namespace {
 void leave() {
-    dead_scratch_poison(DEAD_BLOCKS);
     SetM8(0);
     Ret_RTL();
 }

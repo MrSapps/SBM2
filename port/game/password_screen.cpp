@@ -70,7 +70,7 @@ void step_digit(uint16_t place) {
     auto d = digit(place % kDigits);
     if (input == Poll::Higher) d = d < 9 ? uint16_t(d + 1) : uint16_t(0);
     else d = d ? uint16_t(d - 1) : uint16_t(9);
-    sound::send_effect(sound::Effect::MenuMove);
+    sound::play(sound::Effect::MenuMove);
     draw_entry();
 }
 
@@ -81,10 +81,10 @@ bool check() {
         while (right < kDigits && wram::rom8(kPasswords + n * kDigits + right) == wram::u8(kDigitWords + 2 * right)) right++;
         if (right < kDigits) continue;
         wram::u16(addr::PasswordIndex) = uint16_t(n);
-        sound::send_effect(sound::Effect::MenuConfirm);
+        sound::play(sound::Effect::MenuConfirm);
         return true;
     }
-    sound::send_effect(sound::Effect::PasswordRejected);
+    sound::play(sound::Effect::PasswordRejected);
     for (unsigned place = 0; place < kDigits; place++) digit(place) = last_entered(place) = 0;
     draw_entry();
     return false;

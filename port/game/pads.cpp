@@ -1,7 +1,6 @@
 // The control pads: see pads.hpp.
 #include "pads.hpp"
 
-#include "dead_scratch.h"
 #include "player.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
@@ -134,7 +133,6 @@ void Pads::update() {
 // Hook adapter: C0:1602. Its callers load their registers next.
 extern "C" void Core_PadsUpdate(void) {
     core::Pads::update();
-    dead_scratch_poison(DEAD_PADS);
     SetM8(0);
     SetX8(0);
     Ret_RTL();

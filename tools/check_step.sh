@@ -15,8 +15,8 @@ SHORT=("$R4" bot/test/battle/battle{1,2,3}.txt bot/test/menus/menus{1,2}.txt bot
 RUNS=("${SHORT[@]}"); [ "$MODE" = full ] && RUNS+=("$R1" "$R3")
 BIN=${BIN:-build/port}; OUT=${OUT:-build/scratch/check}; REF=${REFDIR:-build/scratch/ref}
 mkdir -p "$OUT" "$REF"
-# (a copied BIN brings the dead-scratch list it was built with, as BIN/game_dead.inc: the tree may have moved on)
-DEAD=port/game_dead.inc; [ "$BIN" = build/port ] || DEAD=$BIN/game_dead.inc
+# (a copied BIN brings the dead-scratch list it was built with, as BIN/dead_scratch.inc: the tree may have moved on)
+DEAD=port/dead_scratch.inc; [ "$BIN" = build/port ] || DEAD=$BIN/dead_scratch.inc
 [ -r "$DEAD" ] || { echo "check_step: no $DEAD" >&2; exit 2; }
 MASK=$(cat <(echo "by program") "$DEAD" <(sed -n '/^uint64_t wram_hash/,/^}/p' port/sdl_main.cpp) | md5sum | cut -c1-8)
 name() { basename "$(dirname "$1")"_"$(basename "$1")"; }

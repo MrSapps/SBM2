@@ -174,7 +174,6 @@ static void pct_check(Snes *s, uint32_t pc)
         fprintf(stderr, "PCTRACE: pc %06X frame %u A %04X X %04X Y %04X P %02X SP %04X D %04X\n", pc, s->frame,
                 s->cpu.a, s->cpu.x, s->cpu.y, s->cpu.p, s->cpu.sp, s->cpu.d);
         for (unsigned i = 0; i < 256; i++) fprintf(stderr, "%06X%c", pct_ring[(pct_n + i) & 255], i % 8 == 7 ? '\n' : ' ');
-        fprintf(stderr, "calllong crossed %ld at %06X\n", g_calllong_crossed, g_calllong_crossed_at);
         fprintf(stderr, "stack:");
         for (int i = 1; i <= 24; i++) fprintf(stderr, " %02X", s->wram[(uint16_t)(s->cpu.sp + i)]);
         fprintf(stderr, "\n");

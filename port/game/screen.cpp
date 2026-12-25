@@ -3,7 +3,6 @@
 
 #include <initializer_list>
 
-#include "dead_scratch.h"
 #include "frame_wait.hpp"
 #include "hardware.hpp"
 #include "match.hpp"
@@ -172,43 +171,14 @@ void Screen::fade_up_step() {
 
 }  // namespace core
 
-// ---- hook adapters. The stage loops call all but the scroll and load their own registers next. ----
+// ---- hook adapters (for the fuzz; the fade-out waits for frames, so the game runs that one) ----
 
-extern "C" void Core_ScreenMode(void) {   // C0:F02A, mode in A
-    core::Screen::set_mode(g_cpu->a);
-    dead_scratch_poison(DEAD_SCREEN);
-    SetM8(0);
-    SetX8(0);
-    Ret_RTL();
-}
-
-extern "C" void Core_ScreenShowWorld(void) {   // C0:0000
-    core::Screen::show_world();
-    SetM8(0);
-    Ret_RTL();
-}
-
-extern "C" void Core_ScreenScroll(void) {   // C0:159E (the NMI bodies; $420C is theirs next)
-    core::Screen::write_scroll();
-    dead_scratch_poison(DEAD_SCROLL);
-    SetM8(0);
-    Ret_RTL();
-}
-
-// C0:096C  Its callers wait for a frame next, which keeps A and X on the stack.
-extern "C" void Core_ScreenOpenWindow(void) {
-    core::Screen::open_window();
-    SetM8(0);
-    g_cpu->a = wram::u16(core::kLineTables);
-    g_cpu->x = core::kWindowBytes;
-    g_cpu->y = 0;
-    Ret_RTL();
-}
-
-extern "C" void Core_ScreenFadeUp(void) {   // C0:0C36
-    core::Screen::fade_up_step();
-    SetM8(0);
-    Ret_RTL();
+extern "C" {
+void Core_ScreenMode(void) { core::Screen::set_mode(g_cpu->a); Ret_RTL(); }     // C0:F02A  (the mode in A)
+void Core_ScreenShowWorld(void) { core::Screen::show_world(); Ret_RTL(); }      // C0:0000
+void Core_ScreenScroll(void) { core::Screen::write_scroll(); Ret_RTL(); }       // C0:159E
+void Core_ScreenOpenWindow(void) { core::Screen::open_window(); Ret_RTL(); }    // C0:096C
+void Core_ScreenFadeUp(void) { core::Screen::fade_up_step(); Ret_RTL(); }       // C0:0C36
 }
 
 // C0:0BD6  The fade-out: a frame, the battle's winner, 15 frames each a step darker, a frame with
@@ -225,22 +195,17 @@ extern "C" void Core_ScreenFadeOut(void) {
         end_frame_wait();
         match::find_winner();
         wram::u16(kBrightness) = kFullBrightness;
-        g_cpu->a = kFullBrightness;
         return begin_frame_wait(kDarkerWait);
     case 0xC00C04: {
         end_frame_wait();
         const uint8_t brightness = --wram::u8(kBrightness);
-        g_cpu->a = brightness;
         if (brightness) return begin_frame_wait(kDarkerWait);
         wram::u8(kBrightness) = kScreenOff;
-        g_cpu->a = kScreenOff;
         return begin_frame_wait(kOffWait);
     }
     case 0xC00C2A:
         end_frame_wait();
         Screen::close_window();
-        SetM8(0);
-        g_cpu->a = 0x00FF;   // (the last value written)
         Ret_RTL();
     }
 }

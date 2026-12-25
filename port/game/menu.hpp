@@ -2,7 +2,7 @@
 // counts they draw beside their rows, the blocks of tiles that make up a picture, and the pads they read.
 //
 // Everything here draws straight into video memory through the VRAM port (core::Vram), the way the
-// screens do while they are being built or between frames. The screens (scenes.cpp) call the classes;
+// screens do while they are being built or between frames. The screens (*_screen.cpp) call the classes;
 // the adapters at the bottom are for the screens that are not converted yet.
 //
 // Replaces CC:6B07 and 6C2B (the pointers), 6CC2 (the count's arrows), 661F and 69C1 (the option
@@ -66,8 +66,7 @@ public:
 };
 
 // CC:43E2  The continue screen's countdown: two digit tiles, picked by the count of frames left.
-// Returns the last tile drawn.
-uint16_t draw_countdown(uint16_t frames_left);
+void draw_countdown(uint16_t frames_left);
 
 // The blocks of tiles a picture is built from. A block's tile numbers are bytes, each picking a word of a
 // table the picture comes with; the rows of a block are written to the map at the VRAM word `at`, 32 words
@@ -91,9 +90,9 @@ public:
     // The lists: CC:7A64 / 7AEA (a table, then {source, VRAM word} until a zero source: drawn plain /
     // coloured), CC:7B8B ({table, source, VRAM word} until a zero table: small blocks). `list` is the
     // 24-bit address of the list; the first routine's block table is the list's first three bytes.
-    static bool draw_list_plain(uint32_t list);
-    static bool draw_list_coloured(uint32_t list);
-    static bool draw_list_small(uint32_t list);
+    static void draw_list_plain(uint32_t list);
+    static void draw_list_coloured(uint32_t list);
+    static void draw_list_small(uint32_t list);
 };
 
 // CC:75EB  The pads of the menus (five, as the game reads them in core::Pads): a pad that is plugged in
@@ -102,6 +101,9 @@ public:
 class Pads {
 public:
     static constexpr unsigned kPads = 5;
+    // The winner's number stays behind here every frame, and the title's cursor adds it to its height while it
+    // flashes (CC:15EA): a slip of the original that shows.
+    static constexpr uint32_t kLeftOver = 0x40;
     static void update();
 };
 
@@ -110,40 +112,22 @@ public:
 // fixed point (a signed word: fraction byte, whole pixel byte).
 class TaskPosition {
 public:
-    // What a move came to: the sum of the two low bytes (the fraction and the low whole byte) with its carry
-    // and overflow, and the whole pixels' top byte when the move carried into it.
-    struct Moved {
-        uint16_t sum;
-        bool carry, overflow;
-        bool carried;
-        uint8_t top;
-    };
     explicit TaskPosition(uint16_t task) : task_(task) {}
-    Moved move_x(uint16_t speed) const;               // CC:7E88
-    Moved move_y(uint16_t speed) const;               // CC:7ED3
+    void move_x(uint16_t speed) const;               // CC:7E88
+    void move_y(uint16_t speed) const;               // CC:7ED3
     // CC:7E75  A task that is mirrored (bit 7 of its +$1F) moves the other way along x.
-    Moved move_x_mirrored(uint16_t speed) const;
+    void move_x_mirrored(uint16_t speed) const;
     bool mirrored() const;
 
 private:
     uint16_t task_;
 };
 
-// The registers a move leaves for the code that called it (the sum, its flags, the carried byte).
-void leave_moved(const TaskPosition::Moved &moved);
-
-// What a draw of rows leaves in the registers (the calling code may still read them): the row count in A,
-// the carry set by its last compare, the flags of the X it pulled back, and V from its last address sum.
-// The option pictures also leave Y at the last row's third pointer byte.
-void leave_rows_drawn(uint16_t rows, bool pictures = false, bool overflow = false);
-// The same after the lists of blocks (when at least one was drawn).
-void leave_blocks_drawn();
-
 }  // namespace menu
 
-// Hook adapters for the screens that are not converted yet (the code generated from the ROM calls them).
+// Hook adapters (for the fuzz).
 extern "C" {
-void Menu_OptionFirst(void);          // CC:79CB  (the draws' tables and offset are set as the original sets them)
+void Menu_OptionFirst(void);          // CC:79CB
 void Menu_OptionSecond(void);         // CC:79FE
 void Menu_OptionThird(void);          // CC:7A31
 void Menu_OptionPointers(void);       // CC:7982

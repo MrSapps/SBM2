@@ -5,9 +5,7 @@
 // its code), CC:78B5 (a task ends), CC:791F (the list is emptied), CC:72C0 (an animation starts), CC:73ED (a frame is drawn into
 // the sprite buffer and its delay counted down) and CC:72EA (the same without the frame stepping).
 //
-// The screens (scenes.cpp) call the classes. The adapters at the bottom are for the screens that are not
-// converted yet; they and the `leave_*` functions set the registers the originals leave, which the code
-// generated from the ROM goes on to read.
+// The adapters are for the fuzz.
 #pragma once
 #include <cstdint>
 #include <optional>
@@ -44,36 +42,15 @@ public:
     // frames (4 bytes each: the pieces' pointer, the delay).
     void start(uint32_t script) const;
 
-    // What a frame's drawing came to.
-    struct FrameEnd {
-        enum class Step { Waiting, Advanced, Wrapped };
-        Step step;
-        bool pieces;            // the frame had sprite pieces
-        uint16_t pieces_end;    // (their list's end: the original leaves it in A)
-        bool overflow;          // V as the original leaves it
-        uint8_t delay;          // the delay counting down, or the next frame's
-        uint32_t table;         // the frame table entry the original leaves at $6A
-    };
     // CC:73ED  Draws the frame into the sprite buffer, counts its delay down, and steps on when it is spent.
-    FrameEnd draw_frame() const;
+    // True when the script starts over.
+    bool draw_frame() const;
     // CC:72EA  Draws the sprite pieces the script's pointer leads to (no frame stepping).
-    struct PiecesEnd {
-        uint16_t end;      // the pieces list's end (the original leaves it in A)
-        bool overflow;     // V as the original leaves it
-    };
-    PiecesEnd draw_pieces() const;
+    void draw_pieces() const;
 
 private:
     uint16_t task_;
 };
-
-// The registers the originals leave (A, Y, the flags and the direct-page words their callers read).
-void leave_start(uint32_t script, uint16_t task);
-void leave_frame(const Animation::FrameEnd &end, uint16_t a_before);
-void leave_found(std::optional<uint16_t> record);
-void leave_inserted(std::optional<uint16_t> record);
-void leave_cleared(uint16_t x);
-void leave_pieces(const Animation::PiecesEnd &end);
 
 }  // namespace scene_task
 

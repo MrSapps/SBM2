@@ -1,7 +1,6 @@
 // The variables of a stage's and a battle's frames as they start: see stage_start.hpp.
 #include "stage_start.hpp"
 
-#include "dead_scratch.h"
 #include "hud.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
@@ -156,6 +155,6 @@ void reset_for_battle() {
 
 }  // namespace stage
 
-static void reset_done() { dead_scratch_poison(DEAD_STAGE_START); SetM8(0); Ret_RTL(); }
+static void reset_done() { SetM8(0); Ret_RTL(); }
 extern "C" void Stage_ResetForStage(void) { stage::reset_for_stage(); reset_done(); }      // C1:56EC
 extern "C" void Stage_ResetForBattle(void) { stage::reset_for_battle(); reset_done(); }    // C0:0D55

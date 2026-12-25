@@ -17,41 +17,30 @@ constexpr uint16_t kSlotCount = 16, kSlotBytes = 0x100, kEnd = 0xFFFF, kInUse = 
 constexpr uint32_t kObjectState = 0x00, kTimer = 0x0C;
 constexpr uint16_t kAnimationOver = 0x0FFF;
 
-// The routines each object is given (they read the current object, $6A and its bank $6C).
-constexpr uint32_t kCurrentObject = 0x6A, kObjectBank = 0x6C, kListIndex = 0x1C;
-constexpr uint8_t kBank = 0x7E;
-
 }  // namespace
 
 void ExtraObjects::list() {
-    wram::u16(kList) = kEnd;
-    wram::u8(kObjectBank) = kBank;
     uint32_t put = kList;
     for (uint16_t slot = 0; slot < kSlotCount; slot++) {
         const uint16_t object = uint16_t(kSlots + slot * kSlotBytes);
-        if (!(wram::u16(0x7E0000u + object + kObjectState) & kInUse)) continue;
+        if (!(Object(object).u16(kObjectState) & kInUse)) continue;
         wram::u16(put) = object;
-        wram::u16(put + 2) = kEnd;
         put += 2;
     }
-    wram::u16(kCurrentObject) = uint16_t(kSlots + kSlotCount * kSlotBytes);
+    wram::u16(put) = kEnd;
 }
 
 void ExtraObjects::run() {
     list();
-    // (the callees may touch the loop's index: it is read back each time round)
-    for (wram::u16(kListIndex) = 0;; wram::u16(kListIndex) = uint16_t(wram::u16(kListIndex) + 2)) {
-        const uint16_t object = wram::u16(kList + wram::u16(kListIndex));
-        if (object == kEnd) return;
-        wram::u16(kCurrentObject) = object;
-        if (wram::u16(0x7E0000u + object + kTimer) == kAnimationOver) {
-            wram::u16(0x7E0000u + object + kObjectState) = 0;
-        } else {
-            const Object o(object);
-            o.restart_own_animation();
-            o.animate_own();
-            sprites::draw_enemy(o);
+    for (uint32_t at = kList; wram::u16(at) != kEnd; at += 2) {
+        const Object o(wram::u16(at));
+        if (o.u16(kTimer) == kAnimationOver) {
+            o.u16(kObjectState) = 0;
+            continue;
         }
+        o.restart_own_animation();
+        o.animate_own();
+        sprites::draw_enemy(o);
     }
 }
 

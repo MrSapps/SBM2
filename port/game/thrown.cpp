@@ -3,8 +3,7 @@
 #include "bombs.hpp"
 #include "sound.hpp"
 
-#include "dead_scratch.h"
-#include "enemies.hpp"
+#include "enemies_carried.hpp"
 #include "rom.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
@@ -163,7 +162,7 @@ void Thrown::pull_lever() const {
 
 void Thrown::land() const {
     if (wram::u16(kConveyors) & 0x8000) pull_lever();
-    const enemy::Enemy object(ptr());       // (the enemies' bombs land the same way)
+    const enemy::MovingBomb object(ptr());       // (the enemies' bombs land the same way)
     object.note_gfx_cell();
     update_tile();
     object.land_bomb(bombs::Bomb(u16(Bomb)));
@@ -259,6 +258,13 @@ uint16_t Thrown::spin(uint16_t direction) {
     return (direction & Right) ? kDebrisFacingRight : (direction & Left) ? kDebrisFacingLeft : kDebrisFacingOther;
 }
 
+void Thrown::stop_new() const {
+    const uint16_t y_fraction = u16(YSpeedFrac);
+    stop_x();
+    stop_y();
+    u16(YSpeedFrac) = y_fraction;
+}
+
 std::optional<Thrown> Thrown::debris_of(uint16_t cell, uint16_t gfx, uint16_t tag) {
     auto spawned = Object::spawn_from(rom::kDebrisRecord, tag);
     if (!spawned) return std::nullopt;
@@ -267,8 +273,7 @@ std::optional<Thrown> Thrown::debris_of(uint16_t cell, uint16_t gfx, uint16_t ta
     t.u16(X) = c.x;
     t.u16(Y) = uint16_t(c.y - kDebrisRaise);
     t.u16(DebrisCode) = item_picture::Skull;
-    t.stop_x();
-    t.stop_y();
+    t.stop_new();
     uint16_t direction = next_direction();
     t.aim(direction, kDebrisDistance);
     t.u16(Sprite) = spin(direction);
@@ -284,7 +289,6 @@ std::optional<Thrown> Thrown::debris_of(uint16_t cell, uint16_t gfx, uint16_t ta
 
 extern "C" void Thrown_Scatter(void) {
     thrown::Thrown::scatter_from(Object(wram::u16(0x6A)), wram::u16(0x1C));
-    dead_scratch_poison(DEAD_THROWN);
     SetM8(0);
     Ret_RTL();
 }
@@ -292,7 +296,6 @@ extern "C" void Thrown_Scatter(void) {
 // C0:EE71: the callers (the bomb and enemy routines) keep their own [$6A] and ignore registers.
 extern "C" void Thrown_Debris(void) {
     thrown::Thrown::debris_of(wram::u16(0x7E5C0E), wram::u16(0x7E5C10), wram::u16(0x1C));
-    dead_scratch_poison(DEAD_THROWN);
     SetM8(0);
     Ret_RTL();
 }

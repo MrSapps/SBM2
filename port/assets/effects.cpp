@@ -1,5 +1,7 @@
 #include "effects.hpp"
 
+#include "csv.hpp"
+
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -12,7 +14,7 @@ namespace {
 
 constexpr int kEffectVoices = 4;
 constexpr uint32_t kFirstEffect = kEffectMemory + 6;     // after where the effects, instruments and priorities are
-constexpr uint8_t kFirstCommand = 0xD0, kStop = 0xD0, kLengthUnit = 0xD1, kRepeat = 0xE0, kRepeatEnd = 0xE1;
+constexpr uint8_t kFirstCommand = 0xD0, kStop = 0xD0, kLengthUnit = 0xD1, kInstrument = 0xDD, kRepeat = 0xE0, kRepeatEnd = 0xE1;
 constexpr size_t kInstrumentBytes = 4;
 
 // From $D0 on. A signed number is written with its sign.
@@ -135,8 +137,8 @@ private:
 
 class Reader {
 public:
-    bool run(const Bytes &file, Bytes &out, std::string &why) {
-        std::istringstream in(std::string(file.begin(), file.end()));
+    bool run(const Bytes &file, size_t count, Bytes &out, std::string &why) {
+        std::istringstream in(text_of(file));
         int line_number = 0;
         for (std::string line; std::getline(in, line);) {
             line_number++;
@@ -148,6 +150,7 @@ public:
                 if (!word(w, words)) { why = "line " + std::to_string(line_number) + ": \"" + w + "\" is not right here"; return false; }
         }
         if (in_voice_) { why = "the last voice has no stop"; return false; }
+        if (!complete(count, why)) return false;
         out = assemble();
         if (out.size() <= kEffectMemorySize) return true;
         why = "is " + std::to_string(out.size()) + " bytes for the driver, which has room for " + std::to_string(kEffectMemorySize);
@@ -160,6 +163,18 @@ private:
         std::vector<std::pair<int, Bytes>> voices;
         Bytes spare;                 // before it
     };
+
+    bool complete(size_t count, std::string &why) const {
+        if (effects_.size() < count) { why = "has " + number(int(effects_.size())) + " effects, the game plays " + number(int(count)); return false; }
+        for (size_t n = 0; n < effects_.size(); n++) {
+            if (!effects_[n].voices.empty() || effects_[n].like >= 0) continue;
+            why = "effect " + number(int(n)) + " has no voice";
+            return false;
+        }
+        if (most_instrument_ < int(instruments_.size() / kInstrumentBytes)) return true;
+        why = "plays instrument " + number(most_instrument_) + ", which is not there";
+        return false;
+    }
 
     static bool value(std::istringstream &in, int least, int most, int &v) { return bool(in >> v) && v >= least && v <= most; }
 
@@ -219,6 +234,7 @@ private:
                 out.push_back(uint8_t(v));
             }
             if (code == kLengthUnit) units_ = v;
+            if (code == kInstrument) most_instrument_ = std::max(most_instrument_, v);
             if (code == kStop) in_voice_ = false;
             return true;
         }
@@ -254,12 +270,14 @@ private:
 
     Bytes instruments_, spare_;
     std::vector<Effect> effects_;
+    int most_instrument_ = -1;
     bool in_voice_ = false, units_ = false;
 };
 
 }  // namespace
 
 bool effects_to_text(const Bytes &block, bool named, std::string &out) { return Writer(block, named).run(out); }
-bool effects_from_text(const Bytes &file, Bytes &out, std::string &why) { return Reader().run(file, out, why); }
+bool effects_from_text(const Bytes &file, size_t count, Bytes &out, std::string &why) { return Reader().run(file, count, out, why); }
+size_t effect_count(const Bytes &block) { return (word_at(block, 6) - kFirstEffect) / 2; }
 
 }  // namespace assets

@@ -1,7 +1,6 @@
 #include "sound_parts.hpp"
 
 #include <array>
-#include <cstdio>
 
 #include "effects.hpp"
 
@@ -25,15 +24,9 @@ constexpr Tunes kTunes[] = {
     {0xCDBDEE, {"battle_1"}},
     {0xCDD27F, {"battle_2"}},
     {0xCDDEE0, {"battle_3"}},
-    {0xCEB56B, {"level_7"}},
+    {0xCEB56B, {"mini_boss"}},
     {0xCEC3F2, {"boss"}},
 };
-
-std::string hex(uint32_t v) {
-    char b[16];
-    std::snprintf(b, sizeof b, "%06X", unsigned(v));
-    return b;
-}
 
 const Tunes *tunes_of(uint32_t part) {
     for (const Tunes &t : kTunes) if (t.part == part) return &t;
@@ -51,8 +44,17 @@ Bytes only_block(const Bytes &part, uint32_t to) {
 
 uint32_t sound_part_size(const Bytes &rom, size_t at) {
     size_t end = at;
-    while (end + kHeader < rom.size() && word_at(rom, end)) end += kHeader + word_at(rom, end);
-    return uint32_t(end + 4 - at);
+    while (end + kHeader <= rom.size() && word_at(rom, end)) end += kHeader + word_at(rom, end);
+    return end + kHeader <= rom.size() ? uint32_t(end + kHeader - at) : 0;
+}
+
+std::string sound_part_name(const Bytes &rom, uint32_t part) {
+    constexpr uint16_t kProgram = 0x0800;
+    constexpr uint32_t kChampionSamples = 0xCF0000;
+    const uint16_t to = word_at(rom, part - kRomBase + 2);
+    if (to == kProgram) return "driver";
+    if (to == kSampleDirectory) return part == kChampionSamples ? "samples_champion" : "samples";
+    return "part_" + address_text(part);
 }
 
 std::vector<Asset> sound_part_files(const Bytes &rom, uint32_t part, uint32_t size) {
@@ -66,9 +68,9 @@ std::vector<Asset> sound_part_files(const Bytes &rom, uint32_t part, uint32_t si
     Bytes block = only_block(bytes, kSongMemory);
     if (tunes && !block.empty() && read_song_pack(block, songs) && write_song_pack(songs) == block) {
         for (uint32_t n = 0; n < songs.size(); n++) {
-            const std::string name = std::string("music/") + (n < tunes->names.size() && tunes->names[n] ? tunes->names[n] : hex(part) + "_" + std::to_string(n));
+            const std::string name = std::string("music/") + (n < tunes->names.size() && tunes->names[n] ? tunes->names[n] : address_text(part) + "_" + std::to_string(n));
             out.push_back({Kind::Instruments, part, size, name + ".csv", {n}, {}, {}});
-            out.push_back({Kind::Song, part, size, name + ".mid", {n, start}, {}, {}});
+            out.push_back({Kind::Song, part, size, name + ".mid", {n, start, songs[n].loops()}, {}, {}});
         }
         return out;
     }
@@ -76,9 +78,8 @@ std::vector<Asset> sound_part_files(const Bytes &rom, uint32_t part, uint32_t si
     std::string text;
     block = only_block(bytes, kEffectMemory);
     if (!block.empty() && effects_to_text(block, part == kMainEffects, text))
-        return {{Kind::Effects, part, size, part == kMainEffects ? "sound/effects.txt" : "sound/effects_champion.txt", {start}, {}, {}}};
-    const char *const what = word_at(bytes, 2) == 0x5800 ? "sound/samples_" : word_at(bytes, 2) == 0x0800 ? "sound/driver_" : "sound/part_";
-    return {{Kind::Raw, part, size, what + hex(part) + ".bin", {}, {}, {}}};
+        return {{Kind::Effects, part, size, part == kMainEffects ? "sound/effects.txt" : "sound/effects_champion.txt", {start, uint32_t(effect_count(block))}, {}, {}}};
+    return {{Kind::Raw, part, size, "sound/" + sound_part_name(rom, part) + ".bin", {}, {}, {}}};
 }
 
 Bytes sound_file(const Asset &a, const Bytes &part) {
@@ -102,7 +103,7 @@ bool SoundPart::take(Kind kind, const std::vector<uint32_t> &args, const std::st
     name_ = name;
     if (kind == Kind::Effects) {
         start_ = args[0];
-        return effects_from_text(file, effects_, why);
+        return effects_from_text(file, args[1], effects_, why);
     }
     constexpr uint32_t kMostTunes = 16;
     if (args[0] >= kMostTunes) { why = "index.txt gives it a bad number"; return false; }
@@ -110,7 +111,9 @@ bool SoundPart::take(Kind kind, const std::vector<uint32_t> &args, const std::st
     Song &song = songs_[args[0]];
     if (kind == Kind::Instruments) return instruments_from_csv(file, song, why);
     start_ = args[1];
-    return song_from_midi(file, song, why);
+    if (!song_from_midi(file, song, why)) return false;
+    if (args[2] && !song.loops()) notes_.push_back(name + " has no loopStart and loopEnd any more: it plays once");
+    return true;
 }
 
 bool SoundPart::assemble(Bytes &out, std::string &why) const {

@@ -28,4 +28,10 @@ static bool write_bytes(const std::string &path, const void *data, size_t size) 
 bool write_file(const std::string &path, const Bytes &data) { return write_bytes(path, data.data(), data.size()); }
 bool write_file(const std::string &path, const std::string &text) { return write_bytes(path, text.data(), text.size()); }
 
+std::string address_text(uint32_t v) {
+    char b[16];
+    std::snprintf(b, sizeof b, "%06X", unsigned(v));
+    return b;
+}
+
 }  // namespace assets

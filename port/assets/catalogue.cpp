@@ -18,11 +18,6 @@ namespace {
 constexpr uint32_t kTilesInBlock = 256, kColoursInRow = 16;
 constexpr int kWorlds = 5, kLevels = 8, kArenas = 12;
 
-std::string hex(uint32_t v, int digits = 6) {
-    char b[16];
-    std::snprintf(b, sizeof b, "%0*X", digits, v);
-    return b;
-}
 std::string numbered(const std::string &name, int n) {
     char b[16];
     std::snprintf(b, sizeof b, "_%02d", n);
@@ -90,6 +85,7 @@ public:
         bosses();
         layers();
         small_pictures();
+        world_tiles();
         more_colours();
         add({Kind::Text, 0xCC81E4, 807, "credits.txt", {}, {}, {}});
         sounds();
@@ -108,7 +104,7 @@ private:
         for (int world = 1; world <= kWorlds; world++)
             for (int level = 0; level < kLevels; level++) stage(false, world << 4 | level, "stages/" + stage_name(world << 4 | level));
         // Maps no stage has.
-        for (const uint32_t record : {0xC38FA6u, 0xC42105u, 0xC44A82u, 0xC4724Bu}) map(record, "unused/map_" + hex(record), nullptr);
+        for (const uint32_t record : {0xC38FA6u, 0xC42105u, 0xC44A82u, 0xC4724Bu}) map(record, "unused/map_" + address_text(record), nullptr);
         for (int arena = 0; arena < kArenas; arena++) stage(true, arena, numbered("battle/arena", arena + 1));
     }
 
@@ -218,6 +214,9 @@ private:
 
     // The screens' lists: six tile blocks, sixteen palette rows, and the pictures made of 16 by 16 tiles.
     void scenes() {
+        // Several of them have these.
+        add({Kind::Grid8, 0xCB0000, 256, "maps/scenes/blank.csv", {16}, {}, {}});
+        add({Kind::Grid16, 0xC7C89A, 2, "maps/scenes/menu_pieces.csv", {16}, {}, {}});
         struct Scene { const char *name; uint32_t banks, palettes, pictures; };
         for (const Scene &s : {Scene{"title", 0xCC6DAB, 0xCC6D7B, 0xCC6DBD}, {"battle_menu", 0xCC6EEA, 0xCC6EBA, 0xCC6DD2},
                                {"continue", 0xCC6F6E, 0xCC6F3E, 0xCC4667}, {"story_map", 0xCC70FD, 0xCC7069, 0xCC7024},
@@ -293,13 +292,16 @@ private:
             add({Kind::Grid8, map, kCells, name + ".csv", {16}, {}, {}});
             add({Kind::Grid16, words, 2 * (last + 1), name + "_pieces.csv", {8}, {}, {}});
         }
-        // Tiles by world, behind those every stage has.
-        for (uint32_t n = 0; n < 10; n++) {
+    }
+
+    // Tiles by world, behind those every stage has.
+    void world_tiles() {
+        for (int world = 1; world <= kWorlds; world++) {
             Look look;
-            const uint32_t world = n / 2 + 1;
-            load_row(look, 0, word_pointer(word_pointer(0xC1D82A, int(world)), 0));
-            for (const uint32_t table : {0xC5D9A2u, 0xC5D9B9u})
-                tiles(rom_.u24(table + 4 * world), 8, 4, "gfx/stages/world_" + std::to_string(world) + (table == 0xC5D9A2u ? "_upper" : "_lower"), look);
+            load_row(look, 0, word_pointer(word_pointer(0xC1D82A, world), 0));
+            const std::string name = "gfx/stages/world_" + std::to_string(world);
+            tiles(rom_.u24(0xC5D9A2u + 4 * uint32_t(world)), 8, 4, name + "_upper", look);
+            tiles(rom_.u24(0xC5D9B9u + 4 * uint32_t(world)), 8, 4, name + "_lower", look);
         }
         Look look;
         load_row(look, 0, 0xC1DF5C);
@@ -309,7 +311,7 @@ private:
     // Those that change while a screen is shown, and the players' in the menus.
     void more_colours() {
         struct Set { uint32_t at, rows; const char *name; };
-        for (const Set &c : {Set{0xC1DA9E, 6, "level_7"}, {0xC1DB5E, 1, "bosses/final_dark"}, {0xC1DB7E, 4, "battle/moving"}, {0xC1DBFE, 4, "battle/moving_lit"},
+        for (const Set &c : {Set{0xC1DA9E, 6, "mini_boss"}, {0xC1DB5E, 1, "bosses/final_dark"}, {0xC1DB7E, 4, "battle/moving"}, {0xC1DBFE, 4, "battle/moving_lit"},
                              {0xC1DC7E, 2, "battle/moving_dark"}, {0xC1DD5C, 4, "stages/furnace_glow"}, {0xC1DDDC, 2, "stages/belt_lights"},
                              {0xC1DE1C, 2, "stages/water_glitter"}, {0xC1DE5C, 4, "stages/lights_off"}, {0xC1DEDC, 4, "stages/lights_on"},
                              {0xC1DF9C, 1, "world_sprites_00"}, {0xC1E07C, 1, "unused"}, {0xC1E4DC, 4, "players/teams"}, {0xC1E85C, 8, "battle/unused_1"},
@@ -367,23 +369,22 @@ private:
             const uint32_t part = rom_.u24(at);
             if (!Rom::holds(part) || !parts_.insert(part).second) continue;
             const uint32_t size = sound_part_size(rom_.data(), part - kRomBase);
+            if (!size) continue;
             const std::vector<Asset> files = sound_part_files(rom_.data(), part, size);
             for (const Asset &a : files) {
                 if (&a == &files.front()) add(a);
                 else overlays_.push_back(a);
             }
-            if (rom_.u16(part + 2) == kDirectory) sample_bank(part);
+            if (rom_.u16(part + 2) == kSampleDirectory) sample_bank(part);
         }
     }
-
-    static constexpr uint32_t kDirectory = 0x5800;
 
     void sample_bank(uint32_t part) {
         const uint32_t entries = part + 4, count = rom_.u16(part) / 4u;
         uint32_t data = part, to = 0;
         while (const uint32_t size = rom_.u16(data)) {
             to = rom_.u16(data + 2);
-            if (to > kDirectory + 0x100) break;
+            if (to > kSampleDirectory + 0x100u) break;
             data += 4 + size;
         }
         const uint32_t end = data + 4 + rom_.u16(data);
@@ -394,7 +395,7 @@ private:
             if (start == 0xFFFF || start < to || at >= end || !seen.insert(start).second) continue;
             const size_t size = brr_size(rom_.data(), at - kRomBase);
             if (!size) continue;
-            overlays_.push_back({Kind::Sample, at, uint32_t(size), "sound/samples_" + hex(part) + "/" + numbered("sample", int(n)) + ".wav",
+            overlays_.push_back({Kind::Sample, at, uint32_t(size), "sound/" + sound_part_name(rom_.data(), part) + "/" + numbered("sample", int(n)) + ".wav",
                                  {(loop - start) / uint32_t(kBrrBlock)}, {}, {}});
         }
     }
@@ -519,7 +520,7 @@ private:
         constexpr uint32_t kAnimations = 0xC20000, kAnimationsEnd = 0xC2DA51;
         for (const NamedFile &f : kTableFiles) if (f.from == at) return f.name;
         for (const Table &t : kTables) if (t.at == at && *t.where) return t.where;
-        return at >= kAnimations && at < kAnimationsEnd ? "animations" : hex(at);
+        return at >= kAnimations && at < kAnimationsEnd ? "animations" : address_text(at);
     }
 
     void unknown(uint32_t from, uint32_t to) {
@@ -532,7 +533,7 @@ private:
             to = same;
         }
         if (from == to) return;
-        Asset a{Kind::Raw, from, to - from, "data/" + hex(from) + ".bin", {}, {}, {}};
+        Asset a{Kind::Raw, from, to - from, "data/" + address_text(from) + ".bin", {}, {}, {}};
         if (a.size <= kFewBytes) {
             a.kind = Kind::Bytes;
             a.file.clear();
@@ -550,7 +551,7 @@ private:
         for (Asset &a : all) {
             if (a.kind == Kind::Instruments || a.file.empty() || names.insert(a.file).second) continue;
             const size_t dot = a.file.rfind('.');
-            a.file = a.file.substr(0, dot) + "_" + hex(a.at) + a.file.substr(dot);
+            a.file = a.file.substr(0, dot) + "_" + address_text(a.at) + a.file.substr(dot);
             names.insert(a.file);
         }
         all.insert(all.end(), overlays_.begin(), overlays_.end());
@@ -570,8 +571,9 @@ namespace {
 constexpr size_t kAnyArgs = SIZE_MAX;
 struct KindInfo { const char *name; size_t args; };
 constexpr KindInfo kKinds[] = {{"raw", 0}, {"tiles", 1}, {"packed_tiles", 4}, {"nibbles", 0}, {"colours", 0}, {"grid8", 1}, {"grid16", 1},
-                               {"packed_grid", 4}, {"map_runs", 1}, {"sample", 1}, {"instruments", 1}, {"song", 2}, {"effects", 1},
+                               {"packed_grid", 4}, {"map_runs", 1}, {"sample", 1}, {"instruments", 1}, {"song", 3}, {"effects", 2},
                                {"text", 0}, {"listing", 0}, {"fill", 1}, {"bytes", kAnyArgs}};
+static_assert(std::size(kKinds) == size_t(Kind::Bytes) + 1, "a name for every kind");
 }  // namespace
 
 const char *kind_name(Kind kind) { return kKinds[int(kind)].name; }

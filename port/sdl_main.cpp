@@ -154,6 +154,7 @@ bool load_assets(const char *folder)
     std::string why;
     if (!assets::load(folder, image, why)) { fprintf(stderr, "%s\n", why.c_str()); return false; }
     for (const std::string &file : image.edited) fprintf(stderr, "edited: %s\n", file.c_str());
+    for (const std::string &note : image.notes) fprintf(stderr, "note: %s\n", note.c_str());
     for (const assets::Move &move : image.moved) moves.push_back({move.from, move.to});
     moved_data::set(moves.data(), moves.size());
     return snes_load_image(&m, image.data.data(), uint32_t(image.data.size())) == 0;

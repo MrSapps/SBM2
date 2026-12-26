@@ -19,6 +19,7 @@ struct Image {
     Bytes data;                         // two megabytes, at $C00000
     std::vector<Move> moved;            // by `from`
     std::vector<std::string> edited;    // the files that are not as they were extracted
+    std::vector<std::string> notes;     // what is odd about them, though they load
 };
 
 struct Extracted { size_t files = 0, bytes = 0; };

@@ -46,6 +46,8 @@ struct Song {
     std::vector<Slot> order;
 
     int quarter() const { return 48 >> length_set; }
+    // A voice starts again from its loop point.
+    bool loops() const;
 };
 
 struct Step {

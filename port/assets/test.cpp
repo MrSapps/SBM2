@@ -1,6 +1,6 @@
 // Edits asset files the way a person would and looks at what the game would load:
-// assets_test FOLDER [pictures|sounds], a folder just extracted (it is changed and put back). The two halves can run
-// at once, on a folder each.
+// assets_test FOLDER [pictures|sounds|move], a folder just extracted (it is changed and put back). The two halves can run
+// at once, on a folder each. With `move` the folder stays changed: tunes that need more room than they had.
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -59,25 +59,108 @@ Bytes tiles_of(const Image &image, const Entry &e) {
     return unpack_rows(image.data, at, marker, e.args[2]);
 }
 
-// What a tune sounds like, voice by voice: how long and how high; silences next to each other are one.
-std::vector<int> notes_of(const Image &image, const Entry &song) {
-    const size_t at = place_of(image, song.at) - kRomBase + 4;
-    std::vector<Song> songs;
+// All a tune does, voice by voice, as numbers: silences next to each other are one, and how it is written does not count.
+std::vector<int> played(const Song &song) {
+    constexpr int kVoice = -1000, kCommand = 10000, kMark = 20000;
     std::vector<int> out;
-    if (!read_song_pack(Bytes(image.data.begin() + ptrdiff_t(at), image.data.begin() + ptrdiff_t(at + word_at(image.data, at - 4))), songs)) return out;
     for (int voice = 0; voice < kVoices; voice++) {
         Steps steps;
-        if (!play_voice(songs[song.args[0]], voice, steps)) return {};
+        if (!play_voice(song, voice, steps)) return {};
+        out.push_back(kVoice - voice);
         int silence = 0;
+        const Step *last = nullptr;                // the note before, if this one goes on from it
         for (const Step &s : steps) {
-            if (s.kind == Step::Rest) silence += s.length;
-            if (s.kind != Step::Note) continue;
-            out.insert(out.end(), {-silence, s.pitch, s.length});
+            if (s.kind == Step::Rest) { silence += s.length; last = nullptr; continue; }
+            const bool loop = s.kind == Step::LoopPoint || s.kind == Step::LoopBack;
+            if (s.kind != Step::Note && s.kind != Step::Command && !loop) continue;
+            if (silence) out.push_back(-silence);
             silence = 0;
+            if (s.kind == Step::Note) {
+                if (last && last->tied && last->pitch == s.pitch && last->drum == s.drum) out[out.size() - 2] += s.length, out.back() = s.tied;
+                else out.insert(out.end(), {s.pitch, s.drum, s.length, s.tied});
+                last = &s;
+                continue;
+            }
+            last = nullptr;
+            if (loop) out.push_back(kMark + s.kind);
+            else out.insert(out.end(), {kCommand + s.op.code, s.op.args[0], s.op.args[1], s.op.args[2]});
         }
-        out.push_back(-1000 - voice);
+        if (silence) out.push_back(-silence);
     }
     return out;
+}
+
+std::vector<int> played(const Image &image, const Entry &song) {
+    const size_t at = place_of(image, song.at) - kRomBase + 4;
+    std::vector<Song> songs;
+    if (!read_song_pack(Bytes(image.data.begin() + ptrdiff_t(at), image.data.begin() + ptrdiff_t(at + word_at(image.data, at - 4))), songs)) return {};
+    return played(songs[song.args[0]]);
+}
+
+// ---- made up tunes ----
+
+MidiEvent event(uint32_t tick, MidiEvent::Kind kind, uint8_t channel, int a, int b) {
+    MidiEvent e;
+    e.tick = tick, e.kind = kind, e.channel = channel, e.a = a, e.b = b;
+    return e;
+}
+MidiEvent marker(uint32_t tick, const char *text) {
+    MidiEvent e = event(tick, MidiEvent::Meta, 0, MidiEvent::Marker, 0);
+    e.text = text;
+    return e;
+}
+void add_note(MidiTrack &t, uint8_t channel, int key, uint32_t from, uint32_t to) {
+    t.events.push_back(event(from, MidiEvent::NoteOn, channel, key, 100));
+    t.events.push_back(event(to, MidiEvent::NoteOff, channel, key, 0));
+}
+void sort_events(MidiTrack &t) {
+    std::stable_sort(t.events.begin(), t.events.end(), [](const MidiEvent &a, const MidiEvent &b) { return a.tick < b.tick; });
+}
+
+constexpr uint32_t kQuarter = 480, kLoopFrom = kQuarter, kLoopTo = 4 * kQuarter;
+
+// A track for what belongs to all, and two voices of four quarters; the loop is in the voices or in the first track.
+MidiFile small_tune(bool loop_in_voices, bool loop_in_first) {
+    MidiFile f;
+    f.tracks.resize(3);
+    for (size_t t = 0; t < f.tracks.size(); t++) {
+        MidiTrack &track = f.tracks[t];
+        const uint8_t channel = uint8_t(t ? t - 1 : 0);
+        track.end = kLoopTo;
+        if (!t) track.events.push_back(event(0, MidiEvent::Meta, 0, MidiEvent::Tempo, 500000));
+        else track.events.push_back(event(0, MidiEvent::Program, channel, 0, 0));
+        const bool loop = t ? loop_in_voices : loop_in_first;
+        if (loop) track.events.push_back(marker(kLoopFrom, "loopStart"));
+        for (uint32_t n = 0; t && n < 4; n++) add_note(track, channel, 60 + int(3 * t + n), n * kQuarter, n * kQuarter + 240);
+        if (loop) track.events.push_back(marker(kLoopTo, "loopEnd"));
+        sort_events(track);
+    }
+    return f;
+}
+
+// The same with all channels in one track.
+Bytes as_format_0(const MidiFile &f) {
+    constexpr size_t kFormat = 9;
+    MidiFile one;
+    one.division = f.division;
+    one.tracks.resize(1);
+    for (const MidiTrack &t : f.tracks) {
+        one.tracks[0].events.insert(one.tracks[0].events.end(), t.events.begin(), t.events.end());
+        one.tracks[0].end = std::max(one.tracks[0].end, t.end);
+    }
+    sort_events(one.tracks[0]);
+    Bytes out = to_midi(one);
+    out[kFormat] = 0;
+    return out;
+}
+
+// What a program that keeps no marks would write.
+MidiFile without_marks(MidiFile midi) {
+    for (MidiTrack &t : midi.tracks)
+        t.events.erase(std::remove_if(t.events.begin(), t.events.end(), [](const MidiEvent &v) {
+            return v.kind == MidiEvent::Meta && v.a != MidiEvent::Tempo && v.a != MidiEvent::TrackName && v.text != "loopStart" && v.text != "loopEnd";
+        }), t.events.end());
+    return midi;
 }
 
 bool only_edit(const Image &image, const std::string &file) { return image.edited.size() == 1 && image.edited[0] == file; }
@@ -97,13 +180,35 @@ public:
             tables();
             credits();
             mistakes();
+            spreadsheets();
         }
         if (part != "pictures") {
             sounds();
             music();
+            other_programs();
+            bad_tunes();
             effects();
+            bad_effects();
         }
         return true;
+    }
+
+    // Leaves the tunes without their marks where they still fit: they need more room, so the packs move.
+    bool move_tunes() {
+        std::set<std::string> done;
+        Image image;
+        for (const Entry &e : index_) {
+            if (e.kind != "song" || !done.insert(e.file).second) continue;
+            Bytes was;
+            MidiFile midi;
+            std::string why;
+            if (!read_file(folder_ + "/" + e.file, was) || !from_midi(was, midi, why) || !write_file(folder_ + "/" + e.file, to_midi(without_marks(midi)))) return false;
+            if (!load(folder_, image, why) && !write_file(folder_ + "/" + e.file, was)) return false;
+        }
+        std::string why;
+        if (!load(folder_, image, why)) return false;
+        std::printf("%zu tunes edited, %zu packs moved\n", image.edited.size(), image.moved.size());
+        return !image.moved.empty();
     }
 
 private:
@@ -249,7 +354,7 @@ private:
             MidiFile midi;
             std::string why;
             if (!read_file(folder_ + "/" + e.file, file) || !from_midi(file, midi, why)) { wrong++; continue; }
-            const std::vector<int> was = notes_of(before_, e);
+            const std::vector<int> was = played(before_, e);
             tunes++;
 
             MidiFile higher = midi;
@@ -257,7 +362,9 @@ private:
             Image image;
             std::vector<int> wanted = was;
             const bool ok = with(e.file, to_midi(higher), image, why) && only_edit(image, e.file);
-            const std::vector<int> got = ok ? notes_of(image, e) : std::vector<int>();
+            const std::vector<int> got = ok ? played(image, e) : std::vector<int>();
+            for (const Entry &other : index_)              // (some tunes are in several packs)
+                if (ok && other.kind == "song" && other.file == e.file && played(image, other) != got && !wrong++) std::printf("     %s: not the same in every pack\n", e.file.c_str());
             int changed = 0;
             for (size_t i = 0; i < got.size() && got.size() == was.size(); i++) changed += got[i] != was[i] && was[i] == key && got[i] == key + 1;
             for (size_t i = 0; i < got.size() && got.size() == was.size(); i++) if (got[i] != was[i]) changed--;
@@ -265,15 +372,11 @@ private:
                 if (!wrong++) std::printf("     %s: a note higher: %s\n", e.file.c_str(), why.c_str());
             }
 
-            MidiFile bare = midi;
-            for (MidiTrack &t : bare.tracks)
-                t.events.erase(std::remove_if(t.events.begin(), t.events.end(), [](const MidiEvent &v) {
-                    return v.kind == MidiEvent::Meta && v.a != MidiEvent::Tempo && v.a != MidiEvent::TrackName && v.text != "loopStart" && v.text != "loopEnd";
-                }), t.events.end());
+            const MidiFile bare = without_marks(midi);
             why.clear();
             if (with(e.file, to_midi(bare), image, why)) {
                 plain++;
-                if (notes_of(image, e) != was && !wrong++) std::printf("     %s: without its marks it is another tune\n", e.file.c_str());
+                if (played(image, e) != was && !wrong++) std::printf("     %s: without its marks it is another tune\n", e.file.c_str());
             } else if (why.find("memory") == std::string::npos && !wrong++) {
                 std::printf("     %s without its marks: %s\n", e.file.c_str(), why.c_str());
             }
@@ -284,8 +387,98 @@ private:
             if (!with(e.file, to_midi(endless), image, why) && why.find("memory") != std::string::npos) too_long++;
             else if (!wrong++) std::printf("     %s: far too long: %s\n", e.file.c_str(), why.c_str());
         }
-        check(tunes && !wrong, std::to_string(tunes) + " tunes with a note changed; " + std::to_string(plain) + " fit without their marks; " +
+        check(tunes && !wrong && plain > tunes / 2 && too_long == tunes, std::to_string(tunes) + " tunes with a note changed; " + std::to_string(plain) + " fit without their marks; " +
                                    std::to_string(too_long) + " far too long ones are refused");
+    }
+
+    // The first tune that loops.
+    const Entry *looping_tune() const {
+        for (const Entry &e : index_) if (e.kind == "song" && e.args[2]) return &e;
+        return nullptr;
+    }
+
+    // The same small tune, the ways music programs write it.
+    void other_programs() {
+        const Entry *const e = looping_tune();
+        Image image;
+        std::string why;
+        if (!e || !with(e->file, to_midi(small_tune(true, false)), image, why)) { check(false, "a small tune loads: " + why); return; }
+        check(image.notes.empty(), "a tune that loops as before needs no note");
+        const std::vector<int> wanted = played(image, *e);
+        const auto same = [&](const Bytes &file, const std::string &what) {
+            const bool ok = with(e->file, file, image, why = "");
+            check(ok && played(image, *e) == wanted, what + " is the same tune " + why);
+        };
+        same(to_midi(small_tune(false, true)), "one with the loop's markers in the first track");
+        same(as_format_0(small_tune(false, true)), "one with all channels in one track");
+        MidiFile high = small_tune(true, false);
+        for (size_t t = 1; t < high.tracks.size(); t++) for (MidiEvent &v : high.tracks[t].events) if (v.kind != MidiEvent::Meta) v.channel = uint8_t(v.channel + 11);
+        same(to_midi(high), "one on the channels from 12 on");
+        const bool ok = with(e->file, to_midi(small_tune(false, false)), image, why = "");
+        check(ok && image.notes.size() == 1, "one that no longer loops gets a note: " + (image.notes.empty() ? why : image.notes[0]));
+
+        // One of a command's two numbers on its own.
+        constexpr int kVibratoSpeed = 14;
+        MidiFile half = small_tune(true, false);
+        half.tracks[1].events.insert(half.tracks[1].events.begin(), event(0, MidiEvent::Control, 0, kVibratoSpeed, 5));
+        const bool loads = with(e->file, to_midi(half), image, why = "");
+        const std::vector<int> got = played(image, *e);
+        check(loads && std::count(got.begin(), got.end(), 10000 + int(Do::Vibrato)) == 1, "a controller on its own does something " + why);
+    }
+
+    void bad_tunes() {
+        const Entry *const e = looping_tune();
+        const auto refused = [&](const std::function<void(MidiFile &)> &change, const std::string &what, const std::string &reason) {
+            MidiFile f = small_tune(true, false);
+            change(f);
+            for (MidiTrack &t : f.tracks) sort_events(t);
+            Image image;
+            std::string why;
+            const bool ok = !e || with(e->file, to_midi(f), image, why);
+            check(!ok && why.find(reason) != std::string::npos, what + " is refused: " + why);
+        };
+        refused([](MidiFile &f) { add_note(f.tracks[1], 0, 72, 0, 240); }, "a chord", "two notes at once");
+        refused([](MidiFile &f) { add_note(f.tracks[1], 0, 72, 100, 200); }, "a note under a longer one", "two notes at once");
+        refused([](MidiFile &f) { f.tracks[1].events[0].a = 120; }, "an instrument that is not there", "instrument 120");
+        refused([](MidiFile &f) { add_note(f.tracks[1], 9, 127, 300, 400); }, "a drum that is not there", "drum 91");
+        refused([](MidiFile &f) { f.tracks[1].end = 0x0FFFFFFF; }, "an endless rest", "too long");
+        refused([](MidiFile &f) { for (int n = 0; n < 8; n++) f.tracks.push_back(f.tracks[1]); }, "a tune with ten voices", "more than 8 tracks");
+    }
+
+    void bad_effects() {
+        for (const Entry &e : index_) {
+            if (e.kind != "effects") continue;
+            Bytes file;
+            read_file(folder_ + "/" + e.file, file);
+            const std::string text(file.begin(), file.end());
+            const auto refused = [&](const std::string &changed, const std::string &what) {
+                Image image;
+                std::string why;
+                const bool ok = with(e.file, Bytes(changed.begin(), changed.end()), image, why);
+                check(!ok && why.find(e.file) != std::string::npos, what + " are refused: " + why);
+            };
+            refused("", "no effects");
+            refused(text.substr(0, text.rfind("\neffect ")), "too few effects");
+            const size_t use = text.find(" instrument ", text.find("voice"));
+            refused(std::string(text).insert(use + 12, "9"), "effects with an instrument that is not there");
+        }
+    }
+
+    // What a spreadsheet does to a table when it saves it.
+    void spreadsheets() {
+        for (const Entry &e : index_) {
+            Bytes file;
+            if (e.kind != "listing" || !read_file(folder_ + "/" + e.file, file)) continue;
+            std::string text(file.begin(), file.end());
+            std::replace(text.begin(), text.end(), ',', ';');
+            for (size_t at = 0; (at = text.find('\n', at)) != std::string::npos; at += 5) text.replace(at, 1, ";;;\r\n");
+            text = "\xEF\xBB\xBF" + text;
+            Image image;
+            std::string why;
+            const bool ok = with(e.file, Bytes(text.begin(), text.end()), image, why);
+            check(ok && image.data == before_.data, "a table with a mark in front, semicolons and empty cells (" + e.file + ") " + why);
+            return;
+        }
     }
 
     // The first note of the first voice that has one; the key it had.
@@ -391,10 +584,11 @@ private:
 
 int main(int argc, char **argv) {
     const std::string part = argc == 3 ? argv[2] : "";
-    if (argc < 2 || argc > 3 || (!part.empty() && part != "pictures" && part != "sounds")) {
-        std::fprintf(stderr, "usage: assets_test FOLDER [pictures|sounds]\n");
+    if (argc < 2 || argc > 3 || (!part.empty() && part != "pictures" && part != "sounds" && part != "move")) {
+        std::fprintf(stderr, "usage: assets_test FOLDER [pictures|sounds|move]\n");
         return 2;
     }
+    if (part == "move") return Tester(argv[1]).move_tunes() ? 0 : 1;
     if (!Tester(argv[1]).run(part)) return 1;
     std::printf("%s\n", failures ? "ASSETS: FAILED" : "ASSETS: all as it should be");
     return failures != 0;

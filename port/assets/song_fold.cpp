@@ -62,8 +62,7 @@ private:
             case Step::Written: written = pieces_from(s.text); break;
             case Step::Octave:
                 out.push_back(s.op);
-                if (Do(s.op.code) == Do::Octave) state.octave = s.op.args[0];
-                else state.octave += Do(s.op.code) == Do::OctaveUp ? 1 : -1;
+                state.take(s.op);
                 break;
             case Step::Command: command(s.op, state, out); break;
             case Step::LoopPoint: out.push_back({uint8_t(Do::LoopPoint), {}, -1}); break;
@@ -150,10 +149,7 @@ private:
 
     static void command(const Op &op, VoiceState &state, Code &out) {
         out.push_back(op);
-        if (Do(op.code) == Do::Transpose) state.transpose = int8_t(op.args[0]);
-        if (Do(op.code) == Do::TransposeAdd) state.transpose = int8_t(state.transpose + int8_t(op.args[0]));
-        if (Do(op.code) == Do::More && op.args[0] == uint8_t(DoMore::DrumsOn)) state.drums = true;
-        if (Do(op.code) == Do::More && op.args[0] == uint8_t(DoMore::DrumsOff)) state.drums = false;
+        state.take(op);
     }
 
     // "24 12n 6!": lengths; n is one spelled out though the set has it, ! one tied the other way round.

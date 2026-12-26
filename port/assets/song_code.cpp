@@ -1,6 +1,7 @@
 // Songs as the driver has them in memory.
 #include <algorithm>
 #include <map>
+#include <set>
 
 #include "song.hpp"
 
@@ -60,13 +61,23 @@ int argument_count(uint8_t command) {
     return -1;
 }
 
-bool read_song(const Bytes &memory, uint32_t base, uint32_t at, uint32_t size, Song &out) {
-    const Memory m(memory, base, at + size);
-    out = Song();
-    uint32_t pos = at + 1;
-    std::map<uint32_t, int> voice_at;
-    for (int v = 0; v < kVoices; v++)
-        if (m.u8(at) >> v & 1) { if (!voice_at.emplace(m.u16(pos), v).second) return false; pos += 2; }
+bool Song::loops() const {
+    return std::any_of(voices.begin(), voices.end(), [](const Code &c) { return !c.empty() && is(c.back(), Do::LoopBack); });
+}
+
+namespace {
+
+// A list of commands up to its End, and where it is.
+struct Piece { uint32_t at; Code code; };
+
+// Where the voices are, by address, and the tables.
+bool read_header(const Memory &m, uint32_t at, Song &out, std::map<uint32_t, int> &voice_at, uint32_t &pos) {
+    pos = at + 1;
+    for (int v = 0; v < kVoices; v++) {
+        if (!(m.u8(at) >> v & 1)) continue;
+        if (!voice_at.emplace(m.u16(pos), v).second) return false;
+        pos += 2;
+    }
     for (const uint8_t expected : {LengthSet, InstrumentTable, DrumTable}) {
         if (m.u8(pos++) != expected) return false;
         const uint8_t v = m.u8(pos++);
@@ -75,55 +86,72 @@ bool read_song(const Bytes &memory, uint32_t base, uint32_t at, uint32_t size, S
         Bytes &table = expected == InstrumentTable ? out.instruments : out.drums;
         for (int i = 0; i < v; i++) table.push_back(m.u8(pos++));
     }
-    if (m.u8(pos++) != HeaderEnd) return false;
+    return m.u8(pos++) == HeaderEnd;
+}
 
-    // The rest is one list of commands after another, each up to its End.
-    struct Piece { uint32_t at; Code code; };
-    std::vector<Piece> pieces;
-    std::map<uint32_t, int> calls;
-    for (Piece piece{pos, {}}; pos < at + size;) {
+// The rest is one list of commands after another.
+bool read_pieces(const Memory &m, uint32_t pos, uint32_t end, std::vector<Piece> &pieces) {
+    for (Piece piece{pos, {}}; pos < end;) {
         Op op{m.u8(pos), {}, -1};
         const int bytes = size_of(op.code, !(op.code & 7));
         if (!bytes || !m.has(pos, uint32_t(bytes))) return false;
         for (int i = 1; i < bytes; i++) op.args[size_t(i - 1)] = m.u8(pos + uint32_t(i));
-        if (is(op, Do::Call)) calls.emplace(m.u16(pos + 1), 0);
         pos += uint32_t(bytes);
-        if (!is(op, Do::End)) { piece.code.push_back(op); if (pos == at + size) return false; continue; }
+        if (!is(op, Do::End)) { piece.code.push_back(op); if (pos == end) return false; continue; }
         pieces.push_back(std::move(piece));
         piece = {pos, {}};
     }
+    return true;
+}
+
+// Calls name their part instead of an address. False if one is not to the start of a part.
+bool resolve_calls(Code &code, const std::map<uint32_t, int> &part_at) {
+    for (Op &op : code) {
+        if (!is(op, Do::Call)) continue;
+        const auto part = part_at.find(uint32_t(op.args[0] | op.args[1] << 8));
+        if (part == part_at.end()) return false;
+        op.part = part->second;
+        op.args = {};
+    }
+    return true;
+}
+
+std::set<uint32_t> called_places(const std::vector<Piece> &pieces) {
+    std::set<uint32_t> out;
+    for (const Piece &p : pieces) for (const Op &op : p.code) if (is(op, Do::Call)) out.insert(uint32_t(op.args[0] | op.args[1] << 8));
+    return out;
+}
+
+}  // namespace
+
+bool read_song(const Bytes &memory, uint32_t base, uint32_t at, uint32_t size, Song &out) {
+    const Memory m(memory, base, at + size);
+    out = Song();
+    std::map<uint32_t, int> voice_at, part_at;
+    std::vector<Piece> pieces;
+    uint32_t pos;
+    if (!read_header(m, at, out, voice_at, pos) || !read_pieces(m, pos, at + size, pieces)) return false;
+    const std::set<uint32_t> called = called_places(pieces);
     for (Piece &p : pieces) {
         const auto voice = voice_at.find(p.at);
-        const auto call = calls.find(p.at);
+        const bool is_part = called.count(p.at);
         if (voice != voice_at.end()) {
-            if (call != calls.end()) return false;
+            if (is_part) return false;
             out.order.push_back({'v', voice->second, {}});
             out.voices[size_t(voice->second)] = std::move(p.code);
             voice_at.erase(voice);
-        } else if (call != calls.end()) {
-            call->second = int(out.parts.size());
-            out.order.push_back({'p', call->second, {}});
+        } else if (is_part) {
+            part_at[p.at] = int(out.parts.size());
+            out.order.push_back({'p', part_at[p.at], {}});
             out.parts.push_back(std::move(p.code));
         } else {
-            Bytes spare(memory.begin() + ptrdiff_t(p.at - base), memory.begin() + ptrdiff_t(p.at - base) + size_of(p.code) + 1);
-            out.order.push_back({'x', 0, std::move(spare)});
-            p.code.clear();
+            const auto from = memory.begin() + ptrdiff_t(p.at - base);
+            out.order.push_back({'x', 0, Bytes(from, from + size_of(p.code) + 1)});
         }
     }
     if (!voice_at.empty()) return false;
-    const auto resolve = [&](Code &code) {
-        for (Op &op : code) if (is(op, Do::Call)) {
-            op.part = calls[uint32_t(op.args[0] | op.args[1] << 8)];
-            op.args = {};
-        }
-    };
-    // Every call has to be to the start of a part.
-    size_t found = 0;
-    for (const Piece &p : pieces) found += calls.count(p.at);
-    if (found != calls.size()) return false;
-    for (Code &c : out.voices) resolve(c);
-    for (Code &c : out.parts) resolve(c);
-    return true;
+    const auto resolve = [&](Code &code) { return resolve_calls(code, part_at); };
+    return std::all_of(out.voices.begin(), out.voices.end(), resolve) && std::all_of(out.parts.begin(), out.parts.end(), resolve);
 }
 
 Bytes write_song(const Song &song, uint32_t at) {

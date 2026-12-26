@@ -24,8 +24,8 @@ enum class Kind {
     Sample,         // args: the block it loops to
     // What the sound chip gets at once: blocks of {size, address there, bytes}, a zero, the program's start.
     Instruments,    // a tune's, and its length set; args: which tune of the part. Comes before the tune
-    Song,           // args: which tune of the part, the program's start
-    Effects,        // args: the program's start
+    Song,           // args: which tune of the part, the program's start, if it loops
+    Effects,        // args: the program's start, how many there are
     Text,           // lines; the byte $FF ends them
     Listing,        // tables, by rows (listing.hpp)
     // These have no file, the index says it all:

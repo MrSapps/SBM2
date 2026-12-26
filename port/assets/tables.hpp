@@ -25,8 +25,8 @@ class TableFinder {
 public:
     explicit TableFinder(const Bytes &rom);
 
-    // A row the caller knows.
-    void add(Row row);
+    // A row the caller knows; false if there is one already.
+    bool add(Row row);
     // The rows of a stretch nothing else has, in order; between them may be bytes nobody knows.
     std::vector<Row> rows(uint32_t from, uint32_t to) const;
 
@@ -50,6 +50,8 @@ private:
     bool taken(uint32_t at, uint32_t size) const;
 
     void follow(std::map<uint32_t, Start> &starts, uint32_t from, uint32_t to) const;
+    Start pointed_at(const Start &from, uint32_t at, uint32_t first, uint32_t last) const;
+    uint32_t path_size(uint32_t at, uint32_t last) const;
     void split(std::vector<Row> &out, uint32_t at, uint32_t to, const Start &start) const;
 
     const Bytes &rom_;

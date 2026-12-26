@@ -103,8 +103,7 @@ private:
         finish_stretch();
         if (octaves_.empty()) octave_before_ = state_.octave;
         octaves_.push_back(op);
-        if (Do(op.code) == Do::Octave) state_.octave = op.args[0];
-        else state_.octave += Do(op.code) == Do::OctaveUp ? 1 : -1;
+        state_.take(op);
     }
 
     void show_octaves() {
@@ -118,10 +117,7 @@ private:
 
     void command(const Op &op) {
         settle();
-        if (Do(op.code) == Do::Transpose) state_.transpose = int8_t(op.args[0]);
-        if (Do(op.code) == Do::TransposeAdd) state_.transpose = int8_t(state_.transpose + int8_t(op.args[0]));
-        if (Do(op.code) == Do::More && op.args[0] == uint8_t(DoMore::DrumsOn)) state_.drums = true;
-        if (Do(op.code) == Do::More && op.args[0] == uint8_t(DoMore::DrumsOff)) state_.drums = false;
+        state_.take(op);
         Step s{Step::Command};
         s.op = op;
         out_.push_back(s);
@@ -169,6 +165,22 @@ private:
 
 }  // namespace
 
+void VoiceState::take(const Op &command) {
+    const int8_t value = int8_t(command.args[0]);
+    switch (Do(command.code)) {
+    case Do::Octave: octave = command.args[0]; break;
+    case Do::OctaveUp: octave++; break;
+    case Do::OctaveDown: octave--; break;
+    case Do::Transpose: transpose = value; break;
+    case Do::TransposeAdd: transpose = int8_t(transpose + value); break;
+    case Do::More:
+        if (DoMore(command.args[0]) == DoMore::DrumsOn) drums = true;
+        if (DoMore(command.args[0]) == DoMore::DrumsOff) drums = false;
+        break;
+    default: break;
+    }
+}
+
 int length_of(int length_set, int number, bool swing) {
     const int length = kLengths[length_set + number - 1];
     return length == 1 ? (swing ? 1 : 2) : length;
@@ -180,20 +192,30 @@ int length_number(int length_set, int length, bool swing) {
     return 0;
 }
 
-Pieces plain_pieces(int length_set, int length, bool swing, bool tied) {
-    const auto whole = [&](int v) { return v > 2 && length_number(length_set, v, swing); };
+namespace {
+
+// In one piece or in two; none if it takes more.
+Pieces short_pieces(int length_set, int length, bool swing, bool tied) {
     if (length_number(length_set, length, swing)) return {{length, false, tied}};
-    int largest = 0;
     for (int n = 1; n <= kLengthNumbers; n++) {
-        const int first = length_of(length_set, n, swing);
-        if (first < 3 || first >= length) continue;
-        if (!largest) largest = first;
-        if (whole(length - first)) return {{first, false, true}, {length - first, false, tied}};
+        const int first = length_of(length_set, n, swing), second = length - first;
+        if (first > 2 && second > 2 && length_number(length_set, second, swing)) return {{first, false, true}, {second, false, tied}};
     }
     if (length <= kLongestSpelled) return {{length, true, tied}};
-    Pieces out = {{largest, false, true}};
-    for (const Piece &p : plain_pieces(length_set, length - largest, swing, tied)) out.push_back(p);
-    return out;
+    return {};
+}
+
+}  // namespace
+
+Pieces plain_pieces(int length_set, int length, bool swing, bool tied) {
+    const int longest = length_of(length_set, 1, swing);
+    Pieces out;
+    for (;;) {
+        const Pieces rest = short_pieces(length_set, length, swing, tied);
+        if (!rest.empty()) { out.insert(out.end(), rest.begin(), rest.end()); return out; }
+        out.push_back({longest, false, true});
+        length -= longest;
+    }
 }
 
 Code octave_steps(int from, int to) {

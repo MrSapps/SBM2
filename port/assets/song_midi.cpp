@@ -1,37 +1,16 @@
 // A song's steps as a MIDI file: a track a voice. Notes are notes; the driver's commands are the controllers
 // below (a music program keeps those); repeats, parts and the loop are markers.
 #include <algorithm>
-#include <cstdlib>
-#include <sstream>
+#include <cstdio>
 
 #include "midi.hpp"
+#include "song_controllers.hpp"
 #include "song_steps.hpp"
 
 namespace assets {
 namespace {
 
-constexpr int kDivision = 480, kDrumChannel = 9, kStrength = 100, kMicrosecondsInMinute = 60000000;
-constexpr int kFine = 32;                 // the controller with the lowest bit of a value is this much further on
-constexpr int kEchoController = 91, kDrumController = 29, kOn = 127;
-constexpr int kBendUnit = 16;             // 1/256 semitone, for a bend range of two semitones
-constexpr int kPanLeft = 30;              // the driver's pan: 0 is right
-
-enum class Scale { Byte, Signed, Pan };
-struct Controller { Do what; int argument; int number; Scale scale; };
-constexpr Controller kControllers[] = {
-    {Do::Volume, 0, 7, Scale::Byte}, {Do::Pan, 0, 10, Scale::Pan}, {Do::EchoVolume, 0, 12, Scale::Byte}, {Do::EchoVolume, 1, 13, Scale::Byte},
-    {Do::Vibrato, 0, 14, Scale::Byte}, {Do::Vibrato, 1, 15, Scale::Byte}, {Do::VibratoDelay, 0, 16, Scale::Byte}, {Do::Gate, 0, 17, Scale::Byte},
-    {Do::Phase, 0, 18, Scale::Byte}, {Do::VolumeAdd, 0, 19, Scale::Signed}, {Do::Echo, 0, 20, Scale::Byte}, {Do::Echo, 1, 21, Scale::Byte},
-    {Do::Echo, 2, 22, Scale::Byte}, {Do::Transpose, 0, 23, Scale::Signed}, {Do::TransposeAdd, 0, 24, Scale::Signed}, {Do::Slide, 0, 25, Scale::Byte},
-    {Do::Slide, 1, 26, Scale::Byte}, {Do::Slide, 2, 27, Scale::Byte}, {Do::SlideOff, -1, 28, Scale::Byte},
-};
-
-const Controller *controller(int number) {
-    for (const Controller &c : kControllers) if (c.number == number) return &c;
-    return nullptr;
-}
-
-// ---- to MIDI ----
+constexpr int kDivision = 480, kStrength = 100;
 
 class TrackMaker {
 public:
@@ -164,175 +143,6 @@ std::string order_to_text(const Song &song) {
     return out;
 }
 
-void order_from_text(std::istringstream &in, Song &song) {
-    for (std::string word; in >> word;) {
-        Song::Slot s{word[0], 0, {}};
-        if (s.what == 'x') {
-            for (size_t i = 1; i + 1 < word.size(); i += 2) s.spare.push_back(uint8_t(std::strtoul(word.substr(i, 2).c_str(), nullptr, 16)));
-        } else {
-            s.number = std::atoi(word.c_str() + 1) - (s.what == 'v');
-            if ((s.what != 'v' && s.what != 'p') || s.number < 0 || (s.what == 'v' && s.number >= kVoices)) continue;
-        }
-        song.order.push_back(std::move(s));
-    }
-}
-
-// ---- from MIDI ----
-
-class TrackReader {
-public:
-    TrackReader(const MidiTrack &track, int division, int quarter) : track_(track), division_(division), quarter_(quarter) {}
-
-    bool run(Steps &out, std::string &why) {
-        out_ = &out;
-        const std::vector<MidiEvent> &events = track_.events;
-        for (size_t i = 0; i < events.size() && !over_; i++) {
-            const MidiEvent &e = events[i];
-            if (e.kind == MidiEvent::NoteOff) continue;
-            advance(ticks(e.tick));
-            if (e.kind == MidiEvent::NoteOn) {
-                if (sounding_ && cursor_ == start_) {
-                    why = "has two notes at once in quarter " + std::to_string(e.tick / uint32_t(division_) + 1) + " (a voice plays one)";
-                    return false;
-                }
-                sounding_ = true, start_ = cursor_, key_ = e.a, drum_ = e.channel == kDrumChannel;
-                const uint32_t raw_end = end_of(i);
-                end_ = ticks(raw_end);
-                goes_on_ = false;
-                // One that lasts into the next is tied to it.
-                for (size_t n = i + 1; n < events.size() && events[n].tick < raw_end; n++) {
-                    if (events[n].kind != MidiEvent::NoteOn) continue;
-                    goes_on_ = true;
-                    end_ = ticks(events[n].tick);
-                    break;
-                }
-                if (end_ == start_) sounding_ = false;
-            } else {
-                event(e);
-            }
-        }
-        if (!over_) advance(ticks(track_.end));
-        return true;
-    }
-
-private:
-    uint32_t ticks(uint32_t raw) const {
-        return uint32_t((uint64_t(raw) * uint32_t(quarter_) * 2 + uint32_t(division_)) / (uint32_t(division_) * 2));
-    }
-
-    uint32_t end_of(size_t note) const {
-        const std::vector<MidiEvent> &events = track_.events;
-        for (size_t i = note + 1; i < events.size(); i++)
-            if (events[i].kind == MidiEvent::NoteOff && events[i].a == events[note].a && events[i].channel == events[note].channel) return events[i].tick;
-        return track_.end;
-    }
-
-    void advance(uint32_t to) {
-        if (sounding_ && cursor_ < to) {
-            const uint32_t until = std::min(to, end_);
-            Step s{Step::Note};
-            s.length = int(until - cursor_), s.pitch = key_, s.drum = drum_;
-            s.tied = until < end_ || goes_on_;
-            out_->push_back(s);
-            cursor_ = until;
-            if (until == end_) sounding_ = false;
-        }
-        if (cursor_ < to) {
-            Step s{Step::Rest};
-            s.length = int(to - cursor_);
-            out_->push_back(s);
-            cursor_ = to;
-        }
-    }
-
-    void event(const MidiEvent &e) {
-        switch (e.kind) {
-        case MidiEvent::Meta:
-            if (e.a == MidiEvent::Tempo) command(Do::Tempo, {uint8_t(std::clamp((kMicrosecondsInMinute + e.b / 2) / std::max(e.b, 1), 1, 255))});
-            else text(e.text);
-            break;
-        case MidiEvent::Program: command(Do::Instrument, {uint8_t(e.a)}); break;
-        case MidiEvent::Bend: command(Do::Detune, {uint8_t(int8_t(std::clamp(e.a / kBendUnit, -128, 127)))}); break;
-        case MidiEvent::Control: control(e.a, e.b); break;
-        default: break;
-        }
-    }
-
-    void control(int number, int value) {
-        if (number == kEchoController) {
-            if (value) command(Do::EchoOn, {});
-            else command(Do::More, {uint8_t(DoMore::EchoOff)});
-        } else if (number == kDrumController) {
-            command(Do::More, {uint8_t(value ? DoMore::DrumsOn : DoMore::DrumsOff)});
-        } else if (controller(number - kFine)) {
-            fine_[size_t(number - kFine)] = value >= 64;
-        } else if (const Controller *c = controller(number)) {
-            std::array<uint8_t, 3> &args = args_[size_t(c - kControllers) - size_t(std::max(c->argument, 0))];
-            bool &fine = fine_[size_t(number)];
-            switch (c->scale) {
-            case Scale::Byte: value = value << 1 | fine; break;
-            case Scale::Signed: value -= 64; break;
-            case Scale::Pan: value = ((127 - value) * kPanLeft + 63) / 127; break;
-            }
-            fine = false;
-            if (c->argument >= 0) args[size_t(c->argument)] = uint8_t(value);
-            if (c->argument + 1 >= argument_count(uint8_t(c->what))) command(c->what, args);
-        }
-    }
-
-    void command(Do what, std::array<uint8_t, 3> args) {
-        Step s{Step::Command};
-        s.op = {uint8_t(what), args, -1};
-        out_->push_back(s);
-    }
-
-    void text(const std::string &t) {
-        std::istringstream in(t);
-        std::string word, second;
-        in >> word >> second;
-        Step s{Step::Again};
-        s.number = std::atoi(second.c_str());
-        if (word == "repeat") s.kind = second == "end" ? Step::RepeatEnd : Step::Repeat;
-        else if (word == "part") s.kind = second == "end" ? Step::PartEnd : Step::Part;
-        else if (word == "loopStart") s.kind = Step::LoopPoint;
-        else if (word == "loopEnd") s.kind = Step::LoopBack, over_ = true;
-        else if (word == "written") s.kind = Step::Written, s.text = t.substr(word.size());
-        else if (word == "octave") {
-            s.kind = Step::Octave;
-            s.op.code = uint8_t(second == "up" ? Do::OctaveUp : second == "down" ? Do::OctaveDown : Do::Octave);
-            if (s.op.code == uint8_t(Do::Octave)) s.op.args[0] = uint8_t(s.number);
-        } else if (word != "again") return;
-        if (s.kind != Step::Part && s.kind != Step::Repeat) s.number = 0;
-        out_->push_back(s);
-    }
-
-    const MidiTrack &track_;
-    const int division_, quarter_;
-    Steps *out_ = nullptr;
-    uint32_t cursor_ = 0, start_ = 0, end_ = 0;
-    int key_ = 0;
-    bool sounding_ = false, drum_ = false, goes_on_ = false, over_ = false;
-    std::array<bool, 128> fine_{};
-    std::array<std::array<uint8_t, 3>, std::size(kControllers)> args_{};
-};
-
-// By its name, or the channel it plays on; -1 if it plays nothing.
-int voice_of(const MidiTrack &t) {
-    int channel = -1;
-    for (const MidiEvent &e : t.events) {
-        int n;
-        if (e.kind == MidiEvent::Meta && e.a == MidiEvent::TrackName && std::sscanf(e.text.c_str(), "voice %d", &n) == 1 && n >= 1 && n <= kVoices) return n - 1;
-        if (e.kind != MidiEvent::Meta && channel < 0 && e.channel < kVoices) channel = e.channel;
-    }
-    return channel;
-}
-
-// A music program keeps the tempo in a track of its own: the first voice sets it.
-void add_tempos(MidiTrack &to, const MidiTrack &from) {
-    for (const MidiEvent &e : from.events) if (e.kind == MidiEvent::Meta && e.a == MidiEvent::Tempo) to.events.push_back(e);
-    std::stable_sort(to.events.begin(), to.events.end(), [](const MidiEvent &a, const MidiEvent &b) { return a.tick < b.tick; });
-}
-
 }  // namespace
 
 bool song_to_midi(const Song &song, Bytes &out) {
@@ -355,85 +165,6 @@ bool song_to_midi(const Song &song, Bytes &out) {
     for (const MidiTrack &t : file.tracks) file.tracks[0].end = std::max(file.tracks[0].end, t.end);
     out = to_midi(file);
     return true;
-}
-
-bool song_from_midi(const Bytes &midi, Song &song, std::string &why) {
-    MidiFile file;
-    if (!from_midi(midi, file, why)) return false;
-    song.order.clear();
-    std::array<MidiTrack *, kVoices> voices{};
-    MidiTrack tempos;
-    for (MidiTrack &t : file.tracks) {
-        const int v = voice_of(t);
-        if (v < 0) {
-            for (const MidiEvent &e : t.events) {
-                std::istringstream in(e.text);
-                std::string word;
-                if (e.kind == MidiEvent::Meta && in >> word && word == "order") order_from_text(in, song);
-            }
-            add_tempos(tempos, t);
-            continue;
-        }
-        if (voices[size_t(v)]) { why = "has two tracks for voice " + std::to_string(v + 1); return false; }
-        voices[size_t(v)] = &t;
-    }
-    const auto first = std::find_if(voices.begin(), voices.end(), [](const MidiTrack *t) { return t; });
-    if (first == voices.end()) { why = "has no notes"; return false; }
-    add_tempos(**first, tempos);
-    std::array<Steps, kVoices> steps;
-    for (int v = 0; v < kVoices; v++) {
-        if (!voices[size_t(v)] || TrackReader(*voices[size_t(v)], file.division, song.quarter()).run(steps[size_t(v)], why)) continue;
-        why = "voice " + std::to_string(v + 1) + " " + why;
-        return false;
-    }
-    return write_voices(steps, song, why);
-}
-
-// ---- the instruments ----
-
-std::string instruments_to_csv(const Song &song) {
-    std::string out = "# quarter: the driver's ticks in a quarter note (48, 24 or 12)\nquarter," + std::to_string(song.quarter()) + "\n";
-    const auto table = [&](const char *name, const Bytes &b) {
-        for (size_t i = 0; i + 3 < b.size(); i += 4) {
-            out += name + std::string(",") + std::to_string(i / 4);
-            for (size_t n = 0; n < 4; n++) out += "," + std::to_string(b[i + n]);
-            out += "\n";
-        }
-    };
-    out += "# instrument, its number (the MIDI program), sample, attack and decay, sustain, release\n";
-    table("instrument", song.instruments);
-    out += "# drum, its number (the MIDI key less 36), instrument, note, volume, pan\n";
-    table("drum", song.drums);
-    return out;
-}
-
-bool instruments_from_csv(const Bytes &file, Song &song, std::string &why) {
-    std::istringstream in(std::string(file.begin(), file.end()));
-    song.instruments.clear();
-    song.drums.clear();
-    song.length_set = -1;
-    for (std::string line; std::getline(in, line);) {
-        std::replace(line.begin(), line.end(), ',', ' ');
-        std::istringstream words(line);
-        std::string what;
-        if (!(words >> what) || what[0] == '#') continue;
-        std::vector<int> v;
-        for (int n; words >> n;) v.push_back(n);
-        if (what == "quarter" && v.size() == 1) {
-            for (int set = 0; set < 3; set++) if (48 >> set == v[0]) song.length_set = set;
-            continue;
-        }
-        Bytes &table = what == "drum" ? song.drums : song.instruments;
-        if ((what != "drum" && what != "instrument") || v.size() != 5 || size_t(v[0]) != table.size() / 4 || table.size() >= 252 ||
-            std::any_of(v.begin(), v.end(), [](int n) { return n < 0 || n > 255; })) {
-            why = "has a line that is not right: " + line;
-            return false;
-        }
-        table.insert(table.end(), v.begin() + 1, v.end());
-    }
-    if (song.length_set >= 0) return true;
-    why = "has no quarter of 48, 24 or 12";
-    return false;
 }
 
 }  // namespace assets

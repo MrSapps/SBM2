@@ -30,7 +30,7 @@ struct MidiFile {
 };
 
 Bytes to_midi(const MidiFile &file);
-// Events the kinds above do not name are left out. A note struck with strength 0 comes out as NoteOff.
+// A file with all channels in one track (format 0) comes out with a track a channel. Events the kinds above do not name are left out. A note struck with strength 0 comes out as NoteOff.
 bool from_midi(const Bytes &data, MidiFile &out, std::string &why);
 
 }  // namespace assets

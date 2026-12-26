@@ -10,6 +10,7 @@
 #include <zlib.h>
 
 #include "catalogue.hpp"
+#include "csv.hpp"
 #include "samples.hpp"
 #include "sound_parts.hpp"
 #include "tiles.hpp"
@@ -17,7 +18,7 @@
 namespace assets {
 namespace {
 
-constexpr char kFirstLine[] = "sbm2 assets 1";
+constexpr char kFirstLine[] = "sbm2 assets 2";
 constexpr size_t kImageSize = 2 * kRomSize;
 // The frame waits: lda $0036 / cmp $0036 / beq (the machine's clock looks for them; they are all that is left
 // of the original's code).
@@ -45,15 +46,18 @@ std::string to_csv(const std::vector<uint32_t> &numbers, uint32_t width, const c
 }
 
 bool from_csv(const Bytes &file, size_t count, uint32_t most, std::vector<uint32_t> &out, std::string &why) {
-    const std::string text(file.begin(), file.end());
+    CsvReader in(file);
     out.clear();
-    for (const char *p = text.c_str(); *p;) {
-        if (std::strchr(", \t\r\n;", *p)) { p++; continue; }
-        char *end;
-        const unsigned long v = std::strtoul(p, &end, 0);
-        if (end == p || v > most) { why = "has something that is not a number from 0 to " + std::to_string(most); return false; }
-        out.push_back(uint32_t(v));
-        p = end;
+    for (std::vector<std::string> cells; in.next(cells);) {
+        for (const std::string &cell : cells) {
+            long v;
+            if (cell.empty()) continue;
+            if (!csv_number(cell, v) || v < 0 || v > long(most)) {
+                why = "line " + std::to_string(in.line()) + ": \"" + cell + "\" is not a number from 0 to " + std::to_string(most);
+                return false;
+            }
+            out.push_back(uint32_t(v));
+        }
     }
     if (out.size() == count) return true;
     why = "has " + std::to_string(out.size()) + " numbers, has to have " + std::to_string(count);
@@ -86,7 +90,7 @@ std::string to_pal(const Bytes &colours) {
 }
 
 bool from_pal(const Bytes &file, size_t bytes, Bytes &out, std::string &why) {
-    std::istringstream in(std::string(file.begin(), file.end()));
+    std::istringstream in(text_of(file));
     std::string kind, version;
     size_t count = 0;
     if (!(in >> kind >> version >> count) || kind != "JASC-PAL") { why = "not a JASC palette"; return false; }
@@ -106,7 +110,8 @@ constexpr uint8_t kTextEnd = 0xFF;
 
 bool text_to_bytes(const Bytes &file, size_t size, Bytes &out, std::string &why) {
     out.clear();
-    for (uint8_t c : file) {
+    for (const char letter : text_of(file)) {
+        const uint8_t c = uint8_t(letter);
         if (c == '\r') continue;
         if (c != '\n' && (c < ' ' || c > '~')) { why = "has a letter the game does not have"; return false; }
         out.push_back(c);
@@ -188,6 +193,7 @@ public:
         image_.data.assign(kImageSize, 0);
         image_.moved.clear();
         image_.edited.clear();
+        image_.notes.clear();
     }
 
     bool run(std::string &why) {
@@ -204,6 +210,7 @@ public:
         for (const auto &part : sounds_) {
             Bytes bytes;
             if (!part.second.assemble(bytes, why) || !put_or_move(part.first, part.second.size, bytes, why)) return false;
+            image_.notes.insert(image_.notes.end(), part.second.notes().begin(), part.second.notes().end());
         }
         std::sort(image_.moved.begin(), image_.moved.end(), [](const Move &a, const Move &b) { return a.from < b.from; });
         return true;
@@ -228,7 +235,7 @@ private:
         in >> std::dec >> l.size >> std::hex >> sum >> std::dec >> l.file;
         if (!in || !fits(l.at, l.size) || !kind_from(kind, l.kind)) { why = "index.txt: " + text; return false; }
         for (uint32_t v; in >> v;) l.args.push_back(v);
-        if (!has_kind_args(l.kind, l.args.size())) { why = "index.txt: " + text; return false; }
+        if (!has_kind_args(l.kind, l.args.size()) || !good_sizes(l)) { why = "index.txt: " + text; return false; }
         Bytes file;
         if (!read_file(folder_ + "/" + l.file, file)) { why = "can't read " + folder_ + "/" + l.file; return false; }
         if (checksum(file) != sum && std::find(image_.edited.begin(), image_.edited.end(), l.file) == image_.edited.end())
@@ -247,6 +254,20 @@ private:
         if (!fits(to, size) || values.size() != (same ? 1 : size)) { why = "index.txt: " + text; return false; }
         for (uint32_t i = 0; i < size; i++) at(to)[i] = uint8_t(values[same ? 0 : i]);
         return true;
+    }
+
+    // What the readers of the files count on.
+    static bool good_sizes(const Line &l) {
+        constexpr uint32_t kMostTiles = 512, kLongestHeader = 4;
+        switch (l.kind) {
+        case Kind::Tiles: return l.args[0] == 2 || l.args[0] == 4;
+        case Kind::PackedTiles: case Kind::PackedGrid:
+            return l.args[0] >= 2 && l.args[0] <= kLongestHeader && l.size >= l.args[0] && l.args[1] <= l.args[2] && l.args[2] <= kMostTiles;
+        case Kind::MapRuns: return l.size >= 4;
+        case Kind::Colours: case Kind::Grid16: return l.size % 2 == 0;
+        case Kind::Sample: return l.size % kBrrBlock == 0;
+        default: return true;
+        }
     }
 
     static bool fits(uint32_t a, size_t size) { return a >= kRomBase && a - kRomBase < kRomSize && size <= kRomSize - (a - kRomBase); }

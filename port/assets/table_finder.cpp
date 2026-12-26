@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <cstdio>
 #include <cstring>
 
 #include "catalogue.hpp"
@@ -12,10 +11,10 @@ constexpr uint32_t kObjectBank = 0xC20000;
 constexpr uint32_t kFrameLists = 0xC201A5;             // the players' animations; 4 bytes each
 constexpr int kFrameListCount = 10;
 constexpr uint32_t kObjectRoutines = 0xC5D9D0;         // by kind: a list of routines and animation lists
-constexpr int kObjectKinds = 59;
+constexpr int kObjectKinds = 47;
 constexpr uint32_t kMostRoutines = 16;                 // (a kind without a list would go on for ever)
 constexpr uint32_t kStageIntros = 0xC1D056;            // by stage
-constexpr int kStages = 0x57;
+constexpr int kIntros = 0x57;
 // Animation lists the code names itself: appearing things and the last blocks' dust, embers and riders, gates.
 constexpr uint32_t kNamedLists[] = {0xC22C80, 0xC286B6, 0xC29124};
 constexpr uint16_t kListEnd = 0xFFFF;
@@ -25,7 +24,9 @@ struct Stretch { uint32_t from, to; };
 constexpr Stretch kSceneSprites[] = {{0xC6EAA0, 0xC6F311}, {0xC77222, 0xC77335}, {0xC7751B, 0xC77F32}, {0xC7F906, 0xC80000},
                                      {0xCAC5D2, 0xCAD2F3}, {0xCADA6B, 0xCADB83}, {0xCAE1FF, 0xCAE2F4}};
 
-bool points(const char *kind) { return !std::strncmp(kind, "pointers", 8); }
+bool is_kind(const char *kind, const char *name) { return !std::strcmp(kind, name); }
+bool points(const char *kind) { return is_kind(kind, "pointers") || is_kind(kind, "pointers0") || is_kind(kind, "paths"); }
+bool in_rom(uint32_t a) { return a >= kRomBase && a < kRomBase + kRomSize; }
 
 }  // namespace
 
@@ -37,7 +38,7 @@ TableFinder::TableFinder(const Bytes &rom) : rom_(rom) {
 
 uint8_t TableFinder::u8(uint32_t a) const { return a >= kRomBase && a - kRomBase < rom_.size() ? rom_[a - kRomBase] : uint8_t(0); }
 
-void TableFinder::add(Row row) { if (!taken(row.at, row.size)) rows_.emplace(row.at, std::move(row)); }
+bool TableFinder::add(Row row) { return !taken(row.at, row.size) && rows_.emplace(row.at, std::move(row)).second; }
 
 bool TableFinder::taken(uint32_t at, uint32_t size) const {
     const auto next = rows_.lower_bound(at);
@@ -51,11 +52,11 @@ void TableFinder::objects() {
     for (int n = 0; n < kFrameListCount; n++) script_list(u24(kFrameLists + 4 * uint32_t(n)), "a player's animations, list " + std::to_string(n));
     for (int kind = 1; kind < kObjectKinds; kind++) {
         const uint32_t list = u24(kObjectRoutines + 3 * uint32_t(kind));
-        if (list < kRomBase || list >= kRomBase + kRomSize) continue;
+        if (!in_rom(list)) continue;
         for (uint32_t n = 0; n < kMostRoutines && u16(list + 3 * n) != kListEnd; n++)
             script_list(u24(list + 3 * n), "animations of the objects of kind " + std::to_string(kind));
     }
-    for (int stage = 0; stage < kStages; stage++) script_list(u24(kStageIntros + 3 * uint32_t(stage)), "animations before a stage");
+    for (int stage = 0; stage < kIntros; stage++) script_list(u24(kStageIntros + 3 * uint32_t(stage)), "animations before a stage");
     for (uint32_t list : kNamedLists) script_list(list, "animations");
 }
 
@@ -68,15 +69,22 @@ void TableFinder::script_list(uint32_t at, const std::string &note) {
     for (uint32_t n = 0; n < count; n++) script(kObjectBank | u16(at + 2 * n));
 }
 
+// Up to its end, or to a step that is known. (A few end in a wait nobody sits out.)
 void TableFinder::script(uint32_t at) {
-    constexpr uint16_t kShow = 0x6000, kStop = 0x1FFF, kGoTo = 0x4000;
-    while (!rows_.count(at)) {
+    for (;;) {
         const uint16_t step = u16(at);
-        if (step == kStop) { add({at, 2, "stop"}); return; }
-        if (step == kShow) { add({at, 4, "show"}); picture(kObjectBank | u16(at + 2)); at += 4; }
-        else if (step >> 12 == 1) { add({at, 2, "wait"}); at += 2; }
-        else if (step == kGoTo) { add({at, 5, "goto"}); at = u24(at + 2); }
-        else return;                  // (a few scripts end in a wait nobody sits out)
+        if (step == kScriptStop) { add({at, 2, "stop"}); return; }
+        if (step == kScriptShow) {
+            if (!add({at, 4, "show"})) return;
+            picture(kObjectBank | u16(at + 2));
+            at += 4;
+        } else if (step == kScriptGoTo) {
+            if (!add({at, 5, "goto"})) return;
+            at = u24(at + 2);
+        } else {
+            if (step >> 12 != kScriptWait >> 12 || !add({at, 2, "wait"})) return;
+            at += 2;
+        }
     }
 }
 
@@ -92,15 +100,17 @@ void TableFinder::picture(uint32_t at) {
 // What stands in a stage, and the part of it that is shown.
 void TableFinder::stages() {
     constexpr uint32_t kObjects = 0xC5DB84, kWindows = 0xC5DE21, kObjectBytes = 6, kWindowBytes = 16;
-    constexpr int kMostObjects = 64;
-    for (int stage = 0; stage < kStages; stage++) {
-        const std::string name = std::to_string(stage >> 4) + "-" + std::to_string((stage & 15) + 1);
-        const uint32_t window = u24(kWindows + 3 * uint32_t(stage));
-        if (window >= kRomBase && !rows_.count(window)) add({window, kWindowBytes, "words", "the part of " + name + " that is shown"});
-        uint32_t at = u24(kObjects + 3 * uint32_t(stage));
-        if (at < kRomBase || at >= kRomBase + kRomSize || rows_.count(at)) continue;
+    constexpr int kMostObjects = 64, kWorlds = 5, kLevels = 8;     // (the first row of both is the arenas', which use the stages')
+    for (int n = 0; n < kWorlds * kLevels; n++) {
+        const int world = n / kLevels + 1, level = n % kLevels;
+        const uint32_t stage = uint32_t(world << 4 | level);
+        const std::string name = std::to_string(world) + "-" + std::to_string(level + 1);
+        const uint32_t window = u24(kWindows + 3 * stage);
+        if (in_rom(window)) add({window, kWindowBytes, "words", "the part of " + name + " that is shown"});
+        uint32_t at = u24(kObjects + 3 * stage);
+        if (!in_rom(at) || rows_.count(at)) continue;
         std::string note = "what stands in " + name;
-        for (int n = 0; n < kMostObjects && u16(at) != kListEnd; n++, at += kObjectBytes) {
+        for (int i = 0; i < kMostObjects && u16(at) != kListEnd; i++, at += kObjectBytes) {
             add({at, kObjectBytes, "object", note});
             note.clear();
         }
@@ -144,9 +154,26 @@ void TableFinder::scenes(uint32_t from, uint32_t to) {
 
 // ---- the tables ----
 
-// The things that tables of addresses point to start rows of their own: more addresses, or words.
-void TableFinder::follow(std::map<uint32_t, Start> &starts, uint32_t from, uint32_t to) const {
+// Three words a step, up to a word that ends it.
+uint32_t TableFinder::path_size(uint32_t at, uint32_t last) const {
+    constexpr uint32_t kStepBytes = 6;
+    uint32_t end = at;
+    while (end + 2 < last && u16(end) != kListEnd) end += kStepBytes;
+    return std::min(end + 2, last) - at;
+}
+
+// What a table of addresses points to: more addresses, a path or words.
+TableFinder::Start TableFinder::pointed_at(const Start &from, uint32_t at, uint32_t first, uint32_t last) const {
     constexpr uint32_t kMostWords = 512;
+    const uint32_t next = u24(at);
+    const bool paths = is_kind(from.kind, "paths");
+    if (next >= first && next < last && !u8(at + 3)) return {paths ? "paths" : "pointers0", from.in_row, 0, ""};
+    if (paths) return {"flight", 1, path_size(at, last), ""};
+    return {is_kind(from.kind, "pointers") && in_rom(next) ? "pointers" : "words", 8, kMostWords, ""};
+}
+
+// The things that tables of addresses point to start rows of their own.
+void TableFinder::follow(std::map<uint32_t, Start> &starts, uint32_t from, uint32_t to) const {
     std::vector<uint32_t> todo;
     for (const auto &s : starts) if (points(s.second.kind)) todo.push_back(s.first);
     while (!todo.empty()) {
@@ -161,13 +188,10 @@ void TableFinder::follow(std::map<uint32_t, Start> &starts, uint32_t from, uint3
             if (target < from || target >= to) continue;
             if (target > table) end = std::min(end, target);
             if (starts.count(target) || taken(target, 1)) continue;
-            const uint32_t next = u24(target);
-            char note[32];
-            std::snprintf(note, sizeof note, "(from %06X)", unsigned(at));
-            const bool more = next >= from && next < to && !u8(target + 3);
-            starts[target] = more ? Start{"pointers0", start.in_row, 0, note}
-                                  : Start{std::string(start.kind) == "pointers" && next >= kRomBase && next < kRomBase + kRomSize ? "pointers" : "words", 8, kMostWords, note};
-            if (more) todo.push_back(target);
+            Start found = pointed_at(start, target, from, to);
+            found.note = "(from " + address_text(at) + ")";
+            if (points(found.kind)) todo.push_back(target);
+            starts[target] = std::move(found);
         }
     }
 }
@@ -177,7 +201,7 @@ void TableFinder::split(std::vector<Row> &out, uint32_t at, uint32_t to, const S
     std::string note = start.note;
     while (at < to) {
         const uint32_t left = to - at, size = left >= unit ? std::min(row, left / unit * unit) : left;
-        out.push_back({at, size, left >= unit ? start.kind : "bytes", note});
+        out.push_back({at, size, left >= unit ? start.kind : left % 2 ? "bytes" : "hex", note});
         note.clear();
         at += size;
     }

@@ -9,6 +9,9 @@
 
 namespace assets {
 
+// The words of an object's animation script.
+constexpr uint16_t kScriptShow = 0x6000, kScriptGoTo = 0x4000, kScriptWait = 0x1000, kScriptStop = 0x1FFF;
+
 struct Row {
     uint32_t at = 0, size = 0;        // the address in the ROM
     const char *kind = "bytes";       // one of listing.cpp's

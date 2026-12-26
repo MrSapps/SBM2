@@ -58,7 +58,7 @@ check_assets() {
   $BIN/assets "$ROM" "$dir" > "$OUT/assets.log" 2>&1 || { echo "assets FAIL: $(tail -1 "$OUT/assets.log")"; return 1; }
   local half pids=() ok=1
   for half in pictures sounds; do
-    { $BIN/assets "$ROM" "$dir.$half" && $BIN/assets_test "$dir.$half" $half; } > "$OUT/assets_test.$half.log" 2>&1 & pids+=($!)
+    { $BIN/assets "$ROM" "$dir.$half" && tools/heavy.sh $BIN/assets_test "$dir.$half" $half; } > "$OUT/assets_test.$half.log" 2>&1 & pids+=($!)
   done
   for half in "${pids[@]}"; do wait "$half" || ok=0; done
   [ $ok = 1 ] || { echo "assets FAIL: $(grep -h -m2 FAIL "$OUT"/assets_test.*.log)"; return 1; }
@@ -68,10 +68,21 @@ check_assets() {
   echo "assets FAIL $n: not as from the ROM"; return 1
 }
 
+# The same with tunes that have outgrown their place (port/game/moved_data.hpp).
+check_moved() {
+  local run=$1 n dir=$OUT/assets.moved; n=$(name "$run")
+  { $BIN/assets "$ROM" "$dir" && $BIN/assets_test "$dir" move; } > "$OUT/assets_moved.log" 2>&1 || { echo "moved FAIL: $(tail -1 "$OUT/assets_moved.log")"; return 1; }
+  SBM2_POISON=1 tools/heavy.sh $BIN/sbm2 "$dir" --replay "$run" --check > "$OUT/$n.moved" 2> "$OUT/$n.moved.err"
+  tools/heavy.sh $BIN/sbm2 "$ROM" --replay "$run" --check 2>/dev/null | cmp -s - "$OUT/$n.moved" &&
+    [ -s "$OUT/$n.moved" ] && echo "moved OK    $n ($(tail -1 "$OUT/assets_moved.log"))" && return
+  echo "moved FAIL $n: not as from the ROM"; return 1
+}
+
 pids=()
 for r in "${RUNS[@]}"; do check_native "$r" & pids+=($!); done
 [ "$MODE" = full ] && for r in "${SHORT[@]}" "$GAME"; do check_shadow "$r" & pids+=($!); done
 if [ "$MODE" = full ]; then check_assets "$GAME" & else check_assets bot/test/battle/battle1.txt & fi; pids+=($!)
+check_moved bot/test/battle/battle1.txt & pids+=($!)
 [ -n "$HOOKS" ] && for r in bot/test/battle/battle1.txt bot/test/menus/menus1.txt; do check_fuzz "$r" & pids+=($!); done
 for p in "${pids[@]}"; do wait "$p" || fail=1; done
 [ $fail = 0 ] && echo "ALL GREEN ($MODE)" || echo "FAILED ($MODE)"

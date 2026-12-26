@@ -114,6 +114,17 @@ bool read_track(Reader in, MidiTrack &out) {
     return true;
 }
 
+// A file of format 0 has all channels in one track: here they get one each, behind one with what belongs to all.
+void split_channels(MidiFile &file) {
+    constexpr int kChannels = 16;
+    const MidiTrack all = std::move(file.tracks[0]);
+    file.tracks.assign(1 + kChannels, MidiTrack{{}, all.end});
+    for (const MidiEvent &e : all.events) {
+        if (e.kind != MidiEvent::Meta) file.tracks[1u + e.channel].events.push_back(e);
+        else if (e.a != MidiEvent::TrackName) file.tracks[0].events.push_back(e);
+    }
+}
+
 }  // namespace
 
 Bytes to_midi(const MidiFile &file) {
@@ -144,7 +155,7 @@ bool from_midi(const Bytes &data, MidiFile &out, std::string &why) {
     out = MidiFile();
     if (in.text(4) != "MThd") { why = "not a MIDI file"; return false; }
     const uint32_t header = in.big(4);
-    in.big(2);
+    const uint32_t format = in.big(2);
     in.big(2);
     const uint32_t division = in.big(2);
     if (header < 6 || !division || division & 0x8000) { why = "has its times in a way that is not supported (it needs ticks in a quarter note)"; return false; }
@@ -161,6 +172,7 @@ bool from_midi(const Bytes &data, MidiFile &out, std::string &why) {
         }
         in.text(size);
     }
+    if (!format && out.tracks.size() == 1) split_channels(out);
     return true;
 }
 

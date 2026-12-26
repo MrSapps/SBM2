@@ -56,7 +56,12 @@ check_fuzz() {
 check_assets() {
   local run=$1 n dir=$OUT/assets; n=$(name "$run")
   $BIN/assets "$ROM" "$dir" > "$OUT/assets.log" 2>&1 || { echo "assets FAIL: $(tail -1 "$OUT/assets.log")"; return 1; }
-  $BIN/assets_test "$dir" > "$OUT/assets_test.log" 2>&1 || { echo "assets FAIL: $(grep -m2 FAIL "$OUT/assets_test.log")"; return 1; }
+  local half pids=() ok=1
+  for half in pictures sounds; do
+    { $BIN/assets "$ROM" "$dir.$half" && $BIN/assets_test "$dir.$half" $half; } > "$OUT/assets_test.$half.log" 2>&1 & pids+=($!)
+  done
+  for half in "${pids[@]}"; do wait "$half" || ok=0; done
+  [ $ok = 1 ] || { echo "assets FAIL: $(grep -h -m2 FAIL "$OUT"/assets_test.*.log)"; return 1; }
   SBM2_POISON=1 tools/heavy.sh $BIN/sbm2 "$dir" --replay "$run" --check > "$OUT/$n.assets" 2> "$OUT/$n.assets.err"
   tools/heavy.sh $BIN/sbm2 "$ROM" --replay "$run" --check 2>/dev/null | cmp -s - "$OUT/$n.assets" &&
     [ -s "$OUT/$n.assets" ] && echo "assets OK   $n ($(wc -l < "$OUT/$n.assets") lines without the ROM)" && return

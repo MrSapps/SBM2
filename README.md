@@ -62,7 +62,7 @@ frame-step WRAM then equals Mesen's at every logic frame.
 
 ## Playing without the ROM
 
-`build/port/assets baserom.sfc assets` writes the game's pictures (PNG), colours, maps (CSV) and samples (WAV) to a
+`build/port/assets baserom.sfc assets` writes the game's pictures (PNG), colours, maps and tables (CSV), music (MIDI) and samples (WAV) to a
 folder; `build/port/sbm2` plays from it, with whatever you edited. See `docs/assets.md`.
 
 ## Pictures of whole screens, and songs to listen to

@@ -1,14 +1,18 @@
 // Edits asset files the way a person would and looks at what the game would load:
-// assets_test FOLDER, a folder just extracted (it is changed and put back).
+// assets_test FOLDER [pictures|sounds], a folder just extracted (it is changed and put back). The two halves can run
+// at once, on a folder each.
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <set>
 #include <sstream>
 
 #include "catalogue.hpp"
+#include "midi.hpp"
 #include "pack.hpp"
 #include "samples.hpp"
+#include "song.hpp"
 #include "tiles.hpp"
 
 using namespace assets;
@@ -55,21 +59,50 @@ Bytes tiles_of(const Image &image, const Entry &e) {
     return unpack_rows(image.data, at, marker, e.args[2]);
 }
 
+// What a tune sounds like, voice by voice: how long and how high; silences next to each other are one.
+std::vector<int> notes_of(const Image &image, const Entry &song) {
+    const size_t at = place_of(image, song.at) - kRomBase + 4;
+    std::vector<Song> songs;
+    std::vector<int> out;
+    if (!read_song_pack(Bytes(image.data.begin() + ptrdiff_t(at), image.data.begin() + ptrdiff_t(at + word_at(image.data, at - 4))), songs)) return out;
+    for (int voice = 0; voice < kVoices; voice++) {
+        Steps steps;
+        if (!play_voice(songs[song.args[0]], voice, steps)) return {};
+        int silence = 0;
+        for (const Step &s : steps) {
+            if (s.kind == Step::Rest) silence += s.length;
+            if (s.kind != Step::Note) continue;
+            out.insert(out.end(), {-silence, s.pitch, s.length});
+            silence = 0;
+        }
+        out.push_back(-1000 - voice);
+    }
+    return out;
+}
+
 bool only_edit(const Image &image, const std::string &file) { return image.edited.size() == 1 && image.edited[0] == file; }
 
 class Tester {
 public:
     explicit Tester(const std::string &folder) : folder_(folder), index_(read_index(folder)) {}
 
-    bool run() {
+    bool run(const std::string &part) {
         std::string why;
         if (!load(folder_, before_, why)) { std::printf("%s\n", why.c_str()); return false; }
         check(before_.edited.empty() && before_.moved.empty(), "a fresh folder has no edits");
-        paint();
-        maps();
-        colours();
-        sounds();
-        mistakes();
+        if (part != "sounds") {
+            paint();
+            maps();
+            colours();
+            tables();
+            credits();
+            mistakes();
+        }
+        if (part != "pictures") {
+            sounds();
+            music();
+            effects();
+        }
         return true;
     }
 
@@ -139,6 +172,47 @@ private:
         }
     }
 
+    // The hit points of an enemy.
+    void tables() {
+        constexpr uint32_t kHitPoints = 3;
+        for (const Entry &e : index_) {
+            Bytes file;
+            if (e.kind != "listing" || !read_file(folder_ + "/" + e.file, file)) continue;
+            std::string text(file.begin(), file.end()), why;
+            const size_t row = text.find("\nenemy,");
+            if (row == std::string::npos) continue;
+            const uint32_t at = uint32_t(std::strtoul(text.c_str() + row + 7, nullptr, 16));
+            size_t cell = row + 7;
+            for (uint32_t i = 0; i <= kHitPoints; i++) cell = text.find(',', cell) + 1;
+            text.replace(cell, text.find(',', cell) - cell, "9");
+            Image image;
+            const bool ok = with(e.file, Bytes(text.begin(), text.end()), image, why) && only_edit(image, e.file);
+            int changed = 0;
+            for (uint32_t i = 0; i < kRomSize; i++) changed += image.data[i] != before_.data[i];
+            check(ok && changed == 1 && image.data[at - kRomBase + kHitPoints] == 9, "an enemy's hit points (" + e.file + ") " + why);
+
+            text.insert(row + 1, "enemy,");                        // (the row's address is no longer where it should be)
+            const bool refused = !with(e.file, Bytes(text.begin(), text.end()), image, why) && why.find("line ") != std::string::npos;
+            check(refused, "a shifted row is refused: " + why);
+            return;
+        }
+        check(false, "there are enemies");
+    }
+
+    void credits() {
+        for (const Entry &e : index_) {
+            if (e.kind != "text") continue;
+            Image image;
+            std::string why;
+            const auto text = [](const std::string &s) { return Bytes(s.begin(), s.end()); };
+            const bool ok = with(e.file, text("NOBODY\n"), image, why);
+            const auto from = image.data.begin() + (e.at - kRomBase);
+            check(ok && std::string(from, from + 7) == "NOBODY\n" && from[7] == 0xFF, "other credits " + why);
+            const bool refused = !with(e.file, text(std::string(e.size, 'A')), image, why);
+            check(refused, "too long credits are refused: " + why);
+        }
+    }
+
     // A sample made quieter: what is played has to be near what was asked for.
     void sounds() {
         int samples = 0;
@@ -165,6 +239,115 @@ private:
         check(samples && worst < 0.01, std::to_string(samples) + " samples at half volume (largest error " + std::to_string(100 * worst) + "% of the power)");
     }
 
+    // Every tune: a note higher, then the file as a program that keeps no marks would write it, then far too long.
+    void music() {
+        int tunes = 0, wrong = 0, plain = 0, too_long = 0;
+        std::set<std::string> done;
+        for (const Entry &e : index_) {
+            if (e.kind != "song" || !done.insert(e.file).second) continue;
+            Bytes file;
+            MidiFile midi;
+            std::string why;
+            if (!read_file(folder_ + "/" + e.file, file) || !from_midi(file, midi, why)) { wrong++; continue; }
+            const std::vector<int> was = notes_of(before_, e);
+            tunes++;
+
+            MidiFile higher = midi;
+            const int key = raise_a_note(higher);
+            Image image;
+            std::vector<int> wanted = was;
+            const bool ok = with(e.file, to_midi(higher), image, why) && only_edit(image, e.file);
+            const std::vector<int> got = ok ? notes_of(image, e) : std::vector<int>();
+            int changed = 0;
+            for (size_t i = 0; i < got.size() && got.size() == was.size(); i++) changed += got[i] != was[i] && was[i] == key && got[i] == key + 1;
+            for (size_t i = 0; i < got.size() && got.size() == was.size(); i++) if (got[i] != was[i]) changed--;
+            if (!ok || got.size() != was.size() || changed != 0 || got == was) {
+                if (!wrong++) std::printf("     %s: a note higher: %s\n", e.file.c_str(), why.c_str());
+            }
+
+            MidiFile bare = midi;
+            for (MidiTrack &t : bare.tracks)
+                t.events.erase(std::remove_if(t.events.begin(), t.events.end(), [](const MidiEvent &v) {
+                    return v.kind == MidiEvent::Meta && v.a != MidiEvent::Tempo && v.a != MidiEvent::TrackName && v.text != "loopStart" && v.text != "loopEnd";
+                }), t.events.end());
+            why.clear();
+            if (with(e.file, to_midi(bare), image, why)) {
+                plain++;
+                if (notes_of(image, e) != was && !wrong++) std::printf("     %s: without its marks it is another tune\n", e.file.c_str());
+            } else if (why.find("memory") == std::string::npos && !wrong++) {
+                std::printf("     %s without its marks: %s\n", e.file.c_str(), why.c_str());
+            }
+
+            MidiFile endless = midi;
+            for (MidiTrack &t : endless.tracks) scramble(t);
+            why.clear();
+            if (!with(e.file, to_midi(endless), image, why) && why.find("memory") != std::string::npos) too_long++;
+            else if (!wrong++) std::printf("     %s: far too long: %s\n", e.file.c_str(), why.c_str());
+        }
+        check(tunes && !wrong, std::to_string(tunes) + " tunes with a note changed; " + std::to_string(plain) + " fit without their marks; " +
+                                   std::to_string(too_long) + " far too long ones are refused");
+    }
+
+    // The first note of the first voice that has one; the key it had.
+    static int raise_a_note(MidiFile &midi) {
+        for (MidiTrack &t : midi.tracks) {
+            for (size_t i = 0; i < t.events.size(); i++) {
+                if (t.events[i].kind != MidiEvent::NoteOn || t.events[i].channel == 9) continue;
+                const int key = t.events[i].a;
+                t.events[i].a++;
+                for (size_t k = i + 1; k < t.events.size(); k++)
+                    if (t.events[k].kind == MidiEvent::NoteOff && t.events[k].a == key) { t.events[k].a++; break; }
+                return key;
+            }
+        }
+        return -1;
+    }
+
+    // Four thousand notes behind what the track has, no two bars alike.
+    static void scramble(MidiTrack &t) {
+        bool has_notes = false;
+        for (const MidiEvent &e : t.events) has_notes |= e.kind == MidiEvent::NoteOn;
+        if (!has_notes) return;
+        uint8_t channel = 0;
+        for (const MidiEvent &e : t.events) if (e.kind == MidiEvent::NoteOn && e.channel != 9) channel = e.channel;
+        t.events.erase(std::remove_if(t.events.begin(), t.events.end(), [](const MidiEvent &e) { return e.kind == MidiEvent::Meta && e.a == MidiEvent::Marker; }), t.events.end());
+        unsigned random = 1;
+        for (int i = 0; i < 4000; i++, t.end += 120) {
+            random = random * 1103515245u + 12345u;
+            MidiEvent on;
+            on.tick = t.end;
+            on.kind = MidiEvent::NoteOn;
+            on.channel = channel;
+            on.a = 48 + int(random >> 16) % 24;
+            on.b = 100;
+            MidiEvent off = on;
+            off.tick += 120;
+            off.kind = MidiEvent::NoteOff;
+            t.events.push_back(on);
+            t.events.push_back(off);
+        }
+    }
+
+    // The priority of the first effect, in the text and in what the chip gets.
+    void effects() {
+        for (const Entry &e : index_) {
+            if (e.kind != "effects") continue;
+            Bytes file;
+            read_file(folder_ + "/" + e.file, file);
+            std::string text(file.begin(), file.end()), why;
+            const std::string head = "effect 1 priority ";
+            const size_t at = text.find(head);
+            if (at == std::string::npos) { check(false, e.file + " has no " + head); return; }
+            const size_t from = at + head.size(), to = text.find_first_not_of("0123456789", from);
+            text.replace(from, to - from, "77");
+            Image image;
+            const bool ok = with(e.file, Bytes(text.begin(), text.end()), image, why) && only_edit(image, e.file);
+            int changed = 0;
+            for (uint32_t i = 0; i < e.size; i++) changed += image.data[e.at - kRomBase + i] != before_.data[e.at - kRomBase + i];
+            check(ok && changed == 1, "an effect's priority (" + e.file + ") " + why);
+        }
+    }
+
     void mistakes() {
         const auto refused = [&](const char *kind, const std::string &text, const std::string &what) {
             for (const Entry &e : index_) {
@@ -181,6 +364,9 @@ private:
         refused("map_runs", "1,2,3", "a map of the wrong size is refused");
         refused("grid8", "1,2,300", "a number out of range is refused");
         refused("sample", "", "an empty sound is refused");
+        refused("song", "RIFF", "a tune that is no MIDI file is refused");
+        refused("instruments", "piano,1", "an instrument table with something else in it is refused");
+        refused("effects", "effect 0 bang", "an effect with an unknown word is refused");
         refused("raw", "x", "bytes of another length are refused");
         for (const Entry &e : index_) {
             if (e.kind != "packed_tiles") continue;
@@ -204,8 +390,12 @@ private:
 }  // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 2) { std::fprintf(stderr, "usage: assets_test FOLDER\n"); return 2; }
-    if (!Tester(argv[1]).run()) return 1;
+    const std::string part = argc == 3 ? argv[2] : "";
+    if (argc < 2 || argc > 3 || (!part.empty() && part != "pictures" && part != "sounds")) {
+        std::fprintf(stderr, "usage: assets_test FOLDER [pictures|sounds]\n");
+        return 2;
+    }
+    if (!Tester(argv[1]).run(part)) return 1;
     std::printf("%s\n", failures ? "ASSETS: FAILED" : "ASSETS: all as it should be");
     return failures != 0;
 }

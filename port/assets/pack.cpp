@@ -4,11 +4,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <set>
 #include <sstream>
 #include <zlib.h>
 
 #include "catalogue.hpp"
 #include "samples.hpp"
+#include "sound_parts.hpp"
 #include "tiles.hpp"
 
 namespace assets {
@@ -97,6 +100,22 @@ bool from_pal(const Bytes &file, size_t bytes, Bytes &out, std::string &why) {
     return true;
 }
 
+// ---- text ----
+
+constexpr uint8_t kTextEnd = 0xFF;
+
+bool text_to_bytes(const Bytes &file, size_t size, Bytes &out, std::string &why) {
+    out.clear();
+    for (uint8_t c : file) {
+        if (c == '\r') continue;
+        if (c != '\n' && (c < ' ' || c > '~')) { why = "has a letter the game does not have"; return false; }
+        out.push_back(c);
+    }
+    if (out.size() + 1 > size) { why = "is " + std::to_string(out.size() + 1 - size) + " letters too long"; return false; }
+    out.resize(size, kTextEnd);
+    return true;
+}
+
 // ---- a stage's map ----
 
 std::vector<uint32_t> pieces_of(const Bytes &b, size_t at) {
@@ -146,6 +165,10 @@ Bytes file_of(const Asset &a, const Bytes &rom) {
         if (brr_loops(bytes)) w.loop_from = int(a.args[0] * kBrrSamples);
         return to_wav(w);
     }
+    case Kind::Instruments: case Kind::Song: case Kind::Effects: return sound_file(a, bytes);
+    case Kind::Text: return Bytes(bytes.begin(), std::find(bytes.begin(), bytes.end(), kTextEnd));
+    case Kind::Listing: return text(rows_to_csv(bytes, a.rows));
+    case Kind::Fill: case Kind::Bytes: break;
     }
     return {};
 }
@@ -178,6 +201,10 @@ public:
             if (!take(text, why)) return false;
         }
         for (const Block &b : larger_) if (!move(b, why)) return false;
+        for (const auto &part : sounds_) {
+            Bytes bytes;
+            if (!part.second.assemble(bytes, why) || !put_or_move(part.first, part.second.size, bytes, why)) return false;
+        }
         std::sort(image_.moved.begin(), image_.moved.end(), [](const Move &a, const Move &b) { return a.from < b.from; });
         return true;
     }
@@ -196,25 +223,32 @@ private:
             std::copy(std::begin(kWaitLoop), std::end(kWaitLoop), at(l.at));
             return true;
         }
+        if ((kind == kind_name(Kind::Fill) || kind == kind_name(Kind::Bytes))) return take_filler(kind == kind_name(Kind::Fill), l.at, in, text, why);
         uint32_t sum = 0;
         in >> std::dec >> l.size >> std::hex >> sum >> std::dec >> l.file;
         if (!in || !fits(l.at, l.size) || !kind_from(kind, l.kind)) { why = "index.txt: " + text; return false; }
         for (uint32_t v; in >> v;) l.args.push_back(v);
-        static constexpr size_t kArgs[] = {0, 1, 4, 0, 0, 1, 1, 4, 1, 1};
-        if (l.args.size() != kArgs[int(l.kind)]) { why = "index.txt: " + text; return false; }
+        if (!has_kind_args(l.kind, l.args.size())) { why = "index.txt: " + text; return false; }
         Bytes file;
         if (!read_file(folder_ + "/" + l.file, file)) { why = "can't read " + folder_ + "/" + l.file; return false; }
-        if (checksum(file) != sum) image_.edited.push_back(l.file);
+        if (checksum(file) != sum && std::find(image_.edited.begin(), image_.edited.end(), l.file) == image_.edited.end())
+            image_.edited.push_back(l.file);
         if (put(l, file, why)) return true;
         why = l.file + ": " + why;
         return false;
     }
 
-    static bool kind_from(const std::string &name, Kind &out) {
-        for (int k = 0; k <= int(Kind::Sample); k++)
-            if (name == kind_name(Kind(k))) { out = Kind(k); return true; }
-        return false;
+    // `fill ADDRESS SIZE VALUE`, `bytes ADDRESS SIZE VALUES`: no file.
+    bool take_filler(bool same, uint32_t to, std::istringstream &in, const std::string &text, std::string &why) {
+        uint32_t size = 0;
+        std::vector<uint32_t> values;
+        in >> std::dec >> size;
+        for (uint32_t v; in >> v;) values.push_back(v);
+        if (!fits(to, size) || values.size() != (same ? 1 : size)) { why = "index.txt: " + text; return false; }
+        for (uint32_t i = 0; i < size; i++) at(to)[i] = uint8_t(values[same ? 0 : i]);
+        return true;
     }
+
     static bool fits(uint32_t a, size_t size) { return a >= kRomBase && a - kRomBase < kRomSize && size <= kRomSize - (a - kRomBase); }
     Bytes::iterator at(uint32_t a) { return image_.data.begin() + ptrdiff_t(a - kRomBase); }
 
@@ -249,6 +283,18 @@ private:
             return put_packed(l, bytes_of(numbers));
         case Kind::MapRuns: return put_map(l, file, why);
         case Kind::Sample: return put_sample(l, file, why);
+        case Kind::Text:
+            if (!text_to_bytes(file, l.size, bytes, why)) return false;
+            break;
+        case Kind::Listing:
+            if (!rows_from_csv(file, l.at, l.size, bytes, why)) return false;
+            break;
+        case Kind::Fill: case Kind::Bytes: return false;     // (have no file)
+        case Kind::Instruments: case Kind::Song: case Kind::Effects: {
+            SoundPart &part = sounds_[l.at];
+            part.size = l.size;
+            return part.take(l.kind, l.args, l.file, file, why);
+        }
         }
         if (bytes.size() != l.size) {
             why = "is " + std::to_string(bytes.size()) + " bytes, has to be " + std::to_string(l.size);
@@ -304,8 +350,12 @@ private:
         if (!from_csv(file, cells, (1u << kPieceBits) - 1, pieces, why)) return false;
         if (word_at(old, 0) == l.args[0] && pieces_of(old, 0) == pieces) return true;
         const Bytes runs = runs_of(pieces, uint16_t(l.args[0]));
-        if (runs.size() > l.size) return append(l.at, runs, why);
-        std::copy(runs.begin(), runs.end(), at(l.at));
+        return put_or_move(l.at, l.size, runs, why);
+    }
+
+    bool put_or_move(uint32_t to, uint32_t room, const Bytes &bytes, std::string &why) {
+        if (bytes.size() > room) return append(to, bytes, why);
+        std::copy(bytes.begin(), bytes.end(), at(to));
         return true;
     }
 
@@ -322,14 +372,19 @@ private:
     std::string folder_;
     Image &image_;
     std::vector<Block> larger_;
+    std::map<uint32_t, SoundPart> sounds_;     // by address, until all their files are read
     size_t end_ = kRomSize;
 };
 
 std::string index_line(const Asset &a, uint32_t sum) {
     std::string line = std::string(kind_name(a.kind));
     char b[48];
-    std::snprintf(b, sizeof b, " %06X %u %08X ", unsigned(a.at), unsigned(a.size), unsigned(sum));
-    line += b + a.file;
+    std::snprintf(b, sizeof b, " %06X %u", unsigned(a.at), unsigned(a.size));
+    line += b;
+    if (!a.file.empty()) {
+        std::snprintf(b, sizeof b, " %08X ", unsigned(sum));
+        line += b + a.file;
+    }
     for (uint32_t v : a.args) line += " " + std::to_string(v);
     return line + "\n";
 }
@@ -359,19 +414,21 @@ bool extract(const Bytes &rom, const std::string &folder, Extracted &done, std::
     const std::vector<Asset> all = catalogue(rom);
     done = Extracted();
     const auto write = [&](const Asset &a) {
+        if (a.file.empty()) { index += index_line(a, 0); return true; }
         const Bytes file = file_of(a, rom);
         if (!write_file(folder + "/" + a.file, file)) { why = "can't write " + folder + "/" + a.file; return false; }
         index += index_line(a, checksum(file));
         done.files++;
         return true;
     };
+    std::set<uint32_t> counted;
     for (Asset a : all) {
-        if (a.kind != Kind::Sample) done.bytes += a.size;
+        if (counted.insert(a.at).second && a.kind != Kind::Sample) done.bytes += a.size;
         if (a.kind == Kind::MapRuns) a.args = {word_at(rom, a.at - kRomBase)};
         if (!makes_its_bytes(a, rom)) {
             char name[32];
             std::snprintf(name, sizeof name, "data/%06X.bin", unsigned(a.at));
-            if (!write({Kind::Raw, a.at, a.size, name, {}, {}, {}})) return false;
+            if (!write({Kind::Raw, a.at, a.size, name, {}, {}, {}, {}})) return false;
         }
         if (!write(a)) return false;
     }

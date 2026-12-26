@@ -21,7 +21,7 @@ PARENT=$(git rev-parse "origin/$BR")
 if [ "$(git rev-parse "$PARENT^{tree}")" = "$TREE" ]; then echo "publish: origin/$BR already has this tree"; exit 0; fi
 
 bad=0
-if git ls-tree -r --name-only "$TREE" | grep -E '\.(sfc|smc)$|_gen\.inc$|^assets/|\.(pal|brr|spc|wav)$'; then echo "publish: ROM or generated file in tree" >&2; bad=1; fi
+if git ls-tree -r --name-only "$TREE" | grep -E '\.(sfc|smc)$|_gen\.inc$|^assets/|\.(pal|brr|spc|wav|mid)$'; then echo "publish: ROM or generated file in tree" >&2; bad=1; fi
 if git grep -l -E 'BEGIN GENERATED|^static void (G_C0|gen_C)[0-9A-F]{4}' "$TREE" -- port 2>/dev/null; then echo "publish: generated code in tree" >&2; bad=1; fi
 big=$(git ls-tree -r -l "$TREE" | awk '$4 > 3000000 {print $4, $5}')
 if [ -n "$big" ]; then echo "publish: large files: $big" >&2; bad=1; fi

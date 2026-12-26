@@ -8,6 +8,8 @@
 
 #include "code_ranges.hpp"
 #include "samples.hpp"
+#include "sound_parts.hpp"
+#include "tables.hpp"
 #include "tiles.hpp"
 
 namespace assets {
@@ -77,7 +79,7 @@ private:
 
 class Catalogue {
 public:
-    explicit Catalogue(const Bytes &data) : rom_(data) {}
+    explicit Catalogue(const Bytes &data) : rom_(data), tables_(data) {}
 
     std::vector<Asset> make() {
         previews();
@@ -87,6 +89,9 @@ public:
         scenes();
         bosses();
         layers();
+        small_pictures();
+        more_colours();
+        add({Kind::Text, 0xCC81E4, 807, "credits.txt", {}, {}, {}});
         sounds();
         fit_together();
         fill_gaps();
@@ -96,11 +101,14 @@ public:
 private:
     // ---- the parts of the game ----
 
-    std::string stage_name(int stage) const { return std::to_string((stage >> 4) + 1) + "-" + std::to_string((stage & 15) + 1); }
+    // The stage's number has its world, from 1, and its level, from 0.
+    std::string stage_name(int stage) const { return std::to_string(stage >> 4) + "-" + std::to_string((stage & 15) + 1); }
 
     void stages() {
-        for (int world = 0; world < kWorlds; world++)
+        for (int world = 1; world <= kWorlds; world++)
             for (int level = 0; level < kLevels; level++) stage(false, world << 4 | level, "stages/" + stage_name(world << 4 | level));
+        // Maps no stage has.
+        for (const uint32_t record : {0xC38FA6u, 0xC42105u, 0xC44A82u, 0xC4724Bu}) map(record, "unused/map_" + hex(record), nullptr);
         for (int arena = 0; arena < kArenas; arena++) stage(true, arena, numbered("battle/arena", arena + 1));
     }
 
@@ -147,6 +155,7 @@ private:
     void map(uint32_t record, const std::string &name, Votes *votes) {
         if (!Rom::holds(record)) return;
         const auto part = [&](uint32_t n) { return (record & 0xFF0000) | rom_.u16(record + 2 * n); };
+        add({Kind::Bytes, record, 6, "", {}, {}, {}});      // (where the three are)
         const uint32_t runs = part(0), cells = uint32_t(rom_.u8(runs)) * rom_.u8(runs + 1);
         uint32_t at = runs, last = 0;
         std::set<uint32_t> pieces;
@@ -166,7 +175,7 @@ private:
     // stage_objects.cpp: a kind's record names its tile set and its colours.
     void stage_objects() {
         constexpr uint32_t kTileSets = 0xC2DA51, kProperties = 0xC2DAC6, kColours = 0xC1F27C;
-        constexpr int kSets = int(kProperties - kTileSets) / 3, kKinds = 48, kPalettes = 33;
+        constexpr int kSets = int(kProperties - kTileSets) / 3, kKinds = 48, kPalettes = 48;
         std::map<int, int> colours_of;
         for (int kind = 1; kind < kKinds; kind++) {
             const uint32_t record = rom_.u24(kProperties + 3 * uint32_t(kind));
@@ -202,9 +211,7 @@ private:
         colours(0xC1DCBE, 1, "colours/text");
         colours(0xC1E05C, 1, "colours/status_bar");
         colours(0xC1DF5C, 2, "colours/world_sprites");
-        for (int world = 0; world < kWorlds; world++) {
-            colours(0xC1DF9C + 32u * uint32_t(world), 1, numbered("colours/world_sprites", world + 1));
-        }
+        for (int world = 1; world <= kWorlds; world++) colours(0xC1DF9C + 32u * uint32_t(world), 1, numbered("colours/world_sprites", world));
         colours(0xC1D8C6, 7, "colours/lights_out");
         colours(0xC1D9A6, 7, "colours/lights_on");
     }
@@ -275,6 +282,53 @@ private:
         }
     }
 
+    // The battle menu's small pictures: a list of {words, map, place}.
+    void small_pictures() {
+        constexpr uint32_t kList = 0xCC6E37, kEntry = 8, kCells = 256;
+        for (uint32_t n = 0, at = kList; Rom::holds(rom_.u24(at)); at += kEntry, n++) {
+            const uint32_t words = rom_.u24(at), map = rom_.u24(at + 3);
+            uint32_t last = 0;
+            for (uint32_t i = 0; i < kCells; i++) last = std::max<uint32_t>(last, rom_.u8(map + i));
+            const std::string name = numbered("maps/battle/menu", int(n));
+            add({Kind::Grid8, map, kCells, name + ".csv", {16}, {}, {}});
+            add({Kind::Grid16, words, 2 * (last + 1), name + "_pieces.csv", {8}, {}, {}});
+        }
+        // Tiles by world, behind those every stage has.
+        for (uint32_t n = 0; n < 10; n++) {
+            Look look;
+            const uint32_t world = n / 2 + 1;
+            load_row(look, 0, word_pointer(word_pointer(0xC1D82A, int(world)), 0));
+            for (const uint32_t table : {0xC5D9A2u, 0xC5D9B9u})
+                tiles(rom_.u24(table + 4 * world), 8, 4, "gfx/stages/world_" + std::to_string(world) + (table == 0xC5D9A2u ? "_upper" : "_lower"), look);
+        }
+        Look look;
+        load_row(look, 0, 0xC1DF5C);
+        tiles(0xC70000, 12, 4, "gfx/stages/common", look);
+    }
+
+    // Those that change while a screen is shown, and the players' in the menus.
+    void more_colours() {
+        struct Set { uint32_t at, rows; const char *name; };
+        for (const Set &c : {Set{0xC1DA9E, 6, "level_7"}, {0xC1DB5E, 1, "bosses/final_dark"}, {0xC1DB7E, 4, "battle/moving"}, {0xC1DBFE, 4, "battle/moving_lit"},
+                             {0xC1DC7E, 2, "battle/moving_dark"}, {0xC1DD5C, 4, "stages/furnace_glow"}, {0xC1DDDC, 2, "stages/belt_lights"},
+                             {0xC1DE1C, 2, "stages/water_glitter"}, {0xC1DE5C, 4, "stages/lights_off"}, {0xC1DEDC, 4, "stages/lights_on"},
+                             {0xC1DF9C, 1, "world_sprites_00"}, {0xC1E07C, 1, "unused"}, {0xC1E4DC, 4, "players/teams"}, {0xC1E85C, 8, "battle/unused_1"},
+                             {0xC1EA5C, 8, "battle/unused_2"}, {0xC1EC5C, 8, "battle/unused_3"}, {0xC1EDDC, 1, "battle/unused_4"},
+                             {0xC1D886, 2, "stage_intro"}, {0xC4EF83, 1, "scenes/lottery_wheel"}, {0xC7888C, 3, "bosses/sun_hurt"}, {0xC79806, 3, "bosses/dropper_hurt"},
+                             {0xC7C43A, 3, "bosses/bouncer_hurt"}, {0xCAE314, 1, "bosses/robot_shield"}, {0xCAE354, 3, "bosses/robot_hurt"}, {0xCAE434, 1, "bosses/final_beam"},
+                             {0xCAE4D4, 1, "bosses/final_other"}, {0xC8F826, 6, "bosses/final_hurt"}, {0xC9FA82, 1, "bosses/sun_other"}, {0xC9FAC2, 3, "bosses/sun_glow"},
+                             {0xC9FB42, 3, "bosses/sun_flare"}, {0xC9FC62, 1, "bosses/robot_walk"}, {0xCBE522, 6, "scenes/story_lights"}, {0xCCCCBE, 1, "scenes/ending_shimmer"},
+                             {0xCD5A64, 1, "scenes/title_other"}, {0xCD5AA4, 3, "scenes/title_flash"}})
+            colours(c.at, c.rows, std::string("colours/") + c.name);
+        constexpr uint32_t kShown = 16, kPanels = 0xC3960B, kLarge = 0xC3980B, kSmall = 0xC479BF;
+        for (uint32_t c = 0; c < kShown; c++) {
+            const std::string name = "colours/menus/character" + numbered("", int(c));
+            colours(kPanels + 32 * c, 1, name + "_panel");
+            colours(kLarge + 64 * c, 2, name + "_large");
+            colours(kSmall + 32 * c, 1, name + "_small");
+        }
+    }
+
     // The blocks of 32 tiles and the colours the boss_*.cpp files list.
     void bosses() {
         struct Boss { const char *name; std::vector<uint32_t> blocks, colours; };
@@ -306,21 +360,20 @@ private:
         add({Kind::Grid16, 0xC33E19, 0xC0, "maps/status_bar_team.csv", {32}, {}, {}});
     }
 
-    // Lists of parts for the sound chip; each part is blocks of {size, address there, bytes}.
+    // Lists of parts for the sound chip.
     void sounds() {
-        struct Pack { const char *name; uint32_t list; };
-        std::vector<Pack> packs = {{"driver", 0xC3A24F}, {"title", 0xC3A25B}, {"menu", 0xC3A267}, {"stage_clear", 0xC3A273}, {"intro", 0xC3A2A3},
-                                   {"mini_boss", 0xC3A2DF}, {"boss", 0xC3A2EB}, {"champion", 0xC3A2F7}};
-        for (uint32_t list = 0xC3A27F; list < 0xC3A2DF; list += 12) packs.push_back({"stage", list});
-        for (const Pack &pack : packs)
-            for (uint32_t list = pack.list; const uint32_t part = rom_.u24(list); list += 3) {
-                if (!Rom::holds(part)) break;
-                uint32_t end = part;
-                while (rom_.u16(end)) end += 4u + rom_.u16(end);
-                const bool samples = rom_.u16(part + 2) == kDirectory;
-                add({Kind::Raw, part, end + 2 - part, std::string("sound/") + (samples ? "samples_" : pack.name + std::string("_")) + hex(part) + ".bin", {}, {}, {}});
-                if (samples && banks_.insert(part).second) sample_bank(part);
+        constexpr uint32_t kLists = 0xC3A24F, kListsEnd = 0xC3A303;
+        for (uint32_t at = kLists; at < kListsEnd; at += 3) {
+            const uint32_t part = rom_.u24(at);
+            if (!Rom::holds(part) || !parts_.insert(part).second) continue;
+            const uint32_t size = sound_part_size(rom_.data(), part - kRomBase);
+            const std::vector<Asset> files = sound_part_files(rom_.data(), part, size);
+            for (const Asset &a : files) {
+                if (&a == &files.front()) add(a);
+                else overlays_.push_back(a);
             }
+            if (rom_.u16(part + 2) == kDirectory) sample_bank(part);
+        }
     }
 
     static constexpr uint32_t kDirectory = 0x5800;
@@ -423,7 +476,7 @@ private:
         }
     }
 
-    // What is neither known nor code.
+    // What is neither known nor code: tables, and bytes nobody knows.
     void fill_gaps() {
         std::vector<char> known(kRomSize, 0);
         for (const auto &a : found_) std::fill_n(known.begin() + (a.first - kRomBase), a.second.size, 1);
@@ -432,18 +485,70 @@ private:
             if (known[at]) continue;
             const uint32_t from = at;
             while (at < kRomSize && !known[at]) at++;
-            const uint32_t address = kRomBase + from;
-            found_.emplace(address, Asset{Kind::Raw, address, at - from, "data/" + hex(address) + ".bin", {}, {}, {}});
+            fill_gap(kRomBase + from, kRomBase + at);
         }
+    }
+
+    void fill_gap(uint32_t from, uint32_t to) {
+        constexpr uint32_t kFewBytes = 64, kInRow = 16;
+        std::vector<Row> file;
+        const auto end_file = [&] {
+            if (file.empty()) return;
+            const uint32_t at = file.front().at, size = file.back().at + file.back().size - at;
+            found_.emplace(at, Asset{Kind::Listing, at, size, "tables/" + table_file(at) + ".csv", {}, {}, {}, std::move(file)});
+            file.clear();
+        };
+        const auto between = [&](uint32_t at, uint32_t end) {
+            if (at < end && end - at > kFewBytes) { end_file(); unknown(at, end); return; }
+            for (; at < end; at += kInRow) file.push_back({at, std::min(kInRow, end - at)});
+        };
+        uint32_t at = from;
+        const std::vector<Row> rows = tables_.rows(from, to);
+        if (rows.empty()) { unknown(from, to); return; }
+        for (const Row &row : rows) {
+            between(at, row.at);
+            for (const NamedFile &f : kTableFiles) if (f.from == row.at) end_file();
+            file.push_back(row);
+            at = row.at + row.size;
+        }
+        between(at, to);
+        end_file();
+    }
+
+    static std::string table_file(uint32_t at) {
+        constexpr uint32_t kAnimations = 0xC20000, kAnimationsEnd = 0xC2DA51;
+        for (const NamedFile &f : kTableFiles) if (f.from == at) return f.name;
+        for (const Table &t : kTables) if (t.at == at && *t.where) return t.where;
+        return at >= kAnimations && at < kAnimationsEnd ? "animations" : hex(at);
+    }
+
+    void unknown(uint32_t from, uint32_t to) {
+        constexpr uint32_t kFewBytes = 16;
+        const uint8_t last = rom_.u8(to - 1);
+        uint32_t same = to;
+        while (same > from && rom_.u8(same - 1) == last) same--;
+        if (to - same >= kFewBytes) {
+            found_.emplace(same, Asset{Kind::Fill, same, to - same, "", {last}, {}, {}});
+            to = same;
+        }
+        if (from == to) return;
+        Asset a{Kind::Raw, from, to - from, "data/" + hex(from) + ".bin", {}, {}, {}};
+        if (a.size <= kFewBytes) {
+            a.kind = Kind::Bytes;
+            a.file.clear();
+        }
+        found_.emplace(from, std::move(a));
     }
 
     std::vector<Asset> finish() {
         std::vector<Asset> all;
         for (auto &a : found_) all.push_back(std::move(a.second));
-        // Names are for files: no two alike.
+        for (Asset &a : all)
+            if (a.kind == Kind::Bytes) for (uint32_t i = 0; i < a.size; i++) a.args.push_back(rom_.u8(a.at + i));
+        // Names are for files: no two alike. (A tune is the same in every part that has it.)
         std::set<std::string> names;
         for (Asset &a : all) {
-            if (names.insert(a.file).second) continue;
+            if (a.kind == Kind::Instruments || a.file.empty() || names.insert(a.file).second) continue;
             const size_t dot = a.file.rfind('.');
             a.file = a.file.substr(0, dot) + "_" + hex(a.at) + a.file.substr(dot);
             names.insert(a.file);
@@ -453,16 +558,28 @@ private:
     }
 
     Rom rom_;
+    TableFinder tables_;
     std::map<uint32_t, Asset> found_;
     std::vector<Asset> overlays_;
-    std::set<uint32_t> banks_;
+    std::set<uint32_t> parts_;
 };
 
 }  // namespace
 
-const char *kind_name(Kind kind) {
-    static const char *const names[] = {"raw", "tiles", "packed_tiles", "nibbles", "colours", "grid8", "grid16", "packed_grid", "map_runs", "sample"};
-    return names[int(kind)];
+namespace {
+constexpr size_t kAnyArgs = SIZE_MAX;
+struct KindInfo { const char *name; size_t args; };
+constexpr KindInfo kKinds[] = {{"raw", 0}, {"tiles", 1}, {"packed_tiles", 4}, {"nibbles", 0}, {"colours", 0}, {"grid8", 1}, {"grid16", 1},
+                               {"packed_grid", 4}, {"map_runs", 1}, {"sample", 1}, {"instruments", 1}, {"song", 2}, {"effects", 1},
+                               {"text", 0}, {"listing", 0}, {"fill", 1}, {"bytes", kAnyArgs}};
+}  // namespace
+
+const char *kind_name(Kind kind) { return kKinds[int(kind)].name; }
+bool has_kind_args(Kind kind, size_t count) { return kKinds[int(kind)].args == count || kKinds[int(kind)].args == kAnyArgs; }
+bool kind_from(const std::string &name, Kind &out) {
+    for (size_t k = 0; k < std::size(kKinds); k++)
+        if (name == kKinds[k].name) { out = Kind(k); return true; }
+    return false;
 }
 
 std::vector<Asset> catalogue(const Bytes &rom) { return Catalogue(rom).make(); }

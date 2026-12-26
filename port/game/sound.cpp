@@ -1,5 +1,7 @@
 #include "sound.hpp"
 
+#include "moved_data.hpp"
+
 #include <cstdio>
 #include <cstdlib>
 
@@ -85,7 +87,7 @@ public:
     // C3:A5CE  Sends the blocks of one program part, up to its end marker (length 0).
     // The part starts at the 24-bit address `from`.
     void send_part(uint32_t from) {
-        pos_ = from;
+        pos_ = moved_data::where(from);
         for (;;) {
             unsigned length = next_byte();
             length |= unsigned(next_byte()) << 8;

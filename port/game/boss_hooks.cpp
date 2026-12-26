@@ -67,6 +67,7 @@ extern "C" {
 void Sun_Setup(void) { run_setup<SunBoss>(0xCC97F0); }
 void Dropper_Setup(void) { run_setup<BombDropper>(0xCCA9EE); }
 void Explosion_Start(void) { run_state<Explosion, &Explosion::start>(); }
+void Explosion_Follow(void) { run_state<Explosion, &Explosion::follow>(); }
 void Explosion_Burst(void) { run_state<Explosion, &Explosion::burst>(); }
 void ExplosionSpark_Appear(void) { run_state<ExplosionSpark, &ExplosionSpark::appear>(); }
 void ExplosionSpark_Burn(void) { run_state<ExplosionSpark, &ExplosionSpark::burn>(); }

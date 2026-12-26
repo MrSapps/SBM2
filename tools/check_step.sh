@@ -1,7 +1,7 @@
 #!/bin/bash
 # The safety net of one restructuring step (docs/restructure-plan.md), with short output.
 #   tools/check_step.sh quick [HOOK,HOOK...]   native == interpreter on R4, battle1-3, menus1-2, a battle with pauses + fuzz of the hooks
-#   tools/check_step.sh full  [HOOK,HOOK...]   ... and a whole game, R1, R3, and hybrid -c (every call shadowed) on R4, battles, menus, the whole game
+#   tools/check_step.sh full  [HOOK,HOOK...]   ... and a whole game (from the asset files too), R1, R3, and hybrid -c (every call shadowed) on R4, battles, menus, the whole game
 # The interpreter's reference hashes are kept in build/scratch/ref, by run and by the dead-scratch mask
 # (the hash skips it). BIN=DIR checks the programs in DIR (a copy, so that the next step can be built). Everything heavy goes through tools/heavy.sh. Exit status 0 = all green.
 cd "$(dirname "$0")/.." || exit 2
@@ -52,9 +52,21 @@ check_fuzz() {
   echo "$out" | grep -q '^FUZZ' && ! echo "$out" | grep -qE '^hook |no hook'
 }
 
+# The game from its asset files (docs/assets.md): they make the same bytes again, edits work, and a run is as from the ROM.
+check_assets() {
+  local run=$1 n dir=$OUT/assets; n=$(name "$run")
+  $BIN/assets "$ROM" "$dir" > "$OUT/assets.log" 2>&1 || { echo "assets FAIL: $(tail -1 "$OUT/assets.log")"; return 1; }
+  $BIN/assets_test "$dir" > "$OUT/assets_test.log" 2>&1 || { echo "assets FAIL: $(grep -m2 FAIL "$OUT/assets_test.log")"; return 1; }
+  SBM2_POISON=1 tools/heavy.sh $BIN/sbm2 "$dir" --replay "$run" --check > "$OUT/$n.assets" 2> "$OUT/$n.assets.err"
+  tools/heavy.sh $BIN/sbm2 "$ROM" --replay "$run" --check 2>/dev/null | cmp -s - "$OUT/$n.assets" &&
+    [ -s "$OUT/$n.assets" ] && echo "assets OK   $n ($(wc -l < "$OUT/$n.assets") lines without the ROM)" && return
+  echo "assets FAIL $n: not as from the ROM"; return 1
+}
+
 pids=()
 for r in "${RUNS[@]}"; do check_native "$r" & pids+=($!); done
 [ "$MODE" = full ] && for r in "${SHORT[@]}" "$GAME"; do check_shadow "$r" & pids+=($!); done
+if [ "$MODE" = full ]; then check_assets "$GAME" & else check_assets bot/test/battle/battle1.txt & fi; pids+=($!)
 [ -n "$HOOKS" ] && for r in bot/test/battle/battle1.txt bot/test/menus/menus1.txt; do check_fuzz "$r" & pids+=($!); done
 for p in "${pids[@]}"; do wait "$p" || fail=1; done
 [ $fail = 0 ] && echo "ALL GREEN ($MODE)" || echo "FAILED ($MODE)"

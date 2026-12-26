@@ -154,10 +154,24 @@ static inline uint32_t speed(Snes *s, uint32_t addr)
     return 6;
 }
 
+#ifdef ROM_USE
+/* port/romuse.c: who reads which ROM byte. */
+extern int g_rom_reader;
+void rom_use_note(uint32_t offset);
+#define ROM_READER(k) int rom_reader_was = g_rom_reader; g_rom_reader = (k)
+#define ROM_READER_END g_rom_reader = rom_reader_was
+#else
+#define ROM_READER(k) (void)0
+#define ROM_READER_END (void)0
+#endif
+
 static uint8_t rom_byte(Snes *s, uint32_t addr)
 {
     uint32_t o = addr & 0x3FFFFF;
     while (o >= s->rom_size) o -= s->rom_size > 0x200000 ? 0x200000 : s->rom_size;
+#ifdef ROM_USE
+    rom_use_note(o);
+#endif
     return s->rom[o];
 }
 
@@ -307,7 +321,9 @@ static void run_dma(Snes *s, uint8_t mask)
                     s->mdr = save;
                 }
             } else {                  /* A -> B */
+                ROM_READER(0x100 | bb);
                 uint8_t v = a_io ? s->mdr : s->cpu.read(s, a);
+                ROM_READER_END;
                 if (!(a_wram && breg == 0x80)) bbus_write(s, breg, v);
             }
             /* cpu.read/write ticked already; DMA is 8 clocks per byte */
@@ -687,6 +703,17 @@ uint16_t *snes_load_input(const char *path, uint32_t *len)
     return in;
 }
 
+static void prepare_rom(Snes *s)
+{
+    /* HiROM header at $FFC0; $FFD8 = SRAM size as 1 KiB << n. */
+    uint8_t n = s->rom[0xFFD8];
+    if (n && n <= 7) {
+        s->sram_size = 0x400u << n;
+        s->sram = calloc(1, s->sram_size);
+    }
+    find_wait_loops(s);
+}
+
 int snes_load(Snes *s, const char *path)
 {
     memset(s, 0, sizeof *s);
@@ -702,13 +729,17 @@ int snes_load(Snes *s, const char *path)
     s->rom_size = size;
     if (fread(s->rom, 1, size, f) != (size_t)size) { fclose(f); return -1; }
     fclose(f);
-    /* HiROM header at $FFC0; $FFD8 = SRAM size as 1 KiB << n. */
-    uint8_t n = s->rom[0xFFD8];
-    if (n && n <= 7) {
-        s->sram_size = 0x400u << n;
-        s->sram = calloc(1, s->sram_size);
-    }
-    find_wait_loops(s);
+    prepare_rom(s);
+    return 0;
+}
+
+int snes_load_image(Snes *s, const uint8_t *image, uint32_t size)
+{
+    memset(s, 0, sizeof *s);
+    if (size <= 0x10000 || !(s->rom = malloc(size))) return -1;
+    memcpy(s->rom, image, size);
+    s->rom_size = size;
+    prepare_rom(s);
     return 0;
 }
 
@@ -872,5 +903,7 @@ void snes_step(Snes *s)
             s->prof_entry[(uint32_t)s->cpu.pb << 16 | s->cpu.pc]++;
         return;
     }
+    ROM_READER(1);
     cpu_step(&s->cpu);
+    ROM_READER_END;
 }

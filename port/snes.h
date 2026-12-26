@@ -114,6 +114,8 @@ enum { PADLOG_FRAME = 1, PADLOG_EXTRA = 2, PADLOG_POKE = 3, PADLOG_16_SET = 4,
 
 /* Loads the ROM (a copier header is skipped). Returns 0 on success. */
 int snes_load(Snes *s, const char *path);
+/* The same from memory (the image port/assets makes from the asset files); copied. */
+int snes_load_image(Snes *s, const uint8_t *image, uint32_t size);
 /* Input script ("<frame> <buttons>" lines, as bot/harness.lua) as one pad
  * word per frame; NULL if unreadable. */
 uint16_t *snes_load_input(const char *path, uint32_t *len);

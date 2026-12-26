@@ -13,6 +13,8 @@ public:
     using Boss::Boss;
     void start() const;
     void burst() const;
+    // C:A920  The final boss breaks up while it moves: the blast stays with it.
+    void follow() const;
 
 private:
     void enter(Phase p) const;

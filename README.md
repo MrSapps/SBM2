@@ -60,7 +60,12 @@ them, as `bot/harness.lua`, `port/trace.lua` and `bot/world_states.py` do;
 `build/port/hybrid baserom.sfc run.inputs [-R trace.bin] [-c]` replays it;
 frame-step WRAM then equals Mesen's at every logic frame.
 
-## Extracting graphics and sound
+## Playing without the ROM
+
+`build/port/assets baserom.sfc assets` writes the game's pictures (PNG), colours, maps (CSV) and samples (WAV) to a
+folder; `build/port/sbm2` plays from it, with whatever you edited. See `docs/assets.md`.
+
+## Pictures of whole screens, and songs to listen to
 
 `build/port/extract` (`make build/port/extract`, needs zlib) replays a pad
 log and writes what the game shows and plays. It reads everything from

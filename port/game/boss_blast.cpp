@@ -52,6 +52,13 @@ void Explosion::burst() const {
     wram::u8(spark.record + 0x1E) = kBlastSparkLayer;
 }
 
+void Explosion::follow() const {
+    const Boss boss(kBossController);
+    x() = boss.x();
+    y() = boss.y();
+    burst();
+}
+
 void ExplosionSpark::enter(Phase p) const { set_state_address(kBlastSparkStates[uint8_t(p)]); }
 
 void ExplosionSpark::appear() const {

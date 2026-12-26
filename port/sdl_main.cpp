@@ -2,17 +2,18 @@
 // the NMI wait loops, see native.c), drawn by ppu.c into an SDL2 texture, sound from spc.c through
 // SDL audio, keyboard / game controller as pad 1.
 //
-//   sbm2 ROM                        play (window, sound)
-//   sbm2 ROM --replay run.inputs    play a pad log (bot/drive.py's run.inputs) in the window
-//   sbm2 ROM --replay run.inputs --check [-n N]
+//   sbm2 [ASSETS]                   play (window, sound); ASSETS is the folder build/port/assets made from the
+//                                   ROM (docs/assets.md), "assets" if none is given; the ROM itself will do too
+//   sbm2 ... --replay run.inputs    play a pad log (bot/drive.py's run.inputs) in the window
+//   sbm2 ... --replay run.inputs --check [-n N]
 //                                   headless: print "<frame> <WRAM hash>" for every logic frame
 //   sbm2 ROM --replay run.inputs --check --interp
 //                                   the same through the pure interpreter (the reference to diff)
-//   options: -n N frames, -u run uncapped, --no-audio, --scale K
+//   options: -n N frames, -u run uncapped, --no-audio, --scale K,
+//            --shot FILE.bmp  no window: run (a replay, -n N frames) and save the last picture
 //
 // Keys: arrows, Z = B, X = A, A = Y, S = X, Q = L, W = R, Enter = Start, Right Shift = Select,
-// Tab = run 8x faster, F11 = fullscreen, Esc = quit. The ROM is read from argv; nothing of it is
-// compiled in.
+// Tab = run 8x faster, F11 = fullscreen, Esc = quit. Nothing of the ROM is compiled in.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -27,6 +28,10 @@ extern "C" {
 #include "spc.h"
 }
 #include <SDL2/SDL.h>
+#include <sys/stat.h>
+
+#include "assets/pack.hpp"
+#include "game/moved_data.hpp"
 
 namespace {
 
@@ -142,9 +147,22 @@ void wav_close(WavOut *w)
     fclose(w->f);
 }
 
+bool load_assets(const char *folder)
+{
+    static std::vector<moved_data::Move> moves;
+    assets::Image image;
+    std::string why;
+    if (!assets::load(folder, image, why)) { fprintf(stderr, "%s\n", why.c_str()); return false; }
+    for (const std::string &file : image.edited) fprintf(stderr, "edited: %s\n", file.c_str());
+    for (const assets::Move &move : image.moved) moves.push_back({move.from, move.to});
+    moved_data::set(moves.data(), moves.size());
+    return snes_load_image(&m, image.data.data(), uint32_t(image.data.size())) == 0;
+}
+
 struct Options {
-    const char *rom = nullptr, *replay = nullptr;
+    const char *data = nullptr, *replay = nullptr;
     bool check = false, interp = false, uncapped = false, audio = true, script = false;
+    const char *shot = nullptr;  // --shot PATH: the last picture as a BMP
     const char *wav = nullptr;   // --wav PATH: also write the 48 kHz stereo frames queued to SDL
     long frames = -1;
     int scale = 3;
@@ -163,17 +181,27 @@ int main(int argc, char **argv)
         else if (!strcmp(s, "-u")) o.uncapped = true;
         else if (!strcmp(s, "--no-audio")) o.audio = false;
         else if (!strcmp(s, "--wav") && i + 1 < argc) o.wav = argv[++i];
+        else if (!strcmp(s, "--shot") && i + 1 < argc) o.shot = argv[++i];
         else if (!strcmp(s, "-n") && i + 1 < argc) o.frames = atol(argv[++i]);
         else if (!strcmp(s, "--scale") && i + 1 < argc) o.scale = atoi(argv[++i]);
-        else if (s[0] != '-' && !o.rom) o.rom = s;
+        else if (s[0] != '-' && !o.data) o.data = s;
         else { fprintf(stderr, "bad option %s\n", s); return 2; }
     }
-    if (!o.rom) {
-        fprintf(stderr, "usage: sbm2 ROM [--replay run.inputs] [--check [--interp]] [-n N] [-u] [--no-audio] [--wav PATH] [--scale K]\n");
+    if (!o.data) o.data = "assets";
+    struct stat info;
+    if (stat(o.data, &info)) {
+        fprintf(stderr, "no %s: make it with  assets ROM %s\n", o.data, o.data);
+        fprintf(stderr, "usage: sbm2 [ASSETS | ROM] [--replay run.inputs] [--check [--interp]] [-n N] [-u] [--no-audio] [--wav PATH] [--shot PATH] [--scale K]\n");
         return 2;
     }
     if (o.check && !o.replay) { fprintf(stderr, "--check needs --replay\n"); return 2; }
-    if (snes_load(&m, o.rom)) { fprintf(stderr, "can't load %s\n", o.rom); return 2; }
+    if (S_ISDIR(info.st_mode)) {
+        if (o.interp) { fprintf(stderr, "--interp runs the original's code: it needs the ROM\n"); return 2; }
+        if (!load_assets(o.data)) return 2;
+    } else if (snes_load(&m, o.data)) {
+        fprintf(stderr, "can't load %s\n", o.data);
+        return 2;
+    }
 
     snes_power(&m);
     m.framestep = 1;   // the frame ends where snes.c ends it in the twin tests: the NMI wait loop's exit
@@ -205,8 +233,8 @@ int main(int argc, char **argv)
     }
     // --check and --wav run without SDL at all: no window, no audio device (a driver or display
     // connection that blocks would also swallow SIGTERM), no real-time pacing.
-    const bool headless = o.check || o.wav;
-    if (!headless) m.ppu_state = &ppu;
+    const bool headless = o.check || o.wav || o.shot;
+    if (!headless || o.shot) m.ppu_state = &ppu;
     if (!o.interp) {
         hook_install(&m, nullptr);
     }
@@ -358,6 +386,13 @@ int main(int argc, char **argv)
         }
     }
 done:
+    if (o.shot) {
+        ppu_vblank(&m);
+        for (int y = 1; y <= 224; y++) ppu_line(&m, y);
+        SDL_Surface *s = SDL_CreateRGBSurfaceWithFormatFrom(ppu.pixels, 256, 224, 32, 256 * 4, SDL_PIXELFORMAT_XRGB8888);
+        if (!s || SDL_SaveBMP(s, o.shot)) { fprintf(stderr, "can't write %s\n", o.shot); rc = 1; }
+        SDL_FreeSurface(s);
+    }
     if (wav) wav_close(wav);
     if (dev) SDL_CloseAudioDevice(dev);
     if (!headless) SDL_Quit();

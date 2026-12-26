@@ -116,3 +116,11 @@ extern "C" void Nmi_Handler(void) {
     c->a = a; c->x = x; c->y = y; c->db = db; c->sp = sp;
     return_from_interrupt();
 }
+
+// C1:00BD  Between two frames of a stage the original calls a routine that is switched off (a test of the constant 0
+// skips its delay and the screen's brightness).
+extern "C" void Core_NothingToDo(void) {
+    g_cpu->a = 0;
+    SetNZ16(0);
+    Ret_RTL();
+}

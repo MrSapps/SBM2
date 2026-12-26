@@ -1,5 +1,7 @@
 // The stage's map: see stage.hpp.
 #include "stage.hpp"
+
+#include "moved_data.hpp"
 #include "shared_constants.hpp"
 
 #include <initializer_list>
@@ -151,7 +153,7 @@ void Setup::list_c2_tiles() {
 }
 
 void Setup::unpack_runs(uint32_t source) {
-    Runs r(source);
+    Runs r(moved_data::where(source));
     const uint16_t marker = r.word();
     uint32_t out = kUnpacked;
     for (uint16_t i = 0; i < kRows; i++)

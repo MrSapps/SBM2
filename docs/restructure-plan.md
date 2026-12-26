@@ -388,8 +388,8 @@ One full check per batch; fuzz and a quick check per slice.
 
 **2026-12-25: nothing of the game is generated or interpreted any more.** `game.c` is the hook table and
 `dead_scratch.inc` the dead-scratch list; the old `port/game_*.inc` files and their generators are deleted, and the build
-needs no ROM. `hybrid -X` on battle1, menus1-6 and a whole stage run reports only the empty routine a frame wait goes
-through (C1:00BD) and one branch after the title's wait (CC:0D15). `enemies.cpp` is
+needs no ROM. `build/port/romuse` lists the ROM bytes the interpreter still fetches: over a whole game, the battles and
+the menus only the frame waits' own loops (eight bytes each) and the NMI vector. `enemies.cpp` is
 split by family too, and the hook adapters rebuild no registers.
 
 `ObjectsUpdate` is not fuzzed as a whole: among thirty random objects one always starts a search that has no end in

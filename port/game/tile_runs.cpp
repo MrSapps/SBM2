@@ -1,5 +1,6 @@
 #include "tile_runs.hpp"
 
+#include "moved_data.hpp"
 #include "wram.hpp"
 
 namespace tile_runs {
@@ -20,13 +21,15 @@ void expand(uint32_t from, uint16_t marker, int rows, uint32_t to) {
 
 }  // namespace
 
-void expand_rows(uint32_t block, uint32_t to, int rows) { expand(block + 2, wram::rom16(block), rows, to); }
-
-void expand_background(uint32_t block, uint16_t offset) {
-    expand(block + 2, wram::rom16(block), kBackgroundBlock / kRowBytes, kWorkArea + offset);
+void expand_rows(uint32_t block, uint32_t to, int rows) {
+    block = moved_data::where(block);
+    expand(block + 2, wram::rom16(block), rows, to);
 }
 
+void expand_background(uint32_t block, uint16_t offset) { expand_rows(block, kWorkArea + offset, kBackgroundBlock / kRowBytes); }
+
 uint16_t expand_objects(uint32_t block, uint16_t offset) {
+    block = moved_data::where(block);
     const uint16_t rows = uint16_t(wram::rom16(block + 2) * 32);     // (it counts the rows in 32s: a KB each)
     expand(block + 4, wram::rom16(block), rows, kWorkArea + offset);
     return uint16_t(rows * kRowBytes);

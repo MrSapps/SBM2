@@ -9,3 +9,5 @@ build/
 # extracted from baserom.sfc at build time.
 /src/
 /tools/mesen2-src/
+# The game's data, made from the ROM (docs/assets.md).
+/assets/

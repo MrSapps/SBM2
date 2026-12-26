@@ -12,7 +12,7 @@ void Sound_QueuePush(void), Sound_QueuePump(void), Sound_UploadBoot(void), Sound
 void Boss_InsertChild(void), Boss_SpawnChild(void), Boss_Defeated(void), Boss_KeepAlive(void), Boss_HurtTick2(void),
     Boss_HurtTick(void), Boss_SenseFlames(void), Boss_SenseThrownBombs(void), Boss_MoveXFacing(void),
     Boss_AnchorSprites(void), Boss_AnchorSpritesDefault(void), Boss_TouchPlayer(void);
-void Explosion_Start(void), Explosion_Burst(void), ExplosionSpark_Appear(void), ExplosionSpark_Burn(void);
+void Explosion_Start(void), Explosion_Follow(void), Core_NothingToDo(void), Explosion_Burst(void), ExplosionSpark_Appear(void), ExplosionSpark_Burn(void);
 void Dropper_Setup(void), Dropper_Intro(void), Dropper_Travel(void), Dropper_Drop(void), Dropper_Hurt(void), Dropper_Dying(void), Dropper_Fading(void);
 void DroppedBomb_Launch(void), DroppedBomb_Rise(void), DroppedBomb_Climb(void), DroppedBomb_Wait(void), DroppedBomb_Fall(void);
 void DropMarker_Appear(void), DropMarker_Blink(void), LaunchPuff_Appear(void), LaunchPuff_Burn(void);
@@ -222,6 +222,7 @@ const Hook g_hooks[] = {
     { 0xC1363E, "MatchCheckStageOver",  Match_CheckStageOver,  FM | FX, 0, IGN_A | IGN_X | IGN_Y | IGN_NZ | IGN_C | IGN_V },
     /* sprites.cpp */
     /* hud (hud.cpp): the NMI bodies and the stage loops call them and load their own registers next */
+    { 0xC100BD, "NothingToDo",      Core_NothingToDo,      0, 0, 0 },
     { 0x00FD84, "NmiHandler",       Nmi_Handler,           0, 0, 0 },
     { 0x00FD83, "NmiUnusedVector",  Nmi_UnusedVector,      0, 0, 0 },
     { 0xC107F1, "HudPauseText",     Hud_PauseText,         FM | FX, 0, IGN_REGS | IGN_C | IGN_V },
@@ -522,6 +523,7 @@ const Hook g_hooks[] = {
     { 0xCCAB51, "DropperSetup@CCAB51", Dropper_Setup, FX, FM, NO_SHADOW },
     { 0xCCAB69, "DropperSetup@CCAB69", Dropper_Setup, FX, FM, NO_SHADOW },
     { 0xCCA90B, "Explosion_Start", Explosion_Start, FM | FX, 0, BOSS_STATE },
+    { 0xCCA920, "Explosion_Follow", Explosion_Follow, FM | FX, 0, BOSS_STATE },
     { 0xCCA92E, "Explosion_Burst", Explosion_Burst, FM | FX, 0, BOSS_STATE },
     { 0xCCA9BE, "ExplosionSpark_Appear", ExplosionSpark_Appear, FM | FX, 0, BOSS_STATE },
     { 0xCCA9E3, "ExplosionSpark_Burn", ExplosionSpark_Burn, FM | FX, 0, BOSS_STATE },

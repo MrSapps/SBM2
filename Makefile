@@ -191,9 +191,24 @@ bot-test: build/tools/lua
 # (port/sdl_main.cpp): window, sound, keyboard / game controller. Needs the SDL2 development
 # files (sdl2-config); the ROM is read at run time.
 CXX      ?= c++
+# Which ROM bytes the native game reads, and what for (docs/assets.md).
+build/port/romuse: port/romuse.c port/native.c port/hook.c port/game.c port/snes.c port/cpu.c port/ppu.c $(GAME_CXX_OBJ)
+	$(CC) $(CFLAGS) -D_DEFAULT_SOURCE -DROM_USE -Iport -o $@ port/romuse.c port/native.c port/hook.c port/game.c port/snes.c port/cpu.c port/ppu.c $(GAME_CXX_OBJ)
+
+# The asset files (docs/assets.md): the library the game loads them with, and the program that makes them.
+ASSETS_OBJ := $(patsubst port/assets/%.cpp,build/port/assetobj/%.o,$(filter-out port/assets/main.cpp port/assets/test.cpp,$(wildcard port/assets/*.cpp)))
+build/port/assetobj/%.o: port/assets/%.cpp
+	@mkdir -p build/port/assetobj
+	$(CCACHE) $(CXX) -O2 -g -std=c++17 -Wall -Wextra -fno-exceptions -fno-rtti -MMD -MP -c -o $@ $<
+build/port/assets: port/assets/main.cpp $(ASSETS_OBJ)
+	$(CXX) -O2 -g -std=c++17 -Wall -Wextra -o $@ port/assets/main.cpp $(ASSETS_OBJ) -lz
+build/port/assets_test: port/assets/test.cpp $(ASSETS_OBJ)
+	$(CXX) -O2 -g -std=c++17 -Wall -Wextra -Iport/assets -o $@ port/assets/test.cpp $(ASSETS_OBJ) -lz
+-include $(wildcard build/port/assetobj/*.d)
+
 SBM2_C   := port/native.c port/hook.c port/game.c port/snes.c port/cpu.c port/ppu.c port/spc.c port/spc_dsp.c
 SBM2_OBJ := $(patsubst port/%.c,build/port/cobj/%.o,$(SBM2_C))
 SDL2_CONFIG ?= sdl2-config
-build/port/sbm2: port/sdl_main.cpp $(SBM2_OBJ) $(GAME_CXX_OBJ) port/hook.h port/native.h port/snes.h port/cpu.h port/ppu.h port/spc.h
+build/port/sbm2: port/sdl_main.cpp $(SBM2_OBJ) $(GAME_CXX_OBJ) $(ASSETS_OBJ) port/assets/pack.hpp port/hook.h port/native.h port/snes.h port/cpu.h port/ppu.h port/spc.h
 	@command -v $(SDL2_CONFIG) >/dev/null || { echo "sbm2 needs the SDL2 development files ($(SDL2_CONFIG) not found)"; exit 1; }
-	$(CXX) -O2 -Wall -Wextra -std=c++17 $$($(SDL2_CONFIG) --cflags) -Iport -o $@ port/sdl_main.cpp $(SBM2_OBJ) $(GAME_CXX_OBJ) $$($(SDL2_CONFIG) --libs) -lm
+	$(CXX) -O2 -Wall -Wextra -std=c++17 $$($(SDL2_CONFIG) --cflags) -Iport -o $@ port/sdl_main.cpp $(SBM2_OBJ) $(GAME_CXX_OBJ) $(ASSETS_OBJ) $$($(SDL2_CONFIG) --libs) -lz -lm

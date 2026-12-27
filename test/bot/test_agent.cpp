@@ -1,5 +1,5 @@
-// The agent (planner/agent.cpp) with a fake oracle, and the snapshot text
-// (planner/capture.cpp). No emulator: the oracle's answers are made up per
+// The agent (source/bot/agent.cpp) with a fake oracle, and the snapshot text
+// (source/bot/capture.cpp). No emulator: the oracle's answers are made up per
 // test, so these pin the decision rules, not the game.
 #include <fstream>
 #include <functional>

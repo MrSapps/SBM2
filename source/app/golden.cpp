@@ -1,5 +1,5 @@
 // The frame hashes of the referee: see golden.hpp.
-#include "golden.hpp"
+#include "app/golden.hpp"
 
 #include <cstdio>
 #include <initializer_list>

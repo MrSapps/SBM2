@@ -1,6 +1,6 @@
 // The game for the PC: a window, sound, the keyboard and game controllers.
 //
-//   sbm2 [ASSETS]                   play; ASSETS is the folder build/port/assets made from the ROM (docs/assets.md),
+//   sbm2 [ASSETS]                   play; ASSETS is the folder build/bin/assets made from the ROM (docs/assets.md),
 //                                   "assets" if none is given
 //   sbm2 ... --replay FILE          play a recorded game (recording.hpp) in the window
 //   sbm2 ... --replay FILE --golden [--every K]
@@ -24,9 +24,9 @@
 #include "audio/engine.hpp"
 #include "game/game.hpp"
 #include "game/state.hpp"
-#include "game_data.hpp"
-#include "golden.hpp"
-#include "recording.hpp"
+#include "app/game_data.hpp"
+#include "app/golden.hpp"
+#include "app/recording.hpp"
 
 namespace {
 

@@ -2,9 +2,9 @@
 
 The game needs no ROM to run: it plays from a folder of files, made from the ROM once.
 
-    make build/port/assets build/port/sbm2
-    build/port/assets baserom.sfc assets       # 0.3 seconds
-    build/port/sbm2                            # plays from ./assets (or name another folder)
+    make build/bin/assets build/bin/sbm2
+    build/bin/assets baserom.sfc assets       # 0.3 seconds
+    build/bin/sbm2                            # plays from ./assets (or name another folder)
 
 The folder holds the original's pictures and sounds, so it is not in git (`/assets/` is ignored, and `tools/publish.sh`
 refuses it). Edit a file, start the game again, and it is in. A file it can't
@@ -45,9 +45,9 @@ Things to know:
 * **`effects.txt` needs all its effects**: the game plays them by number, and one that is missing is refused.
 * **A row of a table says what it is, its label, and its values.** Only rows that something refers to have a label. A reference is a
   label (`maps_1_4`, or `maps_1_4+12`: that many bytes further), or a whole file without its ending (`gfx/objects/set_01`); `0` is none.
-  Labels that begin with a capital are those the code uses (`port/game/data_names.def`); they have to be somewhere.
+  Labels that begin with a capital are those the code uses (`source/game/data_names.def`); they have to be somewhere.
   Rows can come and go, but many tables are read by number: put new rows at the end, or where a label starts something new.
-  A comment above a row says what it is for and which file in `port/game` uses it, where the code tells. `#` lines are ignored.
+  A comment above a row says what it is for and which file in `source/game` uses it, where the code tells. `#` lines are ignored.
 * **A spreadsheet** may save semicolons, quotes and empty cells. Open a table with its columns as text, though: anything that looks like a
   number may come back as another one.
 * **Samples and tunes may be as long as you like.** Where a sample loops is in `samples.csv`.
@@ -55,7 +55,7 @@ Things to know:
 
 ## How it works
 
-`port/assets/`:
+`source/assets/`:
 
 * `catalogue` knows what is where in the ROM: it follows the same tables as the game (`stage_setup.cpp`, `palette.cpp`,
   the scenes' lists), so it finds every block, not only those a playthrough shows. What is neither known nor code (`code_ranges.hpp`)
@@ -75,9 +75,9 @@ Things to know:
 
 * Extracting loads the folder again and compares it with the ROM: every value, every reference, every tile. The sounds are read back
   and have to make the same files again.
-* `build/port/assets_test FOLDER` edits files like a person would: every tile block repainted, a map, colours, samples, a note of
+* `build/bin/assets_test FOLDER` edits files like a person would: every tile block repainted, a map, colours, samples, a note of
   every tune, every tune without its markers, tunes the way other programs write them, an effect, an enemy, the credits, and mistakes.
   `pictures` or `sounds` behind the folder does half; `grow` leaves a row more in every table.
-* `tools/check.sh` does both, plays every tune and effect from the folder (`bot/test/sounds.txt` has what they sound like), and
+* `tools/check.sh` does both, plays every tune and effect from the folder (`test/sounds.txt` has what they sound like), and
   replays the recorded games from it; every frame has to be as from the ROM. It replays them once more
   with a row more in every table: a reference that nobody marked, or a table cut in two, would then show.

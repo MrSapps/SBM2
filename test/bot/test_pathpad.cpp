@@ -1,4 +1,4 @@
-// The oracle's path controller (planner/path_pad.hpp) on a made-up state.
+// The oracle's path controller (source/bot/path_pad.hpp) on a made-up state.
 #include <vector>
 
 #include "path_pad.hpp"

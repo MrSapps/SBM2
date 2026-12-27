@@ -1,4 +1,4 @@
-// Planner unit tests: build/planner/test [worlds dir]
+// Planner unit tests: build/bin/bot_test [worlds dir]
 // Tests register with TEST(name) { ... } and use CHECK / CHECK_EQ.
 #include "test.hpp"
 
@@ -11,7 +11,7 @@ std::vector<Case>& cases() {
   return c;
 }
 int failures = 0;
-std::string worldsDir = "planner/test/worlds";
+std::string worldsDir = "test/bot/worlds";
 }  // namespace sbm2test
 
 int main(int argc, char** argv) {

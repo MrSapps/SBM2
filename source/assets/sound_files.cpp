@@ -15,7 +15,7 @@ Bytes bytes_of(const std::string &s) { return Bytes(s.begin(), s.end()); }
 std::string number(int v) { return std::to_string(v); }
 
 std::string groups_to_csv(const SoundBook &book) {
-    std::string out = "# What is loaded together, by the numbers of sound::Music (port/game/sound.hpp): samples, effects, tunes from 0\n";
+    std::string out = "# What is loaded together, by the numbers of sound::Music (source/game/sound.hpp): samples, effects, tunes from 0\n";
     for (const SoundBook::Group &g : book.groups) {
         out += g.samples + "," + g.effects;
         for (const std::string &tune : g.tunes) out += "," + tune;

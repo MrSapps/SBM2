@@ -1,4 +1,4 @@
-// The enemy model (planner/enemies.cpp) on small made-up maps: the rules of
+// The enemy model (source/bot/enemies.cpp) on small made-up maps: the rules of
 // docs/enemies.md 4.1/4.2, and the odds the agent ranks bombs and covers by.
 #include "enemies.hpp"
 #include "test.hpp"

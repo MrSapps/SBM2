@@ -1,4 +1,4 @@
-// Blast model (planner/blast.cpp) on invented maps.
+// Blast model (source/bot/blast.cpp) on invented maps.
 #include <algorithm>
 
 #include "blast.hpp"

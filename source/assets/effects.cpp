@@ -29,7 +29,7 @@ constexpr Word kWords[] = {
 };
 constexpr const char *kNotes[] = {"r", "c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b"};
 
-// What the game plays them for (port/game/sound.hpp), by number.
+// What the game plays them for (source/game/sound.hpp), by number.
 struct Use { int effect; const char *what; };
 constexpr Use kUses[] = {
     {0, "silence"}, {1, "bomb explodes"}, {2, "bomb thrown"}, {3, "bomb kicked"}, {4, "bomb lands"}, {6, "player knocked down"}, {7, "bomb placed or lifted"},

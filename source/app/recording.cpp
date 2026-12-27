@@ -1,5 +1,5 @@
 // See recording.hpp.
-#include "recording.hpp"
+#include "app/recording.hpp"
 
 #include <cstdio>
 #include <cstring>

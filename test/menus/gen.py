@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the hand-made menu input scripts (video frames, the format of bot/test/battle/*.txt) that
+"""Writes the hand-made menu input scripts (video frames, the format of test/battle/*.txt) that
 walk the converted menus of the scenes module, holding keys long enough for the auto-repeat
 (first repeat after 36 frames, then every 8 / 32 frames), the waiting-for-the-repeat and the
 nothing-held paths:

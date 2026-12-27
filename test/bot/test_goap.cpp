@@ -1,4 +1,4 @@
-// Goal layer (planner/goap.cpp) on invented maps and real snapshots.
+// Goal layer (source/bot/goap.cpp) on invented maps and real snapshots.
 #include "goap.hpp"
 #include "blast.hpp"
 #include "test.hpp"

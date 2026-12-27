@@ -175,7 +175,7 @@ during the flash after one) also clears it, but costs the heart; the
 planner only does that when no bomb will. Chain traps that lie close
 together inside one flash. In 5-3 (`c_w5`) row 8 is a full line of `$63`;
 in 5-5 the corridors to the holes at column 25 hold 8 traps between block
-pushes (`bot/test/maps/5-5_start.map`).
+pushes.
 
 ## 4. Gold panels and the light switch
 

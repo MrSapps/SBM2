@@ -1,5 +1,5 @@
 // See game_data.hpp.
-#include "game_data.hpp"
+#include "app/game_data.hpp"
 
 #include <sys/stat.h>
 

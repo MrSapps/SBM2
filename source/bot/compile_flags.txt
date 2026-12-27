@@ -1,0 +1,6 @@
+-xc++
+-std=c++17
+-Wall
+-I.
+-I..
+-I../game

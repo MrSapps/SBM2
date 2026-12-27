@@ -1,25 +1,25 @@
 #!/bin/bash
 # The referee of docs/pc-plan.md: replays the recorded runs and compares what each frame shows, sounds like and
-# has decided (port/golden.hpp) with references that do not depend on how the program is built inside.
+# has decided (source/app/golden.hpp) with references that do not depend on how the program is built inside.
 #   tools/golden.sh check  [RUN...]   compare with the references (all runs, or those whose name contains a RUN)
 #   tools/golden.sh record [RUN...]   make the references (only with a build that is known to be right)
 # DATA = the folder of asset files; BIN = the directory of sbm2; REFDIR/golden holds the references.
-# bot/test/golden.md5 has their checksums, so that references made elsewhere can be trusted.
+# test/golden.md5 has their checksums, so that references made elsewhere can be trusted.
 cd "$(dirname "$0")/.." || exit 2
 MODE=${1:-check}; shift
-DATA=${DATA:-assets}; BIN=${BIN:-build/port}
-REF=${REFDIR:-build/scratch/ref}/golden; OUT=${OUT:-build/scratch/golden}; SUMS=bot/test/golden.md5
+DATA=${DATA:-assets}; BIN=${BIN:-build/bin}
+REF=${REFDIR:-build/scratch/ref}/golden; OUT=${OUT:-build/scratch/golden}; SUMS=test/golden.md5
 mkdir -p "$REF" "$OUT"
 # name, file, and how often the picture is drawn (odd: what blinks every other frame must not hide)
 RUNS=(
-  "whole_game bot/test/game/whole_game.txt 13"
-  "battle1 bot/test/battle/battle1.txt 7"
-  "battle2 bot/test/battle/battle2.txt 7"
-  "battle3 bot/test/battle/battle3.txt 7"
-  "menus1 bot/test/menus/menus1.txt 3"
-  "menus2 bot/test/menus/menus2.txt 3"
-  "menus6 bot/test/menus/menus6.txt 3"
-  "battle_pause bot/test/pause/battle_pause.txt 3"
+  "whole_game test/game/whole_game.txt 13"
+  "battle1 test/battle/battle1.txt 7"
+  "battle2 test/battle/battle2.txt 7"
+  "battle3 test/battle/battle3.txt 7"
+  "menus1 test/menus/menus1.txt 3"
+  "menus2 test/menus/menus2.txt 3"
+  "menus6 test/menus/menus6.txt 3"
+  "battle_pause test/pause/battle_pause.txt 3"
 )
 export HEAVY_TIMEOUT=${HEAVY_TIMEOUT:-600} HEAVY_POLL=0.3   # (short jobs)
 

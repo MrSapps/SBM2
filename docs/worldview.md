@@ -3,7 +3,7 @@
 A text snapshot of one frame of the normal game. It holds everything a planner may
 look at, and nothing it may not. It has two jobs:
 
-* **Planner input.** The new planner (`planner/`, C++) reads only this. It never reads
+* **Planner input.** The new planner (`source/bot/`, C++) reads only this. It never reads
   RAM. So any decision can be replayed and tested from a text file, offline, in
   milliseconds.
 * **Repro.** A death or a bad decision is pinned by the snapshot just before it. Every
@@ -21,7 +21,7 @@ Rules:
   so the classification can be checked or redone.
 * **Map pixels.** All positions are map pixels: object x/y plus the stage origin. Cell = pixel // 16. The origin is in the header for repro only.
 
-Written by `planner/capture.cpp` from the game's state, read by `planner/world.cpp`.
+Written by `source/bot/capture.cpp` from the game's state, read by `source/bot/world.cpp`.
 
 ## Layout
 
@@ -49,7 +49,7 @@ regrow in=40 growing=4,4 cells=4,4;5,4  # blocks that grow back (mechanics.md 9b
 item 4 5 heart kind=11    # visible item: heart | item; kind from the list of hidden items (-1 unknown)
 hidden 6 2 kind=0        # an item still inside the soft block there (0 bomb up, 2 fire up, 11 heart)
 magnet 7 3 dir=r          # magnet cell and pull direction
-boss record=0 does=something x=136 y=64 hp=4 hurt=0 box=-32,32,-32,56 sense=-8,8;8,8  # does: nothing, something, flies, is_hurt, falls, marks (planner/boss_state.hpp)
+boss record=0 does=something x=136 y=64 hp=4 hurt=0 box=-32,32,-32,56 sense=-8,8;8,8  # does: nothing, something, flies, is_hurt, falls, marks (source/bot/boss_state.hpp)
 map
 #################
 #..%%.P.b*..#...#
@@ -125,11 +125,11 @@ signed px/frame. The `type` is the raw `+$7E` byte. A per-type behaviour table
 ## Bosses
 
 Bosses, their parts and shots (`docs/enemies.md` 8) that ran in the last frame. `record` is which of the game's boss
-records it is, `does` what it is busy with, as far as the bot cares (planner/boss_state.hpp). `x`/`y` are world pixels
+records it is, `does` what it is busy with, as far as the bot cares (source/bot/boss_state.hpp). `x`/`y` are world pixels
 (a blink frame's 256 on x is taken off), `hp` its hit points, `hurt` that it flashes and feels no flame. `box` is the
 contact box the object last tested P1 against (P1 is caught when `x+dx0 < p1x <= x+dx1-1`, the same for y); `sense`
 lists the `(dx,dy)` points it looks for flames under: a flame there hurts it, a bomb there is eaten. Neither is in the
-state: the game tells whoever watches (port/game/boss_watch.hpp, planner/play/boss_view.hpp).
+state: the game tells whoever watches (source/game/boss_watch.hpp, source/bot/play/boss_view.hpp).
 
 ## Versioning
 

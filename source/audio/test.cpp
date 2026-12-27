@@ -1,12 +1,12 @@
 // Plays every tune and effect of the game and says what came out: audio_test ASSETS [seconds of a tune]
-// A line each: the set, what, its number, a hash of the samples and how loud it is. bot/test/sounds.txt has the right ones.
+// A line each: the set, what, its number, a hash of the samples and how loud it is. test/sounds.txt has the right ones.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
 
 #include "engine.hpp"
-#include "game_data.hpp"
+#include "app/game_data.hpp"
 
 namespace {
 

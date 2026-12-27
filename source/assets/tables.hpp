@@ -14,7 +14,7 @@ struct Table {
     uint32_t size;                    // 0: up to the next thing. What pointers in it point to is followed
     const char *kind;
     int in_row;                       // groups of values in a row
-    const char *what, *where;         // for the comment: what it is, the file in port/game that uses it
+    const char *what, *where;         // for the comment: what it is, the file in source/game that uses it
 };
 extern const std::vector<Table> kTables;
 // The files that have a name of their own, by the address they start at.

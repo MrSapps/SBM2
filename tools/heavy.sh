@@ -1,11 +1,11 @@
 #!/bin/bash
-# Run a heavy job (replay check, hybrid -c, fuzz, agentrun, scenario.py) under the machine-wide budget:
+# Run a heavy job (a build, a replay, the bot) under the machine-wide budget:
 # at most $HEAVY_SLOTS jobs at once (default 3) across all users of this script, pinned to the last
 # $HEAVY_SLOTS cores, under nice 19 and a hard time limit ($HEAVY_TIMEOUT, default 7200 s; exit code
 # 137 when it hits). Waits for a free slot (every $HEAVY_POLL seconds, default 5; builds more often, so they go before the checks). Memory: all jobs together get 2 GB, no swap -- they run in
 # one systemd user slice (sbm2.slice) with that limit. Run builds through it too.
-#   tools/heavy.sh build/port/hybrid baserom.sfc RUN -c
-#   tools/heavy.sh make build/port/hybrid
+#   tools/heavy.sh make
+#   tools/heavy.sh build/bin/bot assets --after RECORDING
 set -u
 SLOTS=${HEAVY_SLOTS:-3}
 DIR=${HEAVY_LOCKDIR:-/tmp/sbm2-heavy}

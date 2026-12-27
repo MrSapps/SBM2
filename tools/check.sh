@@ -6,9 +6,9 @@
 # Heavy work goes through tools/heavy.sh, a few jobs at a time. Status 0 = all green.
 cd "$(dirname "$0")/.." || exit 2
 MODE=${1:-full}
-export ROM=${ROM:-baserom.sfc} BIN=${BIN:-build/port} OUT=${OUT:-build/scratch/check}
+export ROM=${ROM:-baserom.sfc} BIN=${BIN:-build/bin} OUT=${OUT:-build/scratch/check}
 export HEAVY_TIMEOUT=${HEAVY_TIMEOUT:-1500}   # a hang fails the check and does not hold a slot
-GAME=bot/test/game/whole_game.txt
+GAME=test/game/whole_game.txt
 BOT_STARTS=1928                               # the frames before the bot takes over in it (the menus)
 mkdir -p "$OUT"
 
@@ -37,8 +37,8 @@ check_game() {
 check_sounds() {
   "$BIN/assets" "$ROM" "$OUT/assets.played" > "$OUT/assets.played.log" 2>&1 || { say 1 sounds "$(tail -1 "$OUT/assets.played.log")"; return 1; }
   tools/heavy.sh "$BIN/audio_test" "$OUT/assets.played" > "$OUT/sounds.txt" 2>&1
-  cmp -s "$OUT/sounds.txt" bot/test/sounds.txt
-  say $? sounds "$(diff "$OUT/sounds.txt" bot/test/sounds.txt | head -2 | tr '\n' ' ')"
+  cmp -s "$OUT/sounds.txt" test/sounds.txt
+  say $? sounds "$(diff "$OUT/sounds.txt" test/sounds.txt | head -2 | tr '\n' ' ')"
 }
 
 # The bot, from the asset files too, presses the buttons it pressed when it recorded its game.
@@ -52,12 +52,12 @@ check_bot() {
 # The bot sees what it saw, in the whole recorded game. (Where not: compare the output of `bot --views` of two builds.)
 check_views() {
   tools/heavy.sh "$BIN/bot" "$OUT/assets" --after $GAME --views 11 > "$OUT/views.txt" 2>&1
-  [ "$(md5sum < "$OUT/views.txt")" = "$(cat bot/test/views.md5)" ]
+  [ "$(md5sum < "$OUT/views.txt")" = "$(cat test/views.md5)" ]
   say $? views ""
 }
 
 check_planner() {
-  build/planner/test planner/test/worlds > "$OUT/planner.log" 2>&1
+  "$BIN/bot_test" test/bot/worlds > "$OUT/planner.log" 2>&1
   say $? planner "$(tail -1 "$OUT/planner.log")"
 }
 

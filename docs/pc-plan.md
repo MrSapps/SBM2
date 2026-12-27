@@ -8,20 +8,18 @@ sound chip, no ROM addresses. The game plays exactly as before, and so does the 
 
 | What | Where |
 | --- | --- |
-| Tables are read as bytes and words at an offset from a name instead of as typed records | port/game |
-| An object's record still has the shape the original gave it, with places nobody uses | port/game/object_record.hpp |
-| The memory check, and playing from the ROM without extracting it first | port/old_layout, port/dead_scratch, port/machine.hpp, port/sdl_main.cpp |
-| The old Lua bot, the disassembly tools and the notes they made | bot, tools, coverage, docs |
+| Tables are read as bytes and words at an offset from a name instead of as typed records | source/game |
+| An object's record has one place with several names where kinds of objects share it | source/game/object_record.hpp |
+| Notes that speak of the original's routines and memory | docs |
 
-Done: all state is `GameState`, the code knows its tables by name (port/game/data.hpp), only port/assets says where
+Done: all state is `GameState`, the code knows its tables by name (source/game/data.hpp), only source/assets says where
 they are in the ROM, and the bot reads `GameState` and plays from the asset files.
 
 ## The referee
 
 `tools/golden.sh` replays the recorded runs and compares, frame by frame, a hash of the picture and a hash of the
 sound commands with references made by the last build that still had the emulated machine (tag `emulated-machine`).
-It knows nothing of the memory layout, so it holds for every stage below. While the layout is unchanged,
-`MEMORY=1 tools/golden.sh` (the hash of all memory) stays the stricter check. `tools/check.sh` runs everything.
+It knows nothing of how the program is built inside. `tools/check.sh` runs everything.
 
 ## Stages
 
@@ -35,10 +33,10 @@ Each one is a series of small steps; a step is merged when the referee and the b
 - **C. Picture.** (Done.) The game fills a description of the picture (layers, sprites, palettes, scroll and window per
   line, rotation); a renderer draws it. Registers, DMA and video memory ports go.
 - **D. Sound.** (Done.) A sequencer and mixer in C++ play the songs, instruments and effects from their files, compared
-  with the sound chip's output. The chip and its driver go. Done: port/audio. Each tune (60 s) and effect was
+  with the sound chip's output. The chip and its driver go. Done: source/audio. Each tune (60 s) and effect was
   compared with the chip note by note: same notes, samples, volumes and pitches, up to 20 ms apart (up to 50 ms in a
   few tunes), and within 1 % as loud. Where an effect takes a voice within milliseconds of a note of the music, one of
-  the two can be missing or extra, in about 1 note of 1,000. bot/test/sounds.txt keeps what it sounds like now.
+  the two can be missing or extra, in about 1 note of 1,000. test/sounds.txt keeps what it sounds like now.
 - **E. State and data.** Memory becomes plain structs in one copyable `GameState`; tables become typed data loaded
   from the asset files by name. The addresses go, from the asset index too. What is left of it, in this order:
   1. (Done.) Rows of the CSV files get a label where something refers to them, and references are written as `label` or
@@ -47,9 +45,9 @@ Each one is a series of small steps; a step is merged when the referee and the b
      shrink. References within a group are offsets from its start. An untouched folder gives the layout the original
      had, which keeps the referee exact. A test that shifts every group finds references that nobody marked.
   3. (Done.) The index has no addresses, checksums, fillers or left-over code. The list of moved files goes.
-  4. The readers in port/game become typed tables, file by file.
-- **F. Bot and clean-up.** The planner reads `GameState` (done). Then the interpreter, comparison tools, old Lua bot and
-  disassembly notes are removed, the directories are laid out as a game's, and the documents are rewritten.
+  4. The readers in source/game become typed tables, file by file.
+- **F. Bot and clean-up.** (Done but for the documents.) The bot reads `GameState`. The interpreter, comparison tools,
+  old Lua bot and disassembly tools are removed, the directories are laid out as a game's, and the documents are rewritten.
 
 ## Rules
 

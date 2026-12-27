@@ -6,10 +6,10 @@
 | `battle/`, `menus/`, `pause/` | battles, menus and pauses, made by hand or by `gen.py` |
 | `golden.md5` | checksums of the references `tools/golden.sh` compares the pictures and sounds with |
 | `views.md5` | checksum of what the bot sees in the whole game (`bot --views 11`) |
-| `sounds.txt` | what every tune and effect sounds like, in numbers (port/audio/test.cpp) |
+| `sounds.txt` | what every tune and effect sounds like, in numbers (source/audio/test.cpp) |
 | `scenarios/` | moments where the bot once went wrong; see below |
 
-A recording is text: `<frame> <buttons>` where the buttons change (port/recording.hpp).
+A recording is text: `<frame> <buttons>` where the buttons change (source/app/recording.hpp).
 
 ## Scenarios
 

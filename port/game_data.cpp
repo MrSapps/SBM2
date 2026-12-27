@@ -5,8 +5,10 @@
 
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "assets/addresses.hpp"
 #include "assets/pack.hpp"
 #include "assets/sound_set.hpp"
 #include "game/moved_data.hpp"
@@ -19,17 +21,21 @@ bool fail(const std::string &why) {
     return false;
 }
 
-bool take(const assets::Image &image, Snes &machine, audio::Library *sounds) {
+bool take(assets::Image &image, Machine &machine, audio::Library *sounds) {
+    for (size_t i = 0; i < assets::kAddressCount; i++) data::places[size_t(assets::kAddresses[i].name)] = assets::kAddresses[i].at;
     static std::vector<moved_data::Move> moves;
+    static std::vector<uint8_t> data;
     for (const assets::Move &move : image.moved) moves.push_back({move.from, move.to});
     moved_data::set(moves.data(), moves.size());
     if (sounds && !assets::read_sounds(image.data, image.moved, *sounds)) return fail("the music can't be read");
-    return snes_load_image(&machine, image.data.data(), uint32_t(image.data.size())) == 0;
+    data = std::move(image.data);
+    machine.data = &data;
+    return true;
 }
 
 }  // namespace
 
-bool load(Snes &machine, const char *path, audio::Library *sounds) {
+bool load(Machine &machine, const char *path, audio::Library *sounds) {
     struct stat info;
     if (stat(path, &info)) return fail(std::string("no ") + path + ": make it with  assets ROM " + path);
     assets::Image image;

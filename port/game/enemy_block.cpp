@@ -8,12 +8,10 @@ namespace enemy {
 namespace {
 
 // $87.
-constexpr uint16_t kMovesCounted = 0xBE;          // the moves it started since the last block ...
 constexpr uint16_t kMovesPerBlock = 3;            // ... a block every third
 constexpr uint16_t kLaidBlockGfx = 0x0C02;        // the graphics word of the soft block
 // $8E: the tiles that stop it.
 constexpr uint16_t kPasserWallA = 0xC5, kPasserWallB = 0xC6;
-constexpr uint16_t kSetOffCount = 0xBE;           // cleared when it sets off (nothing reads it)
 constexpr uint16_t kSightRange = 8;
 constexpr Move kKeepAfterStop = Move(0x7F00);     // only the type's own bits stay when a move stops
 
@@ -27,13 +25,13 @@ bool stops_passer(uint16_t tile) {               // (a cell it is to go into)
 }  // namespace
 
 void BlockLayer::lay_block() const {
-    uint16_t count = uint16_t(u16(kMovesCounted) + 1);
-    u16(kMovesCounted) = count;
+    uint16_t count = uint16_t(r_->moves_counted + 1);
+    r_->moves_counted = count;
     if (count < kMovesPerBlock) return;
-    if (wram::tile(u16(Cell)) != tile::Empty) return;
-    wram::tile(u16(Cell)) = tile::SoftBlock;
-    wram::tile_gfx(note_gfx_cell()) = kLaidBlockGfx;
-    u16(kMovesCounted) = 0;
+    if (cells::tile(r_->cell) != tile::Empty) return;
+    cells::tile(r_->cell) = tile::SoftBlock;
+    cells::picture(note_gfx_cell()) = kLaidBlockGfx;
+    r_->moves_counted = 0;
 }
 
 void BlockLayer::update() const {
@@ -41,19 +39,19 @@ void BlockLayer::update() const {
 }
 
 bool BlockPasser::try_pass_on() const {
-    uint16_t cell = uint16_t(u16(Cell) + u16(off_step));
-    wram::u16(kLastCellTested) = cell;
-    if (stops_passer(wram::tile(cell))) return false;
+    uint16_t cell = uint16_t(r_->cell + r_->step);
+    g_state->objects.last_cell_tested = cell;
+    if (stops_passer(cells::tile(cell))) return false;
     if (cell_taken(cell)) return false;
-    u16(off_target) = cell;
+    r_->target = cell;
     return true;
 }
 
 void BlockPasser::pass_step() const {
     keep_to_lane();
-    if (!stops_passer_target(wram::tile(target_cell()))) {
-        if (u16(Cell) != target_cell()) return;
-        if (!near_cell_centre(rom::enemy_centre_tolerance(u16(off_speed)))) return;
+    if (!stops_passer_target(cells::tile(target_cell()))) {
+        if (r_->cell != target_cell()) return;
+        if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return;
         if (try_pass_on()) return;
     }
     stop_for_a_while(kKeepAfterStop, kStandStill);
@@ -66,7 +64,7 @@ bool BlockPasser::pick_pass_direction() const {
     } else {
         if (count_down_wait()) return false;
         release_own_entry();
-        h = wram::u16(wram::addr::RandomWord) & 3;
+        h = g_state->random.numbers[0] & 3;
     }
     if (stops_passer(neighbour_tile(h))) return false;
     if (!take_heading(h)) return false;
@@ -81,7 +79,7 @@ void BlockPasser::update() const {
     read_neighbours();
     if (pick_pass_direction()) {
         start_move();
-        u16(kSetOffCount) = 0;
+        r_->moves_counted = 0;
     }
 }
 

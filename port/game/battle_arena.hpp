@@ -28,7 +28,7 @@ void switch_belt_speed();
 // The two tunnels that leave the arena at the bottom and come back at the top. One thing at a time goes through.
 class Tunnel {
 public:
-    struct End { uint16_t mouth, exit, exit_inside, busy_bit; uint32_t traveller; };
+    struct End { uint16_t mouth, exit, exit_inside, busy_bit; int traveller; };
     // The end whose mouth `cell` is; nullptr: none.
     static const End *at(uint16_t cell);
     // Something is on its way through one of them, or in the way at the other side.

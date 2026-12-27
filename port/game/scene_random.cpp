@@ -1,20 +1,19 @@
 #include "scene_random.hpp"
 
 #include "wram.hpp"
+#include "data.hpp"
 
 namespace scene_random {
 namespace {
-constexpr uint32_t kTable = 0xCC5ACE;                 // (a word is read at every byte of it)
+constexpr data::Ref kTable = data::Name::RandomNumbers;                 // (a word is read at every byte of it)
 constexpr uint16_t kPeriod = 0x37;
-constexpr uint32_t kAt = 0x7F4008;
-constexpr uint32_t kBehind = 0x7F400A;                // the place $18 before it; nothing reads it for its value
 constexpr uint16_t kLag = 0x18;
 }  // namespace
 
 uint16_t next() {
-    const uint16_t at = wram::u16(kAt);
-    wram::u16(kBehind) = at >= kLag ? at - kLag : uint16_t(at - kLag + kPeriod);
-    wram::u16(kAt) = at + 1 >= kPeriod ? 0 : at + 1;
+    const uint16_t at = g_state->scene.random_place;
+    g_state->scene.random_behind = at >= kLag ? at - kLag : uint16_t(at - kLag + kPeriod);
+    g_state->scene.random_place = at + 1 >= kPeriod ? 0 : at + 1;
     return at ^ wram::rom16(kTable + at);
 }
 

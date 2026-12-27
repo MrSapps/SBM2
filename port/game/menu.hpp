@@ -45,9 +45,14 @@ public:
     // Which of the two screens' cell tables.
     enum class Where { Plain, Shifted };
     struct Rows {
-        uint32_t highest_pointers;   // 3 bytes a row: the pointer to the row's table
-        uint32_t value_pointers;     // 3 bytes a row: the pointer to the word holding its value
+        uint32_t pictures[kRows];    // a row's table
+        uint16_t *values[kRows];     // ... and where its value is
+
+        uint16_t &value(unsigned row) const { return *values[row]; }
+        uint8_t highest(unsigned row) const;
     };
+    // Who plays, and what is played for.
+    static Rows players(), rules();
 
     static void draw(Where where, const Rows &rows, uint16_t offset);
     // CC:79CB / 79FE / 7A31  The pictures of the first screen's two lists (the second one's shifted
@@ -101,26 +106,7 @@ public:
 class Pads {
 public:
     static constexpr unsigned kPads = 5;
-    // The winner's number stays behind here every frame, and the title's cursor adds it to its height while it
-    // flashes (CC:15EA): a slip of the original that shows.
-    static constexpr uint32_t kLeftOver = 0x40;
     static void update();
-};
-
-// Where a scene task is on the screen: its x and y are fixed-point numbers (a fraction byte, then the whole
-// pixels as a word) in the task's record at $7F0000 + the task. The tasks move by a speed with the same
-// fixed point (a signed word: fraction byte, whole pixel byte).
-class TaskPosition {
-public:
-    explicit TaskPosition(uint16_t task) : task_(task) {}
-    void move_x(uint16_t speed) const;               // CC:7E88
-    void move_y(uint16_t speed) const;               // CC:7ED3
-    // CC:7E75  A task that is mirrored (bit 7 of its +$1F) moves the other way along x.
-    void move_x_mirrored(uint16_t speed) const;
-    bool mirrored() const;
-
-private:
-    uint16_t task_;
 };
 
 }  // namespace menu

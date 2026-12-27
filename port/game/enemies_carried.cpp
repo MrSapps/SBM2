@@ -4,49 +4,46 @@
 #include "enemies_carried.hpp"
 #include "enemy_fields.hpp"
 #include "magnet.hpp"
+#include "object_list.hpp"
 #include "wram.hpp"
 #include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
+#include "data.hpp"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
 // How a bomb shakes once a magnet has it, a frame at a time ($8000 ends it): up / right (C5:D880),
 // down / left (C5:D88E).
-inline uint16_t magnet_wobble(uint16_t step) { return wram::rom16(0xC5D880u + uint16_t(step * 2)); }
-inline uint16_t magnet_wobble_back(uint16_t step) { return wram::rom16(0xC5D88Eu + uint16_t(step * 2)); }
+inline uint16_t magnet_wobble(uint16_t step) { return wram::rom16(data::at(data::Name::EnemiesCarriedMagnetWobble) + uint16_t(step * 2)); }
+inline uint16_t magnet_wobble_back(uint16_t step) { return wram::rom16(data::at(data::Name::EnemiesCarriedMagnetWobbleBack) + uint16_t(step * 2)); }
 // The flight path of a hop of one cell towards `heading` (bits).
-inline uint32_t hop_path(uint16_t heading) { return wram::rom24(wram::rom24(0xC5C0B6u) + uint16_t(heading * 4)); }
+inline uint32_t hop_path(uint16_t heading) { return wram::rom24(wram::rom24(data::at(data::Name::ThrowPaths)) + uint16_t(heading * 4)); }
 }  // namespace rom
 
 namespace enemy {
 namespace {
 
-constexpr uint16_t kMoverBomb = 0xBC;           // the bomb a kicked, walking or thrown one stands for
-constexpr uint16_t kPulledBomb = 0xC4;          // ... a magnet pulls
-constexpr uint32_t kFrameParity = 0x32;
 constexpr uint16_t kLifted = 0x0100;            // bomb state: it has been moved
 constexpr uint16_t kOffScreenX = 0x1FF, kOffScreenY = 0xF0;
 
 // Landing.
 constexpr uint16_t kLastingThrow = 0x0010;      // Status: in battle its fuse gets $38 ticks at least
 constexpr uint8_t kLastingFuse = 0x38;
-constexpr uint32_t kPowerSpots = 0x7E2FF0;      // {cell, ?} entries: bombs there reach nine cells
 constexpr uint8_t kPowerRange = 9;
 constexpr uint16_t kPulledKind = 0xE9;
 
 // The magnet pull (+$C0).
 constexpr uint16_t kClaimed = 0x0001, kCaught = 0x8000, kSettled = 0x4000;
 constexpr int kMagnets = 4, kMagnetReach = 4;
-struct MagnetSide { Heading heading; uint16_t tile, distance_field, magnet_field; };
+struct MagnetSide { Heading heading; uint16_t tile; };
 constexpr MagnetSide kSides[kMagnets] = {
-    {Heading::Up, 0xE0, 0xC8, 0xD8},
-    {Heading::Right, 0xE1, 0xCA, 0xDA},
-    {Heading::Down, 0xD2, 0xCC, 0xDC},
-    {Heading::Left, 0xD5, 0xCE, 0xDE},
+    {Heading::Up, 0xE0},
+    {Heading::Right, 0xE1},
+    {Heading::Down, 0xD2},
+    {Heading::Left, 0xD5},
 };
 constexpr uint16_t kNoMagnet = 0xFFFF;
-constexpr uint16_t kCaughtBy = 0xD0, kWobbleStep = 0xD2;
 constexpr uint16_t kWobbleEnd = 0x8000;
 constexpr uint16_t kPullSpeed = 2;
 constexpr uint16_t kPullTolerance = 2;
@@ -55,7 +52,6 @@ constexpr uint16_t kPullTolerance = 2;
 constexpr uint16_t kWalkingBombAnim = 0x14;
 // The thrown one.
 constexpr uint16_t kLanding = 0x0001;           // +$C0
-constexpr uint16_t kFlightPath = 0xAC;          // 24-bit pointer: {state bits, x speed, y speed} a frame
 constexpr uint16_t kPathEnd = 0xFFFF;
 constexpr uint16_t kPathEntry = 6;
 constexpr uint16_t kInvisible = 0x0040;         // Flags
@@ -68,19 +64,19 @@ uint8_t type_of(uint16_t tile) { return tile & tile::TypeMask; }
 // Landing
 
 void MovingBomb::vanish_off_screen() const {
-    u16(State) = 0;
-    u16(player::off::Mode) = 0;
+    r_->state = 0;
+    r_->mode = 0;
     stop_x();
     stop_y();
-    u16(X) = kOffScreenX;
-    u16(Y) = kOffScreenY;
+    r_->x = kOffScreenX;
+    r_->y = kOffScreenY;
 }
 
 void MovingBomb::put_down_bomb(bombs::Bomb bomb) const {
-    uint16_t cell = u16(Cell);
+    uint16_t cell = r_->cell;
     bomb.cell() = cell;
-    wram::tile(cell) = tile::BombTicking;
-    bomb.gfx() = u16(field::GfxCell);
+    cells::tile(cell) = tile::BombTicking;
+    bomb.gfx() = r_->place;
     bomb.state() &= uint16_t(~bombs::state::Frozen);
 }
 
@@ -90,24 +86,24 @@ void MovingBomb::work_out_blast(bombs::Bomb bomb) {
 }
 
 void MovingBomb::reset_range(bombs::Bomb bomb) const {
-    uint16_t stage = wram::u16(wram::addr::CurrentStage);
+    uint16_t stage = g_state->stage.number;
     if (stage != 6 && (stage & 0xF0) != 0x10) return;
-    for (uint32_t spot = kPowerSpots; !(wram::u16(spot) & 0x8000); spot += 4)
-        if (wram::u16(spot) == u16(Cell)) {
+    for (const CellPlace &spot : g_state->field.special)
+        if (spot.cell == r_->cell) {
             bomb.range() = kPowerRange;
             return;
         }
-    if (u16(Kind) == kPulledKind) bomb.range() = first_player().u8(player::off::Range);
+    if (r_->kind == kPulledKind) bomb.range() = first_player()->kit.range;
 }
 
 void MovingBomb::land_bomb(bombs::Bomb bomb) const {
     vanish_off_screen();
     put_down_bomb(bomb);
-    bool battle = wram::u16(wram::addr::GameModeFlags) & game_mode::Battle;
-    if (battle && (u16(Status) & kLastingThrow) && bomb.fuse() < kLastingFuse) bomb.fuse() = kLastingFuse;
+    bool battle = g_state->mode.flags & game_mode::Battle;
+    if (battle && (r_->status & kLastingThrow) && bomb.fuse() < kLastingFuse) bomb.fuse() = kLastingFuse;
     reset_range(bomb);
     work_out_blast(bomb);
-    if (type_of(wram::u16(thrown::kTileUnderMovingBomb)) == tile::Flame) {
+    if (type_of(g_state->bombs.tile_under) == tile::Flame) {
         bomb.state() |= bombs::state::TicksAlways;
         bomb.fuse() = 1;
     }
@@ -117,22 +113,23 @@ void MovingBomb::land_bomb(bombs::Bomb bomb) const {
 // $A9 / $E9: a bomb a magnet pulls
 
 bool MovingBomb::reached_pull_cell() const {
-    if (target_cell() != u16(Cell) || !near_cell_centre(kPullTolerance)) return false;
+    if (target_cell() != r_->cell || !near_cell_centre(kPullTolerance)) return false;
     stop_on_cell_centre();
     return true;
 }
 
 void MovingBomb::look_for_magnets() const {
-    for (const MagnetSide &side : kSides) {
-        uint16_t cell = u16(Cell);
-        u16(side.distance_field) = kNoMagnet;
+    for (int i = 0; i < kMagnets; i++) {
+        const MagnetSide &side = kSides[i];
+        uint16_t cell = r_->cell;
+        r_->magnet_distances[i] = kNoMagnet;
         for (uint16_t between = 0; between < kMagnetReach; between++) {
             cell = uint16_t(cell + step_towards(side.heading));
             if (side.heading == Heading::Up && (cell & 0x8000)) break;
-            uint16_t tile = wram::tile(cell);
+            uint16_t tile = cells::tile(cell);
             if (tile == side.tile) {
-                u16(side.magnet_field) = cell;
-                u16(side.distance_field) = between;
+                r_->magnet_cells[i] = cell;
+                r_->magnet_distances[i] = between;
                 break;
             }
             if (tile & (tile::Solid | tile::Occupied)) break;
@@ -141,43 +138,43 @@ void MovingBomb::look_for_magnets() const {
 }
 
 void MovingBomb::wobble() const {
-    if (u16(off_move) & kSettled) return;
-    uint16_t by = u16(kCaughtBy), step = u16(kWobbleStep);
-    u16(kWobbleStep) = uint16_t(step + 1);
+    if (r_->move & kSettled) return;
+    uint16_t by = r_->caught_by, step = r_->wobble_step;
+    r_->wobble_step = uint16_t(step + 1);
     bool forward = by == 0 || by == 1;                      // towards the magnet above / at the right
     uint16_t offset = forward ? rom::magnet_wobble(step) : rom::magnet_wobble_back(step);
-    if (offset == kWobbleEnd) u16(off_move) |= kSettled;
-    else u16(by == 0 || by == 2 ? Y : X) += offset;
+    if (offset == kWobbleEnd) r_->move |= kSettled;
+    else (by == 0 || by == 2 ? r_->y : r_->x) += offset;
 }
 
 bool MovingBomb::caught_by_magnet() const {
     for (uint16_t i = 0; i < kMagnets; i++) {
-        if (u16(kSides[i].distance_field) != 0) continue;
-        u16(kCaughtBy) = i;
-        u16(kWobbleStep) = 0;
-        u16(off_move) |= kCaught;
-        wram::tile(u16(Cell)) = wram::tile(u16(Cell)) | tile::Occupied;
+        if (r_->magnet_distances[i] != 0) continue;
+        r_->caught_by = i;
+        r_->wobble_step = 0;
+        r_->move |= kCaught;
+        cells::tile(r_->cell) = cells::tile(r_->cell) | tile::Occupied;
         return true;
     }
     return false;
 }
 
 void MovingBomb::pull_towards(int side) const {
-    if (!(u16(off_move) & kClaimed) && !Magnet::claim(u16(kSides[side].magnet_field))) return;
+    if (!(r_->move & kClaimed) && !Magnet::claim(r_->magnet_cells[side])) return;
     Heading heading = kSides[side].heading;
     bool along_x = heading == Heading::Right || heading == Heading::Left;
     bool back = heading == Heading::Left || heading == Heading::Up;
-    u16(off_target) += step_towards(heading);
-    u16(State) = uint16_t((u16(State) & ~(RunsLeft | RunsUp)) | (back ? along_x ? RunsLeft : RunsUp : 0));
-    u16(XSpeed) = along_x ? kPullSpeed : 0;
-    u16(YSpeed) = along_x ? 0 : kPullSpeed;
-    u16(off_move) |= kClaimed;
+    r_->target += step_towards(heading);
+    r_->state = uint16_t((r_->state & ~(RunsLeft | RunsUp)) | (back ? along_x ? RunsLeft : RunsUp : 0));
+    r_->x_speed = along_x ? kPullSpeed : 0;
+    r_->y_speed = along_x ? 0 : kPullSpeed;
+    r_->move |= kClaimed;
 }
 
 void MovingBomb::pull_tick_by_magnets() const {
     if (!reached_pull_cell()) return;
     look_for_magnets();
-    if (u16(off_move) & kCaught) {
+    if (r_->move & kCaught) {
         wobble();
         return;
     }
@@ -186,7 +183,7 @@ void MovingBomb::pull_tick_by_magnets() const {
     for (uint16_t between = 1; between < kMagnetReach; between++) {
         int nearest = -1, count = 0;
         for (int i = kMagnets - 1; i >= 0; i--)
-            if (u16(kSides[i].distance_field) == between) nearest = i, count++;
+            if (r_->magnet_distances[i] == between) nearest = i, count++;
         if (!count) continue;
         if (count == 1) pull_towards(nearest);
         return;
@@ -194,18 +191,18 @@ void MovingBomb::pull_tick_by_magnets() const {
 }
 
 void MovingBomb::pulled_bomb_tick() const {
-    bombs::Bomb bomb(u16(kPulledBomb));
-    bool counts = (wram::u16(kFrameParity) & 1) && !(wram::u16(wram::addr::GameModeFlags) & game_mode::BombsWait);
+    bombs::Bomb bomb(r_->pulled_bomb);
+    bool counts = (g_state->frame.shown & 1) && !(g_state->mode.flags & game_mode::BombsWait);
     if (counts && bomb.fuse() != 1) bomb.fuse() = uint8_t(bomb.fuse() - 1);
-    uint16_t cell = u16(Cell), gfx = u16(field::GfxCell);
-    uint8_t type = type_of(wram::tile(cell));
+    uint16_t cell = r_->cell, gfx = r_->place;
+    uint8_t type = type_of(cells::tile(cell));
     if (type == tile::Flame) {
         bomb.fuse() = 1;
         land_bomb(bomb);
         return;
     }
     if (type == tile_type::Item) {                          // it runs over an item: that is gone
-        if (wram::tile_gfx(gfx) == item_picture::Skull) thrown::Thrown::debris_of(cell, gfx, wram::u16(wram::addr::ListTag));
+        if (cells::picture(gfx) == item_picture::Skull) thrown::Thrown::debris_of(cell, gfx);
         else stage::Map::restore(cell, gfx);
     }
     if (!bomb.held() && bomb.fuse() == 1) land_bomb(bomb);
@@ -222,15 +219,15 @@ void MovingBomb::update_pulled_bomb() const {
 // $AF / $EF: a kicked bomb, and $B0: a walking one
 
 void MovingBomb::stop_bomb() const {
-    bombs::Bomb bomb(u16(kMoverBomb));
+    bombs::Bomb bomb(r_->carried);
     bomb.state() |= kLifted;
     note_gfx_cell();
     land_bomb(bomb);
 }
 
 bool MovingBomb::moving_bomb_fuse() const {
-    if (wram::u16(kFrameParity) & 1) return false;
-    bombs::Bomb bomb(u16(kMoverBomb));
+    if (g_state->frame.shown & 1) return false;
+    bombs::Bomb bomb(r_->carried);
     if (bomb.fuse() > 1) {
         bomb.fuse() = uint8_t(bomb.fuse() - 1);
         return false;
@@ -240,71 +237,70 @@ bool MovingBomb::moving_bomb_fuse() const {
 }
 
 bool MovingBomb::lit_by_flame() const {
-    if (wram::tile(u16(Cell)) != tile::Flame) return false;
-    bombs::Bomb(u16(kMoverBomb)).fuse() = 1;
+    if (cells::tile(r_->cell) != tile::Flame) return false;
+    bombs::Bomb(r_->carried).fuse() = 1;
     stop_bomb();
     return true;
 }
 
 bool MovingBomb::kicked_bomb_blocked() const {
-    uint16_t next = uint16_t(u16(Cell) + u16(off_step));
-    wram::u16(wram::addr::LastCellTested) = next;
-    uint16_t tile = wram::tile(next);
+    uint16_t next = uint16_t(r_->cell + r_->step);
+    g_state->objects.last_cell_tested = next;
+    uint16_t tile = cells::tile(next);
     if ((tile & tile::Solid) || tile == tile::BombTicking) return true;
     // Any object on the cell or heading for it, the players too.
-    for (uint16_t i = 0; !(wram::u16(wram::addr::ObjectCells + i) & 0x8000); i += 2)
-        if (wram::u16(wram::addr::ObjectCells + i) == next || wram::u16(wram::addr::ObjectTargetCells + i) == next)
-            return true;
+    for (const object_list::Listed &o : object_list::all())
+        if (o.cell() == next || o.target() == next) return true;
     return false;
 }
 
 void MovingBomb::update_kicked_bomb() const {
     common_tick();
-    wram::u16(thrown::kTileUnderMovingBomb) = wram::tile(u16(Cell));
+    g_state->bombs.tile_under = cells::tile(r_->cell);
     if (moving_bomb_fuse() || lit_by_flame()) return;
     if (kicked_bomb_blocked()) stop_bomb();
 }
 
 void MovingBomb::update_walking_bomb() const {
     common_tick();
-    wram::u16(thrown::kTileUnderMovingBomb) = wram::tile(u16(Cell));
+    g_state->bombs.tile_under = cells::tile(r_->cell);
     if (moving_bomb_fuse() || lit_by_flame()) return;
-    if (u16(field::Chase) & kChases) {
+    if (r_->chase & kChases) {
         chase_update();
         return;
     }
-    if (look_through_walls()) u16(field::Chase) |= kChases;
-    if (walk() != Walked::Stepped) u16(AnimNumber) = kWalkingBombAnim;
+    if (look_through_walls()) r_->chase |= kChases;
+    if (walk() != Walked::Stepped) r_->animation_number = kWalkingBombAnim;
 }
 
 // ---------------------------------------------------------------------------------------------
 // $B1 / $F1: a bomb a mini-boss threw
 
 void MovingBomb::follow_flight_path() const {
-    if (u16(off_move) & kLanding) return;
-    uint32_t path = wram::ptr24(base() + kFlightPath);
-    u16(Flags) &= uint16_t(~kInvisible);
+    if (r_->move & kLanding) return;
+    uint32_t path = r_->flight;
+    r_->flags &= uint16_t(~kInvisible);
     uint16_t bits = wram::rom16(path);
     if (bits == kPathEnd) {
         come_down();
         return;
     }
-    u16(State) = uint16_t((u16(State) & 0xFFF0) | bits);
-    u16(XSpeed) = wram::rom16(path + 2);
-    u16(YSpeed) = wram::rom16(path + 4);
-    u16(kFlightPath) += kPathEntry;
+    r_->state = uint16_t((r_->state & 0xFFF0) | bits);
+    r_->x_speed = wram::rom16(path + 2);
+    r_->y_speed = wram::rom16(path + 4);
+    r_->flight.skip(kPathEntry);
 }
 
 void MovingBomb::come_down() const {
-    u16(off_move) |= kLanding;
+    r_->move |= kLanding;
     update_tile();
-    uint16_t cell = u16(Cell);
-    if (!(wram::tile(cell) & tile::Occupied)) {
-        if (first_player().u16(Cell) != cell) {
-            u16(State) = 0;
+    uint16_t cell = r_->cell;
+    if (!(cells::tile(cell) & tile::Occupied)) {
+        if (first_player()->cell != cell) {
+            r_->state = 0;
             note_gfx_cell();
-            if (!u16(kMoverBomb)) return;
-            bombs::Bomb bomb(u16(kMoverBomb));
+            if (!r_->carried) return;
+            bombs::Bomb bomb(r_->carried);
             put_down_bomb(bomb);
             work_out_blast(bomb);
             return;
@@ -312,18 +308,17 @@ void MovingBomb::come_down() const {
         thrown::Thrown(*this).hits_players();
     }
     // Something is there (a bomb, an item, a player): it hops one cell on.
-    u16(off_move) &= uint16_t(~kLanding);
+    r_->move &= uint16_t(~kLanding);
     stop_x();
     stop_y();
-    uint32_t hop = rom::hop_path(u16(off_heading));
-    for (int i = 0; i < 3; i++) u8(kFlightPath + i) = uint8_t(hop >> (8 * i));
+    r_->flight = rom::hop_path(r_->heading);
 }
 
 void MovingBomb::update_thrown_bomb() const {
-    if (!(u16(State) & 0x8000)) return;
+    if (!(r_->state & 0x8000)) return;
     follow_flight_path();
     common_tick();
-    wram::u16(thrown::kTileUnderMovingBomb) = wram::tile(u16(Cell));
+    g_state->bombs.tile_under = cells::tile(r_->cell);
 }
 
 }  // namespace enemy

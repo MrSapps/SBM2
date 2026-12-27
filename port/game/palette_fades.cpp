@@ -1,36 +1,23 @@
 #include "palette_fades.hpp"
 
+#include <algorithm>
+#include <iterator>
+
 #include "wram.hpp"
-#include "wram_names.hpp"
+#include "data.hpp"
 
 namespace rom {
 namespace {
 // By the fade's speed: how much a channel changes in a step, and which frames have one.
-inline uint8_t fade_step(uint8_t speed) { return wram::rom8(0xCCE93Eu + speed); }
-inline uint8_t fade_frame_mask(uint8_t speed) { return wram::rom8(0xCCE94Eu + speed); }
+inline uint8_t fade_step(uint8_t speed) { return wram::rom8(data::at(data::Name::PaletteFadeStep) + speed); }
+inline uint8_t fade_frame_mask(uint8_t speed) { return wram::rom8(data::at(data::Name::PaletteFadeFrameMask) + speed); }
 }  // namespace
 }  // namespace rom
 
 namespace palette_fades {
 namespace {
 
-constexpr int kPalettes = 16, kColours = 16;
-constexpr uint8_t kChannelMax = 0x1F, kFirstSteps = 0x20, kOn = 0x01;
-constexpr uint32_t kShownColours = 0x7E2420;
-
-struct Fade {
-    uint32_t at;
-    explicit Fade(int palette) : at(0x7F1000u + 8 * palette) {}
-    wram::Ref<uint8_t> to_low() const { return wram::u8(at); }
-    wram::Ref<uint8_t> speed() const { return wram::u8(at + 1); }
-    wram::Ref<uint8_t> left() const { return wram::u8(at + 2); }        // (how far off a channel can still be)
-    wram::Ref<uint8_t> flags() const { return wram::u8(at + 3); }
-    wram::Ref<uint16_t> palette_offset() const { return wram::u16(at + 4); }
-    wram::Ref<uint16_t> to_high() const { return wram::u16(at + 6); }
-    uint32_t to() const { return uint32_t(to_high()) << 8 | to_low(); }
-
-    void step() const;
-};
+constexpr uint8_t kChannelMax = 0x1F, kFirstSteps = 0x20;
 
 // CC:E90F  A channel that gets brighter waits until the fade is so far that it arrives at the end of it.
 uint8_t step_channel(uint8_t now, uint8_t to, uint8_t step, uint8_t left) {
@@ -50,49 +37,43 @@ uint16_t step_colour(uint16_t now, uint16_t to, uint8_t step, uint8_t left) {
 }
 
 // CC:E7D4
-void Fade::step() const {
-    const uint8_t pace = speed() & 0x0F;
-    if (rom::fade_frame_mask(pace) & wram::u8(wram::addr::BossFrameCount)) return;
+void step(ColourFade &fade, uint16_t *colours) {
+    const uint8_t pace = fade.speed & 0x0F;
+    if (rom::fade_frame_mask(pace) & g_state->boss.frames) return;
     const uint8_t by = rom::fade_step(pace);
-    const uint32_t shown = kShownColours + palette_offset();
-    const bool done = left() < by;
-    left() = done ? 0 : left() - by;
-    if (done) flags() &= uint8_t(~kOn);
-    for (int i = 0; i < kColours; i++) {
-        const uint16_t target = wram::rom16(to() + 2 * i);
-        auto colour = wram::u16(shown + 2 * i);
-        colour = done ? target : step_colour(colour, target, by, left());
-    }
+    const bool done = fade.left < by;
+    fade.left = done ? 0 : fade.left - by;
+    if (done) fade.running = false;
+    for (int i = 0; i < 16; i++) colours[i] = done ? fade.to[i] : step_colour(colours[i], fade.to[i], by, fade.left);
+}
+
+ColourFade &begin(uint8_t palette, uint8_t speed) {
+    ColourFade &fade = g_state->graphics.fades[palette & 0x0F];
+    fade.speed = speed;
+    fade.left = kFirstSteps;
+    fade.running = true;
+    return fade;
 }
 
 }  // namespace
 
 void reset() {
-    for (int n = 0; n < kPalettes; n++) {
-        const Fade fade(n);
-        wram::u16(fade.at) = 0;
-        wram::u16(fade.at + 2) = 0;
-        fade.to_high() = 0;
-        fade.palette_offset() = 2 * kColours * n;
-    }
+    for (ColourFade &fade : g_state->graphics.fades) fade = {};
 }
 
 void start(uint8_t palette, uint32_t to, uint8_t speed) {
-    const Fade fade(palette & 0x0F);
-    fade.to_low() = uint8_t(to);
-    fade.speed() = speed;
-    fade.left() = kFirstSteps;
-    fade.flags() = kOn;
-    fade.to_high() = uint16_t(to >> 8);
+    ColourFade &fade = begin(palette, speed);
+    for (uint32_t i = 0; i < 16; i++) fade.to[i] = wram::rom16(to + 2 * i);
+}
+
+void start(uint8_t palette, const uint16_t (&to)[16], uint8_t speed) {
+    std::copy(std::begin(to), std::end(to), begin(palette, speed).to);
 }
 
 void step() {
-    for (int n = 0; n < kPalettes; n++) {
-        const Fade fade(n);
-        if (!(fade.flags() & kOn)) continue;
-        fade.flags() = kOn;
-        fade.step();
-    }
+    GraphicsState &graphics = g_state->graphics;
+    for (int n = 0; n < 16; n++)
+        if (graphics.fades[n].running) step(graphics.fades[n], graphics.colours + 16 * n);
 }
 
 }  // namespace palette_fades

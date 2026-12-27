@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <iterator>
 // What a battle arena does to the things on its floor (player.hpp): pipes that run under the arena, tunnels,
 // doors in the walls, teleports, floor that changes the speed, holes, belts round corners; and the jump.
 // The update loop hands these every live object: a bomb or an item on the move takes part in some of it.
@@ -7,6 +9,7 @@
 #include "battle_arena.hpp"
 #include "crowd.hpp"
 #include "blocks.hpp"
+#include "object_list.hpp"
 #include "objects.hpp"
 #include "player.hpp"
 #include "wram.hpp"
@@ -15,51 +18,48 @@
 #include "thrown.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
+#include "data.hpp"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
 // The arenas: the way a pipe's junction sends a player by a random even number, and the way it came from by
 // the one it faces (2 right, 4 left, 8 down, $10 up; so everywhere here).
-inline uint16_t pipe_direction(uint16_t random) { return wram::rom16(0xC5EB4Du + random); }
-inline uint16_t way_back(uint16_t facing) { return wram::rom16(0xC5EB6Du + facing); }
+inline uint16_t pipe_direction(uint16_t random) { return wram::rom16(data::at(data::Name::PlayerArenaPipeDirection) + random); }
+inline uint16_t way_back(uint16_t facing) { return wram::rom16(data::at(data::Name::PlayerArenaWayBack) + facing); }
 // ... how a door flings it out: the pad it seems to hold, its pictures, its speeds and brakes, their signs and
 // the way it faces then.
 struct FlungOut { uint16_t speed_x, brake_x, speed_y, brake_y; };
-inline uint16_t flung_out_facing(uint16_t facing) { return wram::rom16(0xC5E40Cu + facing); }
-inline uint16_t flung_out_pad(uint16_t facing) { return wram::rom16(0xC5E41Eu + facing); }
-inline uint16_t flung_out_sprite(uint16_t facing) { return wram::rom16(0xC5E430u + facing); }
-inline uint16_t flung_out_flags(uint16_t facing) { return wram::rom16(0xC5E48Au + facing); }
+inline uint16_t flung_out_facing(uint16_t facing) { return wram::rom16(data::at(data::Name::PlayerArenaFlungOutFacing) + facing); }
+inline uint16_t flung_out_pad(uint16_t facing) { return wram::rom16(data::at(data::Name::FlungOutPads) + facing); }
+inline uint16_t flung_out_sprite(uint16_t facing) { return wram::rom16(data::at(data::Name::PlayerArenaFlungOutSprite) + facing); }
+inline uint16_t flung_out_flags(uint16_t facing) { return wram::rom16(data::at(data::Name::PlayerArenaFlungOutFlags) + facing); }
 inline FlungOut flung_out(uint16_t facing) {
-    const uint32_t entry = 0xC5E442u + facing * 4u;
+    const uint32_t entry = data::at(data::Name::FlungOutSpeeds) + facing * 4u;
     return {wram::rom16(entry), wram::rom16(entry + 2), wram::rom16(entry + 4), wram::rom16(entry + 6)};
 }
 // ... the teleports: graphics index and the cell one arrives on. The holes' cells by a random even number.
-inline uint16_t teleport_gfx(int i) { return wram::rom16(0xC5E881u + i * 2u); }
-inline uint16_t teleport_cell(int i) { return wram::rom16(0xC5E8B1u + i * 2u); }
-inline uint16_t hole_cell(uint16_t random) { return wram::rom16(0xC5E6C6u + random); }
+inline uint16_t teleport_gfx(int i) { return wram::rom16(data::at(data::Name::PlayerArenaTeleportGfx) + i * 2u); }
+inline uint16_t teleport_cell(int i) { return wram::rom16(data::at(data::Name::PlayerArenaTeleportCell) + i * 2u); }
+inline uint16_t hole_cell(uint16_t random) { return wram::rom16(data::at(data::Name::PlayerArenaHoleCell) + random); }
 // ... the speed floor: the speed level each picture stands for (8: it holds the player), and the next picture.
 inline uint16_t speed_of_picture(uint16_t picture) {
-    uint32_t entry = 0xC5E859;
+    uint32_t entry = data::at(data::Name::SpeedFloorPictures);
     while (wram::rom16(entry) != picture) entry += 4;
     return wram::rom16(entry + 2);
 }
-inline uint16_t speed_floor_picture(uint16_t random) { return wram::rom16(0xC5E871u + random); }
-inline uint16_t jumping_sprite(uint16_t facing) { return wram::rom16(0xC5E817u + facing); }
+inline uint16_t speed_floor_picture(uint16_t random) { return wram::rom16(data::at(data::Name::PlayerArenaSpeedFloorPicture) + random); }
+inline uint16_t jumping_sprite(uint16_t facing) { return wram::rom16(data::at(data::Name::PlayerArenaJumpingSprite) + facing); }
 }  // namespace rom
 
 namespace player {
 namespace {
 
-namespace addr = wram::addr;
 using battle_arena::Door;
 using ArenaId = battle_arena::Id;
 
-constexpr uint32_t kFrameRandom = 0x0400, kPipeRandom = 0x0406;
-constexpr uint32_t kBouncesOff = 0x7E5D02;        // it came down on a bomb
 constexpr uint16_t kGroup = 0x0F00;               // Kind: 0 = a player
 constexpr uint16_t kHurtAnim = 4, kSpecialAnim = 7;          // Anim
 
-constexpr uint16_t kAccelX = 0x24, kAccelXFrac = 0x26, kAccelY = 0x2C, kAccelYFrac = 0x2E;
 constexpr uint16_t kBrakesY = 0x0008, kMotionFlags = 0x000F;   // State
 
 // Floor codes of the arenas (`code & TypeMask`).
@@ -71,7 +71,7 @@ constexpr uint16_t kFirstCorner = 0x1B, kLastCorner = 0x1E;
 constexpr uint16_t kTeleportTile = 0x50, kHoleTile = 0x55;
 
 constexpr uint16_t kRow = 0x80, kColumn = 2;
-uint16_t floor_type(uint16_t cell) { return wram::cell_item(cell) & tile::TypeMask; }
+uint16_t floor_type(uint16_t cell) { return cells::under(cell) & tile::TypeMask; }
 
 // How it is moving: an even number, 2 right, 4 left, 8 down, $10 up.
 uint16_t step_towards(uint16_t way) {
@@ -127,16 +127,16 @@ public:
 
 // A bomb held up flies off.
 void OnArenaFloor::drop_carried_bomb() const {
-    if (u16(off::Status) & status::CarriesBomb) thrown::Thrown::scatter_from(Object(ptr()), wram::u16(wram::addr::ListTag));
+    if (r_->status & status::CarriesBomb) thrown::Thrown::scatter_from(Object(ptr()));
 }
 
 // Things that lie or roll about take no part; those that are being thrown do.
-bool OnArenaFloor::lies_about() const { return ptr() >= kFirstNonPlayer && !(u16(off::Status) & status::BeingThrown); }
+bool OnArenaFloor::lies_about() const { return ptr() >= kFirstNonPlayer && !(r_->status & status::BeingThrown); }
 
 // Thrown things come down on some cells like players step on them.
 bool OnArenaFloor::acts_on_cell() const {
-    if (u16(Object::Kind) & kGroup) return u16(off::Status) & status::BeingThrown;
-    return !(u16(off::Status) & (status::Stunned | status::Waits)) && !(u16(off::State) & state::Dying);
+    if (r_->kind & kGroup) return r_->status & status::BeingThrown;
+    return !(r_->status & (status::Stunned | status::Waits)) && !(r_->state & state::Dying);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -144,23 +144,22 @@ bool OnArenaFloor::acts_on_cell() const {
 
 // C0:4468
 void OnArenaFloor::use_pipe_mouth() const {
-    constexpr uint32_t kClosingArena = 0x7E5D0E;
     constexpr uint16_t kIsClosing = 0x0001;
-    if (ptr() >= kFirstNonPlayer || (u16(off::State) & state::Dying)) return;
-    if (!(u16(off::Mode) & mode::InPipe) && (wram::u16(kClosingArena) & kIsClosing)) return;
-    if (!(u16(off::Status) & status::OutOfReach)) climb_into_pipe();
-    if (u16(off::Status) & status::RunsInPipe) {
+    if (ptr() >= kFirstNonPlayer || (r_->state & state::Dying)) return;
+    if (!(r_->mode & mode::InPipe) && (g_state->blocks.state & kIsClosing)) return;
+    if (!(r_->status & status::OutOfReach)) climb_into_pipe();
+    if (r_->status & status::RunsInPipe) {
         leave_pipe();
         return;
     }
-    if (!(u16(off::Status) & status::ClimbedIn)) {
-        if (u16(Object::Timer) != kAnimationOver) return;
-        u16(off::Status) |= status::ClimbedIn;
+    if (!(r_->status & status::ClimbedIn)) {
+        if (r_->timer != kAnimationOver) return;
+        r_->status |= status::ClimbedIn;
     }
-    if (!(u16(off::Status) & status::Hidden)) {   // C0:4540
+    if (!(r_->status & status::Hidden)) {   // C0:4540
         constexpr uint16_t kHiddenSprite = 2;
-        u16(off::Status) |= status::Hidden;
-        u16(off::Sprite) = kHiddenSprite;
+        r_->status |= status::Hidden;
+        r_->animation_set = kHiddenSprite;
         restart_animation();
     }
     start_in_pipe();
@@ -171,8 +170,8 @@ void OnArenaFloor::climb_into_pipe() const {
     stop_in_cell();
     drop_carried_bomb();
     pose(status::OutOfReach | status::Stunned, kHurtAnim);
-    u16(off::Mode) = mode::InPipe;
-    u16(off::Sprite) = 0;
+    r_->mode = mode::InPipe;
+    r_->animation_set = 0;
     restart_animation();
     sound::play(sound::Effect::PipeEntered);
 }
@@ -180,10 +179,10 @@ void OnArenaFloor::climb_into_pipe() const {
 // C0:44E3  From a mouth in the lower half it runs up, from the others down.
 void OnArenaFloor::start_in_pipe() const {
     constexpr uint16_t kLowerHalf = 0x0480, kPixelsIn = 8;
-    u16(off::Status) |= status::RunsInPipe;
-    const bool up = u16(off::Cell) >= kLowerHalf;
+    r_->status |= status::RunsInPipe;
+    const bool up = r_->cell >= kLowerHalf;
     run_in_pipe(up ? thrown::Up : thrown::Down);
-    u16(Object::Y) += uint16_t(up ? -kPixelsIn : kPixelsIn);
+    r_->y += uint16_t(up ? -kPixelsIn : kPixelsIn);
     Object(ptr()).update_tile();
 }
 
@@ -191,20 +190,20 @@ void OnArenaFloor::start_in_pipe() const {
 void OnArenaFloor::run_in_pipe(uint16_t way) const {
     constexpr uint16_t kSpeed = 2;
     const bool along_x = way == thrown::Right || way == thrown::Left;
-    u16(along_x ? Object::XSpeed : Object::YSpeed) = kSpeed;
-    u16(off::Facing) = way;
+    r_->*(along_x ? &ObjectRecord::x_speed : &ObjectRecord::y_speed) = kSpeed;
+    r_->facing = way;
     const uint16_t sign = way == thrown::Left ? Object::RunsLeft : way == thrown::Up ? Object::RunsUp : uint16_t(0);
-    u16(off::State) = (u16(off::State) & ~(Object::RunsLeft | Object::RunsUp)) | sign;
+    r_->state = (r_->state & ~(Object::RunsLeft | Object::RunsUp)) | sign;
 }
 
 // C0:5841  Where the pipe turns a corner, so does the player.
 void OnArenaFloor::follow_pipe() const {
-    const uint16_t way = u16(off::Facing);
+    const uint16_t way = r_->facing;
     if (way != thrown::Right && way != thrown::Left && way != thrown::Down && way != thrown::Up) return;
-    const uint16_t ahead = floor_type(uint16_t(u16(off::Cell) + step_towards(way)));
+    const uint16_t ahead = floor_type(uint16_t(r_->cell + step_towards(way)));
     if (ahead == kPipe || ahead == kPipeMouth || ahead == kPipeJunction) return;
     stop_in_cell();
-    const uint16_t cell = u16(off::Cell);
+    const uint16_t cell = r_->cell;
     if (way == thrown::Right || way == thrown::Left)
         run_in_pipe(floor_type(uint16_t(cell + kRow)) == kPipe ? thrown::Down : thrown::Up);
     else
@@ -214,15 +213,15 @@ void OnArenaFloor::follow_pipe() const {
 // C0:5977  At a junction it goes any way but back, once. (The way taken instead of back goes by the facing, not by chance.)
 void OnArenaFloor::turn_at_junction() const {
     constexpr uint16_t kRandomMask = 0x1E;
-    if (wram::cell_item(u16(off::Cell)) != kPipeJunction) {
-        u16(off::Status) &= uint16_t(~status::AtJunction);
+    if (cells::under(r_->cell) != kPipeJunction) {
+        r_->status &= uint16_t(~status::AtJunction);
         return;
     }
-    if (u16(off::Status) & status::AtJunction) return;
-    u16(off::Status) |= status::AtJunction;
+    if (r_->status & status::AtJunction) return;
+    r_->status |= status::AtJunction;
     stop_in_cell();
-    const uint16_t facing = u16(off::Facing);
-    uint16_t way = rom::pipe_direction(wram::u16(kPipeRandom) & kRandomMask);
+    const uint16_t facing = r_->facing;
+    uint16_t way = rom::pipe_direction(g_state->random.numbers[3] & kRandomMask);
     if (way == rom::way_back(facing)) way = rom::pipe_direction(facing + 2);
     run_in_pipe(way == thrown::Left || way == thrown::Down || way == thrown::Up ? way : uint16_t(thrown::Right));
 }
@@ -230,33 +229,33 @@ void OnArenaFloor::turn_at_junction() const {
 // C0:4386  Up it goes, and comes down beside the mouth: below it, or above if there is no room.
 void OnArenaFloor::leave_pipe() const {
     constexpr uint16_t kThrust = 8, kGravity = 0x8000, kShadowSpeedFrac = 0x4000, kLeavingSprite = 4;
-    if (u16(off::Status) & status::ThrownUp) return;
+    if (r_->status & status::ThrownUp) return;
     stop_in_cell();
-    u16(off::State) |= Object::RunsUp | kBrakesY;
-    u16(Object::YSpeed) = kThrust;
-    u16(kAccelYFrac) = kGravity;
+    r_->state |= Object::RunsUp | kBrakesY;
+    r_->y_speed = kThrust;
+    r_->y_acceleration_fraction = kGravity;
 
-    const uint16_t below = uint16_t(u16(off::Cell) + kRow);
-    const bool upwards = wram::tile(below) & (tile::Solid | tile::Occupied);
+    const uint16_t below = uint16_t(r_->cell + kRow);
+    const bool upwards = cells::tile(below) & (tile::Solid | tile::Occupied);
     const Object shadow = cast_shadow();
     shadow.stop_x();
     shadow.stop_y();
-    shadow.u16(Object::YSpeedFrac) = kShadowSpeedFrac;
-    shadow.u16(Object::State) &= uint16_t(~kMotionFlags);
-    if (upwards) shadow.u16(Object::State) |= Object::RunsUp;
+    shadow->y_speed_fraction = kShadowSpeedFrac;
+    shadow->state &= uint16_t(~kMotionFlags);
+    if (upwards) shadow->state |= Object::RunsUp;
 
-    u16(off::LandingCell) = upwards ? uint16_t(u16(off::Cell) - kRow) : below;
-    u16(off::Facing) = thrown::Down;
-    u16(off::Status) = (u16(off::Status) & ~status::ComesDown) | status::ThrownUp;
-    u16(off::Sprite) = kLeavingSprite;
+    r_->arrival_cell = upwards ? uint16_t(r_->cell - kRow) : below;
+    r_->facing = thrown::Down;
+    r_->status = (r_->status & ~status::ComesDown) | status::ThrownUp;
+    r_->animation_set = kLeavingSprite;
     restart_animation();
 }
 
 // C0:5763  In the pipe, and in the air after it.
 void OnArenaFloor::travel_pipe() const {
     constexpr uint16_t kFall = 0x1000, kFallingSprite = 6;
-    if (u16(off::State) & state::Dying) return;
-    const uint16_t status = u16(off::Status);
+    if (r_->state & state::Dying) return;
+    const uint16_t status = r_->status;
     if (!(status & status::ThrownUp)) {
         if (!(status & status::RunsInPipe)) return;
         follow_pipe();
@@ -264,19 +263,19 @@ void OnArenaFloor::travel_pipe() const {
         return;
     }
     if (!(status & status::ComesDown)) {
-        if (u16(Object::YSpeed)) return;
-        u16(off::Status) |= status::ComesDown;
-        u16(kAccelYFrac) = kFall;
-        u16(off::Sprite) = kFallingSprite;
+        if (r_->y_speed) return;
+        r_->status |= status::ComesDown;
+        r_->y_acceleration_fraction = kFall;
+        r_->animation_set = kFallingSprite;
         restart_animation();
         return;
     }
-    if (u16(off::LandingCell) != u16(off::Cell)) return;
-    if (u8(off::Tile) == tile::BombTicking) wram::u16(kBouncesOff) = 1;
+    if (r_->arrival_cell != r_->cell) return;
+    if (r_->tile == tile::BombTicking) g_state->arena.bounces_off = 1;
     stop_in_cell();
     stand_up();
-    u16(off::Mode) &= uint16_t(~mode::InPipe);
-    if (wram::u16(kBouncesOff)) push_off();
+    r_->mode &= uint16_t(~mode::InPipe);
+    if (g_state->arena.bounces_off) push_off();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -286,50 +285,50 @@ void OnArenaFloor::travel_pipe() const {
 void OnArenaFloor::enter_tunnel() const {
     constexpr uint16_t kLowestRow = 0x00EF, kTopRow = 0x0011, kWalkingSpeed = 2;
     if (lies_about()) return;
-    const battle_arena::Tunnel::End *end = battle_arena::Tunnel::at(u16(off::Cell));
-    if (!end || (u16(off::Mode) & mode::InTunnel)) return;
+    const battle_arena::Tunnel::End *end = battle_arena::Tunnel::at(r_->cell);
+    if (!end || (r_->mode & mode::InTunnel)) return;
     const bool from_top = end->exit > end->mouth;
     if (!battle_arena::Tunnel::is_free(*end)) {
         turn_back(from_top);
         return;
     }
-    u16(off::Mode) |= mode::InTunnel;
+    r_->mode |= mode::InTunnel;
     battle_arena::Tunnel::enter(*end, ptr());
-    u16(Object::Y) = from_top ? kLowestRow : kTopRow;
+    r_->y = from_top ? kLowestRow : kTopRow;
     if (ptr() >= kFirstNonPlayer) return;
-    const uint16_t speed = u16(off::FastY);
-    u16(Object::YSpeed) = speed ? speed : kWalkingSpeed;
-    u16(Object::YSpeedFrac) = u16(off::FastYFrac);
-    u16(off::State) |= Object::RunsUp;
-    u16(off::Status) |= status::OutOfReach | status::Stunned;
-    u16(off::Pad) = (u16(off::Pad) & ~heading::Any) | (from_top ? heading::Up : heading::Down);
+    const uint16_t speed = r_->y_fast;
+    r_->y_speed = speed ? speed : kWalkingSpeed;
+    r_->y_speed_fraction = r_->y_fast_fraction;
+    r_->state |= Object::RunsUp;
+    r_->status |= status::OutOfReach | status::Stunned;
+    r_->pad = (r_->pad & ~heading::Any) | (from_top ? heading::Up : heading::Down);
 }
 
 // C0:51AE, 5006  It is pushed out of the mouth, pixel by pixel; so is the crowd it is in.
 void OnArenaFloor::turn_back(bool down) const {
-    constexpr int kPlaces = 6, kInFirst = 4;      // four in the first crowd, two in the second
     constexpr uint16_t kSlot = 0x0FFF;
     uint16_t pixels = 0;
-    const uint16_t x = u16(Object::X), y = u16(Object::Y);
+    const uint16_t x = r_->x, y = r_->y;
     while (stage::Map::tile_under(x, uint16_t(y + (down ? pixels : -pixels))).tile == kTunnel) pixels++;
     const uint16_t shift = uint16_t(down ? pixels : -pixels);
 
-    int place = kPlaces;
-    if (ptr() < kFirstNonPlayer && wram::u16(crowd::kContacts))
-        for (place = 0; place < kPlaces && wram::u16(crowd::kMembersKept + place * 2) != ptr(); place++) {}
-    if (place == kPlaces) {
+    const auto &before = g_state->battle.crowds_kept;
+    const auto is_in = [&](const uint16_t (&crowd)[kMostPlayers]) { return std::find(std::begin(crowd), std::end(crowd), ptr()) != std::end(crowd); };
+    const bool touches = ptr() < kFirstNonPlayer && g_state->battle.contacts;
+    const bool in_first = touches && is_in(before[0]), in_second = touches && !in_first && is_in(before[1]);
+    if (!in_first && !in_second) {
         const Object o(ptr());
-        u16(Object::Y) += shift;
+        r_->y += shift;
         o.update_cell();
         o.stop_y();
         return;
     }
-    const auto move = [&](uint32_t entry) { Object(uint16_t(0x8000 | (wram::u16(entry) & kSlot))).u16(Object::Y) += shift; };
-    const uint32_t members = place < kInFirst ? crowd::kMembers : crowd::kSecondPair;
-    move(members);
-    move(members + 2);
-    if (place >= kInFirst) return;
-    for (uint32_t entry = members + 4; entry <= members + 6 && wram::u16(entry); entry += 2) move(entry);
+    const auto move = [&](uint16_t member) { Object(uint16_t(0x8000 | (member & kSlot)))->y += shift; };
+    const auto &members = g_state->battle.crowds[in_second];
+    move(members[0]);
+    move(members[1]);
+    if (in_second) return;
+    for (int i = 2; i < kMostPlayers && members[i]; i++) move(members[i]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -338,27 +337,27 @@ void OnArenaFloor::turn_back(bool down) const {
 // C0:5F97
 void OnArenaFloor::use_doors() const {
     constexpr uint16_t kTopWall = 0x30, kBottomWall = 0xD0, kLeftWall = 0x20, kRightWall = 0xE0;
-    struct Exit { uint16_t held, facing, axis, at, sprite; Door door; };
+    struct Exit { uint16_t held, facing; ObjectRecord::Word axis; uint16_t at, sprite; Door door; };
     static constexpr Exit kExits[] = {
-        {heading::Up, thrown::Up, Object::Y, kTopWall, 0x0C, Door::Top},
-        {heading::Down, thrown::Down, Object::Y, kBottomWall, 0x08, Door::Bottom},
-        {heading::Left, thrown::Left, Object::X, kLeftWall, 0x0A, Door::Left},
-        {heading::Right, thrown::Right, Object::X, kRightWall, 0x0E, Door::Right},
+        {heading::Up, thrown::Up, &ObjectRecord::y, kTopWall, 0x0C, Door::Top},
+        {heading::Down, thrown::Down, &ObjectRecord::y, kBottomWall, 0x08, Door::Bottom},
+        {heading::Left, thrown::Left, &ObjectRecord::x, kLeftWall, 0x0A, Door::Left},
+        {heading::Right, thrown::Right, &ObjectRecord::x, kRightWall, 0x0E, Door::Right},
     };
-    if (ptr() >= kFirstNonPlayer || (u16(off::State) & state::Dying)) return;
-    if (u16(off::Mode) & mode::InDoor) {
+    if (ptr() >= kFirstNonPlayer || (r_->state & state::Dying)) return;
+    if (r_->mode & mode::InDoor) {
         go_through_door();
         return;
     }
-    if (u16(off::Status) & status::Stunned) return;
-    const uint16_t held = u16(off::Pad) & heading::Any;
+    if (r_->status & status::Stunned) return;
+    const uint16_t held = r_->pad & heading::Any;
     if (!held) {
-        u8(off::Pushes) = 0;
+        r_->pushes = 0;
         return;
     }
     for (const Exit &exit : kExits)
-        if ((held & exit.held) && u16(off::Facing) == exit.facing) {
-            push_door(u16(exit.axis) == exit.at, exit.sprite, exit.door);
+        if ((held & exit.held) && r_->facing == exit.facing) {
+            push_door(r_->*exit.axis == exit.at, exit.sprite, exit.door);
             return;
         }
 }
@@ -366,10 +365,10 @@ void OnArenaFloor::use_doors() const {
 // C0:624D, 620E, 6190, 61CF, 628C
 void OnArenaFloor::push_door(bool at_wall, uint16_t sprite, Door door) const {
     constexpr uint8_t kFramesToOpen = 4;
-    u8(off::Pushes) = at_wall ? uint8_t(u8(off::Pushes) + 1) : uint8_t(0);
-    if (!at_wall || u8(off::Pushes) != kFramesToOpen) return;
-    u16(off::Sprite) = sprite;
-    u16(off::Mode) |= mode::InDoor;
+    r_->pushes = at_wall ? uint8_t(r_->pushes + 1) : uint8_t(0);
+    if (!at_wall || r_->pushes != kFramesToOpen) return;
+    r_->animation_set = sprite;
+    r_->mode |= mode::InDoor;
     drop_carried_bomb();
     pose(status::Stunned, kSpecialAnim);
     restart_animation();
@@ -378,41 +377,41 @@ void OnArenaFloor::push_door(bool at_wall, uint16_t sprite, Door door) const {
 
 // C0:602A  When the door is open it is flung across the arena, until it has come to a stop.
 void OnArenaFloor::go_through_door() const {
-    if (!(u16(off::Mode) & mode::FlungOut)) {
-        if (u16(Object::Timer) != kAnimationOver) return;
-        u8(off::Pushes) = 0;
-        u16(off::Mode) |= mode::FlungOut;
+    if (!(r_->mode & mode::FlungOut)) {
+        if (r_->timer != kAnimationOver) return;
+        r_->pushes = 0;
+        r_->mode |= mode::FlungOut;
         fling_out();
     }
-    if (u16(Object::XSpeed) | u16(Object::YSpeed)) return;
+    if (r_->x_speed | r_->y_speed) return;
 
     const Object o(ptr());                        // C0:606D
-    u16(off::State) &= uint16_t(~state::Offstage);
+    r_->state &= uint16_t(~state::Offstage);
     o.stop_x();
     o.stop_y();
-    u16(off::Sprite) = u16(off::Facing);
-    u16(off::Anim) = u16(off::AnimFrame);
-    u16(off::Status) = 0;
-    u16(off::Mode) = 0;
-    u16(off::Ctrl) = (u16(off::Ctrl) | ctrl::NewAnimation) & ctrl::Mask;
+    r_->animation_set = r_->facing;
+    r_->animation = r_->animation_frame;
+    r_->status = 0;
+    r_->mode = 0;
+    r_->control = (r_->control | ctrl::NewAnimation) & ctrl::Mask;
 }
 
 // C0:60CA, 6122
 void OnArenaFloor::fling_out() const {
-    const uint16_t way = u16(off::Facing);
+    const uint16_t way = r_->facing;
     pose(status::Stunned, kSpecialAnim);
     restart_animation();
-    u16(off::Pad) = rom::flung_out_pad(way);
-    u16(off::Sprite) = rom::flung_out_sprite(way);
+    r_->pad = rom::flung_out_pad(way);
+    r_->animation_set = rom::flung_out_sprite(way);
     const rom::FlungOut flight = rom::flung_out(way);
-    u16(Object::XSpeedFrac) = 0;
-    u16(Object::YSpeedFrac) = 0;
-    u16(Object::XSpeed) = flight.speed_x;
-    u16(kAccelXFrac) = flight.brake_x;
-    u16(Object::YSpeed) = flight.speed_y;
-    u16(kAccelYFrac) = flight.brake_y;
-    u16(off::State) = (u16(off::State) & ~kMotionFlags) | rom::flung_out_flags(way) | state::Offstage;
-    u16(off::Facing) = rom::flung_out_facing(way);
+    r_->x_speed_fraction = 0;
+    r_->y_speed_fraction = 0;
+    r_->x_speed = flight.speed_x;
+    r_->x_acceleration_fraction = flight.brake_x;
+    r_->y_speed = flight.speed_y;
+    r_->y_acceleration_fraction = flight.brake_y;
+    r_->state = (r_->state & ~kMotionFlags) | rom::flung_out_flags(way) | state::Offstage;
+    r_->facing = rom::flung_out_facing(way);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -421,12 +420,12 @@ void OnArenaFloor::fling_out() const {
 // C0:4D33  A teleport takes it to another one with the same picture.
 void OnArenaFloor::use_teleport() const {
     constexpr int kTeleports = 4;
-    if (u16(off::Flags) & flag::Teleported) return;
+    if (r_->flags & flag::Teleported) return;
     if (!acts_on_cell()) return;
-    const uint16_t here = u16(off::Pos), picture = wram::tile_gfx(here);
+    const uint16_t here = r_->place, picture = cells::picture(here);
     for (int i = 0; i < kTeleports; i++) {
         const uint16_t there = rom::teleport_gfx(i);
-        if (wram::tile_gfx_saved(there) != picture || there == here) continue;
+        if (cells::first_picture(there) != picture || there == here) continue;
         arrive_at(rom::teleport_cell(i));
         return;
     }
@@ -434,26 +433,24 @@ void OnArenaFloor::use_teleport() const {
 
 // C0:4D98
 void OnArenaFloor::arrive_at(uint16_t cell) const {
-    if (wram::tile(cell) == tile::BombTicking) return;
-    wram::u16(wram::addr::LastStep) = cell;
+    if (cells::tile(cell) == tile::BombTicking) return;
+    g_state->objects.last_step = cell;
     if (a_bomb_jumps_onto(cell)) return;
     const stage::CellCentre at = stage::Map::centre(cell);
-    u16(Object::X) = at.x;
-    u16(Object::Y) = at.y & wram::u16(wram::addr::ObjectYMask);
+    r_->x = at.x;
+    r_->y = at.y & g_state->stage.y_mask;
     Object(ptr()).update_tile();
-    u16(off::Flags) |= flag::Teleported;
+    r_->flags |= flag::Teleported;
 }
 
 // C1:0456  A jumping bomb has reached `cell`.
 bool OnArenaFloor::a_bomb_jumps_onto(uint16_t cell) const {
-    constexpr uint32_t kFirstOther = 4 * 2;
     constexpr uint16_t kGrabbable = 0x0100;       // Kind
     constexpr uint8_t kJumps = 8;                 // the sort of bomb
-    for (uint32_t i = addr::ObjectList + kFirstOther; wram::u16(i) != kListEnd; i += 2) {
-        const Object o(wram::u16(i));
-        if (o.ptr() == ptr() || !(o.u16(Object::State) & state::Live)) continue;
-        if (!(o.u16(Object::Kind) & kGrabbable) || o.u8(off::LastBombKind) != kJumps) continue;
-        if (o.u16(Object::Cell) == cell) return true;
+    for (const Object &o : object_list::from(kPlayers)) {
+        if (o.ptr() == ptr() || !(o->state & state::Live)) continue;
+        if (!(o->kind & kGrabbable) || o->bomb_kind != kJumps) continue;
+        if (o->cell == cell) return true;
     }
     return false;
 }
@@ -461,61 +458,61 @@ bool OnArenaFloor::a_bomb_jumps_onto(uint16_t cell) const {
 // C0:4C66  The picture on the cell gives it a speed, or holds it; then the cell shows another one.
 void OnArenaFloor::step_on_speed_floor() const {
     constexpr uint16_t kHolds = 8, kFramesHeld = 0x80, kPlainPicture = 0x1C4A, kPictureMask = 0x0E;
-    if (u16(off::Ctrl) & ctrl::OnSpeedFloor) return;
+    if (r_->control & ctrl::OnSpeedFloor) return;
     if (!acts_on_cell()) return;
-    u16(off::Ctrl) |= ctrl::OnSpeedFloor;
-    const uint16_t gfx = u16(off::Pos);
-    if (!(u16(Object::Kind) & kGroup)) {
-        const uint16_t speed = rom::speed_of_picture(wram::tile_gfx(gfx));
+    r_->control |= ctrl::OnSpeedFloor;
+    const uint16_t gfx = r_->place;
+    if (!(r_->kind & kGroup)) {
+        const uint16_t speed = rom::speed_of_picture(cells::picture(gfx));
         if (speed == kHolds) {
-            u16(off::Ctrl) |= ctrl::HeldByFloor;
-            u16(off::HeldFrames) = kFramesHeld;
-            u16(Object::Timer) = kFramesHeld;
+            r_->control |= ctrl::HeldByFloor;
+            r_->held_frames = kFramesHeld;
+            r_->timer = kFramesHeld;
         } else {
-            u8(off::Level) = uint8_t(speed);
-            u8(off::OwnLevel) = uint8_t(speed);
+            r_->kit.level = uint8_t(speed);
+            r_->kit.speeds = uint8_t(speed);
             apply_input();
         }
     }
-    if (wram::tile_gfx(gfx) == kPlainPicture) return;
-    const uint16_t next = rom::speed_floor_picture(wram::u16(kFrameRandom) & kPictureMask);
-    wram::tile_gfx(gfx) = next;
-    wram::tile_gfx_saved(gfx) = next;
+    if (cells::picture(gfx) == kPlainPicture) return;
+    const uint16_t next = rom::speed_floor_picture(g_state->random.numbers[0] & kPictureMask);
+    cells::picture(gfx) = next;
+    cells::first_picture(gfx) = next;
 }
 
 // C0:6321
 void OnArenaFloor::leave_speed_floor() const {
-    if (wram::tile(u16(off::Cell)) != kSpeedFloor) {
-        u16(off::Ctrl) &= uint16_t(~(ctrl::OnSpeedFloor | ctrl::HeldByFloor));
+    if (cells::tile(r_->cell) != kSpeedFloor) {
+        r_->control &= uint16_t(~(ctrl::OnSpeedFloor | ctrl::HeldByFloor));
         return;
     }
-    if (!(u16(off::Ctrl) & ctrl::HeldByFloor)) return;
-    u16(off::Status) |= status::Stunned;
-    if (u16(off::HeldFrames) > 1) {
-        --u16(off::HeldFrames);
+    if (!(r_->control & ctrl::HeldByFloor)) return;
+    r_->status |= status::Stunned;
+    if (r_->held_frames > 1) {
+        --r_->held_frames;
         return;
     }
-    u16(off::Ctrl) &= uint16_t(~ctrl::HeldByFloor);
-    if (!(u16(off::Status) & status::Waits)) u16(off::Status) &= uint16_t(~status::Stunned);
+    r_->control &= uint16_t(~ctrl::HeldByFloor);
+    if (!(r_->status & status::Waits)) r_->status &= uint16_t(~status::Stunned);
 }
 
 // C0:5288, 52B6  Whoever steps on a lever pulls it, once.
 void OnArenaFloor::pull_lever(void (*pull)()) const {
-    if ((u16(off::Mode) & mode::OnLever) || lies_about()) return;
-    u16(off::Mode) |= mode::OnLever;
+    if ((r_->mode & mode::OnLever) || lies_about()) return;
+    r_->mode |= mode::OnLever;
     pull();
 }
 
 // C0:52E5  Into a hole; it comes out of another one.
 void OnArenaFloor::fall_into_hole() const {
     constexpr uint16_t kFallingSprite = 0x18;
-    if (ptr() >= kFirstNonPlayer || (u16(off::State) & state::Dying)) return;
-    if (u16(off::Mode) & (mode::InHole | mode::HitBySpikes | mode::Jumps)) return;
-    u16(off::Mode) |= mode::InHole;
+    if (ptr() >= kFirstNonPlayer || (r_->state & state::Dying)) return;
+    if (r_->mode & (mode::InHole | mode::HitBySpikes | mode::Jumps)) return;
+    r_->mode |= mode::InHole;
     stop_in_cell();
     drop_carried_bomb();
     pose(status::Stunned, kSpecialAnim);
-    u16(off::Sprite) = kFallingSprite;
+    r_->animation_set = kFallingSprite;
     restart_animation();
     sound::play(sound::Effect::FallsIntoHole);
 }
@@ -523,27 +520,27 @@ void OnArenaFloor::fall_into_hole() const {
 // C0:6567, 65A4
 void OnArenaFloor::come_out_of_hole() const {
     constexpr uint16_t kIsDown = 0x00FF, kRandomMask = 0x06;
-    if (ptr() >= kFirstNonPlayer || (u16(off::State) & state::Dying)) return;
-    const uint16_t tile = wram::tile(u16(off::Cell));
-    if (tile != kHoleTile) u16(off::Mode) &= uint16_t(~(mode::InHole | mode::OutOfHole));
-    if (tile == tile::Empty) u16(off::Mode) &= uint16_t(~mode::HitBySpikes);
+    if (ptr() >= kFirstNonPlayer || (r_->state & state::Dying)) return;
+    const uint16_t tile = cells::tile(r_->cell);
+    if (tile != kHoleTile) r_->mode &= uint16_t(~(mode::InHole | mode::OutOfHole));
+    if (tile == tile::Empty) r_->mode &= uint16_t(~mode::HitBySpikes);
 
-    if (!(u16(off::Mode) & mode::InHole) || (u16(off::Mode) & mode::OutOfHole)) return;
-    if (u16(Object::Timer) != kIsDown) return;
-    u16(Object::Timer) = 1;
-    const uint16_t random = wram::u16(kFrameRandom) & kRandomMask;
+    if (!(r_->mode & mode::InHole) || (r_->mode & mode::OutOfHole)) return;
+    if (r_->timer != kIsDown) return;
+    r_->timer = 1;
+    const uint16_t random = g_state->random.numbers[0] & kRandomMask;
     uint16_t cell = rom::hole_cell(random);
-    if (cell == u16(off::Cell)) cell = rom::hole_cell(random + 2);
-    u16(off::Cell) = cell;
+    if (cell == r_->cell) cell = rom::hole_cell(random + 2);
+    r_->cell = cell;
     stop_in_cell();
-    u16(off::Mode) |= mode::OutOfHole;
+    r_->mode |= mode::OutOfHole;
 }
 
 // C0:538B
 void OnArenaFloor::step_on_spikes() const {
-    if (ptr() >= kFirstNonPlayer || (u16(off::State) & state::Dying)) return;
-    if (u16(off::Mode) & (mode::HitBySpikes | mode::Jumps)) return;
-    u16(off::Mode) |= mode::HitBySpikes;
+    if (ptr() >= kFirstNonPlayer || (r_->state & state::Dying)) return;
+    if (r_->mode & (mode::HitBySpikes | mode::Jumps)) return;
+    r_->mode |= mode::HitBySpikes;
     drop_carried_bomb();
     knock_down();
 }
@@ -551,14 +548,14 @@ void OnArenaFloor::step_on_spikes() const {
 // C0:4623  A trap opens, and it is knocked down.
 void OnArenaFloor::spring_arena_trap() const {
     constexpr uint16_t kPlainFloorPicture = 0x1808;
-    if (ptr() >= kFirstNonPlayer || (u16(off::Status) & status::Stunned)) return;
+    if (ptr() >= kFirstNonPlayer || (r_->status & status::Stunned)) return;
     stop_in_cell();
     drop_carried_bomb();
     knock_down();
-    const uint16_t cell = u16(off::Cell), gfx = u16(off::Pos);
-    wram::tile_gfx_saved(gfx) = kPlainFloorPicture;
-    wram::cell_item(cell) = tile::Empty;
-    blocks::DissolvingBlock::start_trap(cell, gfx, u16(Object::X), number());
+    const uint16_t cell = r_->cell, gfx = r_->place;
+    cells::first_picture(gfx) = kPlainFloorPicture;
+    cells::under(cell) = tile::Empty;
+    blocks::DissolvingBlock::start_trap(cell, gfx, r_->x, number());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -567,7 +564,7 @@ void OnArenaFloor::spring_arena_trap() const {
 // C0:53E1, 5461, 54E1, 5561  Players, and bombs that ride along.
 void OnArenaFloor::ride_belt(uint16_t to) const {
     constexpr uint16_t kBomb = 0x0100;            // Kind
-    if (ptr() >= kFirstNonPlayer && (u16(Object::Kind) != kBomb || !(u16(off::Mode) & mode::RidesBelt))) return;
+    if (ptr() >= kFirstNonPlayer && (r_->kind != kBomb || !(r_->mode & mode::RidesBelt))) return;
     be_pulled(to);
 }
 
@@ -579,20 +576,20 @@ void OnArenaFloor::ride_belt_corner(uint16_t corner) const {
     static constexpr Corner kCorners[] = {
         {heading::Down, heading::Right}, {heading::Left, heading::Down}, {heading::Right, heading::Up}, {heading::Up, heading::Left}};
     const Corner &turn = kCorners[corner - kFirstCorner];
-    const uint16_t to = wram::u16(addr::ConveyorMode) & kReversed ? turn.reversed : turn.onward;
+    const uint16_t to = g_state->arena.belts & kReversed ? turn.reversed : turn.onward;
     if (ptr() >= kFirstNonPlayer) {
-        if (!(u16(off::Mode) & mode::RidesBelt)) return;
-        const auto keep_on = [](wram::Ref<uint16_t> at, uint16_t belt, bool from_below) {
+        if (!(r_->mode & mode::RidesBelt)) return;
+        const auto keep_on = [](uint16_t &at, uint16_t belt, bool from_below) {
             if (from_below ? at > belt : at < belt) return false;
             at = belt;
             return true;
         };
         bool there = false;
         switch (to) {
-        case heading::Right: there = keep_on(u16(Object::Y), kUpperBelt, true); break;
-        case heading::Down:  there = keep_on(u16(Object::X), kRightBelt, false); break;
-        case heading::Left:  there = keep_on(u16(Object::Y), kLowerBelt, false); break;
-        default:             there = keep_on(u16(Object::X), kLeftBelt, true); break;
+        case heading::Right: there = keep_on(r_->y, kUpperBelt, true); break;
+        case heading::Down:  there = keep_on(r_->x, kRightBelt, false); break;
+        case heading::Left:  there = keep_on(r_->y, kLowerBelt, false); break;
+        default:             there = keep_on(r_->x, kLeftBelt, true); break;
         }
         if (!there) return;
     }
@@ -605,9 +602,8 @@ void OnArenaFloor::ride_belt_corner(uint16_t corner) const {
 // C0:65F1
 void Player::jump() const {
     const OnArenaFloor self(*this);
-    constexpr uint32_t kJumpingBattle = 0x001C6E;
     const ArenaId arena = battle_arena::current();
-    const bool allowed = wram::u16(kJumpingBattle) ? arena != ArenaId::Tunnels && arena != ArenaId::Pipes : arena == ArenaId::Jumping;
+    const bool allowed = g_state->mode.jumping_battle ? arena != ArenaId::Tunnels && arena != ArenaId::Pipes : arena == ArenaId::Jumping;
     if (!allowed) return;
     self.start_jump();
     self.fly_and_land();
@@ -616,27 +612,27 @@ void Player::jump() const {
 // C0:6616, 68B6, 6852
 void OnArenaFloor::start_jump() const {
     constexpr uint16_t kJumpButton = 0x4000, kThrust = 4, kGravity = 0x4000;
-    if (u16(off::Status) & status::Stunned) return;
-    if (!(u16(off::Pad) & kJumpButton)) {
-        u16(off::Ctrl) &= uint16_t(~ctrl::JumpHeld);
+    if (r_->status & status::Stunned) return;
+    if (!(r_->pad & kJumpButton)) {
+        r_->control &= uint16_t(~ctrl::JumpHeld);
         return;
     }
-    if (u16(off::Ctrl) & ctrl::JumpHeld) return;
-    u16(off::Ctrl) |= ctrl::JumpHeld;
-    u16(off::LastTurns) = u16(off::Pad);
+    if (r_->control & ctrl::JumpHeld) return;
+    r_->control |= ctrl::JumpHeld;
+    r_->last_turns = r_->pad;
 
     drop_carried_bomb();
     pose(status::OutOfReach | status::Stunned, kSpecialAnim);
-    u16(off::Mode) |= mode::Jumps;
-    u16(off::Sprite) = rom::jumping_sprite(u16(off::Facing));
+    r_->mode |= mode::Jumps;
+    r_->animation_set = rom::jumping_sprite(r_->facing);
     restart_animation();
 
-    u16(Object::YSpeed) = kThrust;
-    u16(kAccelYFrac) = kGravity;
-    u16(off::State) |= Object::RunsUp | kBrakesY;
-    u16(Object::XSpeed) = 0;
-    u16(Object::XSpeedFrac) = 0;
-    u16(off::JumpsFrom) = u16(Object::Y) & 0x00FF;
+    r_->y_speed = kThrust;
+    r_->y_acceleration_fraction = kGravity;
+    r_->state |= Object::RunsUp | kBrakesY;
+    r_->x_speed = 0;
+    r_->x_speed_fraction = 0;
+    r_->jumps_from = r_->y & 0x00FF;
     const Object shadow = cast_shadow();
     shadow.stop_x();
     shadow.stop_y();
@@ -644,56 +640,56 @@ void OnArenaFloor::start_jump() const {
 
 // C0:6658, 6819
 void OnArenaFloor::fly_and_land() const {
-    if ((u16(off::State) & state::Dying) || !(u16(off::Mode) & mode::Jumps)) return;
+    if ((r_->state & state::Dying) || !(r_->mode & mode::Jumps)) return;
     steer_jump();
-    if (!(u16(off::Mode) & mode::JumpFalls)) {
-        if (u16(Object::YSpeed)) return;
-        u16(off::Mode) |= mode::JumpFalls;
+    if (!(r_->mode & mode::JumpFalls)) {
+        if (r_->y_speed) return;
+        r_->mode |= mode::JumpFalls;
     }
-    wram::u16(kBouncesOff) = 0;
-    if (uint8_t(u16(Object::Y)) < u8(off::JumpsFrom)) return;
-    if (u8(off::Tile) == tile::BombTicking) wram::u16(kBouncesOff) = 1;
+    g_state->arena.bounces_off = 0;
+    if (uint8_t(r_->y) < uint8_t(r_->jumps_from)) return;
+    if (r_->tile == tile::BombTicking) g_state->arena.bounces_off = 1;
 
     constexpr uint16_t kPlanMask = 0x3FFF;
-    u16(off::Mode) &= uint16_t(~(mode::Jumps | mode::JumpFalls | mode::JumpSteered));
-    u16(Object::Y) = u16(off::JumpsFrom);
+    r_->mode &= uint16_t(~(mode::Jumps | mode::JumpFalls | mode::JumpSteered));
+    r_->y = r_->jumps_from;
     stand_up();
     const Object o(ptr());
     o.stop_x();
     o.stop_y();
     o.update_tile();
-    u16(off::Plan) &= kPlanMask;
-    if (wram::u16(kBouncesOff)) push_off();
+    r_->plan &= kPlanMask;
+    if (g_state->arena.bounces_off) push_off();
 }
 
 // C0:66F5, 67C3  Once a direction is held it goes that way, to the end of the jump.
 void OnArenaFloor::steer_jump() const {
     constexpr uint16_t kHalf = 0x8000;
-    if (!(u16(off::Mode) & mode::JumpSteered)) {
+    if (!(r_->mode & mode::JumpSteered)) {
         const uint16_t held = wanted_direction();
         if (!held) return;
-        u16(off::Mode) |= mode::JumpSteered;
+        r_->mode |= mode::JumpSteered;
         const uint16_t way = held & heading::Right ? thrown::Right : held & heading::Left ? thrown::Left : held & heading::Down ? thrown::Down : thrown::Up;
-        u16(off::SentTo) = way;
-        u16(off::Facing) = way;
-        u16(off::Sprite) = rom::jumping_sprite(way);
+        r_->sent_to = way;
+        r_->facing = way;
+        r_->animation_set = rom::jumping_sprite(way);
         restart_animation();
     }
-    const Object shadow(u16(off::Shadow));
-    const uint16_t way = u16(off::SentTo);
+    const Object shadow(r_->shadow);
+    const uint16_t way = r_->sent_to;
     if (way & (thrown::Right | thrown::Left)) {
         for (const Object &o : {Object(ptr()), shadow}) {
-            o.u16(Object::State) &= uint16_t(~Object::RunsLeft);
-            if (!(way & thrown::Right)) o.u16(Object::State) |= Object::RunsLeft;
-            o.u16(Object::XSpeed) = 0;
-            o.u16(Object::XSpeedFrac) = kHalf;
+            o->state &= uint16_t(~Object::RunsLeft);
+            if (!(way & thrown::Right)) o->state |= Object::RunsLeft;
+            o->x_speed = 0;
+            o->x_speed_fraction = kHalf;
         }
         return;
     }
-    if (wram::u16(addr::NmiFrames) & 1) return;
+    if (g_state->frame.shown & 1) return;
     const int pixel = way & thrown::Down ? 1 : -1;
-    u8(off::JumpsFrom) = uint8_t(u8(off::JumpsFrom) + pixel);
-    shadow.u16(Object::Y) += uint16_t(pixel);
+    r_->jumps_from = (r_->jumps_from & 0xFF00) | uint8_t(r_->jumps_from + pixel);
+    shadow->y += uint16_t(pixel);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -701,10 +697,10 @@ void OnArenaFloor::steer_jump() const {
 // C0:4337
 void Player::feel_arena_floor() const {
     const OnArenaFloor self(*this);
-    const uint16_t cell = u16(off::Cell), on_floor = floor_type(cell);
+    const uint16_t cell = r_->cell, on_floor = floor_type(cell);
     if (on_floor == kPipeMouth) return self.use_pipe_mouth();
     if (on_floor == kTunnel) return self.enter_tunnel();
-    const uint16_t type = wram::tile(cell) & tile::TypeMask;
+    const uint16_t type = cells::tile(cell) & tile::TypeMask;
     switch (type) {
     case kPipeMouth:      self.use_pipe_mouth(); break;
     case kTrap:           self.spring_arena_trap(); break;
@@ -732,13 +728,13 @@ void Player::go_on_in_arena() const {
     switch (battle_arena::current()) {
     case ArenaId::Pipes:      self.travel_pipe(); break;
     case ArenaId::Tunnels:    // C0:5A59
-        if (wram::tile(u16(off::Cell)) != kTunnel) u16(off::Mode) &= uint16_t(~mode::InTunnel);
+        if (cells::tile(r_->cell) != kTunnel) r_->mode &= uint16_t(~mode::InTunnel);
         break;
     case ArenaId::Springs:    fly_off_spring(); break;
     case ArenaId::Doors:      self.use_doors(); break;
     case ArenaId::PowerSpots: battle_arena::change_glow(); break;
     case ArenaId::Teleports:  // C0:6307
-        if (wram::tile(u16(off::Cell)) != kTeleportTile) u16(off::Flags) &= uint16_t(~flag::Teleported);
+        if (cells::tile(r_->cell) != kTeleportTile) r_->flags &= uint16_t(~flag::Teleported);
         break;
     case ArenaId::SpeedFloor: self.leave_speed_floor(); break;
     case ArenaId::Belts:      mind_the_belts(); break;

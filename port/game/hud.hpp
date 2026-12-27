@@ -51,6 +51,8 @@ public:
     // C1:1C1A  Every frame of a stage or a battle with a time limit: each 65th frame a second goes.
     // At 0:00 the time is up (TimeNotUp).
     static void tick();
+    // On the clock face.
+    static void show_minutes(uint16_t minutes);
     // C1:19EE  A battle starts: its time limit's minutes on the clock face.
     static void show_battle_length();
     // C1:1D41  Every NMI of a battle: the clock cell (an infinity sign when it has no limit).
@@ -68,5 +70,3 @@ public:
 };
 
 }  // namespace hud
-
-// Hook-table adapters (game.c).

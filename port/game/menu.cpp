@@ -4,49 +4,36 @@
 #include "tile_memory.hpp"
 #include "rom.hpp"
 #include "wram.hpp"
+#include "data.hpp"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
 // The menus and scenes (bank CC unless noted): the tile words their pictures are made of, by tile number
 // (CC:9575 for the menus, C7:C89A for the continue screen and the others).
-inline uint16_t menu_tile(uint8_t index) { return wram::rom16(0xCC9575u + 2u * index); }
-inline uint16_t scene_tile(uint8_t index) { return wram::rom16(0xC7C89Au + 2u * index); }
+inline uint16_t menu_tile(uint8_t index) { return wram::rom16(data::at(data::Name::MenuTiles) + 2u * index); }
+inline uint16_t scene_tile(uint8_t index) { return wram::rom16(data::at(data::Name::SceneTiles) + 2u * index); }
 // The four pointers of a menu or a list: the VRAM word of each row's cell (CC:6B96, CC:6CBA), and the two tile
 // numbers of the pointer's picture (CC:6B9E: pictures 0-3 animate, 4 is the pointer at rest).
-inline uint8_t pointer_tile(uint8_t picture, unsigned half) { return wram::rom8(0xCC6B9Eu + 2u * picture + half); }
+inline uint8_t pointer_tile(uint8_t picture, unsigned half) { return wram::rom8(data::at(data::Name::MenuPointerTile) + 2u * picture + half); }
 // The count screen: the count's tile by its value (CC:6D6B), the cells of its two arrows (CC:6D5F) and the
 // tile of each arrow by the picture it is in (CC:6D63).
-inline uint8_t count_tile(uint8_t count) { return wram::rom8(0xCC6D6Bu + count); }
-inline uint16_t count_arrow_cell(unsigned arrow) { return wram::rom16(0xCC6D5Fu + 2u * arrow); }
-inline uint8_t count_arrow_tile(uint16_t index) { return wram::rom8(0xCC6D63u + index); }
+inline uint8_t count_tile(uint8_t count) { return wram::rom8(data::at(data::Name::MenuCountTile) + count); }
+inline uint16_t count_arrow_cell(unsigned arrow) { return wram::rom16(data::at(data::Name::MenuCountArrowCell) + 2u * arrow); }
+inline uint8_t count_arrow_tile(uint16_t index) { return wram::rom8(data::at(data::Name::MenuCountArrowTile) + index); }
 // The option rows: the VRAM word of each row's cell on the first and second screen (CC:6816, CC:6A82).
-inline uint16_t option_cell(unsigned row) { return wram::rom16(0xCC6816u + 2u * row); }
-inline uint16_t option_cell_shifted(unsigned row) { return wram::rom16(0xCC6A82u + 2u * row); }
+inline uint16_t option_cell(unsigned row) { return wram::rom16(data::at(data::Name::MenuOptionCell) + 2u * row); }
+inline uint16_t option_cell_shifted(unsigned row) { return wram::rom16(data::at(data::Name::MenuOptionCellShifted) + 2u * row); }
 // The continue screen: the VRAM word of each choice (CC:4564), its tile by row and picture (CC:4568, 8 to a
 // row), and the countdown's tiles by the pair the seconds pick (CC:4455).
-inline uint16_t choice_cell(unsigned row) { return wram::rom16(0xCC4564u + 2u * row); }
-inline uint8_t choice_tile(unsigned row, uint8_t picture) { return wram::rom8(0xCC4568u + 8u * row + picture); }
-inline uint8_t countdown_tile(uint16_t index) { return wram::rom8(0xCC4455u + index); }
-// The address of the buttons newly pressed on the pad of player n (CC:7725, 3 bytes each).
-inline uint32_t pad_pressed_address(unsigned player) { return wram::rom24(0xCC7725u + 3u * player); }
+inline uint16_t choice_cell(unsigned row) { return wram::rom16(data::at(data::Name::MenuChoiceCell) + 2u * row); }
+inline uint8_t choice_tile(unsigned row, uint8_t picture) { return wram::rom8(data::at(data::Name::MenuChoiceTile) + 8u * row + picture); }
+inline uint8_t countdown_tile(uint16_t index) { return wram::rom8(data::at(data::Name::MenuCountdownTile) + index); }
 }  // namespace rom
 
 namespace menu {
 namespace {
 
 using core::TileMemory;
-
-// The screens' own state (WRAM, bank $7F).
-constexpr uint32_t kFrameCounter = 0x7F4006;   // counts the frames of a screen: the pictures animate by it
-constexpr uint32_t kAnyPressed = 0x7F402E;     // the buttons newly pressed on any pad this frame
-constexpr uint32_t kWinnersPressed = 0x7F402C; // ... and on the winner's pad
-constexpr uint32_t kPadStates = 0x7F4030;      // a pad's three words, 6 bytes a pad
-constexpr uint32_t kPadStateSize = 6;
-constexpr uint32_t kPadPrevious = 0, kPadPressed = 2, kPadCurrent = 4;
-
-// The pad words the game reads every frame (core::Pads): the buttons and what is plugged in.
-constexpr uint32_t kButtons = 0xC3, kPlugged = 0xCD;
-constexpr uint8_t kPluggedMask = 0x1F, kStandardPad = 0x01;
 
 // ---- the pointer ----
 
@@ -55,7 +42,7 @@ constexpr uint8_t kRestingPicture = 4;
 constexpr uint8_t kPictureMask = 3;
 
 uint8_t pointer_picture(bool selected) {
-    return selected ? uint8_t((wram::u16(kFrameCounter) >> kFramesPerAnimation) & kPictureMask) : kRestingPicture;
+    return selected ? uint8_t((g_state->scene.frame >> kFramesPerAnimation) & kPictureMask) : kRestingPicture;
 }
 
 // ---- the count ----
@@ -70,7 +57,6 @@ constexpr uint16_t kArrowTileMask = 0x0F;
 // ---- the rows of options ----
 
 constexpr unsigned kRowTiles = 3;
-constexpr uint8_t kCellBank = 0xCC;
 
 // ---- the continue screen ----
 
@@ -81,19 +67,8 @@ constexpr unsigned kCountdownShift = 5;        // ... as the table's pair of til
 
 // ---- the option screens' set-ups (CC:79CB, 79FE, 7A31, 7982) ----
 
-struct Setup {
-    OptionPictures::Where where;
-    OptionPictures::Rows rows;
-    uint16_t offset;
-};
-constexpr uint32_t kFirstHighest = 0xCC682A, kFirstValues = 0xCC681E;
-constexpr uint32_t kThirdHighest = 0xCC684C, kThirdValues = 0xCC6840;
-constexpr Setup kFirst = {OptionPictures::Where::Plain, {kFirstHighest, kFirstValues}, 0x0010};
-constexpr Setup kSecond = {OptionPictures::Where::Shifted, {kFirstHighest, kFirstValues}, 0x0600};
-constexpr Setup kThird = {OptionPictures::Where::Plain, {kThirdHighest, kThirdValues}, 0x0400};
-// The cursors of the three lists: the words they are kept in, and how far each column is moved.
+// How far the column of each of the three lists is moved.
 constexpr unsigned kLists = 3;
-constexpr uint32_t kListCursors[kLists] = {0x1CC7, 0x1CC9, 0x1CCB};
 constexpr uint16_t kListOffsets[kLists] = {0x0000, 0x0010, 0x0400};
 
 // ---- the tile blocks ----
@@ -110,14 +85,14 @@ constexpr unsigned kWinnerColours = 4;
 uint16_t tile_word(uint8_t index) { return rom::menu_tile(index); }
 
 // A table of a picture: a tile number picks a word.
-uint16_t table_word(uint32_t table, uint8_t tile) { return PeekLong16(table + 2u * tile); }
+uint16_t table_word(uint32_t table, uint8_t tile) { return peek16(table + 2u * tile); }
 
 // Bytes read one after the other from a 24-bit address that wraps inside its bank, as the original's
 // 16-bit pointer does.
 class Stream {
 public:
     explicit Stream(uint32_t at) : bank_(uint8_t(at >> 16)), offset_(uint16_t(at)) {}
-    uint8_t u8() { return PeekLong8(address(offset_++)); }
+    uint8_t u8() { return peek8(address(offset_++)); }
     uint32_t u24() {
         const uint32_t low = u8(), mid = u8();
         return low | mid << 8 | uint32_t(u8()) << 16;
@@ -164,7 +139,7 @@ void PointerColumn::draw(Where where, uint16_t offset, uint16_t selected) {
 void CountColumn::draw(uint16_t offset, uint16_t count) {
     TileMemory::seek(uint16_t(kCountVram + offset));
     TileMemory::put(tile_word(rom::count_tile(uint8_t(count & kCountMask))));
-    const uint16_t pair = (wram::u16(kFrameCounter) >> kArrowPeriod) & kArrowPairMask;
+    const uint16_t pair = (g_state->scene.frame >> kArrowPeriod) & kArrowPairMask;
     for (unsigned arrow = 0; arrow < kCountArrows; arrow++) {
         TileMemory::seek(uint16_t(rom::count_arrow_cell(arrow) + offset));
         TileMemory::put(tile_word(rom::count_arrow_tile((pair + arrow) & kArrowTileMask)));
@@ -192,26 +167,32 @@ void OptionPictures::draw(Where where, const Rows &rows, uint16_t offset) {
     for (unsigned row = 0; row < kRows; row++) {
         const uint16_t cell = where == Where::Plain ? rom::option_cell(row) : rom::option_cell_shifted(row);
         TileMemory::seek(uint16_t(cell + offset));
-        const uint32_t value_at = PeekLong24(rows.value_pointers + 3 * row);
-        const uint16_t value = PeekLong16(value_at);
         // The row's table: its highest value (a byte), then the tiles of every value.
-        const uint32_t picture = PeekLong24(rows.highest_pointers + 3 * row) + 1 + uint32_t(kRowTiles) * value;
+        const uint32_t picture = rows.pictures[row] + 1 + uint32_t(kRowTiles) * rows.value(row);
         for (unsigned tile = 0; tile < kRowTiles; tile++)
-            TileMemory::put(tile_word(PeekLong8(picture + tile)));
+            TileMemory::put(tile_word(peek8(picture + tile)));
     }
 }
 
-namespace {
-void draw_setup(const Setup &s) { OptionPictures::draw(s.where, s.rows, s.offset); }
-}  // namespace
+uint8_t OptionPictures::Rows::highest(unsigned row) const { return peek8(pictures[row]); }
 
-void OptionPictures::draw_first() { draw_setup(kFirst); }
-void OptionPictures::draw_second() { draw_setup(kSecond); }
-void OptionPictures::draw_third() { draw_setup(kThird); }
+OptionPictures::Rows OptionPictures::players() {
+    auto &who = g_state->menu.options.played_by;
+    return {{data::at(data::Name::MenuPlayerChoices), data::at(data::Name::MenuPlayerChoices), data::at(data::Name::MenuPlayerChoices), data::at(data::Name::MenuPlayerChoices)}, {&who[0], &who[1], &who[2], &who[3]}};
+}
+
+OptionPictures::Rows OptionPictures::rules() {
+    BattleOptions &o = g_state->menu.options;
+    return {{data::at(data::Name::MenuComputerLevels), data::at(data::Name::MenuBattlesToWin), data::at(data::Name::MenuTimeLimits), data::at(data::Name::MenuGoldenBomber)}, {&o.level_of_computers, &o.battles_to_win, &o.time_limit, &o.golden_bomber}};
+}
+
+void OptionPictures::draw_first() { draw(Where::Plain, players(), 0x0010); }
+void OptionPictures::draw_second() { draw(Where::Shifted, players(), 0x0600); }
+void OptionPictures::draw_third() { draw(Where::Plain, rules(), 0x0400); }
 
 void OptionPictures::draw_pointers() {
-    for (unsigned list = 0; list < kLists; list++)
-        PointerColumn::draw(PointerColumn::Where::Menu, kListOffsets[list], PeekLong16(kListCursors[list]));
+    const uint16_t selected[kLists] = {g_state->menu.match, g_state->menu.player_row, g_state->menu.rule_row};
+    for (unsigned list = 0; list < kLists; list++) PointerColumn::draw(PointerColumn::Where::Menu, kListOffsets[list], selected[list]);
 }
 
 // ---- the tile blocks ----
@@ -222,7 +203,7 @@ void TileBlocks::draw_plain(const Block &b) {
 }
 
 void TileBlocks::draw_coloured(const Block &b) {
-    const uint8_t colour = uint8_t((wram::u8(wram::addr::Winner) & (kWinnerColours - 1)) + 1);
+    const uint8_t colour = uint8_t((g_state->battle.winner & (kWinnerColours - 1)) + 1);
     Stream tiles(b.tiles);
     draw_rows(tiles, kBlockSide, kBlockSide, b.at, [&](uint8_t tile) {
         uint16_t word = table_word(b.table, tile);
@@ -263,47 +244,20 @@ void TileBlocks::draw_list_small(uint32_t list) {
     }
 }
 
-// ---- the tasks' positions ----
-
-namespace {
-constexpr uint32_t kTasks = 0x7F0000;
-constexpr uint32_t kXFixed = 0x10, kYFixed = 0x13;    // 3 bytes: the fraction, then the whole pixels
-constexpr uint32_t kTaskMirror = 0x1F;
-constexpr uint8_t kMirrored = 0x80;
-
-// A fixed-point number of 3 bytes plus a signed 16-bit speed (as fixed point of 2 bytes): the sum of the
-// low two bytes carries into (or borrows from) the top byte.
-void add_fixed(uint32_t at, uint16_t speed) {
-    const uint32_t sum = uint32_t(wram::u16(at)) + speed;
-    const bool carry = sum > 0xFFFF, negative = speed & 0x8000;
-    wram::u16(at) = uint16_t(sum);
-    if (carry != negative) wram::u8(at + 2) += negative ? -1 : 1;
-}
-}  // namespace
-
-void TaskPosition::move_x(uint16_t speed) const { add_fixed(kTasks + task_ + kXFixed, speed); }
-void TaskPosition::move_y(uint16_t speed) const { add_fixed(kTasks + task_ + kYFixed, speed); }
-bool TaskPosition::mirrored() const { return wram::u8(kTasks + task_ + kTaskMirror) & kMirrored; }
-void TaskPosition::move_x_mirrored(uint16_t speed) const { move_x(mirrored() ? uint16_t(-speed) : speed); }
-
 // ---- the pads ----
 
 void Pads::update() {
     uint16_t any_pressed = 0;
-    for (unsigned pad = 0; pad < kPads; pad++) {
-        const uint32_t state = kPadStates + kPadStateSize * pad;
-        const bool standard = (wram::u8(kPlugged + pad) & kPluggedMask) == kStandardPad;
-        const uint16_t current = standard ? uint16_t(wram::u16(kButtons + 2 * pad)) : uint16_t(0);
-        const uint16_t pressed = uint16_t((current ^ wram::u16(state + kPadPrevious)) & current);
-        wram::u16(state + kPadCurrent) = current;
-        wram::u16(state + kPadPressed) = pressed;
-        wram::u16(state + kPadPrevious) = current;
-        any_pressed |= pressed;
+    for (unsigned n = 0; n < kPads; n++) {
+        PadButtons &pad = g_state->scene.pads[n];
+        const uint16_t held = g_state->pads.plugged[n] ? g_state->pads.buttons[n] : uint16_t(0);
+        pad.pressed = uint16_t((held ^ pad.before) & held);
+        pad.held = pad.before = held;
+        any_pressed |= pad.pressed;
     }
-    wram::u16(kAnyPressed) = any_pressed;
-    const uint16_t winner = wram::u16(wram::addr::Winner) & (kWinnerColours - 1);
-    wram::u16(kLeftOver) = winner;
-    wram::u16(kWinnersPressed) = PeekLong16(rom::pad_pressed_address(winner));
+    g_state->scene.pressed = any_pressed;
+    const uint16_t winner = g_state->battle.winner & (kWinnerColours - 1);
+    g_state->scene.pressed_on_any_pad = g_state->scene.pads[winner].pressed;
 }
 
 }  // namespace menu

@@ -6,29 +6,26 @@
 namespace core {
 namespace {
 
-namespace addr = wram::addr;
-
 constexpr uint16_t kMultiplier = 0x0383;
-constexpr uint16_t kRowMask = 0x001E;                 // 16 words
-constexpr uint32_t kNextPlayer = 0x7E5C3A;            // whose record gets the number: its offset
-constexpr uint16_t kPlayerRandom = 0xBA, kPlayerStep = 0x100, kPlayerMask = 0x300;
+constexpr uint16_t kPlayerStep = 0x100, kPlayerMask = 0x300;
 
 }  // namespace
 
 uint16_t Random::below(uint8_t range) {
-    const uint16_t seed = uint16_t((wram::u16(addr::RngSeed) | 1) * kMultiplier);
-    wram::u16(addr::RngSeed) = seed;
+    const uint16_t seed = uint16_t((g_state->random.seed | 1) * kMultiplier);
+    g_state->random.seed = seed;
     return uint16_t(uint32_t(seed) * range >> 16);
 }
 
 void Random::next_frame() {
     // (the range is the old seed's low byte)
-    const uint16_t number = below(uint8_t(wram::u16(addr::RngSeed)));
-    wram::u16(addr::RandomWord) = number;
-    wram::u16(addr::RandomWord + (wram::u16(addr::NmiFrames) & kRowMask)) = number;
-    const uint16_t player = wram::u16(kNextPlayer);
-    wram::u16(addr::Player1 + uint16_t(player + kPlayerRandom)) = number;
-    wram::u16(kNextPlayer) = (player + kPlayerStep) & kPlayerMask;
+    const uint16_t number = below(uint8_t(g_state->random.seed));
+    auto &numbers = g_state->random.numbers;
+    numbers[0] = number;
+    numbers[g_state->frame.shown / 2 % 16] = number;
+    const uint16_t player = g_state->battle.next_player;
+    g_state->objects.records[player / kPlayerStep].random_number = number;
+    g_state->battle.next_player = (player + kPlayerStep) & kPlayerMask;
 }
 
 }  // namespace core

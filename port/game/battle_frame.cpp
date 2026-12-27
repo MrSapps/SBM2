@@ -13,23 +13,17 @@
 namespace battle_frame {
 namespace {
 
-namespace addr = wram::addr;
-
-constexpr uint32_t kObjects = 0x7E2620;           // the live objects, kListEnd-ended
-constexpr uint32_t kListIndex = 0x20;   // of the object at work; what it starts takes the tag over
-constexpr uint32_t kUnread = 0x7E5E5A;            // counts every second frame; nothing reads it
 constexpr uint16_t kGroup = 0xFF00;               // Kind: 0 = a player
 constexpr uint16_t kHidden = 0x0002;              // Flags
 
 bool screen_is_up() {
-    constexpr uint32_t kScreen = 0x30;
     constexpr uint8_t kBrightness = 0x0F;
-    return (wram::u8(kScreen) & kBrightness) == kBrightness;
+    return (g_state->frame.brightness & kBrightness) == kBrightness;
 }
 
 void act(const Object &o) {
     const player::Player p(o.ptr());
-    if (!(o.u16(Object::Kind) & kGroup)) {
+    if (!(o->kind & kGroup)) {
         player::ComputerPlayer(p).think();
         o.track_direction();
         p.suffer();
@@ -49,14 +43,8 @@ void update_objects() {
     object_list::note_all_headings();
     sprites::clear();
     sprites::share_out_player_slots();
-    uint16_t i = 0;
-    for (;; i++) {
-        wram::u16(wram::addr::ListTag) = uint16_t(2 * i);
-        wram::u16(kListIndex) = i;
-        const uint16_t entry = wram::u16(kObjects + 2 * i);
-        if (entry == kListEnd) break;
-        const Object o(entry);
-        if (o.u16(Object::Flags) & kHidden) continue;
+    for (const Object &o : object_list::all()) {
+        if (o->flags & kHidden) continue;
         o.update_cell();
         if (screen_is_up()) act(o);
         o.choose_animation();
@@ -64,7 +52,7 @@ void update_objects() {
         o.animate();
         sprites::draw_player(o);
     }
-    if (wram::u16(addr::NmiFrames) & 1) ++wram::u16(kUnread);
+    if (g_state->frame.shown & 1) ++g_state->stage.unread;
 }
 
 }  // namespace battle_frame

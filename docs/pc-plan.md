@@ -4,13 +4,16 @@ The goal: a repository of plain C++ that reads as if it had been written for the
 to extract the game's data to files that can be edited (docs/assets.md). No emulated memory, processor, video or
 sound chip, no ROM addresses. The game plays exactly as before, and so does the bot.
 
-## What is still in the way (2026-12-27, after stage D)
+## What is still in the way (2026-12-27)
 
-| What | Where | How much |
-| --- | --- | --- |
-| Emulated memory: `wram::u8/u16`, `Object`/`Player` views with byte offsets | port/game, planner, port/snes.c, port/bus.c | about 2,900 uses in 141 files |
-| ROM addresses for tables | port/game | about 600 in 73 files |
-| The asset index still names files by their address in the ROM | port/assets | |
+| What | Where |
+| --- | --- |
+| The bot reads the game through a copy in the original's memory layout | port/old_layout, planner |
+| Tables are read as bytes and words at an offset (`wram::rom16`) instead of as typed records | about 340 lines in port/game |
+| The asset files say where they lay in the ROM, and refer to each other by address | port/assets, docs/assets.md |
+
+Done in stage E so far: all state is `GameState`, and the code knows its tables by name (port/game/data.hpp). Only
+port/assets/addresses.cpp says where they are in the ROM.
 
 ## The referee
 
@@ -36,7 +39,14 @@ Each one is a series of small steps; a step is merged when the referee and the b
   few tunes), and within 1 % as loud. Where an effect takes a voice within milliseconds of a note of the music, one of
   the two can be missing or extra, in about 1 note of 1,000. bot/test/sounds.txt keeps what it sounds like now.
 - **E. State and data.** Memory becomes plain structs in one copyable `GameState`; tables become typed data loaded
-  from the asset files by name. The addresses go, from the asset index too.
+  from the asset files by name. The addresses go, from the asset index too. What is left of it, in this order:
+  1. Rows of the CSV files get a label where something refers to them, and references are written as `label` or
+     `label+offset`. The game's names are labels. The extractor makes them; the ROM's addresses stay in it.
+  2. Loading lays the files out one after another in groups and then resolves the references, so a file may grow or
+     shrink. References within a group are offsets from its start. An untouched folder gives the layout the original
+     had, which keeps the referee exact. A test that shifts every group finds references that nobody marked.
+  3. The index has no addresses, checksums, fillers or left-over code. The list of moved files goes.
+  4. The readers in port/game become typed tables, file by file.
 - **F. Bot and clean-up.** The planner reads `GameState`. Then the interpreter, comparison tools, old Lua bot and
   disassembly notes are removed, the directories are laid out as a game's, and the documents are rewritten.
 

@@ -2,17 +2,9 @@
 #include "scene_plane.hpp"
 
 #include "picture.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 
 namespace scene_plane {
-namespace {
-
-// The words of the matrix and its centre ($7F4000 block of the scenes).
-constexpr uint32_t kCentreX = 0x7F400C, kCentreY = 0x7F400E;
-constexpr uint32_t kSettings = 0x7F4010, kTurnScale = 0x7F401A, kTurnAngle = 0x7F401C;
-constexpr uint32_t kMatrixA = 0x7F4012, kMatrixB = 0x7F4014, kMatrixC = 0x7F4016, kMatrixD = 0x7F4018;
-
-}  // namespace
 
 void enter() {
     video::Picture &p = core::picture();
@@ -29,25 +21,25 @@ void set_sprites(bool big) {
 }
 
 void set_zoom(uint16_t scale) {
-    wram::u16(kMatrixA) = scale;
-    wram::u16(kMatrixD) = scale;
+    g_state->scene.matrix_a = scale;
+    g_state->scene.matrix_d = scale;
 }
 
 void centre_at(uint16_t x, uint16_t y) {
-    wram::u16(kCentreX) = x;
-    wram::u16(kCentreY) = y;
+    g_state->scene.centre_x = x;
+    g_state->scene.centre_y = y;
 }
 
-void set_settings(uint16_t settings) { wram::u16(kSettings) = settings; }
+void set_settings(uint16_t settings) { g_state->scene.plane_settings = settings; }
 
 void set_turn(uint16_t scale, uint16_t angle) {
-    wram::u16(kTurnScale) = scale;
-    wram::u16(kTurnAngle) = angle;
+    g_state->scene.scale = scale;
+    g_state->scene.angle = angle;
 }
 
 void zoom_about(uint16_t scale, uint16_t x, uint16_t y) {
-    wram::u16(kMatrixB) = 0;
-    wram::u16(kMatrixC) = 0;
+    g_state->scene.matrix_b = 0;
+    g_state->scene.matrix_c = 0;
     set_zoom(scale);
     centre_at(x, y);
 }

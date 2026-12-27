@@ -1,26 +1,29 @@
-// The title screen: the scene's own task (opening, settling, the menu, the choice) and the tasks of its logo,
-// background and cursor (title_sprites.cpp).
+// The title screen: its own task (opening, settling, the menu, the choice) and, in title_sprites.cpp, the tasks of
+// its logo, background and cursor.
 #pragma once
 #include <cstdint>
 
-namespace title {
-
-// The codes of the tasks (CC bank) that name each other.
-namespace code {
-constexpr uint16_t kMenu = 0x12D5;
-constexpr uint16_t kLogoLogic = 0x151E, kCursorOpen = 0x151F, kCursorShown = 0x154A, kCursorMove = 0x1577;
-}  // namespace code
-
-// The row of the menu the cursor is on (the screen's own task, +$30).
-constexpr uint32_t kSelectedRow = 0x7F0030;
-enum Row : uint16_t { NormalGame = 0, Battle = 1, Password = 2 };
-
-}  // namespace title
+#include "scene_record.hpp"
 
 namespace title_screen {
 
+using scene::Task;
+
+enum Row : uint16_t { NormalGame = 0, Battle = 1, Password = 2 };
+
 // What the screen's own task does a frame after the title has opened, and after it has settled.
-void opened(uint16_t record);
-void credits_shown(uint16_t record);
+void opened(uint16_t task);
+void credits_shown(uint16_t task);
+
+bool menu_is_open();
+// The row the cursor is on.
+uint16_t row();
+
+// ---- its sprites ----
+
+constexpr unsigned kSprites = 8;
+extern const TaskRecord::State kStartSprites[kSprites];
+// The cursor: it waits for the menu, comes, follows the row, and flashes once a row is chosen.
+void cursor_waits(Task t), cursor_comes(Task t), cursor_follows(Task t), cursor_flashes(Task t);
 
 }  // namespace title_screen

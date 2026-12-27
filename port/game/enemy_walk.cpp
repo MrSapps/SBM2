@@ -4,15 +4,18 @@
 // 640A (start a move), 6366 + 6315 (move step), 77AD (stay in the lane) and 62D7 (generic walker).
 #include "enemies.hpp"
 #include "enemy_fields.hpp"
+#include "object_list.hpp"
 #include "rom.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
+#include "wram.hpp"
+#include "data.hpp"
 
 namespace enemy {
 namespace {
 
-constexpr uint16_t kFirstEnemyEntry = 8;      // the first entries of the object lists are the players
+constexpr uint16_t kFirstEnemyEntry = 4;      // the first entries of the object lists are the players
 constexpr uint16_t kTopRowEnd = 0x80;         // cells below this offset have no row above them
 constexpr uint16_t kMapSize = 0x2000;         // the cell maps are 32 rows of $80 bytes
 constexpr uint16_t kHeadings = 4;             // up, down, left, right
@@ -27,54 +30,45 @@ constexpr Move kKeepOnResume = Move(0xC000);  // Moving and the type bit 14: wha
 // The four headings in the order an enemy's random pick numbers them (0 up, 1 down, 2 left, 3
 // right): where the neighbour's tile and cell are kept in the record (+$D2.. / +$C2..), the
 // walking animation, the direction bits (+$6C) and the cell step (+$4A).
-uint16_t heading_tile_field(uint16_t h) { return wram::rom16(0xC5D910u + h * 4u); }
-uint16_t heading_cell_field(uint16_t h) { return wram::rom16(0xC5D912u + h * 4u); }
-uint16_t heading_anim(uint16_t h) { return wram::rom16(0xC5D920u + h * 4u); }
-uint16_t heading_bits(uint16_t h) { return wram::rom16(0xC5D922u + h * 4u); }
-uint16_t heading_step(uint16_t h) { return wram::rom16(0xC5D930u + h * 4u); }
-
-// The end of a list scan is marked by bit 15 of the entry.
-struct CellScan { bool taken; uint16_t index; };
-CellScan scan_cells(uint16_t cell) {
-    for (uint16_t i = kFirstEnemyEntry;; i += 2) {
-        uint16_t there = wram::u16(wram::addr::ObjectCells + i);
-        if (there & 0x8000) return {false, i};
-        if (there == cell) return {true, i};
-        if (wram::u16(wram::addr::ObjectTargetCells + i) == cell) return {true, i};
-    }
-}
+uint16_t heading_anim(uint16_t h) { return wram::rom16(data::at(data::Name::EnemyWalkHeadingAnim) + h * 4u); }
+uint16_t heading_bits(uint16_t h) { return wram::rom16(data::at(data::Name::EnemyWalkHeadingBits) + h * 4u); }
+uint16_t heading_step(uint16_t h) { return wram::rom16(data::at(data::Name::EnemyWalkHeadingStep) + h * 4u); }
 
 }  // namespace
 
-bool Enemy::cell_taken(uint16_t cell) { return scan_cells(cell).taken; }
+bool Enemy::cell_taken(uint16_t cell) {
+    for (const object_list::Listed &o : object_list::from(kFirstEnemyEntry))
+        if (o.cell() == cell || o.target() == cell) return true;
+    return false;
+}
 
 void Enemy::note_cells() const {
-    uint16_t index = kFirstEnemyEntry;
-    while (wram::u16(wram::addr::ObjectList + index) != kListEnd && wram::u16(wram::addr::ObjectList + index) != ptr())
-        index += 2;
-    if (wram::u16(wram::addr::ObjectList + index) == kListEnd) return;
-    uint16_t kind = u16(Kind);
-    bool hidden = (u16(Flags) & kHiddenFlag) ||
+    uint16_t kind = r_->kind;
+    bool hidden = (r_->flags & kHiddenFlag) ||
                   ((kind == uint16_t(EnemyType::Shooter) || kind == uint16_t(EnemyType::Teleporter)) &&
-                   (u16(field::Mount) & kMountHidden));
-    wram::u16(wram::addr::ObjectTargetCells + index) = hidden ? 0 : uint16_t(u16(off_target));
-    wram::u16(wram::addr::ObjectCells + index) = hidden ? 0 : uint16_t(u16(Cell));
+                   (r_->mount_state & kMountHidden));
+    for (const object_list::Listed &o : object_list::from(kFirstEnemyEntry)) {
+        if (o.ptr() != ptr()) continue;
+        o.target() = hidden ? 0 : r_->target;
+        o.cell() = hidden ? 0 : r_->cell;
+        return;
+    }
 }
 
 uint16_t Enemy::note_gfx_cell() const {
-    uint16_t gfx = stage::Map::gfx_index_at(u16(X), u16(Y));
-    wram::u16(kLastCellTested) = gfx;
-    u16(field::GfxCell) = gfx;
+    uint16_t gfx = stage::Map::gfx_index_at(r_->x, r_->y);
+    g_state->objects.last_cell_tested = gfx;
+    r_->place = gfx;
     return gfx;
 }
 
 void Enemy::read_neighbours() const {
-    uint16_t cell = u16(Cell);
+    uint16_t cell = r_->cell;
     if (uint16_t(cell - kTopRowEnd) >= kMapSize) return;   // the top row has no row above
     for (uint16_t h = 0; h < kHeadings; h++) {
         uint16_t next = uint16_t(cell + heading_step(h));
-        u16(heading_cell_field(h)) = next;
-        u16(heading_tile_field(h)) = wram::tile(next);
+        r_->neighbour_cells[h] = next;
+        r_->neighbour_tiles[h] = cells::tile(next);
     }
 }
 
@@ -88,28 +82,26 @@ uint16_t Enemy::heading_index(Heading h) {
     return 3;
 }
 
-uint16_t Enemy::neighbour_tile(uint16_t h) const { return u16(heading_tile_field(h)); }
+uint16_t Enemy::neighbour_tile(uint16_t h) const { return r_->neighbour_tiles[h]; }
 
 void Enemy::release_own_entry() const {
-    for (uint16_t i = kFirstEnemyEntry;; i += 2) {
-        uint16_t object = wram::u16(wram::addr::ObjectList + i);
-        if (object == kListEnd) return;
-        if (object == ptr()) {
-            wram::u16(wram::addr::ObjectCells + i) = 0;
-            wram::u16(wram::addr::ObjectTargetCells + i) = 0;
+    for (const object_list::Listed &o : object_list::from(kFirstEnemyEntry)) {
+        if (o.ptr() == ptr()) {
+            o.cell() = 0;
+            o.target() = 0;
             return;
         }
         // (The original compares with the cell tested last, whoever tested it: an enemy that
         // has just picked its target blocks the release of every later one this frame.)
-        if (wram::u16(wram::addr::ObjectTargetCells + i) == wram::u16(kLastCellTested)) return;
+        if (o.target() == g_state->objects.last_cell_tested) return;
     }
 }
 
 bool Enemy::count_down_wait() const {
-    uint16_t wait = u16(off_wait);
+    uint16_t wait = r_->wait;
     // (A wait that runs out is not written back: it stays 1.)
     if (wait && --wait) {
-        u16(off_wait) = wait;
+        r_->wait = wait;
         return true;
     }
     return false;
@@ -118,7 +110,7 @@ bool Enemy::count_down_wait() const {
 bool Enemy::try_pick_direction() const {
     if (count_down_wait()) return false;
     release_own_entry();
-    return pick_heading(wram::u16(wram::addr::RandomWord) & 3);
+    return pick_heading(g_state->random.numbers[0] & 3);
 }
 
 bool Enemy::pick_heading(uint16_t h) const {
@@ -128,74 +120,74 @@ bool Enemy::pick_heading(uint16_t h) const {
 }
 
 bool Enemy::take_heading(uint16_t h) const {
-    uint16_t cell = u16(heading_cell_field(h));
-    wram::u16(kLastCellTested) = cell;
-    if (scan_cells(cell).taken) return false;
-    u16(off_action) = 0;
-    u16(off_target) = cell;
-    u16(AnimNumber) = heading_anim(h);
-    u16(off_step) = heading_step(h);
-    u16(off_heading) = heading_bits(h);
+    uint16_t cell = r_->neighbour_cells[h];
+    g_state->objects.last_cell_tested = cell;
+    if (cell_taken(cell)) return false;
+    r_->action = 0;
+    r_->target = cell;
+    r_->animation_number = heading_anim(h);
+    r_->step = heading_step(h);
+    r_->heading = heading_bits(h);
     return true;
 }
 
 void Enemy::start_move() const {
     set_move_flags(move_flags() | Move::Moving);
-    u16(AnimFlags) &= uint16_t(~kRestartAnim);
+    r_->animation_flags &= uint16_t(~kRestartAnim);
     set_velocity();
 }
 
 void Enemy::set_velocity() const {
     stop_y();
     stop_x();
-    u16(State) &= ~(RunsLeft | RunsUp);
+    r_->state &= ~(RunsLeft | RunsUp);
     if (moves_horizontally()) {
-        if (heads(Heading::Left)) u16(State) |= RunsLeft;
-        u16(XSpeed) = u16(off_speed);
-        u16(XSpeedFrac) = u16(off_speed_frac);
+        if (heads(Heading::Left)) r_->state |= RunsLeft;
+        r_->x_speed = r_->speed;
+        r_->x_speed_fraction = r_->speed_fraction;
     } else {
-        if (heads(Heading::Up)) u16(State) |= RunsUp;
-        u16(YSpeed) = u16(off_speed);
-        u16(YSpeedFrac) = u16(off_speed_frac);
+        if (heads(Heading::Up)) r_->state |= RunsUp;
+        r_->y_speed = r_->speed;
+        r_->y_speed_fraction = r_->speed_fraction;
     }
 }
 
 bool Enemy::try_continue() const {
-    uint16_t cell = uint16_t(u16(Cell) + u16(off_step));
-    wram::u16(kLastCellTested) = cell;
-    uint16_t tile = wram::tile(cell);
+    uint16_t cell = uint16_t(r_->cell + r_->step);
+    g_state->objects.last_cell_tested = cell;
+    uint16_t tile = cells::tile(cell);
     if ((tile & tile::Solid) || tile == tile::BombTicking) return false;
-    if (scan_cells(cell).taken) return false;
-    u16(off_target) = cell;
+    if (cell_taken(cell)) return false;
+    r_->target = cell;
     return true;
 }
 
 void Enemy::keep_to_lane() const {
-    stage::CellCentre at = stage::Map::centre(u16(Cell));
-    if (moves_horizontally()) u16(Y) = at.y;
-    else u16(X) = at.x;
+    stage::CellCentre at = stage::Map::centre(r_->cell);
+    if (moves_horizontally()) r_->y = at.y;
+    else r_->x = at.x;
 }
 
 Reach Enemy::reach() const {
     keep_to_lane();
     uint16_t target = target_cell();
-    uint16_t tile = wram::tile(target);
+    uint16_t tile = cells::tile(target);
     if (tile == tile::BombTicking || (tile & tile::Solid)) return Reach::Blocked;
-    if (u16(Cell) != target) return Reach::NotThere;
-    if (!near_cell_centre(rom::enemy_centre_tolerance(u16(off_speed)))) return Reach::NotCentred;
+    if (r_->cell != target) return Reach::NotThere;
+    if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return Reach::NotCentred;
     return Reach::Centred;
 }
 
 void Enemy::stop_on_cell_centre() const {
     stop_y();
     stop_x();
-    stage::CellCentre at = stage::Map::centre(u16(Cell));
-    u16(X) = at.x;
-    u16(Y) = at.y;
+    stage::CellCentre at = stage::Map::centre(r_->cell);
+    r_->x = at.x;
+    r_->y = at.y;
 }
 
 void Enemy::stop_for_a_while(Move keep, uint16_t rest) const {
-    u16(off_wait) = rest;
+    r_->wait = rest;
     stop_at_cell_centre();
     set_move_flags(move_flags() & keep);
 }

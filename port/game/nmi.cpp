@@ -15,14 +15,10 @@
 namespace core {
 namespace {
 
-namespace addr = wram::addr;
-
 // Direct page.
-constexpr uint32_t kFrameHigh = 0x34;                  // counts on when NmiFrames wraps
-constexpr uint32_t kSceneShown = 0xC0;                 // a scene is on the screen, not the play field
 
 // A scene of the demo mode uploads by itself.
-bool scene_uploads() { return wram::u16(addr::GameModeFlags) == game_mode::Demo && wram::u16(kSceneShown); }
+bool scene_uploads() { return g_state->mode.flags == game_mode::Demo && g_state->frame.scene_shown; }
 
 }  // namespace
 
@@ -50,26 +46,26 @@ void VerticalBlank::upload_battle() {
 }
 
 void VerticalBlank::send_frame() {
-    if (++wram::u16(addr::NmiFrames) == 0) ++wram::u16(kFrameHigh);
+    if (++g_state->frame.shown == 0) ++g_state->frame.shown_high;
     sprites::send();
     Palette::send();
-    if (wram::u16(addr::GameModeFlags) & game_mode::Battle) upload_battle();
+    if (g_state->mode.flags & game_mode::Battle) upload_battle();
     else upload_stage();
 }
 
 void VerticalBlank::repeat_frame() {
-    if (wram::u16(kSceneShown)) Palette::send();
+    if (g_state->frame.scene_shown) Palette::send();
 }
 
 void VerticalBlank::run() {
     Screen::show(Screen::kOff);
-    if (!wram::u16(addr::NmiOff)) {
-        if (wram::u16(addr::LogicDone)) send_frame();
+    if (!g_state->frame.loading) {
+        if (g_state->frame.logic_done) send_frame();
         else repeat_frame();
-        Screen::show(wram::u8(addr::Brightness));
+        Screen::show(g_state->frame.brightness);
         sound::send_next();
     }
-    ++wram::u16(addr::NmiCount);
+    ++g_state->frame.count;
 }
 
 }  // namespace core

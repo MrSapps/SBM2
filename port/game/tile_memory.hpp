@@ -16,6 +16,8 @@ public:
     static void copy(const TileCopy &c);
     // The picture is off until its brightness is next set, and the copy is made.
     static void copy_blanked(const TileCopy &c);
+    static void copy(uint16_t to, const uint16_t *from, int words);
+    static void copy_blanked(uint16_t to, const uint16_t *from, int words);
 
     // Words written one after the other, from `word` on.
     static void seek(uint16_t word);

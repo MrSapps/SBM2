@@ -3,13 +3,12 @@
 
 #include "moved_data.hpp"
 #include "shared_constants.hpp"
+#include "wram.hpp"
 
 #include <initializer_list>
 
 namespace stage {
 namespace {
-
-namespace addr = wram::addr;
 
 constexpr uint16_t kRowMask = 0x3F0;            // pixel rows / columns of the 64 x 64 cell space
 constexpr uint16_t kColumnsPerHalf = 0x40;      // byte offsets of columns 32-63 (right half)
@@ -23,12 +22,10 @@ constexpr uint16_t kMapPixels = 0x200, kPixelStep = 0x10;
 
 // The cell index before the right half is folded onto the left.
 uint16_t cell_index(uint16_t x, uint16_t y) {
-    uint16_t row = uint16_t((y + wram::u16(addr::StageOriginY)) & kRowMask) << 3;
-    uint16_t col = uint16_t((x + wram::u16(addr::StageOriginX)) & kRowMask) >> 3;
+    uint16_t row = uint16_t((y + g_state->scroll.stage_y) & kRowMask) << 3;
+    uint16_t col = uint16_t((x + g_state->scroll.stage_x) & kRowMask) >> 3;
     return uint16_t(col + row);
 }
-
-uint32_t layer_base(Layer l) { return l == Layer::Tile ? addr::TileMap : addr::CellItems; }
 
 }  // namespace
 
@@ -39,76 +36,63 @@ uint16_t Map::cell_at(uint16_t x, uint16_t y) {
 }
 
 uint16_t Map::gfx_index_at(uint16_t x, uint16_t y) {
-    uint16_t py = uint16_t(wram::u16(addr::StageOriginY) + y) & kRowMask;
-    uint16_t px = uint16_t(wram::u16(addr::StageOriginX) + x) & kRowMask;
+    uint16_t py = uint16_t(g_state->scroll.stage_y + y) & kRowMask;
+    uint16_t px = uint16_t(g_state->scroll.stage_x + x) & kRowMask;
     return uint16_t(((px & kGfxRowMask) >> 3) + ((py & kGfxRowMask) << 2)) & kGfxMask;
 }
 
 CellCentre Map::centre(uint16_t cell) {
-    uint16_t x = uint16_t(((cell & kCellColumns) << 3) - wram::u16(addr::StageOriginX) + kCentreX) & kScreenMask;
-    uint16_t y = uint16_t(((cell & kCellRows) >> 3) - wram::u16(addr::StageOriginY) + kCentreY) & kScreenMask;
+    uint16_t x = uint16_t(((cell & kCellColumns) << 3) - g_state->scroll.stage_x + kCentreX) & kScreenMask;
+    uint16_t y = uint16_t(((cell & kCellRows) >> 3) - g_state->scroll.stage_y + kCentreY) & kScreenMask;
     return {x, y};
 }
 
 TileUnder Map::tile_under(uint16_t x, uint16_t y) {
     uint16_t index = cell_index(x, y);
     uint16_t cell = cell_at(x, y);
-    return {index, cell, wram::tile(cell)};
+    return {index, cell, cells::tile(cell)};
 }
 
 void Map::restore(uint16_t cell, uint16_t gfx_index) {
-    wram::tile(cell) = wram::cell_item(cell);
-    wram::blast_map(cell) = 0;
-    wram::tile_gfx(gfx_index) = wram::tile_gfx_saved(gfx_index);
+    cells::tile(cell) = cells::under(cell);
+    cells::blast(cell) = 0;
+    cells::picture(gfx_index) = cells::first_picture(gfx_index);
 }
 
-uint16_t Map::find(Layer layer, uint16_t code, uint32_t list) {
-    uint16_t n = 0;
+void Map::find(Layer layer, uint16_t code, CellPlaces &found) {
+    CellPlace *next = found.list;
     for (uint16_t y = 0; y < kMapPixels; y += kPixelStep)
         for (uint16_t x = 0; x < kMapPixels; x += kPixelStep) {
-            uint16_t cell = cell_at(x, y);
-            if (wram::u16(layer_base(layer) + cell) != code) continue;
-            wram::u16(list + n) = cell;
-            wram::u16(list + n + 2) = gfx_index_at(x, y);
-            n += 4;
+            const uint16_t cell = cell_at(x, y);
+            if ((layer == Layer::Tile ? cells::tile(cell) : cells::under(cell)) != code) continue;
+            if (next < found.list + CellPlaces::kMost) *next++ = {cell, gfx_index_at(x, y)};
         }
-    wram::u16(list + n) = kListEnd;
-    return n;
+    next->cell = kListEnd;
 }
 
 namespace {
 
 constexpr uint16_t kPanelDoneTile = 0x70;
-constexpr uint16_t kNone = 0xFFFF, kAllDone = 0x8000, kPanelEntry = 8;
-enum PanelOff : uint32_t { PanelState = 0, PanelCell = 2 };
+constexpr uint16_t kAllDone = 0x8000;
 
 }  // namespace
 
 void Exit::check_gold_panels() {
-    if (wram::u16(addr::GoldPanels) & kAllDone) return;
-    const uint16_t state = wram::u16(addr::Exit_PanelState);
+    if (g_state->field.gold_panels[0].state & kAllDone) return;
+    const uint16_t state = g_state->exit.panels;
     if (state & kAllDone) return;
     const bool second_mode = state & 1;
-    for (uint32_t p = addr::GoldPanels; wram::u16(p + PanelState) != kNone; p += kPanelEntry) {
-        const bool done = second_mode ? wram::u16(p + PanelState) & 1
-                                      : wram::tile(wram::u16(p + PanelCell)) == kPanelDoneTile;
+    for (const SpecialCell *p = g_state->field.gold_panels; !p->is_end(); p++) {
+        const bool done = second_mode ? p->state & 1 : cells::tile(p->cell) == kPanelDoneTile;
         if (!done) return;
     }
-    wram::u16(addr::Exit_PanelState) = state | kAllDone;
+    g_state->exit.panels = state | kAllDone;
 }
 
 namespace {
 
-constexpr uint32_t kTileItemList = 0x7FE000, kScratchMap = 0x7F6000, kUnpacked = 0x7F2000;
-constexpr uint32_t kCellBytes = 0x2000;          // 64 x 64 cells of 2 bytes
-constexpr uint32_t kBlastCellType = 0x7E5BEE;    // reused as the scratch map's write offset
-constexpr uint32_t kRunsOffset = 0x7E5D62;
 constexpr uint16_t kRows = 0x100, kRowWords = 0x10;
-constexpr uint16_t kTileC2 = 0xC2, kC2Capacity = 0x80;
-constexpr uint16_t kPieceMask = 0x03FF;
-constexpr uint32_t kMarkerFlag = 0xBC;           // (the run marker is left in this flag byte too)
-enum TilesetOff : uint32_t { TilesetGfx = 2, TilesetType = 4 };
-enum Dp : uint32_t { Tileset = 0x76, RunsPtr = 0x7C, RunsBank = 0x7E, TableIndex = 0x7F, TableOffset = 0x4E, UnpackPtr = 0x6D };
+constexpr uint16_t kTileC2 = 0xC2;
 
 // A run-length coded block: after the marker word, rows of 16 words, each either "marker, value"
 // (the value 16 times) or 16 words as they are.
@@ -117,10 +101,10 @@ public:
     explicit Runs(uint32_t at) : at_(at) {}
     uint32_t at() const { return at_; }
     uint16_t last_head() const { return head_; }     // the first word of the row read last
-    uint16_t word() { uint16_t w = PeekLong16(at_); at_ += 2; return w; }
+    uint16_t word() { uint16_t w = peek16(at_); at_ += 2; return w; }
     // The next row to `put`.
     template <class Put> void row(uint16_t marker, Put put) {
-        uint16_t w = PeekLong16(at_);
+        uint16_t w = peek16(at_);
         head_ = w;
         if (w == marker) {
             at_ += 2;
@@ -137,23 +121,21 @@ private:
 
 }  // namespace
 
-void Setup::list_c2_tiles() {
-    uint16_t found = 0;
-    for (uint16_t scan = 0;; scan += 2) {
-        uint16_t cell = scan & 0x0FFF;
-        if (wram::u16(addr::TileMap + cell) != kTileC2) continue;
-        wram::u16(kTileItemList + found) = cell;
-        found += 2;
-        if (found >= kC2Capacity * 2) return;
+void Setup::list_soft_blocks() {
+    int found = 0;
+    for (uint16_t cell = 0;; cell = (cell + 2) % CellMaps::kBytes) {
+        if (cells::tile(cell) != kTileC2) continue;
+        g_state->field.soft_blocks[found++] = cell;
+        if (found == FieldState::kListed) return;
     }
 }
 
 void Setup::unpack_runs(uint32_t source) {
     Runs r(moved_data::where(source));
     const uint16_t marker = r.word();
-    uint32_t out = kUnpacked;
+    uint16_t *out = g_state->graphics.scene_tiles;
     for (uint16_t i = 0; i < kRows; i++)
-        r.row(marker, [&](uint16_t v) { wram::u16(out) = v; out += 2; });
+        r.row(marker, [&](uint16_t v) { *out++ = v; });
 }
 
 }  // namespace stage

@@ -11,29 +11,29 @@ std::optional<Object> Enemy::launch(uint16_t kind) const {
     auto o = Object::allocate();
     if (!o) return std::nullopt;
     o->clear();
-    o->u16(State) = kNewObject;
-    o->u16(Flags) = kLaunchedFlags;
-    o->u16(X) = u16(X);
-    o->u16(Y) = u16(Y);
-    o->u16(field::NormalPalette) = u16(field::NormalPalette);
-    o->u16(field::Palette) = u16(field::NormalPalette);
-    o->u16(Kind) = kind;
-    o->u16(kLaunchedAt) = kLaunched;
-    o->u16(AnimNumber) = kLaunchedAnim;
+    (*o)->state = kNewObject;
+    (*o)->flags = kLaunchedFlags;
+    (*o)->x = r_->x;
+    (*o)->y = r_->y;
+    (*o)->own_palette = r_->own_palette;
+    (*o)->palette = r_->own_palette;
+    (*o)->kind = kind;
+    (*o)->started = kLaunched;
+    (*o)->animation_number = kLaunchedAnim;
     return o;
 }
 
 void Enemy::pose_on_centre(uint16_t anim) const {
     stop_on_cell_centre();
-    u16(off_action) = 0;
-    u16(AnimNumber) = anim;
-    u16(Timer) = 0;
-    u16(AnimFlags) = 0;
+    r_->action = 0;
+    r_->animation_number = anim;
+    r_->timer = 0;
+    r_->animation_flags = 0;
 }
 
 void Enemy::restart_animation() const {
-    u16(Timer) = 0;
-    u16(AnimFlags) &= uint16_t(~uint16_t(AnimFlag::Restart));
+    r_->timer = 0;
+    r_->animation_flags &= uint16_t(~uint16_t(AnimFlag::Restart));
 }
 
 void Enemy::move_and_tile() const {
@@ -43,13 +43,13 @@ void Enemy::move_and_tile() const {
 }
 
 bool Enemy::player_ahead(Heading heading, int cells) const {
-    uint16_t cell = u16(Cell);
+    uint16_t cell = r_->cell;
     for (int i = 0; i < cells; i++) {
         cell = uint16_t(cell + step_towards(heading));
         if (heading == Heading::Up && cell >= kMapEnd) return false;
-        uint16_t tile = wram::tile(cell);
+        uint16_t tile = cells::tile(cell);
         if ((tile & tile::Solid) || tile == tile::BombTicking) return false;
-        if (cell == Object(kPlayerOne).u16(Cell)) return true;
+        if (cell == Object(kPlayerOne)->cell) return true;
     }
     return false;
 }

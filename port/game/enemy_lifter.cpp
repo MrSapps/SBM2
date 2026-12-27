@@ -5,12 +5,13 @@
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
+#include "wram.hpp"
+#include "data.hpp"
 
 namespace enemy {
 namespace {
 
 constexpr uint16_t kCarries = 1;                // +$50: a bomb in its hands
-constexpr uint16_t kLiftedAnim = 0xBA;          // the walking animation it lifted the bomb with
 constexpr uint16_t kThrowKeep = 0xFFF0;         // the move flags a throw keeps (bit 0 set)
 constexpr HeadingAnims kLiftAnims{0x12, 0x16, 0x14, 0x10};
 constexpr HeadingAnims kThrowAnims{0x1A, 0x1E, 0x1C, 0x18};
@@ -24,7 +25,7 @@ constexpr uint8_t kLiftFuse = 2;                // a bomb with fewer fuse ticks 
 // What a mini-boss throws is dropped with the graphics rows of the distance (3-5 cells; any other: 3).
 uint32_t thrown_tile_table(uint16_t distance) {
     uint16_t entry = distance >= 3 && distance < 6 ? distance : 3;
-    return wram::rom24(0xC5C0B6u + entry * 4u);
+    return wram::rom24(data::at(data::Name::ThrowPaths) + entry * 4u);
 }
 uint16_t throw_step(Heading h) {
     switch (h) {
@@ -39,70 +40,67 @@ uint16_t throw_step(Heading h) {
 }  // namespace
 
 void MiniBoss::lift_contact() const {
-    uint16_t action = u16(off_action);
+    uint16_t action = r_->action;
     if (action) {
         if (action == kCarries) throw_tick();
         return;
     }
     if (has(Move::Hurt)) return;
-    const uint16_t cell = u16(Cell);
-    if (wram::tile(cell) != tile::BombTicking) return;
-    wram::u8(0x99) = 0x7F;                      // [$97]: each bomb of the list in turn (bank $7F)
-    for (uint16_t position = 0;; position += 2) {
-        uint16_t bomb = wram::u16(wram::addr::BombList + position);
-        if (bomb == kListEnd) return;
-        wram::u16(0x97) = bomb;
-        bombs::Bomb b(bomb);
+    const uint16_t cell = r_->cell;
+    if (cells::tile(cell) != tile::BombTicking) return;
+    for (int i = 0; const auto bomb = bombs::listed(i); i++) {
+        const bombs::Bomb b = *bomb;
+        g_state->bombs.looked_at = b.ptr();
         if (b.fuse() < kLiftFuse || (b.state() & kNotLiftable) || !(b.state() & kLiftable) || b.cell() != cell)
             continue;
-        pick_up(bomb);
+        pick_up(b.ptr());
         return;
     }
 }
 
 void MiniBoss::throw_tick() const {
     if (has(Move::Throwing)) return finish_throw();
-    if (u16(Timer) != kAnimationOver) return;               // the lift's animation runs
-    set_move_flags(Move(uint16_t(u16(off_move) & kThrowKeep)) | Move::Throwing);
+    if (r_->timer != kAnimationOver) return;               // the lift's animation runs
+    set_move_flags(Move(uint16_t(r_->move & kThrowKeep)) | Move::Throwing);
     aim_throw();
 }
 
 void MiniBoss::finish_throw() const {
-    if (u16(Timer) != kAnimationOver) return;
-    u16(AnimNumber) = u16(field::SavedAnim);
-    u16(Timer) = 0;
-    u16(AnimFlags) &= uint16_t(~kRestartAnim);
-    u16(off_action) = 0;
-    u16(off_move) = 0;
+    if (r_->timer != kAnimationOver) return;
+    r_->animation_number = r_->kept_animation;
+    r_->timer = 0;
+    r_->animation_flags &= uint16_t(~kRestartAnim);
+    r_->action = 0;
+    r_->move = 0;
 }
 
 void MiniBoss::aim_throw() const {
-    const uint16_t player_cell = first_player().u16(Cell);
+    const uint16_t player_cell = first_player()->cell;
     for (Heading h : kThrowLooks) {
-        uint16_t step = throw_step(h), at = u16(Cell), distance = 0;
+        uint16_t step = throw_step(h), at = r_->cell, distance = 0;
         bool seen = true;
         while (at != player_cell) {
             distance++;
             at = uint16_t(at + step);
-            if (wram::cell_item(at) == kBorderItem) {
+            if (cells::under(at) == kBorderItem) {
                 seen = false;
                 break;
             }
         }
         if (!seen) continue;
-        u16(Timer) = 0;
-        u16(AnimFlags) &= uint16_t(~kRestartAnim);
-        u16(AnimNumber) = kThrowAnims.of(h);
+        r_->timer = 0;
+        r_->animation_flags &= uint16_t(~kRestartAnim);
+        r_->animation_number = kThrowAnims.of(h);
         throw_carried(uint16_t(h), distance);
         return;
     }
-    u16(AnimNumber) = heads(Heading::Right) ? kThrowAnims.right
+    r_->animation_number = heads(Heading::Right) ? kThrowAnims.right
                     : heads(Heading::Left)  ? kThrowAnims.left
                     : heads(Heading::Down)  ? kThrowAnims.down
                                             : kThrowAnims.up;
-    u16(Timer) = 0;
-    u16(AnimFlags) &= uint16_t(~kRestartAnim);
-    throw_carried(u16(off_heading), kBlindThrow);
+    r_->timer = 0;
+    r_->animation_flags &= uint16_t(~kRestartAnim);
+    throw_carried(r_->heading, kBlindThrow);
 }
 
 void MiniBoss::throw_carried(uint16_t heading, uint16_t distance) const {
@@ -111,20 +109,20 @@ void MiniBoss::throw_carried(uint16_t heading, uint16_t distance) const {
 
 void MiniBoss::pick_up(uint16_t bomb) const {
     stop_on_cell_centre();
-    u16(off_action) = kCarries;
-    u16(kLiftedAnim) = u16(AnimNumber);
-    u16(field::SavedAnim) = u16(AnimNumber);
-    u16(AnimNumber) = heads(Heading::Up)    ? kLiftAnims.up
+    r_->action = kCarries;
+    r_->lifted_animation = r_->animation_number;
+    r_->kept_animation = r_->animation_number;
+    r_->animation_number = heads(Heading::Up)    ? kLiftAnims.up
                     : heads(Heading::Right) ? kLiftAnims.right
                     : heads(Heading::Down)  ? kLiftAnims.down
                                             : kLiftAnims.left;
-    u16(Timer) = 0;
-    u16(AnimFlags) &= uint16_t(~kRestartAnim);
+    r_->timer = 0;
+    r_->animation_flags &= uint16_t(~kRestartAnim);
     stop_speeds(*this);
     bombs::Bomb b(bomb);
     b.state() = uint16_t(b.state() | bombs::state::Frozen);
     stage::Map::restore(b.cell(), b.gfx());
-    u16(field::CarriedWord) = bomb;
+    r_->carried = bomb;
     b.clear_blast_map();
 }
 

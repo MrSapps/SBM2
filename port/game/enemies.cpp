@@ -24,25 +24,22 @@
 #include "rom.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
+#include "wram.hpp"
+#include "data.hpp"
 
 namespace enemy {
 namespace {
 
-constexpr uint16_t kFirstEnemyEntry = 8;      // the first entries of the object lists are the players
+constexpr uint16_t kFirstEnemyEntry = 4;      // the first entries of the object lists are the players
 constexpr uint16_t kHiddenOrFlashing = 0x0060;
 constexpr uint16_t kDormantFlag = 0x8000;     // Flags: off screen, asleep
 constexpr uint16_t kIsEnemy = 0x0080;         // Kind: bit 7 set = an enemy type
 constexpr uint16_t kIsGadget = 0x0040;        // Kind: ... and bit 6 set = a gadget that never hurts
-constexpr uint16_t kHarmlessByte = 0x41;      // byte: bit 7 = its record says it hurts nobody
 constexpr uint8_t kHarmlessBit = 0x80;
 constexpr uint16_t kRiderArmed = 0x0100;      // the Rider's +$D0 bit 8: it can hurt
-constexpr uint16_t kRiderState = 0xD0;
 constexpr uint16_t kHeartsEndless = 0x80;
 constexpr uint8_t kPlayerFlashTime = 0xC0;
 constexpr uint16_t kDyingAnim = 0x0002;       // AnimFlags: dying
-constexpr uint32_t kStageProgress = 0x7E5E40; // stage x-7: bit 15 set once the cutscene lock is over
-constexpr uint32_t kDispatchGuard = 0x7E5D82; // bit 15 is cleared before every type routine
-constexpr uint32_t kScreenBrightness = 0x30;  // INIDISP shadow
 constexpr uint8_t kFullBrightness = 0x0F;
 constexpr uint8_t kWorld5Brightness = 0x07;   // world 5's enemies act from here on
 constexpr uint16_t kWorld5 = 0x50;
@@ -50,14 +47,24 @@ constexpr uint16_t kWorldMask = 0xF0;
 constexpr uint16_t kFrozenStageMask = 0x0F;
 constexpr uint16_t kFrozenStage = 6;          // the stage code's low nibble in stage x-7
 constexpr uint16_t kTypeMask = 0x3F;
-constexpr uint32_t kRoutineTable = 0xC1623E;  // 3 bytes a type, indexed by the type's low 6 bits
+using R = Routine;
+// By the low six bits of the type.
+constexpr Routine kRoutines[] = {
+    R::Exit, R::Charger, R::HurtChaser, R::Generic, R::Generic, R::XRayChaser, R::Dasher, R::BlockLayer,
+    R::QuickBlaster, R::Blaster, R::EvenSwitchChaser, R::Lurker, R::Puller, R::Generic, R::BlockPasser,
+    R::Generic, R::Shooter, R::Igniter, R::Lunger, R::QuickeningChaser, R::Generic, R::BombEater, R::ExtraLife,
+    R::OddSwitchChaser, R::Teleporter, R::Rider, R::Cart, R::Cart, R::Shuttle, R::TrackBlock, R::LiftOff,
+    R::Furnace, R::JumpPad, R::JumpPad, R::PushBlock, R::SpatBomb, R::Lifter, R::Juggler, R::Lifter, R::Juggler,
+    R::Juggler, R::PulledBomb, R::SunSpawner, R::DropperSpawner, R::BouncerSpawner, R::RobotSpawner,
+    R::FinalSpawner, R::KickedBomb, R::WalkingBomb, R::ThrownBomb, R::Shot,
+};
 // The list of the types that never hurt on contact ($FFFF-ended, C5:D850).
-uint16_t never_hurts_type(uint16_t position) { return wram::rom16(0xC5D850u + position); }
+uint16_t never_hurts_type(uint16_t position) { return wram::rom16(data::at(data::Name::EnemyNeverHurts) + position); }
 
 }  // namespace
 
 bool Enemy::never_hurts() const {
-    uint16_t type = u16(Kind) & 0x7F;
+    uint16_t type = r_->kind & 0x7F;
     for (uint16_t position = 0;; position += 2) {
         uint16_t entry = never_hurts_type(position);
         if ((entry & 0x8000) || entry == type) return entry == type;
@@ -65,64 +72,63 @@ bool Enemy::never_hurts() const {
 }
 
 bool Enemy::hurts_on(uint16_t cell) const {
-    if (u16(Flags) & kHiddenOrFlashing) return false;
+    if (r_->flags & kHiddenOrFlashing) return false;
     if (never_hurts()) return false;
-    uint16_t kind = u16(Kind);
+    uint16_t kind = r_->kind;
     if (kind == uint16_t(EnemyType::Rider)) {
-        if (!(u16(kRiderState) & kRiderArmed)) return false;            // not armed yet
+        if (!(r_->rider_state & kRiderArmed)) return false;            // not armed yet
     } else if (kind == uint16_t(EnemyType::Teleporter) || kind == uint16_t(EnemyType::Shooter)) {
-        if (u16(field::Mount) & mount::Turned) return false;            // a mount now
+        if (r_->mount_state & mount::Turned) return false;            // a mount now
     }
     if (!(kind & kIsEnemy) || (kind & kIsGadget)) return false;
-    if (u8(kHarmlessByte) & kHarmlessBit) return false;
-    if (u16(Flags) & kDormantFlag) return false;
-    if (u16(Cell) != cell) return false;
-    return !(u16(AnimFlags) & kDyingAnim);
+    if (r_->burst_sound & kHarmlessBit) return false;
+    if (r_->flags & kDormantFlag) return false;
+    if (r_->cell != cell) return false;
+    return !(r_->animation_flags & kDyingAnim);
 }
 
 std::optional<Enemy> Enemy::on_cell(uint16_t cell) {
-    for (uint16_t index = 0;; index += 2) {
-        uint16_t p = wram::u16(wram::addr::ObjectList + index);
-        if (p == kListEnd) return std::nullopt;
-        Enemy e(p);
+    for (const Object &o : object_list::all()) {
+        const Enemy e(o.ptr());
         if (e.hurts_on(cell)) return e;
     }
+    return std::nullopt;
 }
 
 void Enemy::touch_player(const player::Player &p) {
     using namespace player;
-    uint16_t mode = p.u16(off::Mode);
-    if ((mode & mode::Absent) || (p.u16(off::State) & state::Offstage) || (mode & mode::Untouchable) ||
-        (p.u16(off::Flags) & flag::Flashing))
+    uint16_t mode = p->mode;
+    if ((mode & mode::Absent) || (p->state & state::Offstage) || (mode & mode::Untouchable) ||
+        (p->flags & flag::Flashing))
         return;
-    wram::u16(wram::addr::HazardKind) = 0;
-    if (!on_cell(p.u16(off::Cell))) return;
-    if (p.u16(off::Mount) & 0x8000) {                       // the player rode something: the ride ends
+    g_state->player.hazard = 0;
+    if (!on_cell(p->cell)) return;
+    if (p->mount & 0x8000) {                       // the player rode something: the ride ends
         p.lose_mount();
         return;
     }
-    uint8_t hearts = p.u8(off::Hearts);
+    uint8_t hearts = p->kit.hearts;
     if (hearts == 0) {
         p.die();
         return;
     }
-    if (hearts < kHeartsEndless) p.u8(off::Hearts) = uint8_t(hearts - 1);
-    p.u16(off::Flags) = p.u16(off::Flags) | flag::Flashing;
-    p.u8(off::FlashTimer) = kPlayerFlashTime;
+    if (hearts < kHeartsEndless) p->kit.hearts = uint8_t(hearts - 1);
+    p->flags = p->flags | flag::Flashing;
+    p->flash_time = kPlayerFlashTime;
 }
 
 bool Enemy::awake_screen() {
-    uint8_t brightness = wram::u8(kScreenBrightness) & kFullBrightness;
-    if ((wram::u16(wram::addr::CurrentStage) & kWorldMask) == kWorld5) return brightness >= kWorld5Brightness;
+    uint8_t brightness = g_state->frame.brightness & kFullBrightness;
+    if ((g_state->stage.number & kWorldMask) == kWorld5) return brightness >= kWorld5Brightness;
     return brightness == kFullBrightness;
 }
 
-uint32_t Enemy::ai_routine() const { return wram::rom24(kRoutineTable + uint16_t((u16(Kind) & kTypeMask) * 3)); }
+Routine Enemy::routine() const { return kRoutines[r_->kind & kTypeMask]; }
 
 void Enemy::dispatch() const {
     if (!awake_screen()) return;
-    wram::u16(kDispatchGuard) = wram::u16(kDispatchGuard) & 0x7FFF;
-    run(Routine(ai_routine()));
+    g_state->enemies.dispatch_guard = g_state->enemies.dispatch_guard & 0x7FFF;
+    run(routine());
 }
 
 void Enemy::run(Routine routine) const {
@@ -164,29 +170,26 @@ void Enemy::run(Routine routine) const {
     case Routine::KickedBomb: MovingBomb(ptr()).update_kicked_bomb(); break;
     case Routine::WalkingBomb: MovingBomb(ptr()).update_walking_bomb(); break;
     case Routine::ThrownBomb: MovingBomb(ptr()).update_thrown_bomb(); break;
-    case Routine::SunSpawner: BossEngine::start(BossEngine::Kind::Sun, base()); break;
-    case Routine::DropperSpawner: BossEngine::start(BossEngine::Kind::Dropper, base()); break;
-    case Routine::BouncerSpawner: BossEngine::start(BossEngine::Kind::Bouncer, base()); break;
-    case Routine::RobotSpawner: BossEngine::start(BossEngine::Kind::Robot, base()); break;
-    case Routine::FinalSpawner: BossEngine::start(BossEngine::Kind::Final, base()); break;
+    case Routine::SunSpawner: BossEngine::start(BossEngine::Kind::Sun); break;
+    case Routine::DropperSpawner: BossEngine::start(BossEngine::Kind::Dropper); break;
+    case Routine::BouncerSpawner: BossEngine::start(BossEngine::Kind::Bouncer); break;
+    case Routine::RobotSpawner: BossEngine::start(BossEngine::Kind::Robot); break;
+    case Routine::FinalSpawner: BossEngine::start(BossEngine::Kind::Final); break;
     }
 }
 
 void update_objects() {
     object_list::update_exit_blocked();
-    for (uint16_t index = kFirstEnemyEntry;; index += 2) {
-        wram::u16(wram::addr::ListTag) = index;
-        uint16_t p = wram::u16(wram::addr::ObjectList + index);
-        if (p == kListEnd) return;
-        Enemy e(p);
-        bool frozen = (wram::u16(wram::addr::CurrentStage) & kFrozenStageMask) == kFrozenStage &&
-                      !(wram::u16(kStageProgress) & 0x8000);
+    for (const Object &o : object_list::from(kFirstEnemyEntry)) {
+        const Enemy e(o.ptr());
+        bool frozen = (g_state->stage.number & kFrozenStageMask) == kFrozenStage &&
+                      !(g_state->stage.progress & 0x8000);
         if (!frozen) {
-            if (!(e.u16(Object::Kind) & kIsEnemy)) {
+            if (!(e->kind & kIsEnemy)) {
                 object_kinds::update_in_stage(e);
                 continue;
             }
-            if (e.u16(Object::Flags) & kDormantFlag) continue;
+            if (e->flags & kDormantFlag) continue;
             e.dispatch();
             e.note_cells();
         }

@@ -7,18 +7,11 @@
 namespace enemy {
 namespace {
 
-constexpr uint16_t kLungeCount = 0xBC;            // counts the frames up to the next lunge ...
 constexpr uint16_t kLungePeriod = 0xC0;           // ... 192
-constexpr uint16_t kLungeStep = 0xBE;             // the cell offset of one cell ahead
-constexpr uint16_t kLungeState = 0xD0;            // kLunging, kStruck
 constexpr uint16_t kLunging = 0x0001;             // it lunges
 constexpr uint16_t kStruck = 0x0002;              // ... and struck the player
-constexpr uint16_t kLungeFrames = 0xDA;           // the frames of the lunge so far
 constexpr uint16_t kStrikeFirst = 0x3E, kStrikeEnd = 0x55;   // the frames it strikes in
 constexpr uint16_t kStrikeReach = 3;              // cells ahead
-constexpr uint16_t kStruckCell = 0xDE;            // the cell it struck (0: none) ...
-constexpr uint16_t kStruckTile = 0xDC;            // ... and the tile that was there
-constexpr uint16_t kSavedHitPoints = 0xBB;        // byte: the hit points, kept while it lunges
 constexpr uint8_t kLungeImmune = 0xFF;
 constexpr uint16_t kLungeWalkAnim = 0x08;
 
@@ -34,75 +27,75 @@ LungeHeading lunge_heading(uint16_t heading) {
 }  // namespace
 
 void Lunger::start_lunge() const {
-    LungeHeading h = lunge_heading(u16(off_heading));
-    u16(AnimNumber) = h.anim;
-    u16(kLungeStep) = h.step;
+    LungeHeading h = lunge_heading(r_->heading);
+    r_->animation_number = h.anim;
+    r_->lunge_step = h.step;
     stop_on_cell_centre();
-    u16(off_action) = 0;
-    u16(Timer) = 0;
-    u16(AnimFlags) = 0;
-    u8(kSavedHitPoints) = u8(field::HitPoints);
-    u8(field::HitPoints) = kLungeImmune;
-    u16(kLungeCount) = 0;
-    u16(kLungeFrames) = 0;
+    r_->action = 0;
+    r_->timer = 0;
+    r_->animation_flags = 0;
+    r_->kept_hit_points = r_->hit_points;
+    r_->hit_points = kLungeImmune;
+    r_->lunge_count = 0;
+    r_->lunge_frames = 0;
 }
 
 void Lunger::strike() const {
-    if (u16(kLungeState) & kStruck) return;
-    uint16_t frames = u16(kLungeFrames);
+    if (r_->lunge_state & kStruck) return;
+    uint16_t frames = r_->lunge_frames;
     if (frames < kStrikeFirst || frames >= kStrikeEnd) return;
-    uint16_t step = u16(kLungeStep);
-    const uint16_t player_cell = first_player().u16(Cell);
-    uint16_t cell = u16(Cell);
+    uint16_t step = r_->lunge_step;
+    const uint16_t player_cell = first_player()->cell;
+    uint16_t cell = r_->cell;
     for (uint16_t n = kStrikeReach; n; --n) {
         cell = uint16_t(cell + step);
         if (cell == player_cell) {
-            u16(kStruckCell) = cell;
-            u16(kStruckTile) = wram::tile(cell);
-            wram::tile(cell) = tile::Flame;
-            u16(kLungeState) = uint16_t(u16(kLungeState) | kStruck);
+            r_->struck_cell = cell;
+            r_->struck_tile = cells::tile(cell);
+            cells::tile(cell) = tile::Flame;
+            r_->lunge_state = uint16_t(r_->lunge_state | kStruck);
             return;
         }
     }
-    u16(kStruckCell) = 0;
+    r_->struck_cell = 0;
 }
 
 bool Lunger::lunge_frame() const {
-    if (u16(Timer) != kAnimationOver) {
+    if (r_->timer != kAnimationOver) {
         strike();
         return false;
     }
-    u16(off_move) = 0;
-    u16(kLungeState) = 0;
-    u16(kLungeCount) = 0;
-    u16(off_target) = u16(Cell);
-    u8(field::HitPoints) = u8(kSavedHitPoints);
-    u16(off_action) = 0;
-    u16(Timer) = 0;
-    u16(AnimFlags) = 0;
-    u16(AnimNumber) = kLungeWalkAnim;
-    uint16_t struck = u16(kStruckCell);
+    r_->move = 0;
+    r_->lunge_state = 0;
+    r_->lunge_count = 0;
+    r_->target = r_->cell;
+    r_->hit_points = r_->kept_hit_points;
+    r_->action = 0;
+    r_->timer = 0;
+    r_->animation_flags = 0;
+    r_->animation_number = kLungeWalkAnim;
+    uint16_t struck = r_->struck_cell;
     if (!struck) return true;
     // The cell gets back the tile it had, or (when that changed meanwhile) its floor.
-    uint16_t saved = u16(kStruckTile), floor = wram::cell_item(struck);
-    wram::tile(struck) = saved == floor ? saved : floor;
+    uint16_t saved = r_->struck_tile, floor = cells::under(struck);
+    cells::tile(struck) = saved == floor ? saved : floor;
     return true;
 }
 
 bool Lunger::lunge_tick() const {
     if (has(Move::Hurt)) return false;
-    if (u16(kLungeState) & kLunging) {
-        u16(kLungeFrames) = uint16_t(u16(kLungeFrames) + 1);
+    if (r_->lunge_state & kLunging) {
+        r_->lunge_frames = uint16_t(r_->lunge_frames + 1);
         return !lunge_frame();
     }
-    uint16_t count = u16(kLungeCount);
+    uint16_t count = r_->lunge_count;
     if (count < kLungePeriod) {
-        u16(kLungeCount) = uint16_t(count + 1);
+        r_->lunge_count = uint16_t(count + 1);
         return false;
     }
-    if (!near_cell_centre(rom::enemy_centre_tolerance(u16(off_speed)))) return false;
+    if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return false;
     start_lunge();
-    u16(kLungeState) = uint16_t(u16(kLungeState) | kLunging);
+    r_->lunge_state = uint16_t(r_->lunge_state | kLunging);
     return true;
 }
 

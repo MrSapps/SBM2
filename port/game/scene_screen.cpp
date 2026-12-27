@@ -7,22 +7,19 @@
 #include "screen.hpp"
 #include "sprites.hpp"
 #include "wram.hpp"
+#include "data.hpp"
 
 namespace scene_screen {
 namespace {
 
-constexpr uint32_t kFadeLevel = 0x7F4003;
-constexpr uint32_t kCentreX = 0x7F400C, kCentreY = 0x7F400E, kSettings = 0x7F4010, kMatrix = 0x7F4012;
-constexpr uint32_t kScroll1X = 0x7F4022, kScroll1Y = 0x7F4024, kScroll2X = 0x7F4026, kScroll2Y = 0x7F4028;
-
 void set_brightness(uint8_t level) {
-    wram::u8(wram::addr::Brightness) = level;
+    g_state->frame.brightness = level;
     core::Screen::show(level);
 }
 
 // 8.8 fixed point.
 int32_t sine(uint16_t degrees) {
-    constexpr uint32_t kSines = 0xCC7F76;              // (ROM) a byte a degree, below 90
+    constexpr data::Ref kSines = data::Name::Sines;              // (ROM) a byte a degree, below 90
     constexpr int32_t kOne = 0x100;
     if (degrees >= 180) return -sine(uint16_t(degrees - 180));
     if (degrees > 90) degrees = uint16_t(180 - degrees);
@@ -32,45 +29,42 @@ int32_t sine(uint16_t degrees) {
 }  // namespace
 
 void turn_off() { set_brightness(core::Screen::kOff); }
-void apply_fade() { set_brightness(wram::u8(kFadeLevel)); }
+void apply_fade() { set_brightness(g_state->scene.fade_level); }
 
 void turn_plane(uint16_t scale, uint16_t degrees) {
-    constexpr uint32_t kScale = 0x7F401A, kAngle = 0x7F401C;
     if (degrees >= 360) degrees = 0;
-    wram::u16(kScale) = scale;
-    wram::u16(kAngle) = degrees;
+    g_state->scene.scale = scale;
+    g_state->scene.angle = degrees;
     const auto scaled = [scale](int32_t v) { return uint16_t(int16_t(scale) * v >> 8); };
     const uint16_t across = scaled(sine(degrees)), along = scaled(sine(uint16_t((degrees + 90) % 360)));
-    wram::u16(kMatrix) = along;
-    wram::u16(kMatrix + 2) = across;
-    wram::u16(kMatrix + 4) = uint16_t(-across);
-    wram::u16(kMatrix + 6) = along;
+    g_state->scene.matrix_a = along;
+    g_state->scene.matrix_b = across;
+    g_state->scene.matrix_c = uint16_t(-across);
+    g_state->scene.matrix_d = along;
 }
 
 void write_plane() {
     constexpr uint8_t kBeyondEdges = 0xC0;             // (of the settings) 0: the plane repeats
     video::Plane &plane = core::picture().plane;
-    plane.across_x = wram::u16(kMatrix);
-    plane.down_x = wram::u16(kMatrix + 2);
-    plane.across_y = wram::u16(kMatrix + 4);
-    plane.down_y = wram::u16(kMatrix + 6);
-    plane.centre_x = wram::u16(kCentreX);
-    plane.centre_y = wram::u16(kCentreY);
-    plane.repeats = !(wram::u8(kSettings) & kBeyondEdges);
+    plane.across_x = g_state->scene.matrix_a;
+    plane.down_x = g_state->scene.matrix_b;
+    plane.across_y = g_state->scene.matrix_c;
+    plane.down_y = g_state->scene.matrix_d;
+    plane.centre_x = g_state->scene.centre_x;
+    plane.centre_y = g_state->scene.centre_y;
+    plane.repeats = !(g_state->scene.plane_settings & kBeyondEdges);
 }
 
 void write_scroll() {
     video::Layer *const layers = core::picture().layers;
-    layers[0].x = wram::u16(kScroll1X);
-    layers[0].y = wram::u16(kScroll1Y);
-    layers[1].x = wram::u16(kScroll2X);
-    layers[1].y = wram::u16(kScroll2Y);
+    layers[0].x = g_state->scene.scroll1_x;
+    layers[0].y = g_state->scene.scroll1_y;
+    layers[1].x = g_state->scene.scroll2_x;
+    layers[1].y = g_state->scene.scroll2_y;
 }
 
 void clear_sprites() {
-    constexpr uint8_t kBelowTheScreen = 0xE0;
-    constexpr uint16_t kBytes = 0x200;                 // (x bit 8 and the sizes stay)
-    std::memset(wram::ptr(wram::addr::OamBuffer), kBelowTheScreen, kBytes);
+    for (video::Sprite &sprite : g_state->graphics.sprites) sprite.shown = false;
 }
 
 }  // namespace scene_screen

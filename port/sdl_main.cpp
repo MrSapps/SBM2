@@ -24,6 +24,8 @@
 #include <SDL2/SDL.h>
 
 #include "audio/engine.hpp"
+#include "dead_scratch.hpp"
+#include "old_layout.hpp"
 #include "game/game.hpp"
 #include "game_data.hpp"
 #include "golden.hpp"
@@ -31,7 +33,7 @@
 
 namespace {
 
-Snes m;
+Machine m;
 video::Picture picture;
 uint32_t pixels[video::kWidth * video::kHeight];
 
@@ -54,9 +56,6 @@ void resample_frame(const int16_t *in, size_t n, int16_t *out)
     if (n) { last[0] = in[2 * (n - 1)]; last[1] = in[2 * (n - 1) + 1]; }
 }
 
-extern "C" {
-#include "dead_scratch.h"
-}
 
 // All of the memory but the stack and what is known to be of no use.
 uint64_t wram_hash()
@@ -66,10 +65,14 @@ uint64_t wram_hash()
     if (!counts[0x2000])
         for (uint32_t i = 0; i < sizeof counts; i++)     // (0x900: the sounds that wait)
             counts[i] = (i >= 0x100 && i < 0x300) || (i >= 0x900 && i < 0x940) || dead_scratch(i) ? 0 : 0xFF;
+    static uint8_t memory[sizeof m.wram];
+    memcpy(memory, m.wram, sizeof memory);
+    write_old_layout(m.state, memory);
+    dump_memory(memory);
     uint64_t h = 1469598103934665603ULL;
     for (size_t i = 0; i < sizeof counts; i += kStep) {
         uint64_t bytes, mask;
-        memcpy(&bytes, m.wram + i, kStep);
+        memcpy(&bytes, memory + i, kStep);
         memcpy(&mask, counts + i, kStep);
         h = (h ^ (bytes & mask)) * 1099511628211ULL;
         h ^= h >> 32;
@@ -185,7 +188,6 @@ int main(int argc, char **argv)
     static audio::Library library;
     if (!game_data::load(m, o.data, o.wav || !headless ? &library : nullptr)) return 2;
 
-    snes_power(&m);
     recording::Pads replay;
     if (o.replay) {
         if (!recording::load(o.replay, replay)) return 2;

@@ -12,6 +12,7 @@ void reset();
 // CC:E998  `palette` starts to fade to the colours at `to`. Speed 0 is the fastest (done in a frame),
 // from 6 on the steps come rarer and rarer.
 void start(uint8_t palette, uint32_t to, uint8_t speed);
+void start(uint8_t palette, const uint16_t (&to)[16], uint8_t speed);
 // CC:E7AF  Once a frame.
 void step();
 

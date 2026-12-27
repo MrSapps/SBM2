@@ -1,9 +1,8 @@
-// The ending's credits (CC:3B1F-3E79). The text is typed a line at a time on a layer, then the plane (mode 7) it is
-// on zooms in, and the screen fades out.
-//   CC:3B1F open  CC:3C32 wait  CC:3C63 type  CC:3D86 zoom  CC:3E05 fade
-#include "scene_steps.hpp"
+// The ending's credits. The text is typed a line at a time on a layer, then the plane it is on zooms in, and the
+// screen fades out.
 #include "tile_memory.hpp"
-#include "ending_codes.hpp"
+#include "ending.hpp"
+#include "screens.hpp"
 #include "scene.hpp"
 #include "scene_graphics.hpp"
 #include "screen.hpp"
@@ -11,28 +10,30 @@
 #include "scene_screen.hpp"
 #include "scene_tasks.hpp"
 #include "menu.hpp"
+#include "wram.hpp"
+#include "data.hpp"
 
 namespace {
 
 using scene::Task;
 
-namespace code {
-constexpr uint16_t kType = 0x3C63, kWait = 0x3C32, kZoom = 0x3D86, kZoomFade = 0x3E05;
-}  // namespace code
+// The steps that others go on to.
+void wait(Task t), type(Task t), zoom(Task t), zoom_fade(Task t);
 
-constexpr uint32_t kSongs = 0xC3A25B;
+constexpr data::Ref kSongs = data::Name::TitleMusic;
 constexpr int kTune = 2;
-constexpr uint32_t kBanks = 0xCC70AB, kPalettes = 0xCC70BD, kBlocks = 0xCC70ED, kMap = 0xCD6E7E, kText = 0xCC81E4;
-constexpr uint32_t kLayerScrollX = 0x7F4022, kLayerScrollY = 0x7F4024;
+constexpr data::Ref kBanks = data::Name::EndingCreditsBanks, kPalettes = data::Name::EndingCreditsPalettes, kBlocks = data::Name::EndingCreditsBlocks, kMap = data::Name::BannerMap, kText = data::Name::EndingCreditsText;
 
 constexpr uint16_t kFirstZoom = 0x0100, kCentre = 0x80, kScrollX = 0x0200;
 constexpr uint16_t kPlaneZoom = 0x2000, kPlaneCentreY = 0x74, kPlaneScrollY = 4;
 constexpr uint16_t kWaitFrames = 0x40, kZoomFrames = 0x1A0, kFadeFrames = 0x20;
 
-// What the task keeps: a second wait; the zoom; the text's pointer (a word, then its bank); the VRAM word its line
-// starts at and the one the next tile goes to.
-constexpr uint16_t kTimer = 0x22, kZoom = 0x30, kText0 = 0x30, kTextBank = 0x32, kLine = 0x34, kCursor = 0x36;
-constexpr uint16_t kUnread = Task::Wait;     // (set at the end, nothing reads it)
+struct Credits {
+    uint32_t text;                     // where the text goes on
+    uint16_t line, cursor;             // the places its line starts at and the next tile goes to
+    uint16_t zoom;
+};
+Credits &own(Task t) { return t.own<Credits>(); }
 
 // The text: bytes are the characters (the font's tiles), $0A ends a line, $FF the text. The text layer's rows are
 // 32 words apart; a line is cleared after it has gone by.
@@ -55,19 +56,19 @@ void open(Task t) {
     scene_plane::set_settings(0);
     scene_plane::zoom_about(kFirstZoom, kCentre, kCentre);
     scene_graphics::Loader::clear_scroll();
-    wram::u16(kLayerScrollX) = kScrollX;
-    t.set_pointer(kText0, kText);
-    t.u16(kLine) = kTextVram;
-    t.u16(kCursor) = kTextVram;
-    t.start(ending::code::kCast);
-    t.u16(kTimer) = kWaitFrames;
-    t.go_on_at(code::kWait);
+    g_state->scene.scroll1_x = kScrollX;
+    own(t).text = kText;
+    own(t).line = kTextVram;
+    own(t).cursor = kTextVram;
+    t.start(ending::start_cast);
+    t->wait = kWaitFrames;
+    t.go_on(wait);
 }
 
 void wait(Task t) {
-    if (!t.waited(kTimer)) return;
-    t.start(scene::kFadeIn);
-    t.go_on_at(code::kType);
+    if (!t.waited()) return;
+    t.start(scene::fade_in);
+    t.go_on(type);
 }
 
 uint8_t tile_of(uint8_t c) {
@@ -78,38 +79,38 @@ uint8_t tile_of(uint8_t c) {
 
 // A line ends: the row two lines on, and the row at the other end of the layer, are wiped.
 void end_line(Task t) {
-    core::TileMemory::clear_low_bytes(uint16_t((t.u16(kCursor) + kRowStep) & kRowMask), kClearBytes);
-    core::TileMemory::clear_low_bytes(uint16_t((t.u16(kCursor) + kClearAhead) & kRowMask), kClearBytes);
-    t.u16(kLine) += kRowStep;
-    t.u16(kCursor) = t.u16(kLine);
-    t.u16(kText0) += 1;
+    core::TileMemory::clear_low_bytes(uint16_t((own(t).cursor + kRowStep) & kRowMask), kClearBytes);
+    core::TileMemory::clear_low_bytes(uint16_t((own(t).cursor + kClearAhead) & kRowMask), kClearBytes);
+    own(t).line += kRowStep;
+    own(t).cursor = own(t).line;
+    own(t).text += 1;
 }
 
 // The end of the text starts the zoom.
 void start_zoom(Task t) {
     scene_plane::zoom_about(kPlaneZoom, kCentre, kPlaneCentreY);
     scene_plane::set_settings(ending::kPlaneSettings);
-    t.u16(kZoom) = kPlaneZoom;
+    own(t).zoom = kPlaneZoom;
     scene_graphics::Loader::clear_scroll();
-    wram::u16(kLayerScrollY) = kPlaneScrollY;
-    t.u16(kTimer) = kZoomFrames;
-    t.go_on_at(code::kZoom);
+    g_state->scene.scroll1_y = kPlaneScrollY;
+    t->wait = kZoomFrames;
+    t.go_on(zoom);
 }
 
 // One line of the credits is written, a tile at a time, every eighth scroll step (every second frame).
 void type(Task t) {
     if (scene::frame_count() & 1) return;
-    const uint16_t step = wram::u16(kLayerScrollY);
-    wram::u16(kLayerScrollY) = uint16_t(step + 1);
+    const uint16_t step = g_state->scene.scroll1_y;
+    g_state->scene.scroll1_y = uint16_t(step + 1);
     if (!((step ^ uint16_t(step + 1)) & kTypePeriod)) return;
     for (;;) {
-        const uint8_t c = wram::rom8(uint32_t(t.u8(kTextBank)) << 16 | t.u16(kText0));
+        const uint8_t c = wram::rom8(own(t).text);
         if (c == kNewline) return end_line(t);
         if (c == kTextEnd) return start_zoom(t);
-        core::TileMemory::seek(uint16_t(t.u16(kCursor) & kVramMask));
+        core::TileMemory::seek(uint16_t(own(t).cursor & kVramMask));
         core::TileMemory::put_low(tile_of(c));
-        t.u16(kCursor) += 1;
-        t.u16(kText0) += 1;
+        own(t).cursor += 1;
+        own(t).text += 1;
     }
 }
 
@@ -128,33 +129,23 @@ uint16_t zoomed_in(uint16_t zoom) {
 }
 
 void zoom(Task t) {
-    scene_plane::set_zoom(t.u16(kZoom));
-    t.u16(kZoom) = zoomed_in(t.u16(kZoom));
-    if (scene::fading() || !t.waited(kTimer)) return;
-    t.u16(kUnread) = 0x80;
-    t.u16(kTimer) = kFadeFrames;
-    t.start(scene::kFadeOut);
-    t.go_on_at(code::kZoomFade);
+    scene_plane::set_zoom(own(t).zoom);
+    own(t).zoom = zoomed_in(own(t).zoom);
+    if (scene::fading() || !t.waited()) return;
+    t->wait = kFadeFrames;
+    t.start(scene::fade_out);
+    t.go_on(zoom_fade);
 }
 
 void zoom_fade(Task t) {
-    scene_plane::set_zoom(t.u16(kZoom));
-    t.u16(kZoom) -= 4;
-    if (!t.waited(kTimer)) return;
+    scene_plane::set_zoom(own(t).zoom);
+    own(t).zoom -= 4;
+    if (!t.waited()) return;
     scene_task::TaskList::clear();
     core::Screen::set_up_scene();
-    t.go_on_at(ending::code::kPhoto);
+    t.go_on(screens::ending_photo);
 }
 
 }  // namespace
 
-namespace {
-constexpr scene::Step kSteps[] = {
-    {0x3B1F, open},
-    {code::kWait, wait},
-    {code::kType, type},
-    {code::kZoom, zoom},
-    {code::kZoomFade, zoom_fade},
-};
-}  // namespace
-const scene::Steps scene::steps::kEndingCredits(kSteps);
+void screens::ending_credits(Task t) { open(t); }

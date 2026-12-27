@@ -40,17 +40,9 @@
 namespace core {
 namespace {
 
-namespace addr = wram::addr;
-
 // Direct page.
-constexpr uint32_t kBattleGoesOn = 0xBE;               // the end of a battle waits for this
-constexpr uint32_t kSceneShown = 0xC0;                 // (nmi.cpp)
 
-constexpr uint32_t kStageShown = 0x7E5D42;             // the stage the game wants (stage_reset.cpp)
-constexpr uint32_t kDemoStage = 0x7E5C6E;
 constexpr uint16_t kDemoStages = 4;
-constexpr uint32_t kSetUpAgain = 0x7E5C40;             // the scenes ask for the title's set-up
-constexpr uint32_t kPlayerFlags = addr::Player1 + 2;
 constexpr uint16_t kPlayerStageLeft = 0x4000;
 
 constexpr uint16_t kLoading = 0xFFFF;                  // NmiOff
@@ -68,11 +60,11 @@ void read_pads() {
 }
 
 void begin_logic() {
-    wram::u16(addr::LogicDone) = 0;
+    g_state->frame.logic_done = 0;
 }
 
 void begin_loading() {
-    wram::u16(addr::NmiOff) = kLoading;
+    g_state->frame.loading = kLoading;
 }
 
 // What a stage and a battle load alike.
@@ -82,22 +74,22 @@ void load_field() {
     stage::load_background();
     stage::build_field();
     object_list::reset();
-    wram::u16(addr::NmiFrames) = 0;
+    g_state->frame.shown = 0;
     read_pads();
     object_list::create_stage_objects();
 }
 
 // The map is held and the screen goes dark; then `then`.
 void fade_out(flow::Step then) {
-    wram::u16(addr::GameModeFlags) |= game_mode::MapHeld;
-    wram::u16(addr::LogicDone) = 0;
+    g_state->mode.flags |= game_mode::MapHeld;
+    g_state->frame.logic_done = 0;
     flow::then(then);
     Screen::fade_out();
 }
 
 void show_scene_colours() {
-    ++wram::u16(addr::LogicDone);
-    ++wram::u16(kSceneShown);
+    ++g_state->frame.logic_done;
+    ++g_state->frame.scene_shown;
 }
 
 }  // namespace
@@ -106,11 +98,25 @@ void show_scene_colours() {
 
 void GameFlow::power_on() {
     std::memset(g_ram, 0, kAllMemory);
+    *g_state = {};
     start_over();
 }
 
 void GameFlow::start_over() {
     std::memset(g_ram, 0, kLowMemory);
+    // What the title and its menus start from; a battle's or stage's own is set up as it starts.
+    GameState &s = *g_state;
+    s.frame = {};
+    s.objects = {};
+    s.sounds = {};
+    s.mode = {};
+    s.random = {};
+    s.password = {};
+    s.boss = {};
+    s.menu = {};
+    s.title = {};
+    s.pads = {};
+    s.stage.number = 0;
     flow::clear();
     sound::reset();
     show_title();
@@ -121,44 +127,44 @@ void GameFlow::show_title() {
     begin_loading();
     begin_logic();
     clear_screen();
-    wram::u16(addr::GameModeFlags) = game_mode::Demo;
-    wram::u16(addr::CurrentStage) = 0;
+    g_state->mode.flags = game_mode::Demo;
+    g_state->stage.number = 0;
     match::reset();
     show_scene_colours();
-    wram::u16(addr::NmiOff) = 0;
+    g_state->frame.loading = 0;
     scene_start::open_title();
 }
 
 // ---- between the scenes and the play ----
 
 void GameFlow::leave_scenes() {
-    const uint16_t mode = wram::u16(addr::GameModeFlags);
+    const uint16_t mode = g_state->mode.flags;
     if (mode & game_mode::Battle) {
-        wram::u16(kSceneShown) = 0;
+        g_state->frame.scene_shown = 0;
         clear_screen();
         return start_battle();
     }
-    wram::u16(addr::GameModeFlags) = 0;
-    wram::u16(kStageShown) = mode;
+    g_state->mode.flags = 0;
+    g_state->stage.shown = mode;
     start_stage();
 }
 
 void GameFlow::after_battle_scenes() {
-    wram::u16(kSceneShown) = 0;
-    if (wram::u16(addr::GameModeFlags) & game_mode::Demo) {
-        wram::u16(kDemoStage) = uint16_t((wram::u16(kDemoStage) + 1) % kDemoStages);
+    g_state->frame.scene_shown = 0;
+    if (g_state->mode.flags & game_mode::Demo) {
+        g_state->demo.stage = uint16_t((g_state->demo.stage + 1) % kDemoStages);
         return start_over();
     }
-    if (wram::u16(kSetUpAgain)) return show_title();
+    if (g_state->stage.set_up_again) return show_title();
     start_battle();
 }
 
 // ---- a stage ----
 
 void GameFlow::start_stage() {
-    wram::u16(kSceneShown) = 0;
+    g_state->frame.scene_shown = 0;
     clear_screen();
-    wram::u16(addr::NmiOff) = kLoading;
+    g_state->frame.loading = kLoading;
     flow::then(flow::Step::SetUpStage);
     stage::intro::start();
 }
@@ -181,8 +187,8 @@ void GameFlow::enter_stage() {
     stage::find_special_cells();
     stage::play_stage_music();
     Screen::frame();
-    wram::u16(addr::NmiOff) = 0;
-    wram::u16(addr::BossObj) = 0;
+    g_state->frame.loading = 0;
+    BossEngine::stop();
     flow::next_frame(flow::Step::StageFrame);
 }
 
@@ -217,15 +223,15 @@ void GameFlow::go_on_after_bosses() {
 void GameFlow::finish_stage_frame() {
     stage::Camera::drift();
     Random::next_frame();
-    const uint16_t wanted = wram::u16(kStageShown);
-    if (wanted != wram::u16(addr::CurrentStage)) {
-        wram::u16(addr::CurrentStage) = uint16_t(wanted - 1);   // (the scenes after a stage count on)
-        wram::u16(kPlayerFlags) |= kPlayerStageLeft;
+    const uint16_t wanted = g_state->stage.shown;
+    if (wanted != g_state->stage.number) {
+        g_state->stage.number = uint16_t(wanted - 1);   // (the scenes after a stage count on)
+        g_state->objects.records[0].mode |= kPlayerStageLeft;
         return end_stage();
     }
     match::check_stage_over();
-    ++wram::u16(addr::LogicDone);
-    if (wram::u16(addr::GameModeFlags) & game_mode::BombsWait) return end_stage();
+    ++g_state->frame.logic_done;
+    if (g_state->mode.flags & game_mode::BombsWait) return end_stage();
     flow::next_frame(flow::Step::StageFrame);
 }
 
@@ -241,7 +247,7 @@ void GameFlow::leave_stage() {
 }
 
 void GameFlow::after_stage() {
-    wram::u16(kSceneShown) = 1;
+    g_state->frame.scene_shown = 1;
     scene_start::leave_play();
 }
 
@@ -263,7 +269,7 @@ void GameFlow::enter_battle() {
     stage::clear_blast_map();
     stage::play_battle_music();
     Screen::frame();
-    wram::u16(addr::NmiOff) = 0;
+    g_state->frame.loading = 0;
     flow::next_frame(flow::Step::BattleFrame);
 }
 
@@ -294,9 +300,9 @@ void GameFlow::begin_battle_frame() {
 void GameFlow::finish_battle_frame() {
     Random::next_frame();
     match::check_battle_over();
-    ++wram::u16(addr::LogicDone);
-    const bool over = wram::u16(addr::GameModeFlags) & game_mode::BombsWait;
-    if (over && !wram::u16(kBattleGoesOn)) return end_battle();
+    ++g_state->frame.logic_done;
+    const bool over = g_state->mode.flags & game_mode::BombsWait;
+    if (over && !g_state->mode.frames_to_close) return end_battle();
     flow::next_frame(flow::Step::BattleFrame);
 }
 

@@ -22,12 +22,12 @@ class Enemy : public Object {
 public:
     explicit Enemy(uint16_t p) : Object(p) {}
 
-    EnemyType type() const { return EnemyType(uint8_t(u8(Kind))); }
-    uint16_t target_cell() const { return u16(off_target); }
-    Heading heading() const { return Heading(uint16_t(u16(off_heading))); }
+    EnemyType type() const { return EnemyType(uint8_t(uint8_t(r_->kind))); }
+    uint16_t target_cell() const { return r_->target; }
+    Heading heading() const { return Heading(r_->heading); }
     // (The heading is a set of bits: a record that never got one (0) counts as horizontal.)
     bool moves_horizontally() const { return uint16_t(heading()) < uint16_t(Heading::Down); }
-    bool heads(Heading h) const { return uint16_t(u16(off_heading)) & uint16_t(h); }
+    bool heads(Heading h) const { return r_->heading & uint16_t(h); }
     bool has(Move flag) const { return (move_flags() & flag) != Move::None; }
     bool moving() const { return has(Move::Moving); }
 
@@ -36,10 +36,10 @@ public:
     static bool awake_screen();
     // C1:61E8  Run the type's routine (when the screen is bright enough).
     void dispatch() const;
-    // Run the routine `routine` of the table C1:623E.
+    // What an enemy that behaves like `routine` does in a frame.
     void run(Routine routine) const;
-    // C1:623E  The routine of this type (the table is indexed by the type's low 6 bits).
-    uint32_t ai_routine() const;
+    // How this type behaves.
+    Routine routine() const;
     // C1:5518  The player touches a harmful enemy: a rider dismounts, a player with hearts loses
     // one and flashes, one without dies.
     static void touch_player(const player::Player &p);
@@ -237,19 +237,8 @@ public:
     // Move, drift and note the tile: a machine's frame has no hurt timer or flash.
     void move_and_tile() const;
 
-    // Fields of the record (beyond the Object ones).
-    static constexpr uint16_t off_speed = 0x46;          // whole pixels per frame
-    static constexpr uint16_t off_speed_frac = 0x48;
-    static constexpr uint16_t off_step = 0x4A;           // the cell offset of one step on the heading
-    static constexpr uint16_t off_target = 0x4C;         // the cell it heads for
-    static constexpr uint16_t off_wait = 0x4E;           // frames to stand still before the next move
-    static constexpr uint16_t off_kind = 0x44;           // index of the kind in the score / animation tables
-    static constexpr uint16_t off_action = 0x50;         // what the type is busy with (0 = nothing)
-    static constexpr uint16_t off_heading = 0x6C;
-    static constexpr uint16_t off_move = 0xC0;
-
-    Move move_flags() const { return Move(uint16_t(u16(off_move))); }
-    void set_move_flags(Move f) const { u16(off_move) = uint16_t(f); }
+    Move move_flags() const { return Move(r_->move); }
+    void set_move_flags(Move f) const { r_->move = uint16_t(f); }
 };
 
 // C1:52C5  The per-frame update of every live object from the first enemy on: non-enemies, then

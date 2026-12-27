@@ -9,29 +9,16 @@
 namespace stage {
 namespace {
 
-constexpr uint32_t kSlots = 0x7EF000, kList = 0x7E2820;
-constexpr uint16_t kSlotCount = 16, kSlotBytes = 0x100, kEnd = 0xFFFF, kInUse = 0x8000;
-constexpr uint32_t kObjectState = 0x00, kTimer = 0x0C;
+constexpr uint16_t kFirst = 0xF000, kStep = 0x100, kInUse = 0x8000;
 
 }  // namespace
 
-void ExtraObjects::list() {
-    uint32_t put = kList;
-    for (uint16_t slot = 0; slot < kSlotCount; slot++) {
-        const uint16_t object = uint16_t(kSlots + slot * kSlotBytes);
-        if (!(Object(object).u16(kObjectState) & kInUse)) continue;
-        wram::u16(put) = object;
-        put += 2;
-    }
-    wram::u16(put) = kEnd;
-}
-
 void ExtraObjects::run() {
-    list();
-    for (uint32_t at = kList; wram::u16(at) != kEnd; at += 2) {
-        const Object o(wram::u16(at));
-        if (o.u16(kTimer) == kAnimationOver) {
-            o.u16(kObjectState) = 0;
+    for (int i = 0; i < int(std::size(g_state->objects.extra)); i++) {
+        const Object o(uint16_t(kFirst + i * kStep));
+        if (!(o->state & kInUse)) continue;
+        if (o->timer == kAnimationOver) {
+            o->state = 0;
             continue;
         }
         o.restart_own_animation();

@@ -1,5 +1,6 @@
 // The 3-8 boss: a ball that bounces about the screen; the shots and seekers it lets out, and its eye.
 #pragma once
+#include "data.hpp"
 #include <cstdint>
 
 #include "boss.hpp"
@@ -12,48 +13,30 @@
 // seeker that runs into a flame makes it chase the player for a while.
 class Bouncer : public Boss {
 public:
-    enum class Phase : uint8_t {
-        Descend,    // comes down into the arena while the player is frozen
-        Bounce,     // drifts diagonally, bouncing off the arena's edges
-        Seeker,     // stops and lets a seeker out
-        Ring,       // stops and lets out a ring of eight shots
-        Hold,       // stands for a while
-        Chase,      // a seeker found a flame: goes for the player
-        Hurt,       // took a hit: the hurt flash
-        Dying,      // blinks while the blasts go off
-        Fading,     // gone: waits for the stage to end
-    };
     using Boss::Boss;
 
     // C:B33F  The fight starts (the type $AC spawner gives the controller this as its first
     // state): like the sun's, the setup spans frames while the tile blocks go to the video memory.
     static constexpr unsigned kTileBlocks = 6;
-    static constexpr uint16_t kFirstState = 0xB4E9;
     void prepare() const;
     static boss_shared::TileBlock tile_block(unsigned i);
     // Makes the eye and starts the descent; returns the eye.
-    Child begin() const;
+    void begin() const;
 
-    void descend() const;
-    void bounce() const;
-    void let_out_seeker() const;
-    void let_out_ring() const;
-    void hold() const;
-    void chase() const;
-    void hurt() const;
-    void dying() const;
-    void fading() const;
+    void descend() const;           // comes down into the arena while the player is frozen
+    void bounce() const;            // drifts diagonally, bouncing off the arena's edges
+    void let_out_seeker() const;    // stops and lets a seeker out
+    void let_out_ring() const;      // stops and lets out a ring of eight shots
+    void hold() const;              // stands for a while
+    void chase() const;             // a seeker found a flame: goes for the player
+    void hurt() const;              // took a hit: the hurt flash
+    void dying() const;             // blinks while the blasts go off
+    void fading() const;            // gone: waits for the stage to end
 
     // Frames left of the chase a seeker started (C:BC03 sets it; from $100 down it moves).
-    wram::Ref<uint16_t> chase_timer() const { return u16(0x3C); }
-    bool in_phase(Phase p) const;
 
 private:
     // Frames of the bounce / of the stop; the frames to the next turn of the chase.
-    wram::Ref<uint16_t> bounce_timer() const { return u16(0x34); }
-    wram::Ref<uint16_t> hold_timer() const { return u16(0x36); }
-    wram::Ref<uint16_t> turn_timer() const { return u16(0x28); }
-    void enter(Phase p) const;
     // C:E776  Move down along the facing's vertical bit (+$0F bit 6: up).
     void move_along_vertical_facing(uint16_t speed) const;
     void show_picture(uint32_t map) const;
@@ -78,20 +61,15 @@ protected:
 // kills.
 class BouncerShot : public BouncerPart {
 public:
-    enum class Phase : uint8_t { Appear, Fly };
     using BouncerPart::BouncerPart;
     void appear() const;
     void fly() const;
-
-private:
-    void enter(Phase p) const;
 };
 
 // A seeker: flies at the player, turning towards it every 16 frames for a while, then straight on.
 // When it flies into a flame it bursts, and the body chases the player (unless it does already).
 class BouncerSeeker : public BouncerPart {
 public:
-    enum class Phase : uint8_t { Appear, Seek, Burst };
     using BouncerPart::BouncerPart;
     void appear() const;
     void seek() const;
@@ -99,25 +77,17 @@ public:
 
 private:
     // Frames to the next turn; frames it still turns (then it flies until it is off the screen).
-    wram::Ref<uint16_t> turn_timer() const { return u16(0x34); }
-    wram::Ref<uint16_t> life() const { return u16(0x36); }
-    void enter(Phase p) const;
 };
 
 // The eye of the 3-8 boss: it opens while the body comes down, then looks towards the player (with
 // a wilder look while the body chases) and winces while the body is hurt.
 class BouncerEye : public Boss {
 public:
-    enum class Phase : uint8_t { Appear, Open, Watch };
     using Boss::Boss;
     void appear() const;
     void open() const;
     void watch() const;
-
-private:
-    wram::Ref<uint16_t> open_timer() const { return u16(0x32); }
-    void enter(Phase p) const;
 };
 
 // Its white-out.
-inline constexpr DeathFlash::Look kBouncerFlashLook = {0x0A, 0x1E, 0x732B, 0x7330, true, {0xBA9D, 0xBAD0, 0xBAFD}, false};
+inline constexpr DeathFlashLook kBouncerFlashLook = {0x0A, 0x1E, data::Name::BossBouncerFlashScript1, data::Name::BossBouncerFlashScript2, true, false};

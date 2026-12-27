@@ -7,8 +7,10 @@
 #pragma once
 #include <cstdint>
 
-namespace bombs { class Bomb; }
-
+namespace bombs {
+class Bomb;
+enum class Side;
+}
 
 namespace items {
 
@@ -16,9 +18,8 @@ namespace items {
 void flame_left_cell(uint16_t cell);
 
 // A flame reaches the bomb standing on graphics cell `gfx`: it goes off in two ticks (chain
-// reaction), and the bomb's flame list `opposite_list` (offset in the bomb object; the one that
-// points back at the flame) is cut so it does not burn twice. C0:EFD3.
-void flame_meets_bomb(uint16_t gfx, uint16_t opposite_list);
+// reaction), and its own flame that points back is cut, so that nothing burns twice.
+void flame_meets_bomb(uint16_t gfx, bombs::Side opposite);
 
 // A flame reaches an item (tile type 4), a trap (0x0B) or a bomb frame (2) at `cell`, whose
 // graphics cell is `gfx`; `source` is the exploding bomb. A trap turns

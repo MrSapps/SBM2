@@ -22,12 +22,12 @@ public:
     // Magnet::hit_by_blast(cell, type)) m->turn_by_blast();`
     static std::optional<Magnet> hit_by_blast(uint16_t cell, uint16_t type);
 
-    uint16_t cell() const { return wram::u16(base() + off_cell); }
+    uint16_t cell() const { return r_.cell; }
     // C1:AC2E  The magnet on `cell` takes hold of a bomb, unless it holds one already (or there is
     // none on the cell: false).
     static bool claim(uint16_t cell);
     // 0, 2, 4, 6: the direction it looks in (clockwise quarter turns)
-    uint16_t facing() const { return wram::u16(base() + off_facing); }
+    uint16_t facing() const { return r_.facing; }
 
     // C1:46E9  A blast reached the magnet: it turns a quarter, its tile and graphics follow, and
     // the slot's state is cleared (it is free to pull again).
@@ -36,15 +36,12 @@ public:
     void update() const;
 
 private:
-    explicit Magnet(uint32_t base) : base_(base) {}
-    uint32_t base() const { return base_; }
-    bool holds_bomb() const { return wram::u16(base() + off_state) & 1; }
+    explicit Magnet(MagnetRecord &record) : r_(record) {}
+    bool holds_bomb() const { return r_.state & 1; }
 
     void pull_bomb_at(uint16_t target) const;
     static std::optional<Object> spawn_carrier(uint16_t target);
     static void catch_object(const Object &o);
 
-    static constexpr uint16_t off_state = 0x00, off_cell = 0x02, off_gfx = 0x04, off_tile = 0x06,
-                              off_facing = 0x08, off_scan = 0x0A;
-    uint32_t base_;
+    MagnetRecord &r_;
 };

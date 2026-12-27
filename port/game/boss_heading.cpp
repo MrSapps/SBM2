@@ -19,8 +19,8 @@ uint8_t quarter(int across, int along) {
 // C:DF53
 uint8_t Boss::direction_to_player() const {
     constexpr int kSameRow = 2, kSameColumn = 8;
-    const uint32_t p1 = wram::addr::Player1;
-    const int right = int16_t(wram::u16(p1 + Object::X) - x()), down = int16_t(wram::u16(p1 + Object::Y) - y());
+    const ObjectRecord &p1 = g_state->objects.records[0];
+    const int right = int16_t(p1.x - r_->x), down = int16_t(p1.y - r_->y);
     if (down >= -kSameRow + 1 && down <= kSameRow) return right <= 0 ? kLeft : kRight;
     const bool below = down > 0;
     const int along = below ? down : -down;
@@ -33,7 +33,7 @@ uint8_t Boss::direction_to_player() const {
 // C:DED6  One step the shorter way; half a circle away, it turns back.
 void Boss::turn_towards(uint8_t direction) const {
     constexpr uint8_t kMask = kCircle - 1;
-    auto heading = u8(0x2F);
+    uint8_t &heading = r_->heading;
     if (heading == direction) return;
     const bool clockwise = ((direction - heading) & kMask) < kCircle / 2;
     heading = uint8_t(heading + (clockwise ? 1 : -1)) & kMask;

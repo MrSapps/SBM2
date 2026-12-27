@@ -1,5 +1,6 @@
 // The 3-8 boss: see boss_bouncer.hpp.
 #include "boss_bouncer.hpp"
+#include "palette.hpp"
 
 #include "boss.hpp"
 #include "boss_blast.hpp"
@@ -8,22 +9,21 @@
 #include "scene_random.hpp"
 #include "sound.hpp"
 #include "wram.hpp"
+#include "data.hpp"
 
 namespace {
 using namespace boss_shared;
 
-constexpr uint16_t kBouncerState[] = {0xB4E9, 0xB549, 0xB6A4, 0xB6EF, 0xB76D, 0xB7E9, 0xB940, 0xBA1C, 0xBA83};
 constexpr uint16_t kBouncerFirstPosition[2] = {0x0080, 0xFFC0};   // above the screen
 constexpr uint16_t kBouncerHitPoints = 0x0B;
-constexpr uint16_t kBouncerEyeFirst = 0xBCB6, kBouncerSeekerFirst = 0xBB15, kBouncerShotFirst = 0xBC29;
 constexpr uint8_t kBouncerChildPriority = 0x60;
 // Its picture: the maps (of bytes, each the index of a word of the table) for the plain body, the
 // lowered one at the end of the descent, the ones it lets the ring / a seeker out with, the hurt
 // one; the animation it plays while it chases.
-constexpr uint32_t kBouncerWords = 0xCAF532;
-constexpr uint32_t kBouncerPlain = 0xCAF0B2, kBouncerLowered = 0xCAF4B2, kBouncerRingMouth = 0xCAF132,
-                   kBouncerSeekerMouth = 0xCAF1B2, kBouncerHurtFace = 0xCAF232;
-constexpr uint16_t kBouncerChaseScene = 0xB8E4;
+constexpr data::Ref kBouncerWords = data::Name::BossBouncerWords;
+constexpr data::Ref kBouncerPlain = data::Name::BossBouncerPlain, kBouncerLowered = data::Name::BossBouncerLowered, kBouncerRingMouth = data::Name::BossBouncerRingMouth,
+                   kBouncerSeekerMouth = data::Name::BossBouncerSeekerMouth, kBouncerHurtFace = data::Name::BossBouncerHurtFace;
+constexpr data::Ref kBouncerChaseScene = data::Name::BossBouncerChaseScene;
 // The descent: it moves down at 0.5 px/frame while its timer is at $80 or more, lowers its face 7
 // frames before the end.
 constexpr uint16_t kBouncerDescentFrames = 0x180, kBouncerDescentMoveFrom = 0x80, kBouncerLowerAt = 7;
@@ -32,96 +32,90 @@ constexpr uint16_t kBouncerBounceFrames = 0xC0, kBouncerHoldFrames = 0x80;
 // The arena: it turns back when x is below $30 or from $D1 on, y below $30 or from $C1 on.
 constexpr uint16_t kArenaLeft = 0x30, kArenaRight = 0xD1, kArenaTop = 0x30, kArenaBottom = 0xC1;
 constexpr uint8_t kFacingLeft = 0x80, kFacingUp = 0x40;
-// What it does when a bounce ends: 8 entries of 24-bit state pointers (the seeker or the ring),
-// one picked by a random number.
-constexpr uint16_t kBouncerStops = 0xB674;
-constexpr uint16_t kRandomStopMask = 0x000E;
+// What it does when a bounce ends: one of these, picked by a random number.
+constexpr BossRecord::State kSeeker = Boss::state<&Bouncer::let_out_seeker>, kRing = Boss::state<&Bouncer::let_out_ring>;
+constexpr BossRecord::State kStops[8] = {kSeeker, kRing, kRing, kSeeker, kRing, kSeeker, kRing, kSeeker};
 // The ring: 8 shots, each with its speed (x, y words) from this table of 8-byte entries.
-constexpr uint16_t kRingShots = 8, kRingSpeeds = 0xE0EF, kRingSpeedStride = 8;
+constexpr data::Ref kRingSpeeds = data::Name::BossBouncerRingSpeeds;
+constexpr uint16_t kRingShots = 8, kRingSpeedStride = 8;
 // The chase (a seeker sets its timer to $180): it shows its chase animation from $20 on, moves
 // while the timer is between $40 and $FF, turning one step towards the player every 16 frames, at
 // the speed of its heading (16 headings, x and y words).
 constexpr uint16_t kChaseShowFrom = 0x20, kChaseMoveFrom = 0x40, kChaseMoveBelow = 0x100;
 // Contact and senses: the body's box, the box thrown bombs hit it in, the flame points (the sun's).
-constexpr uint16_t kBouncerBox = 0xB66C, kBouncerThrownBombBox = 0x97D0, kBouncerSensePoints = 0xA31E;
-constexpr uint16_t kBouncerHurtFlashTable = 0xA801, kBouncerHurtFlashRepeat = 0xA80D;
-// After a hurt flash the bounce lasts $C0 frames plus what is left of the stop; the original skips
-// that when the saved state is C:B567, a point inside the bounce that is never a state.
-constexpr uint16_t kNeverSavedState = 0xB567;
-constexpr uint16_t kBouncerExplosionArea = 0xA8DB;
+constexpr data::Ref kBouncerBox = data::Name::BossBouncerBox, kBouncerThrownBombBox = data::Name::BossBouncerThrownBombBox, kBouncerSensePoints = data::Name::BossBouncerSensePoints;
+constexpr data::Ref kBouncerHurtFlashTable = data::Name::BossBouncerHurtFlashTable, kBouncerHurtFlashRepeat = data::Name::BossBouncerHurtFlashRepeat;
+// After a hurt flash the bounce lasts $C0 frames plus what is left of the stop.
+constexpr data::Ref kBouncerExplosionArea = data::Name::BossBouncerExplosionArea;
 constexpr uint16_t kBouncerBlastFrames = 0x140, kBouncerBlinkBelow = 0x40, kBouncerFadeFrames = 0x140;
 constexpr uint16_t kBouncerDeathScore = 400;     // in hundreds, as C:96AF counts
 // The setup: its colours, the picture, five palettes and six tile blocks.
-constexpr Colours kBouncerSetupColours[] = {{0xC7C41A, 0x2460}};
-constexpr Colours kBouncerSceneColours[] = {{0xC9FBE2, 0x2560}, {0xC9FC02, 0x2580}, {0xC9FC22, 0x25A0},
-                                            {0xCAE454, 0x25E0}, {0xC1F65C, 0x25C0}};
+constexpr Colours kBouncerSetupColours[] = {{data::Name::BossBouncerSetupColours, 2}};
+constexpr Colours kBouncerSceneColours[] = {{data::Name::BossBouncerColours1, 10}, {data::Name::BossBouncerColours2, 11}, {data::Name::BossBouncerColours3, 12},
+                                            {data::Name::BossBlastColours, 14}, {data::Name::BossBouncerColours4, 13}};
 constexpr TileBlock kBouncerTileUploads[Bouncer::kTileBlocks] = {
-    {0xCA99DA, 0x7000}, {0xCA9C54, 0x7200}, {0xCAA056, 0x7400},
-    {0xCAD2F3, 0x6C00}, {0xCAD6F5, 0x6E00}, {0xC770A4, 0x7E00}};
+    {data::Name::BossBouncerTiles1, 0x7000}, {data::Name::BossBouncerTiles2, 0x7200}, {data::Name::BossBouncerTiles3, 0x7400},
+    {data::Name::BossBlastTilesUpper, 0x6C00}, {data::Name::BossBlastTilesLower, 0x6E00}, {data::Name::BossBouncerTiles4, 0x7E00}};
 }  // namespace
 
-void Bouncer::enter(Phase p) const { set_state_address(kBouncerState[uint8_t(p)]); }
-
-void Bouncer::show_picture(uint32_t map) const { expand_scene_map(map, kBouncerWords, kSceneBuffer); }
+void Bouncer::show_picture(uint32_t map) const { expand_scene_map(map, kBouncerWords); }
 
 void Bouncer::prepare() const {
-    wram::u16(wram::addr::PlayerCutsceneLock) = 0xFFFF;
-    x() = kBouncerFirstPosition[0];
-    y() = kBouncerFirstPosition[1];
-    for (const Colours &c : kBouncerSetupColours) copy_colours(0x7E0000 | c.to, c.from);
+    g_state->player.held = 0xFFFF;
+    r_->x = kBouncerFirstPosition[0];
+    r_->y = kBouncerFirstPosition[1];
+    for (const Colours &c : kBouncerSetupColours) core::Palette::set_row(c.row, c.from);
     show_picture(kBouncerPlain);
     anchor_sprites();
-    for (const Colours &c : kBouncerSceneColours) copy_colours(0x7E0000 | c.to, c.from);
+    for (const Colours &c : kBouncerSceneColours) core::Palette::set_row(c.row, c.from);
 }
 
 boss_shared::TileBlock Bouncer::tile_block(unsigned i) { return kBouncerTileUploads[i]; }
 
-Boss::Child Bouncer::begin() const {
-    Child eye = spawn_child(rom(kBouncerEyeFirst));
-    hit_points() = kBouncerHitPoints;
-    hold_timer() = 0;
-    bounce_timer() = kBouncerDescentFrames;
-    u16(0x32) = 0;
-    enter(Phase::Descend);
-    return eye;
+void Bouncer::begin() const {
+    spawn_child(state<&BouncerEye::appear>);
+    r_->hit_points = kBouncerHitPoints;
+    r_->hold_timer = 0;
+    r_->bounce_timer = kBouncerDescentFrames;
+    enter(state<&Bouncer::descend>);
 }
 
 void Bouncer::move_along_vertical_facing(uint16_t speed) const {
-    if (u8(0x0F) & kFacingUp) speed = uint16_t(-speed);
+    if (r_->facing & kFacingUp) speed = uint16_t(-speed);
     move_vertically(speed);
 }
 
 void Bouncer::descend() const {
-    if (bounce_timer() >= kBouncerDescentMoveFrom) move_vertically(kBouncerSpeed);
+    if (r_->bounce_timer >= kBouncerDescentMoveFrom) move_vertically(kBouncerSpeed);
     anchor_sprites();
-    if (bounce_timer() == kBouncerLowerAt) show_picture(kBouncerLowered);
-    if (--bounce_timer() != 0) return;
-    bounce_timer() = kBouncerBounceFrames;
-    wram::u16(wram::addr::PlayerCutsceneLock) = 0;
-    enter(Phase::Bounce);
+    if (r_->bounce_timer == kBouncerLowerAt) show_picture(kBouncerLowered);
+    if (--r_->bounce_timer != 0) return;
+    r_->bounce_timer = kBouncerBounceFrames;
+    g_state->player.held = 0;
+    enter(state<&Bouncer::bounce>);
 }
 
 void Bouncer::checks() const {
     anchor_sprites();
-    sense_thrown_bombs(rom(kBouncerThrownBombBox));
-    sense_flames(rom(kBouncerSensePoints));
-    touch_player(rom(kBouncerBox));
+    sense_thrown_bombs(kBouncerThrownBombBox);
+    sense_flames(kBouncerSensePoints);
+    touch_player(kBouncerBox);
 }
 
 // At an edge it turns back and makes the step it made once more the other way.
 void Bouncer::keep_inside_arena() const {
-    if (x() < kArenaLeft) {
-        u8(0x0F) &= uint8_t(~kFacingLeft);
+    if (r_->x < kArenaLeft) {
+        r_->facing &= uint8_t(~kFacingLeft);
         move_along_facing(kBouncerSpeed);
-    } else if (x() >= kArenaRight) {
-        u8(0x0F) |= kFacingLeft;
+    } else if (r_->x >= kArenaRight) {
+        r_->facing |= kFacingLeft;
         move_along_facing(kBouncerSpeed);
     }
-    if (y() < kArenaTop) {
-        u8(0x0F) &= uint8_t(~kFacingUp);
+    if (r_->y < kArenaTop) {
+        r_->facing &= uint8_t(~kFacingUp);
         move_along_vertical_facing(kBouncerSpeed);
-    } else if (y() >= kArenaBottom) {
-        u8(0x0F) |= kFacingUp;
+    } else if (r_->y >= kArenaBottom) {
+        r_->facing |= kFacingUp;
         move_along_vertical_facing(kBouncerSpeed);
     }
 }
@@ -132,120 +126,115 @@ void Bouncer::bounce() const {
     move_along_vertical_facing(kBouncerSpeed);
     checks();
     keep_inside_arena();
-    if (chase_timer()) return start_chase();
-    if (hit()) return take_hit();
-    if (bounce_timer()) {
-        --bounce_timer();
+    if (r_->chase_timer) return start_chase();
+    if (r_->hit) return take_hit();
+    if (r_->bounce_timer) {
+        --r_->bounce_timer;
         return;
     }
-    // The stop is picked at random; the pointer is copied as two overlapping words (+0..1, +1..2).
-    uint16_t pick = scene_random::next() & kRandomStopMask;
-    uint32_t entry = rom(kBouncerStops) + uint16_t(pick + (pick >> 1));
-    u16(0) = wram::rom16(entry);
-    u16(1) = wram::rom16(entry + 1);
+    enter(kStops[scene_random::next() >> 1 & 7]);
 }
 
 void Bouncer::let_out_seeker() const {
     show_picture(kBouncerSeekerMouth);
-    insert_child(rom(kBouncerSeekerFirst), kBouncerChildPriority);
-    hold_timer() = kBouncerHoldFrames;
-    enter(Phase::Hold);
+    insert_child(state<&BouncerSeeker::appear>, kBouncerChildPriority);
+    r_->hold_timer = kBouncerHoldFrames;
+    enter(state<&Bouncer::hold>);
     hold();
 }
 
 // The stop's timer counts the shots made.
 void Bouncer::let_out_ring() const {
     show_picture(kBouncerRingMouth);
-    hold_timer() = 0;
+    r_->hold_timer = 0;
     do {
-        Child shot = insert_child(rom(kBouncerShotFirst), kBouncerChildPriority);
-        uint32_t speed = rom(kRingSpeeds) + uint16_t((hold_timer() & (kRingShots - 1)) * kRingSpeedStride);
-        wram::u16(shot.record + 0x34) = wram::rom16(speed);
-        wram::u16(shot.record + 0x36) = wram::rom16(speed + 2);
-        ++hold_timer();
-    } while (hold_timer() < kRingShots);
-    hold_timer() = kBouncerHoldFrames;
-    enter(Phase::Hold);
+        BossRecord &shot = insert_child(state<&BouncerShot::appear>, kBouncerChildPriority);
+        uint32_t speed = kRingSpeeds + uint16_t((r_->hold_timer & (kRingShots - 1)) * kRingSpeedStride);
+        shot.speed_x = wram::rom16(speed);
+        shot.speed_y = wram::rom16(speed + 2);
+        ++r_->hold_timer;
+    } while (r_->hold_timer < kRingShots);
+    r_->hold_timer = kBouncerHoldFrames;
+    enter(state<&Bouncer::hold>);
     hold();
 }
 
 void Bouncer::hold() const {
     checks();
-    if (chase_timer()) return start_chase();
-    if (hit()) return take_hit();
-    if (--hold_timer() != 0) return;
-    bounce_timer() = kBouncerBounceFrames;
-    enter(Phase::Bounce);
+    if (r_->chase_timer) return start_chase();
+    if (r_->hit) return take_hit();
+    if (--r_->hold_timer != 0) return;
+    r_->bounce_timer = kBouncerBounceFrames;
+    enter(state<&Bouncer::bounce>);
 }
 
 void Bouncer::start_chase() const {
-    turn_timer() = 1;
-    scene_step() = 0;
-    scene_delay() = 0;
-    enter(Phase::Chase);
+    r_->turn_timer = 1;
+    r_->scene_step = 0;
+    r_->scene_delay = 0;
+    enter(state<&Bouncer::chase>);
 }
 
 void Bouncer::head_for_player() const { turn_towards(direction_to_player()); }
 
 void Bouncer::chase() const {
-    if (chase_timer() >= kChaseShowFrom) animate_scene(rom(kBouncerChaseScene), kBouncerWords);
+    if (r_->chase_timer >= kChaseShowFrom) animate_scene(kBouncerChaseScene, kBouncerWords);
     checks();
-    if (chase_timer() < kChaseMoveBelow) {
-        if (chase_timer() == kChaseShowFrom) show_picture(kBouncerPlain);
-        if (chase_timer() >= kChaseMoveFrom) {
-            if (--turn_timer() == 0) {
-                turn_timer() = kChaseTurnFrames;
+    if (r_->chase_timer < kChaseMoveBelow) {
+        if (r_->chase_timer == kChaseShowFrom) show_picture(kBouncerPlain);
+        if (r_->chase_timer >= kChaseMoveFrom) {
+            if (--r_->turn_timer == 0) {
+                r_->turn_timer = kChaseTurnFrames;
                 head_for_player();
             }
-            uint32_t speed = rom(kHeadingSpeeds) + uint16_t((u8(0x2F) & 0xF) * 4);
+            uint32_t speed = kHeadingSpeeds + uint16_t((r_->heading & 0xF) * 4);
             move_horizontally(wram::rom16(speed));
             move_vertically(wram::rom16(speed + 2));
         }
     }
-    if (hit()) return take_hit();
-    if (--chase_timer() != 0) return;
-    bounce_timer() = kBouncerBounceFrames;
-    enter(Phase::Bounce);
+    if (r_->hit) return take_hit();
+    if (--r_->chase_timer != 0) return;
+    r_->bounce_timer = kBouncerBounceFrames;
+    enter(state<&Bouncer::bounce>);
 }
 
 void Bouncer::take_hit() const {
     save_state();
-    if (u16(3) != kBouncerState[uint8_t(Phase::Chase)]) show_picture(kBouncerHurtFace);
-    enter(Phase::Hurt);
+    if (r_->interrupted != state<&Bouncer::chase>) show_picture(kBouncerHurtFace);
+    enter(state<&Bouncer::hurt>);
 }
 
 void Bouncer::hurt() const {
-    if (u16(3) == kBouncerState[uint8_t(Phase::Chase)]) animate_scene(rom(kBouncerChaseScene), kBouncerWords);
+    if (r_->interrupted == state<&Bouncer::chase>) animate_scene(kBouncerChaseScene, kBouncerWords);
     anchor_sprites();
-    hurt_tick({rom(kBouncerHurtFlashTable), rom(kBouncerHurtFlashRepeat)});
-    touch_player(rom(kBouncerBox));
+    hurt_tick({kBouncerHurtFlashTable, kBouncerHurtFlashRepeat});
+    touch_player(kBouncerBox);
     keep_alive_while_player_dies();
-    if (!hit_points()) {
+    if (!r_->hit_points) {
         begin_dying(kBouncerExplosionArea, kBouncerBlastFrames);
-        enter(Phase::Dying);
+        enter(state<&Bouncer::dying>);
         return;
     }
-    if (hurt_timer()) return;
-    if (chase_timer()) return start_chase();
-    if (u16(3) != kNeverSavedState) bounce_timer() = uint16_t(kBouncerBounceFrames + hold_timer());
-    enter(Phase::Bounce);
+    if (r_->hurt_timer) return;
+    if (r_->chase_timer) return start_chase();
+    r_->bounce_timer = uint16_t(kBouncerBounceFrames + r_->hold_timer);
+    enter(state<&Bouncer::bounce>);
 }
 
 void Bouncer::dying() const {
     dying_blink(kBouncerBlinkBelow);
     anchor_sprites();
-    if (--countdown() != 0) return;
+    if (--r_->countdown != 0) return;
     add_score(kBouncerDeathScore);
-    spawn_child(rom(kBouncerFlashLook.states[uint8_t(DeathFlash::Phase::Appear)]));
+    spawn_child(state<&DeathFlash::appear>).look = &kBouncerFlashLook;
     BossEngine::clear_picture();
     sound::fade_out_music();
-    countdown() = kBouncerFadeFrames;
-    enter(Phase::Fading);
+    r_->countdown = kBouncerFadeFrames;
+    enter(state<&Bouncer::fading>);
 }
 
 void Bouncer::fading() const {
-    if (--countdown() != 0) return;
+    if (--r_->countdown != 0) return;
     end_stage();
 }
 
-bool Bouncer::in_phase(Phase p) const { return state_address() == kBouncerState[uint8_t(p)]; }

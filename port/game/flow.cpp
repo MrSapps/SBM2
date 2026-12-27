@@ -2,11 +2,9 @@
 #include "flow.hpp"
 
 #include <cassert>
-#include <cstring>
 
 #include "arena_preview.hpp"
 #include "boss_engine.hpp"
-#include "boss_states.hpp"
 #include "game_flow.hpp"
 #include "pause.hpp"
 #include "scene_graphics.hpp"
@@ -16,29 +14,14 @@
 #include "stage_intro.hpp"
 #include "story_map.hpp"
 #include "title_screen.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 
 namespace flow {
 namespace {
 
-struct Entry {
-    Step step;
-    uint16_t record;
-    uint32_t detail;
-};
+Stack &stack() { return g_state->to_do; }
 
-struct Stack {
-    static constexpr unsigned kMost = 16;              // (the deepest is five: frame, bosses, record, setup, upload)
-    uint16_t used;
-    uint16_t frame_ended;
-    Entry entries[kMost];
-};
-
-// In the game's state, so that a copy of that has it too.
-constexpr uint32_t kStack = 0x000100;
-Stack &stack() { return *reinterpret_cast<Stack *>(wram::ptr(kStack)); }
-
-void run(const Entry &e) {
+void run(const Stack::Entry &e) {
     using core::GameFlow;
     switch (e.step) {
     case Step::None: return;
@@ -66,14 +49,14 @@ void run(const Entry &e) {
     case Step::SceneFrame: return scene_loop::begin_frame();
     case Step::SceneScreenTaskRan: return scene_loop::run_list();
     case Step::SceneTaskRan: return scene_loop::run_task_after(e.record);
-    case Step::SceneBlockUpload: return scene_graphics::Loader::send_block(e.detail, e.record);
+    case Step::SceneBlockUpload: return scene_graphics::Loader::send_block(int(e.detail), e.record);
     case Step::TitleOpened: return title_screen::opened(e.record);
     case Step::TitleCreditsShown: return title_screen::credits_shown(e.record);
     case Step::PreviewBlockSent: return arena_preview::block_sent(e.record);
     case Step::StoryFireSecondBlock: return story_map::upload_second_blast_tiles(e.record);
     case Step::StoryFireStart: return story_map::start_fire(e.record);
     case Step::BossRecordRan: return BossEngine::run_after(e.record);
-    case Step::BossSetup: return boss_states::set_up(e.record, e.detail);
+    case Step::BossSetup: return BossEngine::go_on_setting_up(e.record);
     case Step::BossTilesUpload: return BossEngine::send_tiles(e.record);
     }
 }
@@ -88,16 +71,16 @@ void then(Step step, uint16_t record, uint32_t detail) {
 
 void next_frame(Step step, uint16_t record, uint32_t detail) {
     then(step, record, detail);
-    stack().frame_ended = 1;
+    stack().frame_ended = true;
 }
 
-void clear() { std::memset(&stack(), 0, sizeof(Stack)); }
+void clear() { stack() = {}; }
 
 void run_frame() {
-    stack().frame_ended = 0;
+    stack().frame_ended = false;
     while (!stack().frame_ended) {
         assert(stack().used > 0);
-        const Entry next = stack().entries[--stack().used];
+        const Stack::Entry next = stack().entries[--stack().used];
         run(next);
     }
 }

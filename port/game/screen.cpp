@@ -13,25 +13,19 @@
 namespace core {
 namespace {
 
-namespace addr = wram::addr;
-
 using video::Mix;
 using video::kAllSprites;
 
 constexpr uint8_t kFullBrightness = 0x0F, kDarkBrightness = 0x08;
 
-constexpr uint32_t kFadeWait = 0x7E5E32;
 constexpr uint16_t kFadeStepFrames = 3;
 
 constexpr uint16_t kModeHoldsMap = 0x0800;             // GameModeFlags (core.cpp)
 
 // Scroll positions: layer 1's own, layer 3's; layer 2 is the stage's map (StageOriginX / Y).
-constexpr uint32_t kLayer1YPos = 0x7E5EF9, kLayer1XPos = 0x7E5EFF;
-constexpr uint32_t kLayer3YPos = 0x7E5EFD, kLayer3XPos = 0x7E5F03;
 
 // Worlds as CurrentStage counts them, and the machines that change their looks.
 constexpr uint16_t kWorldMask = 0xF0, kWorld2 = 0x20, kWorld4 = 0x40, kWorld5 = 0x50;
-constexpr uint32_t kFurnaceTime = 0x7E5D5E;
 constexpr uint16_t kFurnaceFlashEnd = 0x40, kFurnaceRestart = 0x250;
 
 constexpr uint8_t kAllLayers = video::kLayer1 | video::kLayer2 | video::kLayer3;
@@ -45,8 +39,8 @@ constexpr uint16_t kSecondBackgroundX = 0x0100;        // it is the map's other 
 void mix_layers(const Mix &mix) { picture().mix = mix; }
 
 void place_layer1(uint16_t x) {
-    wram::u16(kLayer1YPos) = 0;
-    wram::u16(kLayer1XPos) = x;
+    g_state->scroll.layer1_y = 0;
+    g_state->scroll.layer1_x = x;
 }
 
 void show_background(bool second) {
@@ -59,19 +53,19 @@ bool has_two_backgrounds(uint16_t level) { return level < 6; }
 // C0:0072  World 2: the furnace's fire.
 void show_world2(uint16_t level) {
     if (!has_two_backgrounds(level)) return place_layer1(0);
-    const uint16_t time = wram::u16(kFurnaceTime);
-    const bool burning = wram::u16(addr::World2MachineState) & 1;
+    const uint16_t time = g_state->stage.furnace_time;
+    const bool burning = g_state->stage.furnace & 1;
     show_background(burning && (time < kFurnaceFlashEnd || time >= kFurnaceRestart));
 }
 
 // C0:0104  World 5: the stage with the light on or off (then the screen is darker too).
 void show_world5(uint16_t level) {
     if (!has_two_backgrounds(level)) return place_layer1(0);
-    const bool light = wram::u16(addr::SwitchState) & 1;
+    const bool light = g_state->field.light_switch[0].state & 1;
     Palette::set_light(light);
     show_background(!light);
     const uint8_t limit = light ? kFullBrightness : kDarkBrightness;
-    if (wram::u8(wram::addr::Brightness) > limit) wram::u8(wram::addr::Brightness) = limit;
+    if (g_state->frame.brightness > limit) g_state->frame.brightness = limit;
 }
 
 }  // namespace
@@ -119,8 +113,8 @@ void Screen::set_up_scene() {
 }
 
 void Screen::show_world() {
-    const uint16_t stage = wram::u16(addr::CurrentStage), level = stage & 0x0F;
-    if (wram::u16(addr::GameModeFlags) & game_mode::Battle) return mix_layers(kUsualMix);
+    const uint16_t stage = g_state->stage.number, level = stage & 0x0F;
+    if (g_state->mode.flags & game_mode::Battle) return mix_layers(kUsualMix);
     switch (stage & kWorldMask) {
     case kWorld2: return show_world2(level);
     case kWorld5: return show_world5(level);
@@ -130,14 +124,14 @@ void Screen::show_world() {
 }
 
 void Screen::place_layers() {
-    if (wram::u16(addr::GameModeFlags) & kModeHoldsMap) return;
+    if (g_state->mode.flags & kModeHoldsMap) return;
     video::Layer *const layers = picture().layers;
-    layers[0].x = wram::u16(kLayer1XPos);
-    layers[0].y = int16_t(wram::u16(kLayer1YPos) + 1);
-    layers[1].x = wram::u16(addr::StageOriginX);
-    layers[1].y = wram::u16(addr::StageOriginY);
-    layers[2].x = wram::u16(kLayer3XPos);
-    layers[2].y = int16_t(wram::u16(kLayer3YPos) + 1);
+    layers[0].x = g_state->scroll.layer1_x;
+    layers[0].y = int16_t(g_state->scroll.layer1_y + 1);
+    layers[1].x = g_state->scroll.stage_x;
+    layers[1].y = g_state->scroll.stage_y;
+    layers[2].x = g_state->scroll.layer3_x;
+    layers[2].y = int16_t(g_state->scroll.layer3_y + 1);
 }
 
 void Screen::show(uint8_t level) {
@@ -148,12 +142,12 @@ void Screen::show(uint8_t level) {
 void Screen::frame() { picture().framed = true; }
 void Screen::unframe() { picture().framed = false; }
 
-bool Screen::is_lit() { return (wram::u8(wram::addr::Brightness) & 0x0F) == kFullBrightness; }
+bool Screen::is_lit() { return (g_state->frame.brightness & 0x0F) == kFullBrightness; }
 
 void Screen::fade_up_step() {
     if (is_lit()) return;
-    if (++wram::u16(kFadeWait) < kFadeStepFrames) return;
-    ++wram::u8(wram::addr::Brightness);
+    if (++g_state->stage.fade_wait < kFadeStepFrames) return;
+    ++g_state->frame.brightness;
 }
 
 // The dark comes in steps: a frame, the battle's winner, 15 frames each a step darker, a frame with the screen off.
@@ -161,13 +155,13 @@ void Screen::fade_out() { flow::next_frame(flow::Step::FadeOutFindWinner); }
 
 void Screen::fade_out_find_winner() {
     match::find_winner();
-    wram::u16(wram::addr::Brightness) = kFullBrightness;
+    g_state->frame.brightness = kFullBrightness;
     flow::next_frame(flow::Step::FadeOutDarker);
 }
 
 void Screen::fade_out_darker() {
-    if (--wram::u8(wram::addr::Brightness)) return flow::next_frame(flow::Step::FadeOutDarker);
-    wram::u8(wram::addr::Brightness) = kOff;
+    if (--g_state->frame.brightness) return flow::next_frame(flow::Step::FadeOutDarker);
+    g_state->frame.brightness = kOff;
     flow::next_frame(flow::Step::FadeOutDone);
 }
 

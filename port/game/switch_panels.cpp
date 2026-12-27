@@ -2,48 +2,43 @@
 #include "switch_panels.hpp"
 
 #include "enemies.hpp"
+#include "object_list.hpp"
 #include "stage.hpp"
 #include "wram.hpp"
 
 namespace stage {
 namespace {
 
-// The list of panels ($7E5AD4): 8-byte entries, state word first (bit 15: lit), cell word second, ended by
-// $FFFF. The first entry's state also holds bit 14: every panel was lit.
-constexpr uint32_t kPanels = 0x7E5AD4;
-constexpr uint16_t kEntryBytes = 8, kEnd = 0xFFFF, kLit = 0x8000, kAllLit = 0x4000, kLitTile = 0x6F;
-enum Entry : uint32_t { State = 0, Cell = 2 };
+// Bit 15 of a panel's state: it is lit. The first one's also holds bit 14: every panel was lit.
+constexpr uint16_t kLit = 0x8000, kAllLit = 0x4000, kLitTile = 0x6F;
 
 // The objects' list ($7E2620, word pointers into bank $7E, ended by $FFFF); the first five are the players.
-constexpr uint32_t kObjects = 0x7E2620;
-constexpr uint16_t kFirstEnemy = 0x0A;
-constexpr uint16_t kHitPoints = 0x43;
+constexpr uint16_t kFirstEnemy = 5;
 constexpr uint16_t kPanelKind = 0x8F;
 
 }  // namespace
 
 void SwitchPanels::check_lit() {
-    const uint16_t first = wram::u16(kPanels + State);
-    if (first == kEnd || (first & kAllLit)) return;
-    for (uint32_t entry = kPanels; wram::u16(entry + State) != kEnd; entry += kEntryBytes) {
-        if (wram::u16(entry + State) & kLit) continue;
-        if (wram::tile(wram::u16(entry + Cell)) == kLitTile) wram::u16(entry + State) |= kLit;
-    }
+    auto &panels = g_state->field.switch_panels;
+    if (panels[0].is_end() || (panels[0].state & kAllLit)) return;
+    for (SpecialCell *panel = panels; !panel->is_end(); panel++)
+        if (cells::tile(panel->cell) == kLitTile) panel->state |= kLit;
     finish_when_all_lit();
 }
 
 void SwitchPanels::finish_when_all_lit() {
-    for (uint32_t entry = kPanels; wram::u16(entry + State) != kEnd; entry += kEntryBytes)
-        if (!(wram::u16(entry + State) & kLit)) return;
-    wram::u16(kPanels + State) |= kAllLit;
+    auto &panels = g_state->field.switch_panels;
+    for (const SpecialCell *panel = panels; !panel->is_end(); panel++)
+        if (!(panel->state & kLit)) return;
+    panels[0].state |= kAllLit;
     strike_all();
 }
 
 void SwitchPanels::strike_all() {
-    for (uint32_t at = kObjects + kFirstEnemy; wram::u16(at) != kEnd; at += 2) {
-        const enemy::Enemy e(wram::u16(at));
-        if (e.u16(Object::Kind) != kPanelKind) continue;
-        e.u8(kHitPoints) = 0;
+    for (const Object &o : object_list::from(kFirstEnemy)) {
+        const enemy::Enemy e(o.ptr());
+        if (e->kind != kPanelKind) continue;
+        e->hit_points = 0;
         e.hurt();
         e.start_dying();
     }

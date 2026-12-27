@@ -12,8 +12,8 @@ video::Picture *core::g_picture;
 
 namespace game {
 
-void use(Snes &machine, video::Picture &picture, audio::Player *player) {
-    bus_use(&machine);
+void use(Machine &machine, video::Picture &picture, audio::Player *player) {
+    run_on(machine);
     core::g_picture = &picture;
     sound::use(player);
 }

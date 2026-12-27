@@ -1,34 +1,28 @@
 // The lists of the live objects: see object_list.hpp.
 #include "object_list.hpp"
 
-#include <initializer_list>
+#include <algorithm>
+#include <iterator>
 
 #include "objects.hpp"
 #include "sprites.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
 #include "shared_constants.hpp"
+#include "data.hpp"
 
 namespace object_list {
 namespace {
 
-namespace addr = wram::addr;
-
-constexpr uint32_t kObjects = 0x7E2620, kCells = 0x7E26A0, kTargets = 0x7E2720;   // a word an object
-constexpr int kListWords = 0x200;                     // the three lists and the ones after them
-constexpr uint32_t kRebuilt = 0xB7;                   // cleared as the list is made
-constexpr uint32_t kFrameFraction = 0x34;             // (counts with NmiFrames)
-
 // What a stage starts with: a list of record numbers for each stage, and the records.
-constexpr uint32_t kRecordBank = 0xC20000;
-constexpr uint32_t kBattleStageLists = 0xC20000, kStageLists = 0xC2001E, kRecords = 0xC200E9;
+constexpr data::Ref kRecordBank = data::Name::BattleStageObjectLists;
+constexpr data::Ref kBattleStageLists = data::Name::BattleStageObjectLists, kStageLists = data::Name::ObjectListStageLists, kRecords = data::Name::ObjectListRecords;
 constexpr uint8_t kEndOfStageList = 0x80;
 
-constexpr int kStageSlots = 29, kBattleSlots = 32, kAllSlots = 128;
+constexpr int kStageSlots = 29, kBattleSlots = 32, kAllSlots = 32;
 constexpr int kFirstEnemyEntry = 5;
 
 // Object fields.
-constexpr uint16_t kNextCell = 0x4C, kLeaves = 0xBE;
 constexpr uint16_t kLive = 0x8000;                    // Object::State
 constexpr uint16_t kDormant = 0x8000, kUncounted = 0x2000;   // Object::Flags
 // Object::Kind
@@ -38,29 +32,23 @@ constexpr uint16_t kShellEnemy = 0x90, kFlyingShellEnemy = 0x98, kHelper = 0x96;
 
 constexpr uint16_t kExitShut = 0x8000;                // Exit_Blocked
 
-Object slot(int n) { return Object(uint16_t(addr::Player1 + n * 0x100)); }
-wram::Ref<uint16_t> entry(uint32_t list, int i) { return wram::u16(list + 2 * i); }
+Object slot(int n) { return Object(uint16_t(0x8000 + n * 0x100)); }
 
-template <class Visit>
-void for_each_listed(int first, Visit visit) {
-    for (int i = first; entry(kObjects, i) != kListEnd; i++) visit(i, Object(entry(kObjects, i)));
-}
-
-void note_heading(int i, const Object &o) {
+void note_heading(const Listed &o) {
     constexpr uint16_t kCellRight = 2, kRowDown = 0x80;
     const uint16_t to = o.heading();
-    const uint16_t cell = o.u16(Object::Cell);
-    entry(kTargets, i) = !to                   ? 0
-                         : to & heading::Right ? cell + kCellRight
-                         : to & heading::Left  ? cell - kCellRight
-                         : to & heading::Down  ? cell + kRowDown
-                                               : cell - kRowDown;
+    const uint16_t cell = o->cell;
+    o.target() = !to                   ? 0
+                 : to & heading::Right ? cell + kCellRight
+                 : to & heading::Left  ? cell - kCellRight
+                 : to & heading::Down  ? cell + kRowDown
+                                       : cell - kRowDown;
 }
 
 bool keeps_exit_shut(const Object &o) {
-    const uint16_t kind = o.u16(Object::Kind);
-    if (!(kind & kTypeByte) || (kind & kItem) || (o.u16(Object::Flags) & kUncounted)) return false;
-    if (kind == kShellEnemy || kind == kFlyingShellEnemy) return !(o.u16(kLeaves) & 0x8000);
+    const uint16_t kind = o->kind;
+    if (!(kind & kTypeByte) || (kind & kItem) || (o->flags & kUncounted)) return false;
+    if (kind == kShellEnemy || kind == kFlyingShellEnemy) return !(o->leaves & 0x8000);
     return kind != kHelper;
 }
 
@@ -69,71 +57,73 @@ bool keeps_exit_shut(const Object &o) {
 void reset() {
     sprites::clear();
     for (int n = 0; n < kAllSlots; n++) slot(n).clear();
-    wram::u16(addr::NmiFrames) = 0;
-    wram::u16(kFrameFraction) = 0;
-    for (int i = 0; i < kListWords; i++) entry(kObjects, i) = kListEnd;
+    g_state->frame.shown = 0;
+    g_state->frame.shown_high = 0;
+    auto &objects = g_state->objects;
+    for (ObjectRecord &extra : objects.extra) extra = {};
+    for (auto *list : {&objects.list, &objects.cells, &objects.targets}) std::fill(std::begin(*list), std::end(*list), kListEnd);
+    std::fill(std::begin(g_state->bombs.list), std::end(g_state->bombs.list), kListEnd);
 }
 
 void create_stage_objects() {
-    const bool battle = wram::u16(addr::GameModeFlags) & game_mode::Battle;
+    const bool battle = g_state->mode.flags & game_mode::Battle;
     const uint32_t lists = battle ? kBattleStageLists : kStageLists;
-    uint32_t at = kRecordBank | wram::rom16(lists + 2 * wram::u16(addr::CurrentStage));
+    uint32_t at = kRecordBank | wram::rom16(lists + 2 * g_state->stage.number);
     for (int n = 0;; n++, at++) {
         const uint8_t number = wram::rom8(at);
         if (number & kEndOfStageList) return;
-        slot(n).start_from(kRecordBank | wram::rom16(kRecords + 2 * number), number);
+        slot(n).start_from(kRecordBank | wram::rom16(kRecords + 2 * number));
     }
 }
 
 void rebuild() {
-    wram::u16(kRebuilt) = 0;
+    auto &objects = g_state->objects;
+    objects.rebuilt = 0;
     int listed = 0;
-    entry(kObjects, 0) = kListEnd;
+    objects.list[0] = kListEnd;
     for (int n = 0; n < kStageSlots; n++) {
         const Object o = slot(n);
-        if (!(o.u16(Object::State) & kLive)) continue;
-        const bool nowhere = (o.u16(Object::Flags) & kDormant) || o.u16(Object::Kind) == kNoContact;
-        entry(kObjects, listed) = o.ptr();
-        entry(kCells, listed) = nowhere ? 0 : uint16_t(o.u16(Object::Cell));
-        entry(kTargets, listed) = nowhere ? 0 : uint16_t(o.u16(kNextCell));
+        if (!(o->state & kLive)) continue;
+        const bool nowhere = (o->flags & kDormant) || o->kind == kNoContact;
+        objects.list[listed] = o.ptr();
+        objects.cells[listed] = nowhere ? 0 : o->cell;
+        objects.targets[listed] = nowhere ? 0 : o->target;
         listed++;
-        for (uint32_t list : {kObjects, kCells, kTargets}) entry(list, listed) = kListEnd;
+        objects.list[listed] = objects.cells[listed] = objects.targets[listed] = kListEnd;
     }
 }
 
 void rebuild_for_battle() {
-    wram::u16(kRebuilt) = 0;
+    auto &objects = g_state->objects;
+    objects.rebuilt = 0;
     int listed = 0;
-    entry(kObjects, 0) = kListEnd;
+    objects.list[0] = kListEnd;
     for (int n = 0; n < kBattleSlots; n++) {
         const Object o = slot(n);
-        if (!(o.u16(Object::State) & kLive)) continue;
-        entry(kObjects, listed) = o.ptr();
-        entry(kCells, listed) = o.u16(Object::Cell);
+        if (!(o->state & kLive)) continue;
+        objects.list[listed] = o.ptr();
+        objects.cells[listed] = o->cell;
         listed++;
-        for (uint32_t list : {kObjects, kCells}) entry(list, listed) = kListEnd;
+        objects.list[listed] = objects.cells[listed] = kListEnd;
     }
 }
 
 void note_player_headings() {
-    uint16_t listed = 0;
-    for_each_listed(0, [&](int i, const Object &o) {
-        if (o.u16(Object::Kind) & kPlayer) note_heading(i, o);
-        listed++;
-    });
-    wram::u16(wram::addr::ListTag) = uint16_t(2 * listed);
+    for (const Listed &o : all())
+        if (o->kind & kPlayer) note_heading(o);
 }
 
-void note_all_headings() { for_each_listed(0, note_heading); }
+void note_all_headings() {
+    for (const Listed &o : all()) note_heading(o);
+}
 
-void note_first_player_heading() { note_heading(0, slot(0)); }
+void note_first_player_heading() { note_heading(Listed(0)); }
 
 void update_exit_blocked() {
-    auto exit = wram::u16(addr::Exit_Blocked);
+    auto &exit = g_state->exit.blocked;
     exit &= uint16_t(~kExitShut);
-    for_each_listed(kFirstEnemyEntry, [&](int, const Object &o) {
+    for (const Object &o : from(kFirstEnemyEntry))
         if (keeps_exit_shut(o)) exit |= kExitShut;
-    });
 }
 
 }  // namespace object_list

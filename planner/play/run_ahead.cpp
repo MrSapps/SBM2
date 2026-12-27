@@ -5,6 +5,7 @@
 
 #include "readings.h"
 #include "game/boss_watch.hpp"
+#include "old_layout.hpp"
 #include "path_pad.h"
 
 namespace sbm2 {
@@ -178,6 +179,7 @@ void RunAhead::run(const std::vector<SimReq>& requests, std::vector<SimOut>& res
   for (size_t k = 0; k < requests.size(); k++) {
     const SimReq& move = requests[k];
     copy_ = live_;
+    write_old_layout(copy_.state, copy_.wram);
     Pads pads(move);
     Watch watch(move, copy_.wram, results[k]);
     uint16_t pad = pads.choose(copy_.wram, 0);
@@ -186,6 +188,7 @@ void RunAhead::run(const std::vector<SimReq>& requests, std::vector<SimOut>& res
     for (int i = 0; i + 1 < move.frames || watch.held();) {
       game::end_frame(pad);
       game::run_logic();
+      write_old_layout(copy_.state, copy_.wram);
       i++;
       frames_++;
       pad = pads.choose(copy_.wram, i);

@@ -17,7 +17,7 @@ void zoom_about(uint16_t scale, uint16_t x, uint16_t y);
 void set_zoom(uint16_t scale);
 // The centre of the plane.
 void centre_at(uint16_t x, uint16_t y);
-// The plane's settings word ($7F4010; bits 6-7: what is beyond its edges) and the scale and angle the matrix was last turned by.
+// The plane's settings word (bits 6-7: what is beyond its edges) and the scale and angle the matrix was last turned by.
 void set_settings(uint16_t settings);
 void set_turn(uint16_t scale, uint16_t angle);
 

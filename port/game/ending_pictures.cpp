@@ -1,11 +1,7 @@
-// The ending's pictures (CC:37B5-38E2, CC:400C-41D4). The last story picture with its colours shimmering, and after the
-// credits a last picture (the photo) and an epilogue picture that scrolls away.
-//   CC:37CB open  CC:3843 hold  CC:388F shimmer           the story picture
-//   CC:400C photo open  CC:408C hold  CC:40CF fade         the photo, 256 frames
-//   CC:40F3 epilogue open  CC:4165 epilogue                the epilogue picture, scrolling for 256 frames
-//   CC:4181 mark open  CC:41BC mark                        the sprite that sinks a pixel every fourth frame
-#include "scene_steps.hpp"
-#include "ending_codes.hpp"
+// The ending's pictures. The last story picture with its colours shimmering, and after the credits a last picture
+// (the photo) and an epilogue picture that scrolls away.
+#include "ending.hpp"
+#include "screens.hpp"
 #include "palette_fades.hpp"
 #include "scene.hpp"
 #include "scene_graphics.hpp"
@@ -14,52 +10,50 @@
 #include "scene_screen.hpp"
 #include "scene_tasks.hpp"
 #include "story_map.hpp"
+#include "data.hpp"
 
 namespace {
 
 using scene::Task;
 
-namespace code {
-constexpr uint16_t kHold = 0x3843, kShimmer = 0x388F, kPhotoHold = 0x408C, kPhotoFade = 0x40CF, kEpilogue = 0x40F3,
-                   kScroll = 0x4165, kMark = 0x4181, kMarkRun = 0x41BC;
-}  // namespace code
+// The steps that others go on to.
+void hold(Task t), shimmer(Task t), mark_open(Task t), photo_hold(Task t), photo_fade(Task t);
+void epilogue_open(Task t), epilogue(Task t), mark(Task t);
 
-constexpr scene::Graphics kStoryPicture = {0xCC70FD, 0xCC7069, 0xCC7024};
-constexpr scene::Graphics kPhoto = {0xCC7223, 0xCC71F3, 0xCC71E3};
-constexpr scene::Graphics kEpilogue = {0xCC6F2C, 0xCC6EFC, 0xCC48DF};
-constexpr uint32_t kLayerScrollY = 0x7F4024;
+constexpr scene::Graphics kStoryPicture = {data::Name::SceneBanksStory, data::Name::ScenePalettesStory, data::Name::SceneBlocksStory};
+constexpr scene::Graphics kPhoto = {data::Name::SceneBanksPhoto, data::Name::ScenePalettesPhoto, data::Name::SceneBlocksPhoto};
+constexpr scene::Graphics kEpilogue = {data::Name::SceneBanksTie, data::Name::ScenePalettesTie, data::Name::SceneBlocksEpilogue};
 
 // The picture's colours fade to a second set and back, in the palette slot 5.
 constexpr uint8_t kShimmerSlot = 5;
-constexpr uint32_t kShimmerTo = 0xCCCCBE, kShimmerBack = 0xC2F12F;
+constexpr data::Ref kShimmerTo = data::Name::DarkColours, kShimmerBack = data::Name::EndingPicturesShimmerBack;
 constexpr uint8_t kShimmerSpeed = 7, kShimmerBackSpeed = 4;
 constexpr uint16_t kHoldFrames = 0x40, kShimmerFrames = 0xA0, kFadeFrames = 0x20;
-constexpr uint16_t kFadeTimer = 0x22;     // (a second wait of the screen's task)
 
 void open(Task t) {
-    t.start(ending::code::kPicture);
+    t.start(story_map::last_castle_burns);
     scene_screen::turn_off();
     scene::load_graphics(kStoryPicture);
-    t.start(scene::kFadeIn);
-    t.u16(Task::Wait) = kHoldFrames;
-    t.go_on_at(code::kHold);
+    t.start(scene::fade_in);
+    t->wait = kHoldFrames;
+    t.go_on(hold);
 }
 
 void hold(Task t) {
     story_map::scroll_sky();
     if (scene::fading() || !t.waited()) return;
     palette_fades::start(kShimmerSlot, kShimmerTo, kShimmerSpeed);
-    t.u16(Task::Wait) = kShimmerFrames;
-    t.go_on_at(code::kShimmer);
+    t->wait = kShimmerFrames;
+    t.go_on(shimmer);
 }
 
 void shimmer(Task t) {
     story_map::scroll_sky();
     if (!t.waited()) return;
     palette_fades::start(kShimmerSlot, kShimmerBack, kShimmerBackSpeed);
-    t.u16(kFadeTimer) = kFadeFrames;
-    t.start(scene::kFadeOut);
-    t.go_on_at(ending::code::kWheel);
+    t->wait = kFadeFrames;
+    t.start(scene::fade_out);
+    t.go_on(screens::ending_wheel);
 }
 
 // ---- after the credits ----
@@ -70,77 +64,62 @@ void photo_open(Task t) {
     scene_screen::turn_off();
     scene_plane::set_sprites(true);
     scene::load_graphics(kPhoto);
-    t.start(scene::kFadeIn);
-    t.u16(Task::Wait) = kPhotoFrames;
-    t.start(code::kMark);
-    t.go_on_at(code::kPhotoHold);
+    t.start(scene::fade_in);
+    t->wait = kPhotoFrames;
+    t.start(mark_open);
+    t.go_on(photo_hold);
 }
 
 void photo_hold(Task t) {
     if (scene::fading() || !t.waited()) return;
-    t.u16(Task::Wait) = kFadeFrames;
-    t.start(scene::kFadeOut);
-    t.go_on_at(code::kPhotoFade);
+    t->wait = kFadeFrames;
+    t.start(scene::fade_out);
+    t.go_on(photo_fade);
 }
 
 void photo_fade(Task t) {
     if (!t.waited()) return;
     scene_task::TaskList::clear();
-    t.go_on_at(code::kEpilogue);
+    t.go_on(epilogue_open);
 }
 
-// The epilogue scrolls a line a frame for 256 frames (the record also keeps 512, which nothing reads).
-constexpr uint16_t kScrollSteps = 0x24, kUnread = 0x26, kScrollLength = 0x100, kUnreadLength = 0x200;
+// The epilogue scrolls a line a frame for 256 frames.
+constexpr uint16_t kScrollLength = 0x100;
 
 void epilogue_open(Task t) {
     scene_screen::turn_off();
     core::Screen::set_up_scene();
     scene::load_graphics(kEpilogue);
-    t.start(scene::kFadeIn);
-    t.u16(kScrollSteps) = kScrollLength;
-    t.u16(kUnread) = kUnreadLength;
-    t.go_on_at(code::kScroll);
+    t.start(scene::fade_in);
+    t->wait = kScrollLength;
+    t.go_on(epilogue);
 }
 
 void epilogue(Task t) {
-    if (!t.u16(kScrollSteps)) return;
-    wram::u16(kLayerScrollY) += 1;
-    t.u16(kScrollSteps) -= 1;
+    if (!t->wait) return;
+    g_state->scene.scroll1_y += 1;
+    --t->wait;
 }
 
 // ---- the mark ----
 
-constexpr uint32_t kMarkScript = 0xC77892;
+constexpr data::Ref kMarkScript = data::Name::EndingPicturesMarkScript;
 constexpr uint16_t kMarkX = 0x80, kMarkY = 0x20, kSinkPeriodMask = 3;
 constexpr uint8_t kMarkLook = 0x20;
 
 void mark_open(Task t) {
     t.show(kMarkScript);
     t.place(kMarkX, kMarkY);
-    t.u8(Task::Flags) = kMarkLook;
-    t.go_on_at(code::kMarkRun);
+    t->look = kMarkLook;
+    t.go_on(mark);
 }
 
 void mark(Task t) {
-    if (!(scene::frame_count() & kSinkPeriodMask)) t.u16(Task::Y) += 1;
+    if (!(scene::frame_count() & kSinkPeriodMask)) t->y += 1;
     t.draw();
 }
 
 }  // namespace
 
-namespace {
-constexpr scene::Step kSteps[] = {
-    {0x37B5, [](Task) { story_map::scroll_sky(); }},
-    {0x37CB, open},
-    {code::kHold, hold},
-    {code::kShimmer, shimmer},
-    {0x400C, photo_open},
-    {code::kPhotoHold, photo_hold},
-    {code::kPhotoFade, photo_fade},
-    {code::kEpilogue, epilogue_open},
-    {code::kScroll, epilogue},
-    {code::kMark, mark_open},
-    {code::kMarkRun, mark},
-};
-}  // namespace
-const scene::Steps scene::steps::kEndingPictures(kSteps);
+void screens::ending(Task t) { open(t); }
+void screens::ending_photo(Task t) { photo_open(t); }

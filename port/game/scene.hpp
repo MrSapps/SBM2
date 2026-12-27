@@ -1,72 +1,79 @@
 // What the scenes' tasks are written with: the task that runs, and what a screen does when it opens.
 //
-// A task is a record of the scenes' list (scene_tasks.hpp) whose code runs once a frame. It keeps what it has to
-// know in its record, and says there which code runs next; so a screen is a chain of short steps.
+// A task is a function that runs once a frame, and what it has to know from frame to frame. It says itself which
+// function goes on from the next frame; so a screen is a chain of short steps.
 #pragma once
 #include <cstdint>
+#include <optional>
+#include <type_traits>
 
-#include "scene_tasks.hpp"
-#include "wram.hpp"
+#include "data.hpp"
+#include "state.hpp"
 
 namespace scene {
 
 class Task {
 public:
-    // Fields of a record. Those from Wait on are the task's own: a screen gives them their meaning.
-    static constexpr uint16_t Flags = 0x0E;       // byte: the sprite's palette and priority (scene_tasks.cpp)
-    static constexpr uint16_t X = 0x11, Y = 0x14;
-    static constexpr uint16_t Wait = 0x20;
-    static constexpr uint16_t SavedCode = 0x38;   // a task that lets another code run for a while keeps its own here
-    static constexpr uint16_t NextScene = 0x3C;   // the screen's own task: the code of the scene to go on to
+    using State = TaskRecord::State;
 
-    explicit Task(uint16_t record) : record_(record) {}
+    explicit Task(uint16_t number) : number_(number) {}
 
-    uint16_t record() const { return record_; }
-    wram::Ref<uint16_t> u16(uint16_t field) const { return wram::u16(kRecords + record_ + field); }
-    wram::Ref<uint8_t> u8(uint16_t field) const { return wram::u8(kRecords + record_ + field); }
-    void set_pointer(uint16_t field, uint32_t pointer) const;
+    uint16_t number() const { return number_; }
+    TaskRecord *operator->() const { return &g_state->scene.tasks[number_]; }
+    // What the task keeps for itself: all zero when it starts.
+    template <class Own> Own &own() const {
+        static_assert(sizeof(Own) <= sizeof(TaskRecord::own) && std::is_trivially_copyable<Own>::value);
+        return *reinterpret_cast<Own *>((*this)->own);
+    }
 
-    // The code (of the CC bank) that runs now, and the one that runs from the next frame on (scene_steps.hpp).
-    uint16_t code() const { return u16(0); }
-    void go_on_at(uint16_t code) const { set_pointer(0, kCodeBank | code); }
+    bool does(State state) const { return (*this)->state == state; }
+    void go_on(State state) const { (*this)->state = state; }
     // A new task beside this one, where this one is.
-    void start(uint16_t code) const { (void)start(code, scene_task::TaskList::kDefaultPriority); }
-    std::optional<Task> start(uint16_t code, uint8_t priority) const;
-    // CC:78B5  The task is over.
-    void end() const { scene_task::TaskList::remove(record_); }
-    // The scene is over: the game goes on at `code` of the CC bank after this frame.
-    void leave_for(uint16_t code) const;
-    // The same, and the task keeps running its code until the loop takes it away.
-    void hand_over(uint16_t code) const { set_pointer(NextScene, kCodeBank | code); }
-    // The code that runs now is kept (+$38), to be taken up again; or a code of the CC bank is kept.
-    void keep_code() const { set_pointer(SavedCode, ptr24(0)); }
-    void keep_code(uint16_t code) const { set_pointer(SavedCode, kCodeBank | code); }
-    void resume() const { go_on_at_pointer(ptr24(SavedCode)); }
-    uint32_t ptr24(uint16_t field) const { return u16(field) | uint32_t(u8(field + 2)) << 16; }
+    void start(State state) const;
+    std::optional<Task> start(State state, uint8_t priority) const;
+    void end() const;
+    // The scene is over: `next` comes after this frame.
+    void leave_for(Next next) const;
+    // What the task does is taken up again after something else.
+    void keep(State state) const { (*this)->kept = state; }
+    void resume() const { go_on((*this)->kept); }
 
-    // Counts a frame of `field`; true when that was the last one.
-    bool waited(uint16_t field = Wait) const { return --u16(field) == 0; }
+    // Counts a frame; true when that was the last one.
+    bool waited() const { return waited((*this)->wait); }
+    static bool waited(uint16_t &frames) { return --frames == 0; }
 
-    void place(uint16_t x, uint16_t y) const { u16(X) = x; u16(Y) = y; }
-    void show(uint32_t script) const { scene_task::Animation(record_).start(script); }
+    void place(uint16_t x, uint16_t y) const;
+    // By a speed in 256ths of a pixel, with a sign.
+    void move_x(uint16_t speed) const;
+    void move_y(uint16_t speed) const;
+    void show(uint32_t script) const;
     // Draws a frame of the animation. True when it was the last one (it starts again).
     bool draw() const;
 
 private:
-    void go_on_at_pointer(uint32_t pointer) const { set_pointer(0, pointer); }
-    static constexpr uint32_t kRecords = 0x7F0000, kCodeBank = 0xCC0000;
-    uint16_t record_;
+    uint16_t number_;
 };
 
-// The task whose code is `code` of the CC bank, if the list has one (CC:78F0).
-std::optional<Task> find(uint16_t code);
+// The screen's own task, which the others follow.
+inline Task screen_task() { return Task(0); }
+// The first task of the list that does this.
+std::optional<Task> find(Task::State state);
+
+// ---- tasks that many screens have ----
+
+// Light and darken the screen, and are over.
+void fade_in(Task t);
+void fade_out(Task t);
+void idle(Task t);
+// Only shows its animation.
+void show(Task t);
 
 // ---- a screen opens ----
 
 // The lists of what a screen shows (ROM): its tile banks, its palettes, its picture blocks.
-struct Graphics { uint32_t banks, palettes, blocks; bool winners_colour = false; };
+struct Graphics { data::Ref banks, palettes, blocks; };
 void load_graphics(const Graphics &g);
-// The parts of it, for the screens that load them in another order: CC:7C4B, CC:7C1A.
+// The parts of it, for the screens that load them in another order.
 void load_banks(uint32_t list);
 void load_palettes(uint32_t list);
 void play_music(uint32_t song_pack, int tune);
@@ -81,14 +88,7 @@ bool confirmed();
 bool confirmed_on_any_pad();
 uint16_t frame_count();
 
-// CC:724F, 7290  The tasks that light and darken the screen.
-constexpr uint16_t kFadeIn = 0x724F, kFadeOut = 0x7290;
-// CC:135C  A task that does nothing.
-constexpr uint16_t kIdle = 0x135C;
-
-// Colours of the palette buffer: a row of 16.
-constexpr uint32_t kPaletteBuffer = 0x7E2420;
-constexpr uint16_t kRowBytes = 0x20;
-void copy_colours(uint32_t from, uint16_t to_offset, uint16_t bytes = kRowBytes);
+// `count` colours from the ROM, to the one with number `first` on.
+void copy_colours(uint32_t from, int first, int count = 16);
 
 }  // namespace scene

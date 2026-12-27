@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "menu.hpp"
+#include "wram.hpp"
 
 namespace scenes {
 
@@ -29,7 +30,7 @@ bool pressed(Pad button);
 class RepeatingPad {
 public:
     struct Timing {
-        uint32_t timer;     // the word that counts the frames
+        uint16_t &timer;    // counts the frames
         uint16_t first;
         uint16_t next;
     };
@@ -57,7 +58,7 @@ public:
         enum class Kind { Repeating, Idle, AtLimit, Moved } kind;
         uint16_t value;     // Repeating: the frames left; Idle: the buttons; else the cursor
     };
-    explicit MenuCursor(uint32_t cursor) : cursor_(cursor) {}
+    explicit MenuCursor(uint16_t &cursor) : cursor_(cursor) {}
 
     // The first and the last place of the screen that opens.
     static void set_limits(uint16_t first, uint16_t last);
@@ -68,19 +69,17 @@ public:
     void run_rows(menu::PointerColumn::Where where, uint16_t offset) const;
 
 private:
-    uint32_t cursor_;
+    uint16_t &cursor_;
 };
 
-// The values of a menu's rows: left and right change the one of the row the cursor is on. Lists in the ROM have,
-// 3 bytes a row, where the highest value and the value itself are.
+// The values of a menu's rows: left and right change the one of the row the cursor is on.
 class OptionRows {
 public:
     enum class Rule {
         Wrap,
         PersonNeedsPad,     // 0 is a person: a row whose pad is not plugged in starts at 1
     };
-    struct Lists { uint32_t highest, values; };
-    OptionRows(uint32_t cursor, Lists lists, Rule rule) : cursor_(cursor), lists_(lists), rule_(rule) {}
+    OptionRows(uint16_t row, menu::OptionPictures::Rows rows, Rule rule) : row_(row), rows_(rows), rule_(rule) {}
 
     // True when a value changed.
     bool step() const;
@@ -88,12 +87,12 @@ public:
     void run(menu::OptionPictures::Where where, uint16_t offset) const;
 
 private:
-    uint32_t cursor_;
-    Lists lists_;
+    uint16_t row_;
+    menu::OptionPictures::Rows rows_;
     Rule rule_;
 };
 
-// CC:223A  The next character for the player whose pick is at `pick`: the next one nobody else has.
-void pick_next_character(uint32_t pick);
+// CC:223A  The next character for a player: the next one nobody else has.
+void pick_next_character(unsigned player);
 
 }  // namespace scenes

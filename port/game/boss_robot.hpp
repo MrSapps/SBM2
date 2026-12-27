@@ -1,5 +1,6 @@
 // The 4-8 boss: its arena, the robot that walks the grid, and the bomb it puts down.
 #pragma once
+#include "data.hpp"
 #include <cstdint>
 
 #include "boss.hpp"
@@ -13,10 +14,9 @@ public:
     using Boss::Boss;
     // The setup spans frames like the sun's: the colours and the tile blocks go to the video memory.
     static constexpr unsigned kTileBlocks = 11;
-    static constexpr uint16_t kFirstState = 0xBFCF;
     void prepare() const;
     static boss_shared::TileBlock tile_block(unsigned i);
-    Child begin() const;
+    void begin() const;
     void idle() const {}
 };
 
@@ -25,27 +25,16 @@ public:
 // the player is near.
 class Robot : public Boss {
 public:
-    enum class Phase : uint8_t {
-        Arrive,   // set up where it stands
-        Enter,    // flickers in while the player is frozen
-        Walk,     // the fight
-        Dying,    // blinks while the blasts go off
-        Fading,   // gone: waits for the stage to end
-    };
     using Boss::Boss;
-    void arrive() const;
-    void enter_arena() const;
-    void walk() const;
-    void dying() const;
-    void fading() const;
+    void arrive() const;            // set up where it stands
+    void enter_arena() const;       // flickers in while the player is frozen
+    void walk() const;              // the fight
+    void dying() const;             // blinks while the blasts go off
+    void fading() const;            // gone: waits for the stage to end
 
 private:
     // The direction (0 up, 1 right, 2 down, 3 left), frames to the next step on the grid, frames
     // until it may drop the next bomb.
-    wram::Ref<uint16_t> direction() const { return u16(0x36); }
-    wram::Ref<uint16_t> step_timer() const { return u16(0x38); }
-    wram::Ref<uint16_t> bomb_wait() const { return u16(0x3A); }
-    void enter(Phase p) const;
     void step_on_grid() const;
     void move_and_draw() const;
     void sense_flame_under_centre() const;
@@ -57,15 +46,10 @@ private:
 // is over and goes off.
 class RobotBomb : public Boss {
 public:
-    enum class Phase : uint8_t { Arm, Fuse };
     using Boss::Boss;
     void arm() const;
     void fuse() const;
-
-private:
-    wram::Ref<uint16_t> fuse_timer() const { return u16(0x34); }
-    void enter(Phase p) const;
 };
 
 // Its white-out.
-inline constexpr DeathFlash::Look kRobotFlashLook = {0x0A, 0x08, 0xFACD, 0xFB62, false, {0xC40F, 0xC43A, 0xC467}};
+inline constexpr DeathFlashLook kRobotFlashLook = {0x0A, 0x08, data::Name::BossRobotFlashScript1, data::Name::BossRobotFlashScript2, false};

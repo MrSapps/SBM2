@@ -12,10 +12,10 @@ constexpr uint16_t kFirstWorldPast = 0x58, kEnd = 0x60;   // (stage numbers from
 }  // namespace
 
 void NextStage::advance() {
-    uint16_t next = uint16_t(wram::u16(wram::addr::CurrentStage) + 1);
+    uint16_t next = uint16_t(g_state->stage.number + 1);
     if (next >= kFirstWorldPast) next = kEnd;
     else if ((next & kStageBits) >= kStagesAWorld) next = uint16_t((next & kWorldBits) + kOneWorld);
-    wram::u16(wram::addr::CurrentStage) = next;
+    g_state->stage.number = next;
 }
 
 }  // namespace stage

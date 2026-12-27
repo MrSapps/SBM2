@@ -6,8 +6,7 @@ namespace core {
 
 class Random {
 public:
-    // C0:0CAA  Once a frame: a new number for everybody (RandomWord), kept for some frames in a row of
-    // 16 words behind it and in one of the players' records.
+    // C0:0CAA  Once a frame: a new number for everybody, kept for some frames in a row of 16 and in one of the players' records.
     static void next_frame();
 
 private:

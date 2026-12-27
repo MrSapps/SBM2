@@ -1,122 +1,119 @@
-// The champion screen (CC:5213-5A60). The player (or team) that has won the match is shown: a banner spelt out a
-// column a frame, confetti, and the four bombers cheering or sulking (champion_crowd.cpp). Then the lottery
-// (CC:5B0E, when $7E5C5C is set) or the battle menu (CC:1D6E) follows.
-//   CC:5213 open    CC:537E play (the backdrop's script)    CC:53CC show (the banner)    CC:5420 leave
-#include "scene_steps.hpp"
+// The champion screen. The player (or team) that has won the match is shown: a banner spelt out a column a frame,
+// confetti, and the four bombers cheering or sulking (champion_crowd.cpp). Then the lottery follows, when the match
+// is played with it, or the battle menu.
 #include "champion_screen.hpp"
 
 #include "character_colours.hpp"
 #include "tile_memory.hpp"
 #include "menu.hpp"
 #include "scene.hpp"
-#include "scene_codes.hpp"
+#include "screens.hpp"
 #include "scene_graphics.hpp"
 #include "screen.hpp"
 #include "scene_screen.hpp"
 #include "sound.hpp"
+#include "wram.hpp"
+#include "scene_tasks.hpp"
+#include "data.hpp"
 
 namespace {
 
 using scene::Task;
-using namespace champion;
 
-constexpr uint32_t kSongs = 0xC3A2F7;
+void play(Task t), show_banner(Task t), leave(Task t);
+
+constexpr data::Ref kSongs = data::Name::PrizeMusic;
 constexpr int kTune = 0;
-constexpr uint32_t kBanks = 0xCC7012, kMap = 0xC4AAB3, kPalettes = 0xCC6FE2, kBlocks = 0xCC6FD2;
-constexpr uint32_t kLayerScrollX = 0x7F4022, kBackdropScroll = 0x7F4026;
+constexpr data::Ref kBanks = data::Name::ChampionBanks, kMap = data::Name::ChampionMap, kPalettes = data::Name::ChampionPalettes, kBlocks = data::Name::ChampionBlocks;
 constexpr uint16_t kScroll = 8, kConfettiPerBatch = 12;
-constexpr uint32_t kLotteryWon = 0x7E5C5C;
 constexpr uint16_t kShowFrames = 0x01C0, kScriptEnd = 0x0FFC, kFadeFrames = 0x20;
-constexpr uint16_t kScript = 0x5661;   // the backdrop's script, in the CC bank
+constexpr data::Ref kScript = data::Name::ChampionScript;                 // the backdrop's
 
-// What the screen's task keeps: its frames (+$22) and the progress of the script and of the banner.
-constexpr uint16_t kFrames = 0x22, kScriptPointer = 0x10, kBank = 0x12;
-constexpr uint16_t kWait = 0x30, kStep = 0x32, kColumn = 0x34, kRow = 0x36;
+// What the screen's task keeps: where the backdrop's script is and the frames it waits; then the next column of
+// the banner.
+struct Progress {
+    uint16_t script_at, script_wait;
+    uint16_t banner_wait, blank_columns, column;
+};
+Progress &own(Task t) { return t.own<Progress>(); }
 
 // ---- the banner ----
 
 // A column of the banner is eight tiles; the first five columns are blank, then come 17 of letters.
-constexpr uint32_t kBlank = 0xCC5557, kLetters = 0xCAE6F4, kLetterTiles = 0xCAE8F4;
+constexpr data::Ref kBlank = data::Name::ChampionBlank, kLetters = data::Name::ChampionLetters, kLetterTiles = data::Name::ChampionLetterTiles;
 constexpr uint16_t kBlankColumns = 5, kColumns = 17, kBannerVram = 0x4000, kRowStep = 0x10, kRows = 0x80;
 constexpr uint16_t kPaletteBits = 0x1C00, kPaletteShift = 10;
-constexpr uint16_t kStepDone = 0xFFFF;
+constexpr uint16_t kBannerDone = 0xFFFF;               // as its wait: longer than the screen is there
 
 uint16_t letter_tile(uint8_t letter) {
     const uint16_t tile = wram::rom16(kLetterTiles + 2u * letter) & ~kPaletteBits;
-    return uint16_t(tile | (((wram::u8(wram::addr::Winner) & 3) + 1) << kPaletteShift));
+    return uint16_t(tile | (((g_state->battle.winner & 3) + 1) << kPaletteShift));
 }
 
-// CC:5466  A column of the banner every second call.
+// A column of the banner every second call.
 void banner_step(Task t) {
-    if (t.u16(kWait)) {
-        t.u16(kWait) -= 1;
+    Progress &p = own(t);
+    if (p.banner_wait) {
+        --p.banner_wait;
         return;
     }
-    t.u16(kWait) = 1;
-    const uint16_t column = t.u16(kColumn);
+    p.banner_wait = 1;
+    const bool blank = p.blank_columns < kBlankColumns;
     for (uint16_t row = 0; row < kRows; row += kRowStep) {
-        uint8_t letter;
-        if (t.u16(kStep) < kBlankColumns) {
-            letter = wram::rom8(kBlank + t.u16(kStep));
-        } else {
-            t.u16(kStep) = kStepDone;
-            letter = wram::rom8(kLetters + uint16_t(row + column));
-        }
-        core::TileMemory::seek(uint16_t((row << 1) + column + kBannerVram));
+        const uint8_t letter = wram::rom8(blank ? kBlank + p.blank_columns : kLetters + uint16_t(row + p.column));
+        core::TileMemory::seek(uint16_t((row << 1) + p.column + kBannerVram));
         core::TileMemory::put(letter_tile(letter));
     }
-    t.u16(kRow) = 0;
-    if (++t.u16(kStep) != 0) return;
-    if (++t.u16(kColumn) < kColumns) return;
-    t.u16(kWait) = kStepDone;
-    t.u16(kColumn) = 0;
+    if (blank) ++p.blank_columns;
+    else p.blank_columns = 0;
+    if (blank || ++p.column < kColumns) return;
+    p.banner_wait = kBannerDone;
+    p.column = 0;
 }
 
 // ---- the backdrop's script ----
 
-// CC:55F4  Two copies of `bytes` to VRAM: from `source` to the word address `vram`, and from 512 bytes on to the
-// row after it.
-void copy_tile_rows(uint32_t source, uint16_t vram, uint16_t bytes) {
-    constexpr uint16_t kRowWords = 0x100, kRowBytes = 0x200;
-    core::TileMemory::copy({vram, source, bytes});
-    const uint32_t second = (source & 0xFF0000) | uint16_t(source + kRowBytes);   // (stays in the bank)
-    core::TileMemory::copy({uint16_t(vram + kRowWords), second, bytes});
+// Four tiles of the scene's, two and two below them.
+void copy_picture(int tile, uint16_t to) {
+    constexpr int kNextRow = 16, kWords = 2 * GraphicsState::kTileWords;
+    const uint16_t *const tiles = g_state->graphics.scene_tiles + tile * GraphicsState::kTileWords;
+    core::TileMemory::copy(to, tiles, kWords);
+    core::TileMemory::copy(to + kNextRow * GraphicsState::kTileWords, tiles + kNextRow * GraphicsState::kTileWords, kWords);
 }
 
 // The script's entries are three bytes: a word and a kind. Kind 0 waits that many frames, kind 1 starts it again,
-// any other is the bank of a copy's entry (a source, and the VRAM address).
+// any other is the bank of a copy's entry (where the original had the tiles, and where they go).
 constexpr uint8_t kWaitKind = 0, kRestartKind = 1;
-constexpr uint16_t kCopyBytes = 0x40;
+constexpr uint16_t kFirstTile = 0x2000, kTileBytes = 0x20;
 constexpr uint16_t kEntrySize = 3;
 
-// CC:556B  One frame of it.
+// One frame of it.
 void script_step(Task t) {
-    while (!t.u16(kStep)) {
-        const uint32_t at = uint32_t(t.u8(kBank)) << 16 | uint16_t(t.u16(kScriptPointer) + t.u16(kWait));
+    Progress &p = own(t);
+    while (!p.script_wait) {
+        const uint32_t at = kScript + p.script_at;
         const uint16_t word = wram::rom16(at);
         const uint8_t kind = wram::rom8(at + 2);
         if (kind == kWaitKind) {
-            t.u16(kStep) = word;
+            p.script_wait = word;
             break;
         }
         if (kind == kRestartKind) {
-            t.u16(kWait) = 0;
-            t.u16(kStep) = 0;
+            p.script_at = 0;
             continue;
         }
         const uint32_t entry = uint32_t(kind) << 16 | word;
-        copy_tile_rows(wram::rom24(entry), wram::rom16(entry + 3), kCopyBytes);
+        copy_picture((wram::rom16(entry) - kFirstTile) / kTileBytes, wram::rom16(entry + 3));
         break;
     }
-    if (t.u16(kStep) && --t.u16(kStep)) return;
-    t.u16(kWait) += kEntrySize;
+    if (p.script_wait && --p.script_wait) return;
+    p.script_at += kEntrySize;
 }
 
 // ---- the screen ----
 
 void start_confetti(Task t) {
-    t.u16(Task::Wait) = kConfettiPerBatch;
-    do t.start(code::kConfetti); while (!t.waited());
+    for (unsigned n = 0; n < kConfettiPerBatch; n++) t.start(champion::confetti);
 }
 
 void open(Task t) {
@@ -128,66 +125,52 @@ void open(Task t) {
     scene::load_palettes(kPalettes);
     menu::TileBlocks::draw_list_coloured(kBlocks);
     scene_graphics::Loader::clear_scroll();
-    wram::u16(kLayerScrollX) = kScroll;
-    wram::u16(kBackdropScroll) = kScroll;
+    g_state->scene.scroll1_x = kScroll;
+    g_state->scene.scroll2_x = kScroll;
     character_colours::set_backgrounds();
     character_colours::set_large_sprites(character_colours::Of::Characters);
     start_confetti(t);
-    for (const uint16_t c : code::kBomberRuns) t.start(c);
-    t.start(code::kCheer);
+    for (const Task::State bomber : {champion::bomber<0>, champion::bomber<1>, champion::bomber<2>, champion::bomber<3>})
+        t.start(bomber);
+    t.start(champion::cheer);
     start_confetti(t);
-    t.start(scene::kFadeIn);
-    t.u16(kFrames) = kShowFrames;
-    t.set_pointer(kScriptPointer, 0xCC0000u | kScript);
-    t.u16(kWait) = 0;
-    t.u16(kStep) = 0;
-    t.go_on_at(code::kPlay);
+    t.start(scene::fade_in);
+    t->wait = kShowFrames;
+    own(t) = {};
+    t.go_on(play);
 }
 
-void fade_out(Task t) {
-    t.u16(kFrames) = kFadeFrames;
-    t.start(scene::kFadeOut);
+void go_dark(Task t) {
+    t->wait = kFadeFrames;
+    t.start(scene::fade_out);
     sound::fade_out_music();
-    t.go_on_at(code::kLeave);
+    t.go_on(leave);
 }
 
 void play(Task t) {
     if (scene::fading()) return;
-    if (scene::confirmed()) return fade_out(t);
+    if (scene::confirmed()) return go_dark(t);
     script_step(t);
-    if (t.u16(kStep) != kScriptEnd) return;
-    t.u16(kWait) = 1;
-    t.u16(kStep) = 0;
-    t.u16(kColumn) = 0;
-    t.go_on_at(code::kShow);
+    if (own(t).script_wait != kScriptEnd) return;
+    own(t).banner_wait = 1;
+    t.go_on(show_banner);
 }
 
-void show(Task t) {
-    if (scene::confirmed()) t.u16(kFrames) = 1;
+void show_banner(Task t) {
+    if (scene::confirmed()) t->wait = 1;
     banner_step(t);
-    if (t.waited(kFrames)) fade_out(t);
+    if (t.waited()) go_dark(t);
 }
 
 void leave(Task t) {
-    if (!t.waited(kFrames)) return;
-    const bool lottery = wram::u16(kLotteryWon);
+    if (!t.waited()) return;
+    const bool lottery = g_state->battle.options.golden_bomber;
     scene_task::TaskList::clear();
-    if (lottery) return t.go_on_at(scene::to::kLottery);
+    if (lottery) return t.go_on(screens::lottery);
     core::Screen::set_up_scene();
-    t.go_on_at(scene::to::kBattleMenu);
+    t.go_on(screens::battle_menu);
 }
 
 }  // namespace
 
-namespace {
-constexpr scene::Step kSteps[] = {
-    {0x5213, open},
-    {0x537E, play},
-    {0x53CC, show},
-    {0x5420, leave},
-    {0x5466, banner_step},
-    {0x556B, script_step},
-    {0x55F4, [](Task) { copy_tile_rows(wram::ptr24(0x6A), wram::u16(0x42), wram::u16(0x44)); }},
-};
-}  // namespace
-const scene::Steps scene::steps::kChampionScreen(kSteps);
+void screens::champion(Task t) { open(t); }

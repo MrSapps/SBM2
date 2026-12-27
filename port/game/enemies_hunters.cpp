@@ -21,19 +21,9 @@ constexpr uint8_t kNoBomb = 0xFF;
 constexpr int kSmell = 5;                       // cells it notices a bomb at
 constexpr uint8_t kTooLateToEat = 4;            // ticks of fuse left
 constexpr uint16_t kCannotEat = bombs::state::Exploding | bombs::state::Frozen;
-struct Nose { Heading heading; uint16_t distance_field, bomb_field; };
-constexpr Nose kNoses[] = {
-    {Heading::Right, 0xBC, 0xCC},
-    {Heading::Left, 0xBD, 0xCE},
-    {Heading::Up, 0xBE, 0xDC},
-    {Heading::Down, 0xBF, 0xDE},
-};
 
 // $91: the attack.
-constexpr uint16_t kAttack = 0xBE;              // the bits below
 constexpr uint16_t kAttacking = 0x0001, kStruck = 0x0002;
-constexpr uint16_t kStruckTile = 0xEC;          // what the struck cell held
-constexpr uint16_t kStruckCell = 0xEE;          // 0: none
 constexpr int kAttackReach = 4;
 constexpr HeadingAnims kAttackAnims{0x14, 0x18, 0x16, 0x12};
 constexpr Heading kLookOrder[] = {Heading::Right, Heading::Left, Heading::Down, Heading::Up};
@@ -50,9 +40,9 @@ std::optional<bombs::Bomb> bomb_on(uint16_t cell) {
 // $96: the extra life
 
 bool Hunter::give_life() const {
-    if (u16(Cell) != Object(kPlayerOne).u16(Cell) || (u16(AnimFlags) & kBusyAnim)) return false;
-    u16(State) = 0;
-    wram::u16(wram::addr::Lives) += 1;
+    if (r_->cell != Object(kPlayerOne)->cell || (r_->animation_flags & kBusyAnim)) return false;
+    r_->state = 0;
+    g_state->mode.lives += 1;
     sound::play(sound::Effect::ExtraLife);
     return true;
 }
@@ -65,7 +55,7 @@ void Hunter::update_extra_life() const {
 // $95: the bomb eater
 
 void Hunter::eat_bomb() const {
-    auto bomb = bomb_on(u16(Cell));
+    auto bomb = bomb_on(r_->cell);
     if (!bomb || (bomb->state() & kCannotEat) || bomb->fuse() < kTooLateToEat) return;
     stage::Map::restore(bomb->cell(), bomb->gfx());
     bomb->clear_blast_map();
@@ -73,17 +63,17 @@ void Hunter::eat_bomb() const {
     bomb->state() = 0;
 }
 
-void Hunter::smell(Heading heading, uint16_t distance_field, uint16_t bomb_field) const {
-    u16(bomb_field) = 0;
-    u8(distance_field) = kNoBomb;
-    uint16_t cell = u16(Cell);
+void Hunter::smell(Heading heading, uint8_t &distance_to, uint16_t &bomb_there) const {
+    bomb_there = 0;
+    distance_to = kNoBomb;
+    uint16_t cell = r_->cell;
     for (int distance = 1; distance <= kSmell; distance++) {
         cell = uint16_t(cell + step_towards(heading));
         if (heading == Heading::Up && cell >= kMapEnd) return;
-        if (wram::tile(cell) & tile::Solid) return;
+        if (cells::tile(cell) & tile::Solid) return;
         if (auto bomb = bomb_on(cell)) {
-            u8(distance_field) = uint8_t(distance);
-            u16(bomb_field) = bomb->ptr();
+            distance_to = uint8_t(distance);
+            bomb_there = bomb->ptr();
             return;
         }
     }
@@ -91,10 +81,12 @@ void Hunter::smell(Heading heading, uint16_t distance_field, uint16_t bomb_field
 
 std::optional<Heading> Hunter::nearest_smell() const {
     struct Scent { uint8_t distance; Heading heading; };
-    std::array<Scent, 4> scents{};
-    for (int i = 0; i < 4; i++) scents[i] = {u8(kNoses[i].distance_field), kNoses[i].heading};
+    std::array<Scent, 4> scents{{{r_->bomb_distance_right, Heading::Right},
+                                 {r_->bomb_distance_left, Heading::Left},
+                                 {r_->bomb_distance_up, Heading::Up},
+                                 {r_->bomb_distance_down, Heading::Down}}};
     // (This word is what release_own_entry() looks at next: the original's last scratch value.)
-    wram::u16(wram::addr::LastCellTested) = uint16_t(scents[3].distance | uint16_t(scents[3].heading) << 8);
+    g_state->objects.last_cell_tested = uint16_t(scents[3].distance | uint16_t(scents[3].heading) << 8);
     // Farthest first, by exchanges: which of two equally near bombs ends up last depends on it.
     for (size_t i = 0; i < scents.size(); i++)
         for (size_t j = i + 1; j < scents.size(); j++)
@@ -104,38 +96,41 @@ std::optional<Heading> Hunter::nearest_smell() const {
 }
 
 void Hunter::turn_to_bomb(Heading heading) const {
-    uint16_t next = uint16_t(u16(Cell) + step_towards(heading));
-    wram::u16(wram::addr::LastCellTested) = next;
+    uint16_t next = uint16_t(r_->cell + step_towards(heading));
+    g_state->objects.last_cell_tested = next;
     if (cell_taken(next)) return;
-    u16(off_step) = step_towards(heading);
-    u16(off_target) = next;
-    u16(off_heading) = uint16_t(heading);
-    u16(AnimFlags) = 0;
-    u16(AnimNumber) = kChaseAnims.of(heading);
+    r_->step = step_towards(heading);
+    r_->target = next;
+    r_->heading = uint16_t(heading);
+    r_->animation_flags = 0;
+    r_->animation_number = kChaseAnims.of(heading);
     set_velocity();
 }
 
 void Hunter::seek_bomb() const {
     if (has(Move::Hurt)) return;
-    if (wram::tile(u16(Cell)) == tile::BombTicking) {
+    if (cells::tile(r_->cell) == tile::BombTicking) {
         eat_bomb();
         return;
     }
-    if (!near_cell_centre(rom::enemy_centre_tolerance(u16(off_speed)))) return;
-    for (const Nose &nose : kNoses) smell(nose.heading, nose.distance_field, nose.bomb_field);
+    if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return;
+    smell(Heading::Right, r_->bomb_distance_right, r_->bomb_right);
+    smell(Heading::Left, r_->bomb_distance_left, r_->bomb_left);
+    smell(Heading::Up, r_->bomb_distance_up, r_->bomb_up);
+    smell(Heading::Down, r_->bomb_distance_down, r_->bomb_down);
     auto heading = nearest_smell();
     if (heading && *heading != this->heading()) turn_to_bomb(*heading);
 }
 
 void Hunter::step_over_bombs() const {
     keep_to_lane();
-    if (!(wram::tile(target_cell()) & tile::Solid)) {
-        if (u16(Cell) != target_cell()) return;
-        if (!near_cell_centre(rom::enemy_centre_tolerance(u16(off_speed)))) return;
-        uint16_t next = uint16_t(u16(Cell) + u16(off_step));
-        wram::u16(wram::addr::LastCellTested) = next;
-        if (!(wram::tile(next) & tile::Solid) && !cell_taken(next)) {
-            u16(off_target) = next;
+    if (!(cells::tile(target_cell()) & tile::Solid)) {
+        if (r_->cell != target_cell()) return;
+        if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return;
+        uint16_t next = uint16_t(r_->cell + r_->step);
+        g_state->objects.last_cell_tested = next;
+        if (!(cells::tile(next) & tile::Solid) && !cell_taken(next)) {
+            r_->target = next;
             return;
         }
     }
@@ -154,21 +149,21 @@ void Hunter::update_bomb_eater() const {
 // $91: the igniter
 
 void Hunter::start_igniting(Heading heading) const {
-    u16(AnimNumber) = kAttackAnims.of(heading);
+    r_->animation_number = kAttackAnims.of(heading);
     stop_on_cell_centre();
-    u16(off_action) = 0;
-    u16(Timer) = 0;
-    u16(AnimFlags) = 0;
-    u16(kStruckTile) = 0;
-    u16(kStruckCell) = 0;
-    u8(field::KeptHitPoints) = u8(field::HitPoints);
-    u8(field::HitPoints) = kImmune;
-    u16(kAttack) |= kAttacking;
+    r_->action = 0;
+    r_->timer = 0;
+    r_->animation_flags = 0;
+    r_->bitten_tile = 0;
+    r_->bitten_cell = 0;
+    r_->kept_hit_points = r_->hit_points;
+    r_->hit_points = kImmune;
+    r_->attack |= kAttacking;
 }
 
 bool Hunter::look_to_ignite() const {
-    if (Object(kPlayerOne).u16(State) & player::state::Dying) return false;
-    if (!near_cell_centre(rom::enemy_centre_tolerance(u16(off_speed)))) return false;
+    if (Object(kPlayerOne)->state & player::state::Dying) return false;
+    if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return false;
     for (Heading heading : kLookOrder)
         if (player_ahead(heading, kAttackReach)) {
             start_igniting(heading);
@@ -178,38 +173,38 @@ bool Hunter::look_to_ignite() const {
 }
 
 void Hunter::ignite_neighbour() const {
-    if (u16(kAttack) & kStruck) return;
+    if (r_->attack & kStruck) return;
     for (Heading heading : kLookOrder) {
-        uint16_t cell = uint16_t(u16(Cell) + step_towards(heading));
-        if (cell != Object(kPlayerOne).u16(Cell)) continue;
-        u16(kStruckCell) = cell;
-        u16(kStruckTile) = wram::tile(cell);
-        wram::tile(cell) = tile::Flame;
-        u16(kAttack) |= kStruck;
+        uint16_t cell = uint16_t(r_->cell + step_towards(heading));
+        if (cell != Object(kPlayerOne)->cell) continue;
+        r_->bitten_cell = cell;
+        r_->bitten_tile = cells::tile(cell);
+        cells::tile(cell) = tile::Flame;
+        r_->attack |= kStruck;
         return;
     }
 }
 
 void Hunter::end_igniting() const {
-    u16(kAttack) = 0;
-    u16(field::Chase) = 0;
-    u16(off_move) = 0;
-    u16(AnimFlags) = 0;
-    u16(field::FacingShown) = 0;
-    u16(off_target) = u16(Cell);
-    u8(field::HitPoints) = u8(field::KeptHitPoints);
-    uint16_t cell = u16(kStruckCell);
+    r_->attack = 0;
+    r_->chase = 0;
+    r_->move = 0;
+    r_->animation_flags = 0;
+    r_->facing_shown = 0;
+    r_->target = r_->cell;
+    r_->hit_points = r_->kept_hit_points;
+    uint16_t cell = r_->bitten_cell;
     if (!cell) return;
     // The struck cell gets its floor back, unless it held a flame or a bomb that is gone by now.
-    uint16_t held = u16(kStruckTile);
+    uint16_t held = r_->bitten_tile;
     if (held == tile::Flame || (held == tile::BombTicking && !bomb_on(cell))) return;
-    wram::tile(cell) = wram::cell_item(cell);
+    cells::tile(cell) = cells::under(cell);
 }
 
 bool Hunter::ignite_tick() const {
     if (has(Move::Hurt)) return false;
-    if (!(u16(kAttack) & kAttacking)) return look_to_ignite();
-    if (u16(Timer) == kAnimationOver) {
+    if (!(r_->attack & kAttacking)) return look_to_ignite();
+    if (r_->timer == kAnimationOver) {
         end_igniting();
         return false;
     }
@@ -221,12 +216,12 @@ void Hunter::update_igniter() const {
     flame_and_tick();
     if (ignite_tick()) return;
     if (frozen_by_hurt()) return;
-    if (u16(field::Chase) & kChases) {
+    if (r_->chase & kChases) {
         face_heading(kChaseAnims);
         chase_update();
         return;
     }
-    if (look_through_walls()) u16(field::Chase) |= kChases;
+    if (look_through_walls()) r_->chase |= kChases;
     walk();
 }
 

@@ -10,79 +10,55 @@
 #include "sound.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
-
-extern "C" {
+#include "data.hpp"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
 // A bomb's animation: the frame table for an animation set (0-$1F), or the alternate one.
-inline uint32_t bomb_anim_table(uint16_t set) { return wram::rom24(0xC5F4E7u + set * 4u); }
-constexpr uint32_t kBombAnimAlt = 0xC5F52B;
+inline uint32_t bomb_anim_table(uint16_t set) { return wram::rom24(data::at(data::Name::BombAnimTable) + set * 4u); }
+constexpr data::Ref kBombAnimAlt = data::Name::BombAnimAlt;
 inline uint16_t anim_frame(uint32_t table, uint8_t frame) { return wram::rom16(table + frame * 2u); }
 // Frames a blast animation step lasts ($FF ends it).
-inline uint8_t blast_step_length(uint8_t step) { return wram::rom8(0xC5F415u + step); }
+inline uint8_t blast_step_length(uint8_t step) { return wram::rom8(data::at(data::Name::BombsBlastStepLength) + step); }
 constexpr uint8_t kBlastEnd = 0xFF;
 // Flame graphics: per segment type a table of graphics codes, indexed by 2 * blast step.
-inline uint16_t flame_table(uint16_t segment) { return wram::rom16(0xC5F423u + uint16_t(segment * 2u)); }   // (the index is a word that wraps)
+inline uint16_t flame_table(uint16_t segment) { return wram::rom16(data::at(data::Name::BombsFlameTable) + uint16_t(segment * 2u)); }   // (the index is a word that wraps)
 inline uint16_t flame_gfx(uint16_t table, uint16_t step_offset) {
     return wram::rom16(0xC50000u + table + step_offset);   // ([dp],y: the add carries into the bank)
 }
 // Stage 5: cells whose flame plays a note ($FFFF ends the list).
-inline uint16_t stage5_note_cell(uint16_t i) { return wram::rom16(0xC5E55Cu + i * 2u); }
+inline uint16_t stage5_note_cell(uint16_t i) { return wram::rom16(data::at(data::Name::BombsStage5NoteCell) + i * 2u); }
 }  // namespace rom
-}
 
 namespace bombs {
 namespace {
 
-using wram::u16;
-using wram::u8;
-namespace addr = wram::addr;
-
-constexpr uint32_t kBattleUpkeep = 0x7E5D60;      // negative: battle-style bomb list upkeep
-constexpr uint32_t kBurnCounter = 0x7E5C12;       // (the dissolve effect counts with it)
 constexpr uint16_t kWrappedAboveMap = 0x2000;     // a cell offset at or above this left the map's top
 constexpr uint16_t kNoteStage = 5;                // the stage whose special cells play notes
 
-bool in_battle() { return u16(wram::addr::GameModeFlags) & game_mode::Battle; }
+bool in_battle() { return g_state->mode.flags & game_mode::Battle; }
 
 // The four sides, in the order a blast resolves them.
 struct SideInfo {
     Side side;
-    uint16_t opposite_list;   // the bomb's flame list pointing back at this one
+    Side opposite;
     uint16_t push_dir;        // the numbering PushBlockStart uses: 0 right, 1 left, 2 down, 3 up
     uint16_t step;            // cell offset of one step
 };
 constexpr SideInfo kSideInfo[] = {   // in Side order
-    {Side::Up, off::Down, 3, 0xFF80},
-    {Side::Down, off::Up, 2, 0x0080},
-    {Side::Left, off::Right, 1, 0xFFFE},
-    {Side::Right, off::Left, 0, 0x0002},
+    {Side::Up, Side::Down, 3, 0xFF80},
+    {Side::Down, Side::Up, 2, 0x0080},
+    {Side::Left, Side::Right, 1, 0xFFFE},
+    {Side::Right, Side::Left, 0, 0x0002},
 };
 const SideInfo &info_of(Side s) { return kSideInfo[int(s)]; }
-
-uint16_t list_offset(Side s) {
-    switch (s) {
-        case Side::Up: return off::Up;
-        case Side::Down: return off::Down;
-        case Side::Left: return off::Left;
-        default: return off::Right;
-    }
-}
 
 // The cell a bomb stands on, drawn into BlastMap together with what its flames reach.
 constexpr uint16_t kReached = 0xFFFF;
 
 // Stage 5 plays a note while a flame crosses a special floor cell.
-constexpr uint32_t kNoteCellNow = 0x7E5CEC;
-constexpr uint32_t kNoteListedReady = 0x7E5CE2;   // negative: its sound has not played yet
-constexpr uint32_t kNoteOtherReady = 0x7E5CDE;
-constexpr uint32_t kNoteListedAttr = 0x7E5CF0;
-constexpr uint32_t kNoteOtherAttr = 0x7E5CEE;
 
 }  // namespace
-
-FlameEntry Bomb::flame(Side s) const { return FlameEntry(base() + list_offset(s)); }
 
 std::optional<Bomb> Bomb::allocate() {
     for (int i = 0; i < kSlots; i++)
@@ -111,25 +87,19 @@ void detonate_oldest(uint8_t owner) {
 }
 
 std::optional<Bomb> listed(int i) {
-    uint16_t p = u16(addr::BombList + i * 2);
-    if (p == 0xFFFF) return std::nullopt;
-    return Bomb(p);
+    const uint16_t id = g_state->bombs.list[i];
+    if (id == 0xFFFF) return std::nullopt;
+    return Bomb(id);
 }
 
 // ---------------------------------------------------------------------------------------------
 // The bomb list
 
-uint16_t list_position(Bomb b) {
-    uint16_t i = 0;
-    while (u16(addr::BombList + i) != b.ptr() && u16(addr::BombList + i) != 0xFFFF) i += 2;
-    return i;
-}
-
 void rebuild_list() {
     int n = 0;
     for (int i = 0; i < kSlots; i++)
-        if (Bomb::slot(i).live()) u16(addr::BombList + 2 * n++) = Bomb::slot(i).ptr();
-    u16(addr::BombList + 2 * n) = 0xFFFF;
+        if (Bomb::slot(i).live()) g_state->bombs.list[n++] = Bomb::slot(i).ptr();
+    g_state->bombs.list[n] = 0xFFFF;
 }
 
 namespace {
@@ -141,16 +111,16 @@ void bombs_on_belts() {
         if (!b->ticking()) continue;
         bool about_to_go_off = !b->held() && b->fuse() == 1;
         if (about_to_go_off) continue;
-        uint16_t floor = wram::cell_item(b->cell()) & tile::TypeMask;
-        if (floor >= cell_item::BeltFirst && floor < cell_item::BeltEnd) thrown::Thrown::slide_from(*b, uint16_t(2 * i));
+        uint16_t floor = cells::under(b->cell()) & tile::TypeMask;
+        if (floor >= cell_item::BeltFirst && floor < cell_item::BeltEnd) thrown::Thrown::slide_from(*b);
     }
 }
 
 }  // namespace
 
 bool update_all() {
-    if (u16(addr::NmiFrames) & 1) return false;     // every other frame
-    if (u16(kBattleUpkeep) & 0x8000) bombs_on_belts();
+    if (g_state->frame.shown & 1) return false;     // every other frame
+    if (g_state->stage.belts_run & 0x8000) bombs_on_belts();
     else rebuild_list();
     for (int i = 0; auto b = listed(i); i++) {
         if (b->state() & state::Exploding) {
@@ -167,13 +137,13 @@ bool update_all() {
 // One bomb
 
 bool Bomb::fuse_waits() const {
-    return held() || (!(state() & state::TicksInPause) && (u16(wram::addr::GameModeFlags) & game_mode::BombsWait));
+    return held() || (!(state() & state::TicksInPause) && (g_state->mode.flags & game_mode::BombsWait));
 }
 
 void Bomb::update() const {
     if (state() & state::Frozen) return;
-    bool flame_on_cell = wram::tile(cell()) == tile::Flame ||
-                         (!in_battle() && wram::cell_item(cell()) == cell_item::Fire);
+    bool flame_on_cell = cells::tile(cell()) == tile::Flame ||
+                         (!in_battle() && cells::under(cell()) == cell_item::Fire);
     if (!flame_on_cell && !fuse_waits()) {
         uint8_t left = fuse() - 1;
         if (left) fuse() = left;
@@ -192,15 +162,15 @@ void Bomb::update() const {
 // flame list is cut.
 void Bomb::explode() const {
     state() |= state::Exploding;
-    wram::u16(base() + off::Timer) = 0;             // timer and frame
-    u16(kBurnCounter) = 0;
+    timer() = frame() = 0;
+    g_state->bombs.random_step = 0;
     for (Side s : {Side::Up, Side::Down, Side::Right, Side::Left}) resolve_side(s);
 }
 
 // The bomb ticks: keeps its tile, steps through its animation, keeps its blast mark.
 void Bomb::animate() const {
     if (state() & state::NoTile) return;
-    wram::tile(cell()) = tile::BombTicking;
+    cells::tile(cell()) = tile::BombTicking;
     uint32_t frames = (state() & state::AltAnim) ? rom::kBombAnimAlt : rom::bomb_anim_table(state() & state::AnimSet);
     timer() = timer() - 1;
     if (timer()) return;
@@ -212,7 +182,7 @@ void Bomb::animate() const {
         frame() = 0;
         gfx_code = rom::anim_frame(frames, 0);
     }
-    wram::tile_gfx(gfx()) = uint16_t(attr() << 8) | gfx_code;
+    cells::picture(gfx()) = uint16_t(attributes() << 8) | gfx_code;
     mark_blast(true);
 }
 
@@ -220,38 +190,35 @@ void Bomb::animate() const {
 // What a flame meets
 
 void Bomb::resolve_side(Side side) const {
-    FlameEntry e = flame(side);
-    for (int i = 0; i < flame_length(); i++, e = e.next()) {
-        if (side == Side::Up && e.cell() >= kWrappedAboveMap) { e.cut(); return; }
+    for (int i = 0; i < flame_length(); i++) {
+        Flame &e = flame(side)[i];
+        if (side == Side::Up && e.cell >= kWrappedAboveMap) { e.cut(); return; }
         if (e.is_end()) return;
         if (!flame_reaches(side, e)) { e.cut(); return; }
     }
 }
 
 // Does the flame get past this cell? (C0:EADE and the same code for the other three sides.)
-bool Bomb::flame_reaches(Side side, FlameEntry e) const {
+bool Bomb::flame_reaches(Side side, const Flame &e) const {
     const SideInfo &s = info_of(side);
-    uint16_t cell = e.cell();
-    uint16_t type = wram::tile(cell) & tile::TypeMask;
-    u16(addr::BlastCellType) = type;
+    uint16_t cell = e.cell;
+    uint16_t type = cells::tile(cell) & tile::TypeMask;
     if (!in_battle()) {
         if (auto m = Magnet::hit_by_blast(cell, type)) { m->turn_by_blast(); return false; }
         if (type == tile_type::PushBlock) { items::push_block(cell, s.push_dir, s.step); return false; }
         if (type == tile_type::Barrel) {
-            barrel_explodes(cell, e.gfx(), u16(base() + off::Attr));
+            barrel_explodes(cell, e.picture, attributes());
             return false;
         }
     }
     if (type == tile_type::FlamePasses || type == tile_type::ExitOpen) return true;
-    if (type == tile_type::Bomb) { items::flame_meets_bomb(e.gfx(), s.opposite_list); return false; }
+    if (type == tile_type::Bomb) { items::flame_meets_bomb(e.picture, s.opposite); return false; }
     if (type == tile_type::BombFrame || type == tile_type::Item || type == tile_type::Trap) {
-        items::flame_meets_item(type, cell, e.gfx(), *this);
-        // A piercing flame burns the item and goes on. (The asm compares BlastCellType with 5
-        // here; nothing between the store above and this test ever writes it, and the types
-        // that get here are 2, 4 and $B, so the flame always goes on.)
+        items::flame_meets_item(type, cell, e.picture, *this);
+        // A piercing flame burns the item and goes on.
         if (state() & state::Pierce) return true;
     }
-    uint16_t t = wram::tile(cell);
+    uint16_t t = cells::tile(cell);
     if (t & tile::Solid) return false;
     t &= tile::TypeMask;
     return t != tile_type::Stairs && t != tile_type::Item && t != tile_type::Trap;
@@ -262,19 +229,20 @@ void barrel_explodes(uint16_t cell, uint16_t gfx, uint16_t attr) {
     struct Offsets { uint16_t cell, gfx; };
     constexpr Offsets kBlasts[] = {{0, 0}, {4, 4}, {0xFFFC, 0xFFFC}, {0x0100, 0x0080}, {0xFF00, 0xFF80}};
     constexpr uint16_t kSmallBombState = state::Live | state::NoTile | state::Pierce;
-    constexpr uint16_t kSmallBombOwnerRange = 0x0103;   // owner 3, range 1
-    wram::tile(cell) = 0;
+    cells::tile(cell) = 0;
     for (const Offsets &o : kBlasts) {
         auto b = Bomb::allocate();
         if (!b) return;
         uint16_t at = cell + o.cell;
-        if (wram::tile(at) & tile::Occupied) continue;
+        if (cells::tile(at) & tile::Occupied) continue;
         b->state() = kSmallBombState;
         b->gfx() = gfx + o.gfx;
-        wram::u16(b->base() + off::Fuse) = 1;
-        wram::u16(b->base() + off::Owner) = kSmallBombOwnerRange;
+        b->fuse() = 1;
+        b->serial() = 0;
+        b->owner() = 3;
+        b->range() = 1;
         b->cell() = at;
-        wram::u16(b->base() + off::Attr) = attr;
+        b->attributes() = attr;
         b->extend(Side::Up);
         b->extend(Side::Down);
         b->extend(Side::Left);
@@ -288,36 +256,36 @@ void barrel_explodes(uint16_t cell, uint16_t gfx, uint16_t attr) {
 // The graphics code of a flame segment at the current animation frame.
 uint16_t Bomb::flame_code(uint16_t segment) const {
     uint16_t frames = rom::flame_table(segment);
-    return uint16_t(attr() << 8) | rom::flame_gfx(frames, uint8_t(frame() << 1));
+    return uint16_t(attributes() << 8) | rom::flame_gfx(frames, uint8_t(frame() << 1));
 }
 
 // Stage 5: a flame on a special floor cell plays a note (C0:E8F8, E919).
-void Bomb::note_stage5(FlameEntry e) const {
-    if (u16(wram::addr::CurrentStage) != kNoteStage) return;
-    uint16_t cell = e.cell();
-    u16(kNoteCellNow) = cell;
-    if (wram::cell_item(cell) != cell_item::Special) return;
+void Bomb::note_stage5(const Flame &e) const {
+    if (g_state->stage.number != kNoteStage) return;
+    uint16_t cell = e.cell;
+    if (cells::under(cell) != cell_item::Special) return;
     bool listed = false;
     for (int i = 0; rom::stage5_note_cell(i) != 0xFFFF; i++)
         if (rom::stage5_note_cell(i) == cell) { listed = true; break; }
-    uint32_t ready = listed ? kNoteListedReady : kNoteOtherReady;
-    if (u16(ready) & 0x8000) {
-        u16(ready) = 0;
+    // (a fire that rests starts, and its note is played)
+    uint16_t &step = g_state->arena.fires[listed].step;
+    if (step & 0x8000) {
+        step = 0;
         sound::play(sound::Effect::Stage5Note);
     }
-    u16(listed ? kNoteListedAttr : kNoteOtherAttr) = uint16_t(attr() << 8);
+    g_state->arena.fire_colours[listed] = uint16_t(attributes() << 8);
 }
 
 void Bomb::draw_side(Side s) const {
-    FlameEntry e = flame(s);
-    for (int i = 0; i < drawn_length(); i++, e = e.next()) {
+    for (int i = 0; i < flame_length(); i++) {
+        const Flame &e = flame(s)[i];
         // (the list ends on $FFFF; the upward one also on a position that wrapped above the map)
-        if (s == Side::Up ? e.gfx() >= kWrappedAboveMap : e.is_end()) return;
-        uint16_t code = flame_code(e.segment());
+        if (s == Side::Up ? e.picture >= kWrappedAboveMap : e.is_end()) return;
+        uint16_t code = flame_code(e.segment);
         note_stage5(e);
-        if (!in_battle()) items::flame_over_ember(e.cell());
-        wram::tile(e.cell()) = tile::Flame;
-        wram::tile_gfx(e.gfx()) = code;
+        if (!in_battle()) items::flame_over_ember(e.cell);
+        cells::tile(e.cell) = tile::Flame;
+        cells::picture(e.picture) = code;
     }
 }
 
@@ -328,8 +296,8 @@ void Bomb::blast_tick() const {
         t--;
         if (t) { timer() = t; return; }
     }
-    wram::tile(cell()) = tile::Flame;               // the centre
-    wram::tile_gfx(gfx()) = flame_code(0);
+    cells::tile(cell()) = tile::Flame;               // the centre
+    cells::picture(gfx()) = flame_code(0);
     for (Side s : {Side::Up, Side::Down, Side::Left, Side::Right}) draw_side(s);
     uint8_t length = rom::blast_step_length(frame());
     if (length != rom::kBlastEnd) {
@@ -345,35 +313,36 @@ void Bomb::blast_tick() const {
 // panels there flip), and its blast mark goes.
 void Bomb::finish_blast() const {
     state() = 0;
-    wram::tile_gfx(gfx()) = wram::tile_gfx_saved(gfx());
-    wram::tile(cell()) = wram::cell_item(cell());
+    cells::picture(gfx()) = cells::first_picture(gfx());
+    cells::tile(cell()) = cells::under(cell());
     for (Side s : {Side::Up, Side::Down, Side::Left, Side::Right}) restore_side(s);
     mark_blast(false);
 }
 
 void Bomb::restore_side(Side s) const {
-    FlameEntry e = flame(s);
-    for (int i = 0; i < flame_length() && !e.is_end(); i++, e = e.next()) {
-        wram::tile_gfx(e.gfx()) = wram::tile_gfx_saved(e.gfx());
-        wram::tile(e.cell()) = wram::cell_item(e.cell());
-        items::flame_left_cell(e.cell());
+    for (int i = 0; i < flame_length(); i++) {
+        const Flame &e = flame(s)[i];
+        if (e.is_end()) return;
+        cells::picture(e.picture) = cells::first_picture(e.picture);
+        cells::tile(e.cell) = cells::under(e.cell);
+        items::flame_left_cell(e.cell);
     }
 }
 
 // C0:E174  BlastMap shows which cells a bomb's blast will reach (lit) or stops showing it.
 // Lighting stops at a wall, an item or another bomb; clearing walks the same cells.
 void Bomb::mark_blast(bool lit) const {
-    wram::blast_map(cell()) = lit ? kReached : 0;
+    cells::blast(cell()) = lit ? kReached : 0;
     for (Side s : {Side::Up, Side::Down, Side::Left, Side::Right}) {
-        FlameEntry e = flame(s);
-        for (int i = 0; i < drawn_length(); i++, e = e.next()) {
-            if (s == Side::Up && e.cell() >= kWrappedAboveMap) break;
+        for (int i = 0; i < flame_length(); i++) {
+            const Flame &e = flame(s)[i];
+            if (s == Side::Up && e.cell >= kWrappedAboveMap) break;
             if (e.is_end()) break;
             if (lit) {
-                uint16_t t = wram::tile(e.cell());
+                uint16_t t = cells::tile(e.cell);
                 if ((t & tile::Solid) || t == tile::Item || t == tile::BombTicking) break;
             }
-            wram::blast_map(e.cell()) = lit ? kReached : 0;
+            cells::blast(e.cell) = lit ? kReached : 0;
         }
     }
 }
@@ -392,32 +361,30 @@ void Bomb::extend(Side s) const {
     const Step &d = kSteps[int(s)];
     bool stopped = false;                       // a wall, item or bomb ended the flame earlier
     uint16_t gfx_pos = gfx(), at = cell();
-    FlameEntry e = flame(s), last = e;
-    for (int i = 0; i < flame_length(); i++, e = e.next()) {
-        e.gfx() = gfx_pos += d.gfx;
-        e.cell() = at += d.cell;
-        e.segment() = d.segment;
-        last = e;
+    for (int i = 0; i < flame_length(); i++) {
+        Flame &e = flame(s)[i];
+        e.picture = gfx_pos += d.gfx;
+        e.cell = at += d.cell;
+        e.segment = d.segment;
         if (stopped) continue;                  // (later entries are still written)
         if (s == Side::Up && at >= kWrappedAboveMap) continue;
-        const uint16_t t = wram::tile(at);
+        const uint16_t t = cells::tile(at);
         stopped = (t & tile::Solid) || t == tile::Item || t == tile::BombTicking;
         if (stopped) continue;
-        if (wram::cell_item(at) == cell_item::Special) u16(addr::BlastHitSpecial) = 0xFFFF;
-        wram::blast_map(at) = kReached;
+        if (cells::under(at) == cell_item::Special) g_state->player.blast_on_special = 0xFFFF;
+        cells::blast(at) = kReached;
     }
-    last.segment() = d.end;
-    u16(addr::BlastStopped) = stopped ? 0xFFFF : 0;
+    flame(s)[flame_length() - 1].segment = d.end;
 }
 
 uint16_t light_cell(Bomb b) {
-    wram::blast_map(b.cell()) = kReached;
-    return wram::tile(b.cell());
+    cells::blast(b.cell()) = kReached;
+    return cells::tile(b.cell());
 }
 
 void light_special_cells() {
-    if (!u16(addr::BlastHitSpecial)) return;
-    for (int n = 0; rom::stage5_note_cell(n) != 0xFFFF; n++) wram::blast_map(rom::stage5_note_cell(n)) = kReached;
+    if (!g_state->player.blast_on_special) return;
+    for (int n = 0; rom::stage5_note_cell(n) != 0xFFFF; n++) cells::blast(rom::stage5_note_cell(n)) = kReached;
 }
 
 }  // namespace bombs

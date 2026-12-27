@@ -29,6 +29,7 @@ struct Plane {
 };
 
 struct Sprite {
+    bool shown = false;
     int16_t x = 0;
     uint8_t y = 0;                         // (253 is 3 above the top)
     uint16_t tile = 0;                     // 0-511

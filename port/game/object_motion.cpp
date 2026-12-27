@@ -7,20 +7,7 @@
 
 namespace {
 
-namespace addr = wram::addr;
-
 // Object fields.
-constexpr uint16_t kMode = 0x02;                      // bit 15: something else moves the player
-constexpr uint16_t kPalette = 0x06, kOwnPalette = 0x2A;
-constexpr uint16_t kPictureFlags = 0x0E;
-constexpr uint16_t kDirection = 0x6C;                 // the direction it is animated for
-constexpr uint16_t kHeld = 0x6E;                      // the direction held
-constexpr uint16_t kScript = 0x70;                    // 24-bit pointer to the animation's next step
-constexpr uint16_t kPicture = 0x79;                   // 24-bit pointer to the picture's pieces
-constexpr uint16_t kAnimationLists = 0x90;            // 24-bit pointers, by Anim
-constexpr uint16_t kGfxCell = 0xAA;
-constexpr uint16_t kFlashFrames = 0xB9;
-constexpr uint16_t kBlockedAxes = 0xCA;               // the unused stage 1-3: an axis the player may not turn on
 
 // Object::State
 constexpr uint16_t kLive = 0x8000, kOffScreen = 0x2000, kOnScreen = 0x1000;
@@ -38,28 +25,15 @@ constexpr uint16_t kItemKind = 0x0040;                // Object::Kind: not an en
 constexpr uint16_t kFirstWalkingAnimation = 8, kLastWalkingAnimation = 0x0F;
 
 // How far the stage scrolled this frame, and which way.
-constexpr uint32_t kScrollDirection = 0x7E5D2A;
-constexpr uint32_t kScrollX = 0x7E5D26, kScrollXFraction = 0x7E5D28;
-constexpr uint32_t kScrollY = 0x7E5D22, kScrollYFraction = 0x7E5D24;
-constexpr uint32_t kXMask = 0x7E5D3E;
-constexpr uint32_t kHeading = 0x7E5BFC;               // the heading asked for last
 
 // A step of an animation script: the command in the top four bits of a word.
 enum class Step : uint16_t { Skip = 0, Wait = 1, Jump = 4, Picture = 6 };
 constexpr uint16_t kStepValue = 0x0FFF;
 
-uint32_t fixed(const Object &o, uint16_t whole, uint16_t fraction) {
-    return uint32_t(o.u16(whole)) << 16 | o.u16(fraction);
-}
-uint32_t fixed(uint32_t whole, uint32_t fraction) { return uint32_t(wram::u16(whole)) << 16 | wram::u16(fraction); }
-void set_fixed(const Object &o, uint16_t whole, uint16_t fraction, uint32_t v) {
-    o.u16(whole) = uint16_t(v >> 16);
-    o.u16(fraction) = uint16_t(v);
-}
-
-void set_pointer(const Object &o, uint16_t field, uint32_t to) {
-    o.u16(field) = uint16_t(to);
-    o.u8(field + 2) = uint8_t(to >> 16);
+uint32_t fixed(uint16_t whole, uint16_t fraction) { return uint32_t(whole) << 16 | fraction; }
+void set_fixed(uint16_t &whole, uint16_t &fraction, uint32_t v) {
+    whole = uint16_t(v >> 16);
+    fraction = uint16_t(v);
 }
 
 bool on_screen(uint16_t x, uint16_t y) {
@@ -71,124 +45,124 @@ bool on_screen(uint16_t x, uint16_t y) {
 }  // namespace
 
 void Object::move() const {
-    auto step = [this](uint16_t whole, uint16_t fraction, uint32_t speed, bool back) {
-        const uint32_t at = fixed(*this, whole, fraction);
-        if (speed) set_fixed(*this, whole, fraction, back ? at - speed : at + speed);
+    auto step = [](uint16_t &whole, uint16_t &fraction, uint32_t speed, bool back) {
+        const uint32_t at = fixed(whole, fraction);
+        if (speed) set_fixed(whole, fraction, back ? at - speed : at + speed);
     };
-    step(X, XFrac, fixed(*this, XSpeed, XSpeedFrac), u16(State) & RunsLeft);
-    step(Y, YFrac, fixed(*this, YSpeed, YSpeedFrac), u16(State) & RunsUp);
+    step(r_->x, r_->x_fraction, fixed(r_->x_speed, r_->x_speed_fraction), r_->state & RunsLeft);
+    step(r_->y, r_->y_fraction, fixed(r_->y_speed, r_->y_speed_fraction), r_->state & RunsUp);
 }
 
 void Object::drift() const {
-    if (!(u16(Flags) & kOnMap)) return;
-    const uint16_t scrolled = wram::u16(kScrollDirection);
-    const uint32_t x = fixed(*this, X, XFrac), dx = fixed(kScrollX, kScrollXFraction);
-    if (scrolled & heading::Right) set_fixed(*this, X, XFrac, x - dx);
-    else if (scrolled & heading::Left) set_fixed(*this, X, XFrac, x + dx);
-    const uint32_t y = fixed(*this, Y, YFrac), dy = fixed(kScrollY, kScrollYFraction);
-    if (scrolled & heading::Down) set_fixed(*this, Y, YFrac, y - dy);
-    else if (scrolled & heading::Up) set_fixed(*this, Y, YFrac, y + dy);
+    if (!(r_->flags & kOnMap)) return;
+    const uint16_t scrolled = g_state->scroll.moved;
+    const uint32_t x = fixed(r_->x, r_->x_fraction), dx = fixed(g_state->scroll.step_x, g_state->scroll.step_x_fraction);
+    if (scrolled & heading::Right) set_fixed(r_->x, r_->x_fraction, x - dx);
+    else if (scrolled & heading::Left) set_fixed(r_->x, r_->x_fraction, x + dx);
+    const uint32_t y = fixed(r_->y, r_->y_fraction), dy = fixed(g_state->scroll.step_y, g_state->scroll.step_y_fraction);
+    if (scrolled & heading::Down) set_fixed(r_->y, r_->y_fraction, y - dy);
+    else if (scrolled & heading::Up) set_fixed(r_->y, r_->y_fraction, y + dy);
 }
 
 void Object::flash() const {
-    if (!(u16(Flags) & kFlashing)) return;
-    const uint8_t left = u8(kFlashFrames);
+    if (!(r_->flags & kFlashing)) return;
+    const uint8_t left = r_->flash_time;
     if (left != kFlashesForever) {
         if (left == 1) {
-            u16(kPalette) = u16(kOwnPalette);
-            u16(Flags) &= uint16_t(~kFlashing);
+            r_->palette = r_->own_palette;
+            r_->flags &= uint16_t(~kFlashing);
             return;
         }
-        u8(kFlashFrames) = uint8_t(left - 1);
+        r_->flash_time = uint8_t(left - 1);
     }
-    if (wram::u16(addr::NmiFrames) & 1) return;
-    u16(kPalette) = u16(kPalette) == kWhitePalette ? uint16_t(u16(kOwnPalette)) : kWhitePalette;
+    if (g_state->frame.shown & 1) return;
+    r_->palette = r_->palette == kWhitePalette ? r_->own_palette : kWhitePalette;
 }
 
-void Object::wrap() const { wrap(wram::u16(kXMask), wram::u16(wram::addr::ObjectYMask)); }
+void Object::wrap() const { wrap(g_state->stage.x_mask, g_state->stage.y_mask); }
 void Object::wrap_on_screen() const { wrap(0xFF, 0xFF); }
 
 void Object::wrap(uint16_t x_mask, uint16_t y_mask) const {
-    if (!(u16(State) & kLive)) return;
-    u16(X) &= x_mask;
-    u16(Y) &= y_mask;
-    const bool shows = on_screen(u16(X), u16(Y)), showed = u16(State) & kOnScreen;
+    if (!(r_->state & kLive)) return;
+    r_->x &= x_mask;
+    r_->y &= y_mask;
+    const bool shows = on_screen(r_->x, r_->y), showed = r_->state & kOnScreen;
     if (shows == showed) return;
-    if (shows) u16(State) = uint16_t((u16(State) | kOnScreen) & ~kOffScreen);
-    else if (u16(Flags) & kKept) u16(State) = uint16_t((u16(State) | kOffScreen) & ~kOnScreen);
+    if (shows) r_->state = uint16_t((r_->state | kOnScreen) & ~kOffScreen);
+    else if (r_->flags & kKept) r_->state = uint16_t((r_->state | kOffScreen) & ~kOnScreen);
     else clear();
 }
 
 uint16_t Object::heading() const {
     uint16_t to = 0;
-    if (fixed(*this, XSpeed, XSpeedFrac)) to |= u16(State) & RunsLeft ? heading::Left : heading::Right;
-    if (fixed(*this, YSpeed, YSpeedFrac)) to |= u16(State) & RunsUp ? heading::Up : heading::Down;
-    if (!to) to = u16(kHeld) & heading::Any;
-    wram::u16(kHeading) = to;
+    if (fixed(r_->x_speed, r_->x_speed_fraction)) to |= r_->state & RunsLeft ? heading::Left : heading::Right;
+    if (fixed(r_->y_speed, r_->y_speed_fraction)) to |= r_->state & RunsUp ? heading::Up : heading::Down;
+    if (!to) to = r_->pad & heading::Any;
+    g_state->enemies.last_heading = to;
     return to;
 }
 
 void Object::update_cell() const {
-    const uint16_t gfx = stage::Map::gfx_index_at(u16(X), u16(Y));
-    u16(kGfxCell) = gfx;
-    wram::u16(addr::LastCellTested) = gfx;      // (left there for the enemies: see start_animation)
+    const uint16_t gfx = stage::Map::gfx_index_at(r_->x, r_->y);
+    r_->place = gfx;
+    g_state->objects.last_cell_tested = gfx;      // (left there for the enemies: see start_animation)
     update_tile();
 }
 
 // The state's sign bit of one axis follows the direction held.
 void Object::head(uint16_t direction, uint16_t forth, uint16_t back, uint16_t runs_back) const {
-    if (direction & forth) u16(State) &= uint16_t(~runs_back);
-    else if (direction & back) u16(State) |= runs_back;
+    if (direction & forth) r_->state &= uint16_t(~runs_back);
+    else if (direction & back) r_->state |= runs_back;
 }
 
 void Object::track_direction() const {
-    if (!(u16(State) & kLive)) return;
-    const uint16_t held = u16(kHeld) & heading::Any;
-    uint16_t flags = u16(kPictureFlags) & uint16_t(~(kWalks | kTurned));
+    if (!(r_->state & kLive)) return;
+    const uint16_t held = r_->pad & heading::Any;
+    uint16_t flags = r_->picture_flags & uint16_t(~(kWalks | kTurned));
     if (held) flags = uint16_t((flags | kWalks) & ~kStands);
-    if (u16(kDirection) != held) {
-        u16(kDirection) = held;
+    if (r_->shown_direction != held) {
+        r_->shown_direction = held;
         flags |= kTurned;
     }
-    u16(kPictureFlags) = flags;
+    r_->picture_flags = flags;
 
     // (The original means to test the status' lock here, but reads these flags again.)
     if (flags & kNewPicture) return;
-    const bool battle = wram::u16(addr::GameModeFlags) & game_mode::Battle;
-    if (!battle && (u16(kMode) & 0x8000)) return;
-    const uint16_t blocked = wram::u16(addr::CurrentStage) == kTurningStage ? u16(kBlockedAxes) : 0;
+    const bool battle = g_state->mode.flags & game_mode::Battle;
+    if (!battle && (r_->mode & 0x8000)) return;
+    const uint16_t blocked = g_state->stage.number == kTurningStage ? r_->blocked_axes : 0;
     if (!(blocked & kAcrossBlocked)) head(held, heading::Right, heading::Left, RunsLeft);
     if (!(blocked & kDownBlocked)) head(held, heading::Down, heading::Up, RunsUp);
 }
 
 void Object::choose_animation() const {
-    if (!(u16(State) & kLive)) return;
-    const uint16_t flags = u16(kPictureFlags);
+    if (!(r_->state & kLive)) return;
+    const uint16_t flags = r_->picture_flags;
     if (flags & kWalks) {
-        if ((flags & kTurned) || u16(Timer) == kAnimationOver) start_animation();
+        if ((flags & kTurned) || r_->timer == kAnimationOver) start_animation();
     } else if (flags & kStands) {
-        u16(kPictureFlags) = flags & uint16_t(~kTurned);
+        r_->picture_flags = flags & uint16_t(~kTurned);
     } else {
-        u16(kPictureFlags) = flags | kTurned | kStands;
+        r_->picture_flags = flags | kTurned | kStands;
         start_animation();
-        u16(kDirection) = 0;
+        r_->shown_direction = 0;
     }
 }
 
 // Runs steps up to the next wait.
 void Object::run_script() const {
-    uint32_t at = wram::ptr24(base() + kScript);
+    uint32_t at = r_->script;
     auto next = [&at](uint16_t bytes) { at = (at & 0xFF0000) | uint16_t(at + bytes); };
     for (;;) {
         const uint16_t step = wram::rom16(at);
         switch (Step(step >> 12)) {
         case Step::Wait:
-            u16(Timer) = step & kStepValue;
+            r_->timer = step & kStepValue;
             next(2);
-            set_pointer(*this, kScript, at);
+            r_->script = at;
             return;
         case Step::Picture:
-            set_pointer(*this, kPicture, (at & 0xFF0000) | wram::rom16(at + 2));
+            r_->picture = (at & 0xFF0000) | wram::rom16(at + 2);
             next(4);
             break;
         case Step::Jump:                              // (its other uses, and the other commands, are in no script)
@@ -204,28 +178,28 @@ void Object::run_script() const {
 }
 
 void Object::animate() const {
-    if (!(u16(State) & kLive)) return;
-    auto timer = u16(Timer);
+    if (!(r_->state & kLive)) return;
+    uint16_t &timer = r_->timer;
     if (timer == kAnimationOver || (timer != 0 && --timer != 0)) return;
-    u16(kPictureFlags) |= kNewPicture;
+    r_->picture_flags |= kNewPicture;
     run_script();
 }
 
 void Object::restart_own_animation() const {
-    auto flags = u16(AnimFlags);
+    uint16_t &flags = r_->animation_flags;
     if (flags & 0x8000) return;
-    const uint32_t list = wram::ptr24(base() + uint16_t(kAnimationLists + 3 * u16(Anim)));
-    set_pointer(*this, kScript, (list & 0xFF0000) | wram::rom16(list + u16(AnimNumber)));
-    u16(Timer) = 0;
+    const uint32_t list = r_->animations[r_->animation];
+    r_->script = (list & 0xFF0000) | wram::rom16(list + r_->animation_number);
+    r_->timer = 0;
     flags |= 0x8000;
 }
 
 void Object::animate_own() const {
-    auto timer = u16(Timer);
+    uint16_t &timer = r_->timer;
     if (timer == kAnimationOver) {
-        const uint16_t n = u16(AnimNumber);
+        const uint16_t n = r_->animation_number;
         const bool walking = n >= kFirstWalkingAnimation && n <= kLastWalkingAnimation;
-        if (!(u16(Kind) & kItemKind) && walking) u16(AnimFlags) &= uint16_t(~0x8000);
+        if (!(r_->kind & kItemKind) && walking) r_->animation_flags &= uint16_t(~0x8000);
         return;
     }
     if (timer == 0 || --timer == 0) run_script();

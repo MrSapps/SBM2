@@ -4,25 +4,21 @@
 #include "objects.hpp"
 #include "player.hpp"
 #include "wram.hpp"
-
-extern "C" {
+#include "data.hpp"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
 // Player speeds per speed level: whole pixels and fraction (the pad speeds), and for the eased
 // stage the drive and the step it uses.
-inline uint16_t player_speed(uint16_t level) { return wram::rom16(0xC5FB07u + level * 4u); }
-inline uint16_t player_speed_frac(uint16_t level) { return wram::rom16(0xC5FB09u + level * 4u); }
-inline uint16_t eased_drive(uint16_t level) { return wram::rom16(0xC5FB33u + level * 4u); }
-inline uint16_t eased_step(uint16_t level) { return wram::rom16(0xC5FB35u + level * 4u); }
+inline uint16_t player_speed(uint16_t level) { return wram::rom16(data::at(data::Name::PlayerSpeed) + level * 4u); }
+inline uint16_t player_speed_frac(uint16_t level) { return wram::rom16(data::at(data::Name::PlayerSpeedFrac) + level * 4u); }
+inline uint16_t eased_drive(uint16_t level) { return wram::rom16(data::at(data::Name::PlayerMotionEasedDrive) + level * 4u); }
+inline uint16_t eased_step(uint16_t level) { return wram::rom16(data::at(data::Name::PlayerMotionEasedStep) + level * 4u); }
 }  // namespace rom
-}
 
 namespace player {
 namespace {
 
-constexpr uint32_t kPadMask = 0x7E5D80;           // pad bits a mount-bound player may use
-constexpr uint32_t kSavedMotion = 0x7E5C2A;       // last frame's position and speed
 constexpr uint16_t kStageEased = 1;               // the speed builds up and wears off
 constexpr uint16_t kStageNoSteering = 2;          // the pad does not move the player
 
@@ -38,143 +34,140 @@ constexpr uint16_t Horizontal = 0x0300, Vertical = 0x0C00;
 // One axis of the eased motion. The state word (+0) holds a direction bit and a "braking" bit.
 struct EasedAxis {
     uint16_t pad_mask;
-    uint16_t speed, speed_frac, step;     // speed (whole, fraction) and the step it adds
-    uint16_t drive;                       // where the step comes from
-    uint16_t engaged;                     // bit of off::Engaged
-    uint16_t held, saved_dir;             // the direction pushed, the direction bit it replaced
+    ObjectRecord::Word speed, speed_frac, step;     // speed (whole, fraction) and the step it adds
+    ObjectRecord::Word drive;             // where the step comes from
+    uint16_t engaged;                     // bit of ObjectRecord::engaged
+    ObjectRecord::Word held, saved_dir;             // the direction pushed, the direction bit it replaced
     uint16_t dir_bit, brake_bit;
     bool vertical;
 };
-constexpr EasedAxis kAxisX{pad::Horizontal, 0x14, 0x16, 0x26, off::DriveX, 0x8000, 0x54, 0xAE, 0x0001, 0x0004, false};
-constexpr EasedAxis kAxisY{pad::Vertical, 0x1C, 0x1E, 0x2E, off::DriveY, 0x4000, 0xAC, 0xCE, 0x0002, 0x0008, true};
+constexpr EasedAxis kAxisX{pad::Horizontal, &ObjectRecord::x_speed, &ObjectRecord::x_speed_fraction, &ObjectRecord::x_acceleration_fraction,
+                           &ObjectRecord::x_drive, 0x8000, &ObjectRecord::x_held, &ObjectRecord::x_saved_direction, 0x0001, 0x0004, false};
+constexpr EasedAxis kAxisY{pad::Vertical, &ObjectRecord::y_speed, &ObjectRecord::y_speed_fraction, &ObjectRecord::y_acceleration_fraction,
+                           &ObjectRecord::y_drive, 0x4000, &ObjectRecord::y_held, &ObjectRecord::y_saved_direction, 0x0002, 0x0008, true};
 
 // One axis of the slide: the whole and fraction of the speed and of the step it grows by.
 struct SlideAxis {
-    uint16_t speed, speed_frac, step, step_frac;
+    ObjectRecord::Word speed, speed_frac, step, step_frac;
     uint16_t dir_bit;                     // set while heading the far way (left / up)
-    uint16_t grow_near, grow_far;         // off::Wanted bits that make the speed grow
+    uint16_t grow_near, grow_far;         // ObjectRecord::wanted bits that make the speed grow
 };
-constexpr SlideAxis kSlideX{0x14, 0x16, 0x20, 0x22, 0x0001, 0x0100, 0x0200};
-constexpr SlideAxis kSlideY{0x1C, 0x1E, 0x30, 0x32, 0x0002, 0x0400, 0x0800};
+constexpr SlideAxis kSlideX{&ObjectRecord::x_speed, &ObjectRecord::x_speed_fraction, &ObjectRecord::x_pull, &ObjectRecord::x_pull_fraction,
+                             0x0001, 0x0100, 0x0200};
+constexpr SlideAxis kSlideY{&ObjectRecord::y_speed, &ObjectRecord::y_speed_fraction, &ObjectRecord::y_pull, &ObjectRecord::y_pull_fraction,
+                             0x0002, 0x0400, 0x0800};
 
 // One axis of C0:C34D: the speed grows by the step while the slide pushes the way it goes, and
 // wears off against it; going through zero turns it round.
 void slide_axis(const Player &p, const SlideAxis &a) {
-    bool far_way = p.u16(off::State) & a.dir_bit;
-    auto pair = [&](uint16_t whole, uint16_t frac) {
-        return uint32_t(p.u16(whole)) << 16 | p.u16(frac);
+    bool far_way = p->state & a.dir_bit;
+    auto pair = [&](ObjectRecord::Word whole, ObjectRecord::Word frac) {
+        return uint32_t(p->*whole) << 16 | p->*frac;
     };
     uint32_t speed = pair(a.speed, a.speed_frac);
     uint32_t step = pair(a.step, a.step_frac);
     uint16_t grows = far_way ? a.grow_far : a.grow_near;
-    if (p.u16(off::Wanted) & grows) {
+    if (p->pulled_to & grows) {
         speed += step;
     } else {
         uint32_t left = speed - step;
         if (int32_t(left) < 0) {              // gone through zero: the other way now
-            p.u16(off::State) = p.u16(off::State) ^ a.dir_bit;
+            p->state = p->state ^ a.dir_bit;
             left = step - speed;
         }
         speed = left;
     }
-    p.u16(a.speed) = uint16_t(speed >> 16);
-    p.u16(a.speed_frac) = uint16_t(speed);
+    p->*a.speed = uint16_t(speed >> 16);
+    p->*a.speed_frac = uint16_t(speed);
 }
 
 // One axis of the eased motion (C0:C139, C0:C1E3): the pad pushes, and a push the other way
 // brakes first.
 void ease_axis(const Player &p, const EasedAxis &a) {
-    uint16_t pushed = p.u16(off::Pad) & a.pad_mask;
+    uint16_t pushed = p->pad & a.pad_mask;
     if (!pushed) {
-        p.u16(a.step) = 0;
-        p.u16(off::State) = (p.u16(off::State) & ~a.dir_bit) | p.u16(a.saved_dir);
+        p->*a.step = 0;
+        p->state = (p->state & ~a.dir_bit) | p->*a.saved_dir;
         return;
     }
-    if (!(p.u16(off::Engaged) & a.engaged)) {
-        p.u16(off::Engaged) = p.u16(off::Engaged) | a.engaged;
-        p.u16(a.held) = pushed;
-        p.u16(a.saved_dir) = p.u16(off::State) & a.dir_bit;
+    if (!(p->engaged & a.engaged)) {
+        p->engaged = p->engaged | a.engaged;
+        p->*a.held = pushed;
+        p->*a.saved_dir = p->state & a.dir_bit;
     }
-    p.u16(a.step) = p.u16(a.drive);
-    if (p.u16(a.held) != pushed) {            // turned round: brake, then let go at a standstill
-        if (!p.u16(a.speed)) {
-            p.u16(off::Engaged) = p.u16(off::Engaged) & ~a.engaged;
+    p->*a.step = p->*a.drive;
+    if (p->*a.held != pushed) {            // turned round: brake, then let go at a standstill
+        if (!(p->*a.speed)) {
+            p->engaged = p->engaged & ~a.engaged;
             Object o(p.ptr());
             if (a.vertical) o.stop_y(); else o.stop_x();
         } else {
-            p.u16(off::State) = p.u16(off::State) | a.brake_bit;
-            p.u16(off::State) = (p.u16(off::State) & ~a.dir_bit) | p.u16(a.saved_dir);
+            p->state = p->state | a.brake_bit;
+            p->state = (p->state & ~a.dir_bit) | p->*a.saved_dir;
         }
         return;
     }
     // (both axes clear the horizontal brake bit here; the original does)
-    p.u16(off::State) = p.u16(off::State) & ~kAxisX.brake_bit;
+    p->state = p->state & ~kAxisX.brake_bit;
 }
 
 // C0:C0E8  Unless it is braking, an eased speed stops at the cap.
 void cap_axis(const Player &p, const EasedAxis &a) {
-    if (p.u16(off::State) & a.brake_bit) return;
-    if (p.u16(a.speed) < kSpeedCap) return;
-    p.u16(a.speed) = kSpeedCap;
-    p.u16(a.speed_frac) = 0;
-    p.u16(a.step) = 0;
+    if (p->state & a.brake_bit) return;
+    if (p->*a.speed < kSpeedCap) return;
+    p->*a.speed = kSpeedCap;
+    p->*a.speed_frac = 0;
+    p->*a.step = 0;
 }
 
 }  // namespace
 
-// C0:C055  Remember where the player is and how fast it goes (the position and speed words, each
-// stored fraction first).
+// C0:C055  Remember where the player is.
 void Player::save_motion() const {
-    static constexpr struct { uint16_t from, to; } kCopies[] = {
-        {0x10, 0x00}, {0x18, 0x04}, {0x14, 0x08}, {0x1C, 0x0C},
-    };
-    for (auto c : kCopies) {
-        wram::u16(kSavedMotion + c.to) = u16(c.from + 2);
-        wram::u16(kSavedMotion + c.to + 2) = u16(c.from);
-    }
+    g_state->player.before = {r_->x, r_->x_fraction, r_->y, r_->y_fraction};
 }
 
 // C0:C290  The speeds the player moves at: from the table, by its level (a rider moves at level 1).
-bool Player::rides() const { return !(wram::u16(wram::addr::GameModeFlags) & 0x8000) && (u16(off::Mount) & 0x8000); }
+bool Player::rides() const { return !(g_state->mode.flags & 0x8000) && (r_->mount & 0x8000); }
 
-uint16_t Player::speed_level() const { return rides() ? 1 : u8(off::Level); }
+uint16_t Player::speed_level() const { return rides() ? 1 : r_->kit.level; }
 
 void Player::pick_speed() const {
     uint16_t level = speed_level();
-    u16(off::FastY) = u16(off::FastX) = rom::player_speed(level);
-    u16(off::FastYFrac) = u16(off::FastXFrac) = rom::player_speed_frac(level);
+    r_->y_fast = r_->x_fast = rom::player_speed(level);
+    r_->y_fast_fraction = r_->x_fast_fraction = rom::player_speed_frac(level);
 }
 
 // C0:C34D  The slide works on the speeds the pad asked for.
 void Player::slide() const {
-    if (u16(0x20) | u16(0x22)) slide_axis(*this, kSlideX);
-    if (u16(0x30) | u16(0x32)) slide_axis(*this, kSlideY);
+    if (r_->x_pull | r_->x_pull_fraction) slide_axis(*this, kSlideX);
+    if (r_->y_pull | r_->y_pull_fraction) slide_axis(*this, kSlideY);
 }
 
 // C0:C2CE  The pad sets the speed along each axis (or stops it); then the slide works on it.
 void Player::apply_input() const {
-    if (wram::u16(wram::addr::CurrentStage) == kStageEased) return;   // (that stage has its own motion)
+    if (g_state->stage.number == kStageEased) return;   // (that stage has its own motion)
     pick_speed();
     steer();
     slide();
 }
 
 void Player::steer() const {
-    if (u16(off::Mount) & kPadOnMount) u16(off::Pad) = wram::u16(kPadMask) & u16(off::Pad);
-    uint16_t pad = u16(off::Pad);
+    if (r_->mount & kPadOnMount) r_->pad = g_state->player.pad_mask & r_->pad;
+    uint16_t pad = r_->pad;
     bool vertical = pad & pad::Vertical, horizontal = pad & pad::Horizontal;
-    u16(0x1C) = vertical ? u16(off::FastY) : 0;
-    u16(0x1E) = vertical ? u16(off::FastYFrac) : 0;
-    u16(0x14) = horizontal ? u16(off::FastX) : 0;
-    u16(0x16) = horizontal ? u16(off::FastXFrac) : 0;
+    r_->y_speed = vertical ? r_->y_fast : 0;
+    r_->y_speed_fraction = vertical ? r_->y_fast_fraction : 0;
+    r_->x_speed = horizontal ? r_->x_fast : 0;
+    r_->x_speed_fraction = horizontal ? r_->x_fast_fraction : 0;
 }
 
 // C0:C09E  The eased stage: the speed builds up under the pad and wears off.
 void Player::eased_motion() const {
-    u8(off::Level) = uint8_t(kLevelEased);
+    r_->kit.level = uint8_t(kLevelEased);
     pick_speed();
-    u16(off::DriveY) = u16(off::DriveX) = rom::eased_drive(kLevelEased);
-    u16(off::EaseStep) = u16(off::SlideStep) = rom::eased_step(kLevelEased);
+    r_->y_drive = r_->x_drive = rom::eased_drive(kLevelEased);
+    r_->ease_step = r_->y_pull_fraction = rom::eased_step(kLevelEased);
     ease_axis(*this, kAxisX);
     ease_axis(*this, kAxisY);
     cap_axis(*this, kAxisX);
@@ -183,10 +176,10 @@ void Player::eased_motion() const {
 
 // C0:C01C
 void Player::update_motion() const {
-    if ((u16(Object::Kind) & kKindLatched) && !(u16(off::Mode) & mode::Untouchable)) return;
-    if (u16(off::Mode) & mode::Absent) return;
+    if ((r_->kind & kKindLatched) && !(r_->mode & mode::Untouchable)) return;
+    if (r_->mode & mode::Absent) return;
     save_motion();
-    uint16_t stage = wram::u16(wram::addr::CurrentStage);
+    uint16_t stage = g_state->stage.number;
     if (stage == kStageNoSteering) return;
     if (stage == kStageEased) eased_motion();
     else apply_input();

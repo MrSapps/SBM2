@@ -17,53 +17,6 @@ namespace battle_arena { enum class Door; }
 
 namespace player {
 
-namespace off {
-constexpr uint16_t State = 0x00;      // see state::
-constexpr uint16_t Mode = 0x02;       // see mode::
-constexpr uint16_t Flags = 0x04;      // see flag::
-constexpr uint16_t Anim = 0x50;       // animation number
-constexpr uint16_t Status = 0x52;     // bit 2: ..., bit 0: ...
-constexpr uint16_t AnimFrame = 0x56;
-constexpr uint16_t Mount = 0x60;      // bit 15: riding a Louie
-constexpr uint16_t Louie = 0x62;      // the Louie it rides (its object's address in bank $7E)
-constexpr uint16_t Sprite = 0x6A;     // sprite / animation set
-constexpr uint16_t Pad = 0x6E;        // pad bits, bit 7 = bomb button
-constexpr uint16_t Cell = 0xA8;       // TileMap cell offset
-constexpr uint16_t Pos = 0xAA;        // position index (the bomb's graphics index)
-constexpr uint16_t Tile = 0xB4;       // tile under the player (& $3F = type)
-constexpr uint16_t FlashTimer = 0xB9;
-constexpr uint16_t Ctrl = 0x0E;       // bit 10: bomb button was held (edge detection)
-constexpr uint16_t MaxBombs = 0xE1;   // how many it may have out
-constexpr uint16_t Hearts = 0xEF;     // $80 and up: endless
-constexpr uint16_t BombsLeft = 0xF1;
-constexpr uint16_t Range = 0xF2;
-constexpr uint16_t BombKind = 0xF3;   // bit 1: only one bomb at a time
-constexpr uint16_t Kind = 0xF5;       // 2 = ..., 3 and 6: special bomb counting
-constexpr uint16_t Serial = 0xF6;
-constexpr uint16_t Placed = 0xF8;     // bombs out
-constexpr uint16_t LastBombKind = 0x42;
-constexpr uint16_t Carried = 0x40;    // the bomb it lifts
-constexpr uint16_t Facing = 0x5E;     // the direction it faces (2 right, 4 left, 8 down, $10 up)
-// motion (player_motion.cpp)
-constexpr uint16_t Wanted = 0x28;     // directions the slide pushes towards (pad bits)
-constexpr uint16_t EaseStep = 0x3A;
-constexpr uint16_t SlideStep = 0x32;
-constexpr uint16_t Engaged = 0x52;    // bit 15 / 14: a horizontal / vertical push began
-constexpr uint16_t DriveY = 0x58, DriveX = 0x5A;
-constexpr uint16_t FastY = 0xA0, FastYFrac = 0xA2, FastX = 0xA4, FastXFrac = 0xA6;   // pad speeds
-constexpr uint16_t Level = 0xF0;      // byte: index into the speed tables
-constexpr uint16_t OwnLevel = 0xE0;   // byte: the level it has without a disease
-// in the arenas (player_arena.cpp) and in the air
-constexpr uint16_t LastTurns = 0x9A;  // the pad as it was; the directions a computer player had in mind
-constexpr uint16_t Plan = 0xBE;       // (of a computer player)
-constexpr uint16_t JumpsFrom = 0xC0;  // the height it comes down to
-constexpr uint16_t SentTo = 0xC2;     // the direction it is sent to
-constexpr uint16_t Pushes = 0xC4;     // byte: frames it has pushed against a door
-constexpr uint16_t Shadow = 0xC8;     // its shadow's object, while it is in the air
-constexpr uint16_t LandingCell = 0xCC;
-constexpr uint16_t HeldFrames = 0xCE; // how long the speed floor still holds it
-}  // namespace off
-
 namespace state { constexpr uint16_t Live = 0x8000, Offstage = 0x0400, Dying = 0x0800; }
 namespace mode {
 constexpr uint16_t Absent = 0x8000, Untouchable = 0x0200;
@@ -93,12 +46,13 @@ enum class Arena { Battle, Stage };
 // A player slot: a view over WRAM (the player's 16-bit address in bank $7E).
 class Player {
 public:
-    explicit Player(uint16_t p) : p_(p) {}
-    uint16_t ptr() const { return p_; }
-    uint32_t base() const { return 0x7E0000u | p_; }
-    wram::Ref<uint8_t> u8(uint16_t o) const { return wram::u8(base() + o); }
-    wram::Ref<uint16_t> u16(uint16_t o) const { return wram::u16(base() + o); }
-    int number() const { return (p_ >> 8) & 0x7F; }
+    explicit Player(uint16_t id) : r_(&g_state->objects.record(id)), id_(id) {}
+    uint16_t ptr() const { return id_; }
+    ObjectRecord *operator->() const { return r_; }
+    ObjectRecord &operator*() const { return *r_; }
+    uint16_t &operator->*(ObjectRecord::Word field) const { return r_->*field; }
+    uint8_t &operator->*(ObjectRecord::Byte field) const { return r_->*field; }
+    int number() const { return (id_ >> 8) & 0x7F; }
 
     // The player a bomb belongs to (bombs of the special thrower belong to its object).
     static Player owner_of(bombs::Bomb b);
@@ -195,6 +149,8 @@ public:
     void lose_mount() const;
 
 protected:
+    ObjectRecord *r_;
+
     // Used by more than one of the files that make up the player.
     void eased_motion() const;
     uint16_t direction_in_mind() const;
@@ -205,7 +161,7 @@ protected:
     void be_pulled(uint16_t to) const;
 
 private:
-    uint16_t p_;
+    uint16_t id_;
 };
 
 }  // namespace player

@@ -1,13 +1,16 @@
-// How the scenes' tasks speed up (CC:51E6). The winner's bomber and the confetti fly with it.
+// What flies in a scene: the winner's bomber and the confetti.
 #pragma once
-#include "scene.hpp"
+#include <cstdint>
 
 namespace scene {
 
-// The task's own fields: its speed grows by its pull every frame.
-constexpr uint16_t kPull = 0x2C, kSpeed = 0x2E;
+// In 256ths of a pixel a frame, with a sign.
+struct Flight {
+    uint16_t speed;
+    uint16_t pull;      // what the speed grows by every frame
+};
 
-// CC:51E6  The speed grows by the pull, at most 7 pixels a frame either way.
-void accelerate(Task t);
+// The speed grows by the pull, up to 7 pixels a frame either way.
+void accelerate(Flight &flight);
 
 }  // namespace scene

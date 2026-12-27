@@ -1,8 +1,10 @@
 // The 2-8 boss and what it throws: see boss_dropper.hpp.
 #include "boss_dropper.hpp"
+#include "palette.hpp"
 
 #include "bombs.hpp"
 #include "boss.hpp"
+#include "boss_blast.hpp"
 #include "boss_shared.hpp"
 #include "player.hpp"
 #include "scene_random.hpp"
@@ -10,26 +12,26 @@
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+#include "data.hpp"
 
 namespace {
 using namespace boss_shared;
 
-constexpr uint16_t kDropperState[] = {0xAB9C, 0xABC4, 0xAC45, 0xAE84, 0xAF1D, 0xAF89};
-constexpr uint16_t kDropperBox = 0xAC3D;        // contact with the player
-constexpr uint16_t kDropperBombBox = 0x97C8;    // thrown bombs that hit the head
-constexpr uint16_t kDropperExplosionArea = 0xA8D3;
-constexpr uint16_t kDropperHurtFlashTable = 0xA7D1, kDropperHurtFlashRepeat = 0xA7DD;
-constexpr uint16_t kDropperFlashChild = 0xAFA3;
+constexpr data::Ref kDropperBox = data::Name::BossDropperBox;        // contact with the player
+constexpr data::Ref kDropperBombBox = data::Name::BossDropperBombBox;    // thrown bombs that hit the head
+constexpr data::Ref kDropperExplosionArea = data::Name::BossDropperExplosionArea;
+constexpr data::Ref kDropperHurtFlashTable = data::Name::BossDropperHurtFlashTable, kDropperHurtFlashRepeat = data::Name::BossDropperHurtFlashRepeat;
+constexpr DeathFlashLook kDropperFlashLook = {0x0A, 0x1E, data::Name::BossDropperFlashScript1, data::Name::BossDropperFlashScript2, true};
 constexpr uint16_t kDropperHitPoints = 0x0A, kDropperIntroFrames = 0x0100;
 constexpr uint16_t kDropperDeathBlinkBelow = 0x80, kDropperFadeFrames = 0x220;
 constexpr uint16_t kDropperTravelFrames = 0x80;
-constexpr uint16_t kDropperFaceChild = 0xB30B;
 // Where the head may settle: 16 pairs of x, y (the original picks one with a random number & $3C).
-constexpr uint16_t kDropperSpots = 0xAD87, kDropperSpotMask = 0x3C;
+constexpr data::Ref kDropperSpots = data::Name::BossDropperSpots;
+constexpr uint16_t kDropperSpotMask = 0x3C;
 // The picture animation of its mouth: records of 6 bytes (a map in a 24-bit pointer, the frames
 // it stays, a pad byte); the table the map's bytes are looked up in.
-constexpr uint16_t kMouthScript = 0xADCB;
-constexpr uint32_t kMouthMapWords = 0xCAEFF6;
+constexpr data::Ref kMouthScript = data::Name::BossDropperMouthScript;
+constexpr data::Ref kMouthMapWords = data::Name::BossDropperMouthMapWords;
 constexpr uint16_t kMouthThrowDelay = 6;        // records with this delay throw a bomb (steps 1, 5, 9 and 13)
 constexpr uint16_t kMouthDone = 0x8000;         // a delay from this on: the animation is over
 // The four bombs: at the mouth's step, the offset of the bomb from the head, a flag the bomb
@@ -39,63 +41,54 @@ constexpr BombThrow kBombThrows[] = {{1, -0x20, -0x20, 0}, {5, 0x20, 0, 0x10}, {
 constexpr uint8_t kDroppedBombPriority = 0x60;
 constexpr uint16_t kDroppedBombWaitBase = 0x80;
 // The bomb that was thrown.
-constexpr uint16_t kBombStates[] = {0xB034, 0xB078, 0xB0A9, 0xB0D5, 0xB189};
-constexpr uint16_t kBombLaunchPuff = 0xB286, kBombMarker = 0xB2BC;
-constexpr uint16_t kBombScripts[] = {0xC7F7, 0xC7FC, 0xC809};   // rising, climbing out of sight, falling
+constexpr data::Ref kBombScripts[] = {data::Name::BossDropperBombScript1, data::Name::BossDropperBombScript2, data::Name::BossDropperBombScript3};   // rising, climbing out of sight, falling
 constexpr uint8_t kBombLayer = 0x08, kBombSheet = 0x10;
 constexpr uint16_t kRiseSpeed = 0xFF00, kClimbSpeed = 0xFC00, kFallSpeed = 0x0200;   // 8.8 fixed
 // The cells it may come down on: offsets from the player (x, y), 4 pairs of words; the choice is
 // random or the one the head says.
-constexpr uint16_t kLandingOffsets = 0xB175, kLandingRandomMask = 0x000C;
+constexpr data::Ref kLandingOffsets = data::Name::BossDropperLandingOffsets;
+constexpr uint16_t kLandingRandomMask = 0x000C;
 constexpr uint16_t kLandingCellMask = 0xFFF0;
 constexpr uint16_t kMarkerDrop = 8;             // the marker sits a little below the cell's top
 // The things round it.
-constexpr uint16_t kPuffStates[] = {0xB286, 0xB2B1};
-constexpr uint16_t kMarkerStates[] = {0xB2BC, 0xB2F1};
-constexpr uint16_t kFaceStates[] = {0xB30B, 0xB336};
 constexpr uint8_t kPuffLayer = 0x04, kPuffSheet = 0x12, kFaceLayer = 0x06, kFaceSheet = 0x14;
-constexpr uint16_t kPuffScript = 0xC89E, kMarkerScript = 0xC8CB, kFaceScript = 0xC8E1;
+constexpr data::Ref kPuffScript = data::Name::BossDropperPuffScript, kMarkerScript = data::Name::BossDropperMarkerScript, kFaceScript = data::Name::BossDropperFaceScript;
 // The tile blocks of the head's setup, where each upload returns to, the colours and the map.
-constexpr Colours kDropperSetupColours[] = {{0xC797E6, 0x2460}};
-constexpr Colours kDropperSceneColours[] = {{0xC9FBC2, 0x2560}, {0xC1F63C, 0x2580}, {0xCAE494, 0x25A0},
-                                            {0xCAE454, 0x25E0}, {0xC1F63C, 0x25C0}};
-constexpr uint32_t kDropperSceneMap = 0xCAE976;
+constexpr Colours kDropperSetupColours[] = {{data::Name::BossDropperSetupColours, 2}};
+constexpr Colours kDropperSceneColours[] = {{data::Name::BossDropperColours1, 10}, {data::Name::BossDropperColours2, 11}, {data::Name::BossDropperColours3, 12},
+                                            {data::Name::BossBlastColours, 14}, {data::Name::BossDropperColours2, 13}};
+constexpr data::Ref kDropperSceneMap = data::Name::BossDropperSceneMap;
 constexpr TileBlock kDropperTileUploads[BombDropper::kTileBlocks] = {
-    {0xCA911C, 0x7000}, {0xCA94AE, 0x7200}, {0xCA9840, 0x7400},
-    {0xC4F4C3, 0x7E00}, {0xCAD2F3, 0x6C00}, {0xCAD6F5, 0x6E00}};
+    {data::Name::BossDropperTiles1, 0x7000}, {data::Name::BossDropperTiles2, 0x7200}, {data::Name::BossDropperTiles3, 0x7400},
+    {data::Name::BossDropperTiles4, 0x7E00}, {data::Name::BossBlastTilesUpper, 0x6C00}, {data::Name::BossBlastTilesLower, 0x6E00}};
 }  // namespace
 
-void BombDropper::enter(Phase p) const { set_state_address(kDropperState[uint8_t(p)]); }
-
 void BombDropper::prepare() const {
-    wram::u16(wram::addr::PlayerCutsceneLock) = 0xFFFF;
-    x() = kSunFirstPosition[0];
-    y() = kSunFirstPosition[1];
-    for (const Colours &c : kDropperSetupColours) copy_colours(0x7E0000 | c.to, c.from);
-    expand_scene_map(kDropperSceneMap, kMouthMapWords, kSceneBuffer);
+    g_state->player.held = 0xFFFF;
+    r_->x = kSunFirstPosition[0];
+    r_->y = kSunFirstPosition[1];
+    for (const Colours &c : kDropperSetupColours) core::Palette::set_row(c.row, c.from);
+    expand_scene_map(kDropperSceneMap, kMouthMapWords);
     anchor_sprites();
-    for (const Colours &c : kDropperSceneColours) copy_colours(0x7E0000 | c.to, c.from);
+    for (const Colours &c : kDropperSceneColours) core::Palette::set_row(c.row, c.from);
 }
 
 boss_shared::TileBlock BombDropper::tile_block(unsigned i) { return kDropperTileUploads[i]; }
 
-Boss::Child BombDropper::begin() const {
-    Child face = spawn_child(rom(kDropperFaceChild));
-    hit_points() = kDropperHitPoints;
-    travel_timer() = kDropperIntroFrames;
-    speed_x() = 0;
-    speed_y() = 0;
-    u16(0x36) = 0;
-    u16(0x32) = 0;
-    enter(Phase::Intro);
-    return face;
+void BombDropper::begin() const {
+    spawn_child(state<&DropperFace::appear>);
+    r_->hit_points = kDropperHitPoints;
+    r_->travel_timer = kDropperIntroFrames;
+    r_->speed_x = 0;
+    r_->speed_y = 0;
+    enter(state<&BombDropper::intro>);
 }
 
 void BombDropper::intro() const {
     anchor_sprites();
-    if (travel_timer() >= kIntroFlickerAbove) x() ^= kFlickerX;
-    if (--travel_timer() != 0) return;
-    wram::u16(wram::addr::PlayerCutsceneLock) = 0;
+    if (r_->travel_timer >= kIntroFlickerAbove) r_->x ^= kFlickerX;
+    if (--r_->travel_timer != 0) return;
+    g_state->player.held = 0;
     pick_spot();
 }
 
@@ -103,199 +96,189 @@ void BombDropper::intro() const {
 // worked out so that it arrives after `kDropperTravelFrames`.
 void BombDropper::pick_spot() const {
     for (;;) {
-        uint32_t spot = rom(kDropperSpots) + (scene_random::next() & kDropperSpotMask);
-        speed_x() = uint16_t((wram::rom16(spot) - x()) * 2);
-        speed_y() = uint16_t((wram::rom16(spot + 2) - y()) * 2);
-        if (speed_x() | speed_y()) break;
+        uint32_t spot = kDropperSpots + (scene_random::next() & kDropperSpotMask);
+        r_->speed_x = uint16_t((wram::rom16(spot) - r_->x) * 2);
+        r_->speed_y = uint16_t((wram::rom16(spot + 2) - r_->y) * 2);
+        if (r_->speed_x | r_->speed_y) break;
     }
-    travel_timer() = kDropperTravelFrames;
-    enter(Phase::Travel);
+    r_->travel_timer = kDropperTravelFrames;
+    enter(state<&BombDropper::travel>);
 }
 
 // What the head does every frame it is not hurt: draw offsets, thrown bombs, flames, the player
 // touching it. True when it was hit.
 bool BombDropper::checks() const {
-    sense_thrown_bombs(rom(kDropperBombBox));
-    sense_flames(rom(kFlameSenseList));
-    touch_player(rom(kDropperBox));
-    return hit() != 0;
+    sense_thrown_bombs(kDropperBombBox);
+    sense_flames(kFlameSenseList);
+    touch_player(kDropperBox);
+    return r_->hit != 0;
 }
 
 void BombDropper::travel() const {
-    if (travel_timer()) {
-        --travel_timer();
-        move_horizontally(speed_x());
-        move_vertically(speed_y());
+    if (r_->travel_timer) {
+        --r_->travel_timer;
+        move_horizontally(r_->speed_x);
+        move_vertically(r_->speed_y);
     }
     anchor_sprites();
     if (checks()) {
         save_state();
-        enter(Phase::Hurt);
+        enter(state<&BombDropper::hurt>);
         return;
     }
-    if (travel_timer()) return;
-    u16(0x36) = kDroppedBombWaitBase;
-    scene_step() = 0;
-    scene_delay() = 0;
-    enter(Phase::Drop);
+    if (r_->travel_timer) return;
+    r_->scene_step = 0;
+    r_->scene_delay = 0;
+    enter(state<&BombDropper::drop>);
 }
 
-void BombDropper::animate_mouth() const { animate_scene(rom(kMouthScript), kMouthMapWords); }
+void BombDropper::animate_mouth() const { animate_scene(kMouthScript, kMouthMapWords); }
 
 void BombDropper::drop() const {
     animate_mouth();
     anchor_sprites();
     if (checks()) {
         save_state();
-        enter(Phase::Hurt);
+        enter(state<&BombDropper::hurt>);
         return;
     }
-    if (scene_delay() == kMouthThrowDelay) throw_bomb();
-    if (scene_delay() >= kMouthDone) pick_spot();
+    if (r_->scene_delay == kMouthThrowDelay) throw_bomb();
+    if (r_->scene_delay >= kMouthDone) pick_spot();
 }
 
 // A bomb leaves the head at four of the frames of the mouth animation, to the corner or side
 // the step stands for; it takes along how long it waits (by the step) and which cell it picks.
 void BombDropper::throw_bomb() const {
     for (const BombThrow &t : kBombThrows) {
-        if (scene_step() != t.step) continue;
-        Child bomb = insert_child(rom(kBombStates[uint8_t(DroppedBomb::Phase::Launch)]), kDroppedBombPriority);
-        wram::u16(bomb.record + 0x11) = uint16_t(t.dx + wram::u16(kBossController + 0x11));
-        wram::u16(bomb.record + 0x14) = uint16_t(t.dy + wram::u16(kBossController + 0x14));
-        wram::u16(bomb.record + 0x38) = t.pick;
-        wram::u16(bomb.record + 0x36) = uint16_t(scene_step() << 4);
+        if (r_->scene_step != t.step) continue;
+        BossRecord &bomb = insert_child(state<&DroppedBomb::launch>, kDroppedBombPriority);
+        bomb.x = uint16_t(t.dx + Boss(kBossController)->x);
+        bomb.y = uint16_t(t.dy + Boss(kBossController)->y);
+        bomb.offset_pick = t.pick;
+        bomb.wait_extra = uint16_t(r_->scene_step << 4);
         return;
     }
 }
 
 void BombDropper::hurt() const {
     anchor_sprites();
-    hurt_tick({rom(kDropperHurtFlashTable), rom(kDropperHurtFlashRepeat)});
-    touch_player(rom(kDropperBox));
+    hurt_tick({kDropperHurtFlashTable, kDropperHurtFlashRepeat});
+    touch_player(kDropperBox);
     keep_alive_while_player_dies();
-    if (hit_points()) {
-        if (!hurt_timer()) restore_state();
+    if (r_->hit_points) {
+        if (!r_->hurt_timer) restore_state();
         return;
     }
     begin_dying(kDropperExplosionArea, kBlastFrames);
-    enter(Phase::Dying);
+    enter(state<&BombDropper::dying>);
 }
 
 void BombDropper::dying() const {
     dying_blink(kDropperDeathBlinkBelow);
     anchor_sprites();
-    if (--countdown() != 0) return;
-    vanish(kDropperFlashChild, kDropperFadeFrames);
-    enter(Phase::Fading);
+    if (--r_->countdown != 0) return;
+    vanish(kDropperFlashLook, kDropperFadeFrames);
+    enter(state<&BombDropper::fading>);
 }
 
 void BombDropper::fading() const {
-    if (--countdown() != 0) return;
+    if (--r_->countdown != 0) return;
     end_stage();
 }
 
-void DroppedBomb::enter(Phase p) const { set_state_address(kBombStates[uint8_t(p)]); }
-
 void DroppedBomb::launch() const {
     sound::play(sound::Effect::BossBombLaunch);
-    spawn_child(rom(kBombLaunchPuff));
+    spawn_child(state<&LaunchPuff::appear>);
     set_sprites(kBombLayer, kBombSheet);
     start_animation(kBombScripts[0]);
-    enter(Phase::Rise);
+    enter(state<&DroppedBomb::rise>);
 }
 
 void DroppedBomb::rise() const {
     move_vertically(kRiseSpeed);
     if (!draw()) return;
     start_animation(kBombScripts[1]);
-    enter(Phase::Climb);
+    enter(state<&DroppedBomb::climb>);
 }
 
 // Out of sight above the screen it waits (the head says how long beyond a minimum).
 void DroppedBomb::climb() const {
     move_vertically(kClimbSpeed);
     draw();
-    if (int16_t(y()) >= 0) return;
-    fall_timer() = uint16_t(kDroppedBombWaitBase + wait_extra());
-    enter(Phase::Wait);
+    if (int16_t(r_->y) >= 0) return;
+    r_->fall_timer = uint16_t(kDroppedBombWaitBase + r_->wait_extra);
+    enter(state<&DroppedBomb::wait>);
 }
 
 void DroppedBomb::wait() const {
-    if (--fall_timer() != 0) return;
+    if (--r_->fall_timer != 0) return;
     pick_cell();
 }
 
 // Picks a cell round the player (the one the head said, or a random one of the four) and goes
 // down there from the top of the screen; if the cell is not free the next offset is tried.
 void DroppedBomb::pick_cell() const {
-    tries() = 0;
-    uint16_t pick = offset_pick() ? offset_pick() : uint16_t(scene_random::next() & kLandingRandomMask);
+    r_->tries = 0;
+    uint16_t pick = r_->offset_pick ? r_->offset_pick : uint16_t(scene_random::next() & kLandingRandomMask);
     for (;;) {
-        uint32_t offsets = rom(kLandingOffsets) + pick;
-        x() = uint16_t(wram::rom16(offsets) + wram::u16(wram::addr::Player1 + kObjectX)) & kLandingCellMask;
-        y() = uint16_t(wram::rom16(offsets + 2) + wram::u16(wram::addr::Player1 + kObjectY)) & kLandingCellMask;
-        uint16_t tile = wram::tile(stage::Map::cell_at(uint16_t(x()), uint16_t(y())));
+        uint32_t offsets = kLandingOffsets + pick;
+        r_->x = uint16_t(wram::rom16(offsets) + g_state->objects.records[0].x) & kLandingCellMask;
+        r_->y = uint16_t(wram::rom16(offsets + 2) + g_state->objects.records[0].y) & kLandingCellMask;
+        uint16_t tile = cells::tile(stage::Map::cell_at(r_->x, r_->y));
         if (tile == tile::Flame || tile == 0) break;
-        pick = tries();
-        ++tries();
+        pick = r_->tries;
+        ++r_->tries;
     }
-    Child marker = spawn_child(rom(kBombMarker));
-    fall_timer() = uint16_t(y() >> 1);
-    y() = 0;
+    BossRecord &marker = spawn_child(state<&DropMarker::appear>);
+    r_->fall_timer = uint16_t(r_->y >> 1);
+    r_->y = 0;
     start_animation(kBombScripts[2]);
-    wram::u16(marker.record + 0x34) = fall_timer();
-    enter(Phase::Fall);
+    marker.timer = r_->fall_timer;
+    enter(state<&DroppedBomb::fall>);
 }
 
 void DroppedBomb::fall() const {
     move_vertically(kFallSpeed);
     draw();
-    if (int16_t(--fall_timer()) >= 0) return;
+    if (int16_t(--r_->fall_timer) >= 0) return;
     land();
 }
 
-// It lands: a bomb of the player the record belongs to is put on the cell, about to go off.
+// It lands: a bomb is put on the cell, about to go off.
 void DroppedBomb::land() const {
-    player::Player owner(u16(0x2A));
-    uint16_t cell = stage::Map::cell_at(uint16_t(x()), uint16_t(y()));
-    uint16_t gfx = stage::Map::gfx_index_at(uint16_t(x()), uint16_t(y()));
-    set_off_put_down_bomb(owner, put_down_bomb(owner, cell, gfx));
+    uint16_t cell = stage::Map::cell_at(r_->x, r_->y);
+    uint16_t gfx = stage::Map::gfx_index_at(r_->x, r_->y);
+    set_off_put_down_bomb(put_down_bomb(cell, gfx));
     remove();
 }
 
-void DropMarker::enter(Phase p) const { set_state_address(kMarkerStates[uint8_t(p)]); }
-
 void DropMarker::appear() const {
-    y() += kMarkerDrop;
+    r_->y += kMarkerDrop;
     set_sprites(kPuffLayer, kPuffSheet);
     start_animation(kMarkerScript);
-    enter(Phase::Blink);
+    enter(state<&DropMarker::blink>);
 }
 
 // Drawn on every other frame; it is gone when the bomb has landed (the countdown the bomb gave).
 void DropMarker::blink() const {
-    if (!(wram::u16(kBossFrameCount) & 1)) draw();
-    if (int16_t(--u16(0x34)) < 0) remove();
+    if (!(g_state->boss.frames & 1)) draw();
+    if (int16_t(--r_->timer) < 0) remove();
 }
-
-void LaunchPuff::enter(Phase p) const { set_state_address(kPuffStates[uint8_t(p)]); }
 
 void LaunchPuff::appear() const {
     set_sprites(kPuffLayer, kPuffSheet);
     start_animation(kPuffScript);
-    enter(Phase::Burn);
+    enter(state<&LaunchPuff::burn>);
 }
 
 void LaunchPuff::burn() const {
     if (draw()) remove();
 }
 
-void DropperFace::enter(Phase p) const { set_state_address(kFaceStates[uint8_t(p)]); }
-
 void DropperFace::appear() const {
     set_sprites(kFaceLayer, kFaceSheet);
     start_animation(kFaceScript);
-    enter(Phase::Follow);
+    enter(state<&DropperFace::follow>);
 }
 
 void DropperFace::follow() const {

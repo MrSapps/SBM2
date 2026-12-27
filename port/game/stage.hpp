@@ -38,7 +38,7 @@ public:
     static void restore(uint16_t cell, uint16_t gfx_index);
     // C0:37E2 / C0:3778  Every cell of the map whose code on `layer` is `code`, as {cell, graphics
     // index} word pairs from `list` (a 24-bit address), then $FFFF. Returns the list's size in bytes.
-    static uint16_t find(Layer layer, uint16_t code, uint32_t list);
+    static void find(Layer layer, uint16_t code, CellPlaces &found);
 };
 
 // The exit: gold panels (tile $69, or $74 in the second mode) that have to be cleared and the exit
@@ -53,8 +53,8 @@ public:
 // Stage setup (the rest of it is in stage_setup.hpp).
 class Setup {
 public:
-    // C1:2139  Lists the TileMap cells holding tile $C2 into TileItemList (128 entries).
-    static void list_c2_tiles();
+    // C1:2139  Lists the soft blocks of the stage, again and again until there are enough.
+    static void list_soft_blocks();
     // CC:7D95  Run-length data at [$6D] into $7F2000; [$6D] ends past the data.
     static void unpack_runs(uint32_t source);
 };

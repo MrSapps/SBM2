@@ -13,40 +13,16 @@ constexpr uint16_t Right = 0x0100, Left = 0x0200, Down = 0x0400, Up = 0x0800, An
 
 class Object {
 public:
-    // Field offsets.
-    static constexpr uint16_t State = 0x00;       // bit 15 = in use
-    static constexpr uint16_t Flags = 0x04;
-    static constexpr uint16_t X = 0x10;
-    static constexpr uint16_t Y = 0x18;
-    static constexpr uint16_t Kind = 0x7E;        // low byte: type code; bit 8 of the word: grabbable
-    static constexpr uint16_t Cell = 0xA8;
-    static constexpr uint16_t Anim = 0x50;        // animation number
-    static constexpr uint16_t Status = 0x52;      // bit 5: can be caught by a magnet
-    static constexpr uint16_t AiRoutine = 0x90;   // 24-bit pointer to the per-frame code
-    // Motion: a position is a whole word and a 16-bit fraction; a speed likewise, a magnitude with
-    // its sign in State (bit 0: x runs left, bit 1: y runs up). The x fields follow each other,
-    // and the y fields the same way, so ObjMove can add them as 32-bit numbers.
-    static constexpr uint16_t Timer = 0x0C;       // animation timer; $0FFF = the animation is over
-    static constexpr uint16_t XFrac = 0x12;
-    static constexpr uint16_t XSpeed = 0x14;
-    static constexpr uint16_t XSpeedFrac = 0x16;
-    static constexpr uint16_t YFrac = 0x1A;
-    static constexpr uint16_t YSpeed = 0x1C;
-    static constexpr uint16_t YSpeedFrac = 0x1E;
-    static constexpr uint16_t AnimFlags = 0x68;   // bit 15: restart the animation; bit 1: dying; bit 0: hurt
-    static constexpr uint16_t AnimNumber = 0x6A;  // animation number (an enemy's walking animation)
-    // State bits: the speeds' signs.
+    // Bits of `state`: which way it runs.
     static constexpr uint16_t RunsLeft = 0x0001;
     static constexpr uint16_t RunsUp = 0x0002;
-    static constexpr uint16_t Tile = 0xB4;        // tile code under the object (low byte)
-    static constexpr uint16_t PreviousCell = 0x3A;
-    static constexpr uint16_t SoftBlockOpened = 0xFB;   // byte: soft blocks under it count as floor
 
-    explicit Object(uint16_t p) : p_(p) {}
-    uint16_t ptr() const { return p_; }
-    uint32_t base() const { return 0x7E0000u | p_; }
-    wram::Ref<uint16_t> u16(uint16_t o) const { return wram::u16(base() + o); }
-    wram::Ref<uint8_t> u8(uint16_t o) const { return wram::u8(base() + o); }
+    explicit Object(uint16_t id) : r_(&g_state->objects.record(id)), id_(id) {}
+    uint16_t ptr() const { return id_; }
+    ObjectRecord *operator->() const { return r_; }
+    ObjectRecord &operator*() const { return *r_; }
+    uint16_t &operator->*(ObjectRecord::Word field) const { return r_->*field; }
+    uint8_t &operator->*(ObjectRecord::Byte field) const { return r_->*field; }
 
     // The first free slot of the 27 spawned-object slots ($7E8500 on), as C1:2EC4 finds it.
     static std::optional<Object> allocate();
@@ -56,9 +32,9 @@ public:
     // C0:2F1B + C0:2196  Take a free slot and fill it from a 14-byte record in ROM: state, flags,
     // x, y, kind, palette, animation number. `tag` goes to +$0A (the caller's
     // object index). The record's animation starts (start_animation).
-    static std::optional<Object> spawn_from(uint32_t record, uint16_t tag);
+    static std::optional<Object> spawn_from(uint32_t record);
     // C0:2196  The same for a slot the caller has.
-    void start_from(uint32_t record, uint16_t tag) const;
+    void start_from(uint32_t record) const;
     // C0:21B0 + C0:21DC  Start the animation +$50 names: the frame pointer for the animation
     // set in +$6A (the next set when +$6E has a direction bit) goes to +$70..+$72.
     void start_animation() const;
@@ -102,9 +78,9 @@ public:
     // C1:AA39  Idle defaults: no speed, no timers, the default per-frame code.
     void init_fields() const;
     // The per-frame code every fresh object starts with (C2:2A00).
-    void use_default_ai() const;
+    void use_default_animation() const;
     // The per-frame code of this object (a 24-bit ROM address).
-    void set_ai(uint32_t code) const;
+    void set_animation(uint32_t script) const;
 
     // C0:8D3A, C0:8D52  Stop dead along one axis: the speed and the speed's extra words (+$24/+$26,
     // +$2C/+$2E, a second speed pair the object keeps for its other uses) go to zero.
@@ -125,10 +101,13 @@ public:
     // was on before is kept in PreviousCell. Returns the cell.
     uint16_t update_tile() const;
 
+protected:
+    ObjectRecord *r_;
+
 private:
     void run_script() const;          // C0:249D
     void head(uint16_t direction, uint16_t right, uint16_t left, uint16_t runs_back) const;
     void wrap(uint16_t x_mask, uint16_t y_mask) const;
 
-    uint16_t p_;
+    uint16_t id_;
 };

@@ -1,133 +1,89 @@
 // The animated background tiles: see tile_animation.hpp.
 #include "tile_animation.hpp"
 
-#include <initializer_list>
-
 #include "tile_memory.hpp"
 #include "wram.hpp"
+#include "data.hpp"
 
 namespace stage {
 namespace {
 
-namespace addr = wram::addr;
-
-// The list: 32-byte records ended by a record starting with $FF.
-constexpr uint32_t kList = 0x7E2BF0;
-constexpr uint16_t kRecordBytes = 0x20, kListWords = 0x200;
-enum Field : uint32_t {
-    Flags = 0,    // bit 7: due to be sent, bit 1: held, bit 0: when its loop ends, the fuses burn out
-    Slot = 1,     // the picture's place in VRAM, in 16-word steps
-    Period = 2,   // frames between two pictures
-    Wait = 3,     // frames left
-    Cursor = 4,   // the record's byte that holds the picture now
-    FirstPicture = 0x10,
-};
-constexpr uint8_t kEnd = 0xFF, kDue = 0x80, kHeld = 0x02, kFuses = 0x01, kLoopFrom = 0xF0, kPictureMask = 0x7F;
+// The flags: due to be sent, held; and when its pictures are through, the fuses burn out.
+constexpr uint8_t kDue = 0x80, kHeld = 0x02, kFuses = 0x01, kLoopFrom = 0xF0, kPictureMask = 0x7F;
 
 // (ROM) The lists: a record's flags, slot and period, then its pictures up to kNextRecord or kEnd.
-constexpr uint32_t kWorldLists = 0xC5DD34, kArenaLists = 0xC5DCA4, kBossList = 0xC5DE08;
+constexpr data::Ref kWorldLists = data::Name::TileAnimationWorldLists, kArenaLists = data::Name::TileAnimationArenaLists, kBossList = data::Name::TileAnimationBossList;
 constexpr uint32_t kListPointerBytes = 4;
 constexpr uint16_t kBossLevel = 7;
-constexpr uint8_t kNextRecord = 0xFE;
+constexpr uint8_t kNextRecord = 0xFE, kEnd = 0xFF;
 
-// What the NMI sends ($7E5EEE: set while a picture is ready; two parts of five bytes: VRAM word, 24-bit source).
-constexpr uint32_t kReady = 0x7E5EEE, kParts = 0x7E5EEF;
-constexpr uint16_t kPartBytes = 5, kPartSize = 0x40, kSecondPartOffset = 0x100, kSecondPartSource = 0x200;
-constexpr uint32_t kPictures = 0x7E4828;           // the stage's tile pictures, kept by stage_setup.cpp (32 bytes each)
-constexpr uint16_t kPictureBytesShift = 5, kSlotShift = 4;
-constexpr uint8_t kWorkBank = 0x7E;
+// A picture of 16 x 16 pixels: two tiles, and the two a row of 16 tiles further on.
+constexpr int kPartWords = 32, kNextRow = 0x100;
 
-// The fuse cells of the second world ($7E30F0: {cell, picture} pairs ended by a negative cell).
-constexpr uint32_t kFuseCells = addr::FuseCells;
-constexpr uint16_t kFuseEntry = 4, kBurntOut = 0x0E, kBattleMode = 0x8000;
+constexpr uint16_t kBurntOut = 0x0E, kBattleMode = 0x8000;
 
 // C1:33CD  The record is held, and no longer due; outside battles the fuses are burnt out.
-void burn_out(uint32_t record) {
-    wram::u8(record + Flags) = uint8_t((wram::u8(record + Flags) | kHeld) & kPictureMask);
-    if (wram::u16(addr::GameModeFlags) & kBattleMode) return;
-    for (uint32_t at = kFuseCells; !(wram::u16(at) & 0x8000); at += kFuseEntry) {
-        const uint16_t cell = wram::u16(at);
-        wram::u16(addr::TileMap + cell) = kBurntOut;
-        wram::u16(addr::CellItems + cell) = kBurntOut;
+void burn_out(AnimatedTile &tile) {
+    tile.flags = uint8_t((tile.flags | kHeld) & ~kDue);
+    if (g_state->mode.flags & kBattleMode) return;
+    for (const auto &[cell, picture] : g_state->field.fuses) {
+        cells::tile(cell) = kBurntOut;
+        cells::under(cell) = kBurntOut;
     }
-}
-
-void send_part(uint32_t part) {
-    core::TileMemory::copy({wram::u16(part), wram::ptr24(part + 2), kPartSize});
 }
 
 }  // namespace
 
 void TileAnimation::clear() {
-    for (uint16_t n = 0; n < kListWords; n++) wram::u16(kList + 2 * n) = 0xFFFF;
+    for (AnimatedTile &tile : g_state->graphics.animated) tile = {};
 }
 
 void TileAnimation::load_for_stage() {
-    const uint16_t stage = wram::u16(addr::CurrentStage);
+    const uint16_t stage = g_state->stage.number;
     const bool boss = (stage & 0x0F) == kBossLevel;
     load(boss ? kBossList : wram::rom24(kWorldLists + ((stage & 0xF0) >> 4) * kListPointerBytes));
 }
 
 void TileAnimation::load_for_battle() {
-    load(wram::rom24(kArenaLists + (wram::u16(addr::CurrentStage) & 0x0F) * kListPointerBytes));
+    load(wram::rom24(kArenaLists + (g_state->stage.number & 0x0F) * kListPointerBytes));
 }
 
 void TileAnimation::load(uint32_t source) {
     clear();
-    wram::u8(kReady) = 0;
-    uint32_t record = kList;
-    while (wram::rom8(source) != kEnd) {
-        for (uint32_t field : {Flags, Slot, Period}) wram::u8(record + field) = wram::rom8(source++);
-        wram::u8(record + Wait) = 0;
-        wram::u8(record + Cursor) = FirstPicture;
-        uint32_t picture = record + FirstPicture;
-        uint8_t copied;
-        do wram::u8(picture++) = copied = wram::rom8(source++);
-        while (copied != kEnd && copied != kNextRecord);
-        record += kRecordBytes;
-        if (copied == kEnd) {
-            wram::u16(record) = kEnd;
-            return;
-        }
+    g_state->graphics.animated_next.ready = false;
+    for (AnimatedTile *tile = g_state->graphics.animated; wram::rom8(source) != kEnd; tile++) {
+        *tile = {wram::rom8(source), wram::rom8(source + 1), wram::rom8(source + 2)};
+        source += 3;
+        uint8_t *picture = tile->pictures;
+        do *picture = wram::rom8(source++);
+        while (*picture != kNextRecord && *picture++ != kEnd);
+        if (picture != tile->pictures && picture[-1] == kEnd) return;
     }
 }
 
 void TileAnimation::tick() {
-    for (uint32_t record = kList; wram::u8(record + Flags) != kEnd; record += kRecordBytes) {
-        if (wram::u8(record + Flags) & kHeld) continue;
-        uint8_t wait = wram::u8(record + Wait);
-        if (wait && --wait) {
-            wram::u8(record + Wait) = wait;
+    for (AnimatedTile *tile = g_state->graphics.animated; tile->flags != AnimatedTile::kEnd; tile++) {
+        if (tile->flags & kHeld) continue;
+        if (tile->wait > 1) {
+            tile->wait--;
             continue;
         }
-        wram::u8(record + Wait) = wram::u8(record + Period);
-        wram::u8(record + Flags) |= kDue;
-        const uint8_t cursor = uint8_t(wram::u8(record + Cursor) + 1);
-        wram::u8(record + Cursor) = cursor;
-        if (wram::u8(record + cursor) < kLoopFrom) continue;
-        if (wram::u8(record + Flags) & kFuses) burn_out(record);
-        wram::u8(record + Cursor) = FirstPicture;
+        tile->wait = tile->period;
+        tile->flags |= kDue;
+        if (tile->pictures[++tile->now] < kLoopFrom) continue;
+        if (tile->flags & kFuses) burn_out(*tile);
+        tile->now = 0;
     }
 }
 
 bool TileAnimation::prepare_next() {
-    uint32_t record = kList;
-    for (;; record += kRecordBytes) {
-        const uint8_t flags = wram::u8(record + Flags);
-        if (flags == kEnd) return false;
-        if (flags & kDue) break;
-    }
-    const uint16_t slot = uint16_t(wram::u8(record + Slot) << kSlotShift);
-    const uint8_t picture = wram::u8(record + wram::u8(record + Cursor)) & kPictureMask;
-    const uint16_t source = uint16_t((picture << kPictureBytesShift) + uint16_t(kPictures));
-    wram::u16(kParts) = slot;
-    wram::u16(kParts + kPartBytes) = uint16_t(slot + kSecondPartOffset);
-    wram::u16(kParts + 2) = source;
-    wram::u16(kParts + kPartBytes + 2) = uint16_t(source + kSecondPartSource);
-    wram::u8(kParts + 4) = kWorkBank;
-    wram::u8(kParts + kPartBytes + 4) = kWorkBank;
-    wram::u8(kReady) = 1;
-    wram::u8(record + Flags) &= kPictureMask;
+    AnimatedTile *tile = g_state->graphics.animated;
+    for (; !(tile->flags & kDue); tile++) {}
+    if (tile->flags == AnimatedTile::kEnd) return false;
+    constexpr uint16_t kTileWords = GraphicsState::kTileWords;
+    const int picture = tile->pictures[tile->now] & kPictureMask;
+    g_state->graphics.animated_next = {true, uint16_t(tile->place * kTileWords), uint16_t(picture * kTileWords)};
+    tile->flags &= uint8_t(~kDue);
     return true;
 }
 
@@ -136,10 +92,12 @@ void TileAnimation::update() {
 }
 
 void TileAnimation::send() {
-    if (!wram::u8(kReady)) return;
-    send_part(kParts);
-    send_part(kParts + kPartBytes);
-    wram::u8(kReady) = 0;
+    auto &next = g_state->graphics.animated_next;
+    if (!next.ready) return;
+    next.ready = false;
+    const uint16_t *const picture = g_state->graphics.animated_pictures + next.from;
+    core::TileMemory::copy(next.place, picture, kPartWords);
+    core::TileMemory::copy(next.place + kNextRow, picture + kNextRow, kPartWords);
 }
 
 }  // namespace stage

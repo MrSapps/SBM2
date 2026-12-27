@@ -5,13 +5,15 @@
 #pragma once
 #include <cstdint>
 
+#include "boss_record.hpp"
+
 namespace boss_sprites {
 
 // CC:E49E
-void start_script(uint16_t record, uint32_t script);
+void start_script(BossRecord &r, uint32_t script);
 // CC:E4BE  Draws the frame. True when the script has ended (and starts again).
-bool draw(uint16_t record);
+bool draw(BossRecord &r);
 // CC:DCA5  The same, but behind the player when the record is above it on the screen.
-bool draw_around_player(uint16_t record);
+bool draw_around_player(BossRecord &r);
 
 }  // namespace boss_sprites

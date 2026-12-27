@@ -13,8 +13,6 @@
 namespace player {
 namespace {
 
-namespace addr = wram::addr;
-
 constexpr uint16_t kStunned = 0x0001, kLifts = 0x0002, kLifted = 0x0004, kDead = 0x0800;   // Status
 constexpr uint16_t kStatusAfterStun = 0xFF7A;     // what is left of it when the player gets up
 constexpr uint16_t kKeepsMotion = 0x0080;         // Mode: stunned or not, it keeps going
@@ -25,9 +23,9 @@ constexpr uint16_t kKindGroup = 0xFF00, kHelperGroup = 0x0400;   // Kind: 0 for 
 
 // The players the game plays itself.
 constexpr uint16_t kComputer = 0x0001;            // Flags
-constexpr uint16_t kPlan = 0xBE, kPlanMade = 0x8000;
+constexpr uint16_t kPlanMade = 0x8000;
 
-bool in_battle() { return wram::u16(addr::GameModeFlags) & game_mode::Battle; }
+bool in_battle() { return g_state->mode.flags & game_mode::Battle; }
 
 // A player in its frame: the steps only this file needs.
 class InFrame : public Player {
@@ -41,41 +39,41 @@ public:
 
 // C0:A7FA  When it has finished dying it is put aside. In a battle its things go back onto the field.
 void InFrame::park() const {
-    if (u16(Object::Timer) != kAnimationOver || (u16(off::Mount) & kParked)) return;
-    u16(off::Mount) |= kParked;
-    u16(Object::X) = kParkedX;
-    u16(Object::Y) = kParkedY;
-    u16(off::Cell) = 0;
+    if (r_->timer != kAnimationOver || (r_->mount & kParked)) return;
+    r_->mount |= kParked;
+    r_->x = kParkedX;
+    r_->y = kParkedY;
+    r_->cell = 0;
     if (in_battle()) field_items::give_back(*this);
 }
 
 // C0:A834  At the end of the stunned animation it gets up.
 void InFrame::get_up() const {
-    if (u16(Object::Timer) != kAnimationOver) return;
-    if (u16(off::Pad) & heading::Any) {
+    if (r_->timer != kAnimationOver) return;
+    if (r_->pad & heading::Any) {
         apply_input();
     } else {
         Object(ptr()).stop_x();
         Object(ptr()).stop_y();
     }
-    u16(off::Sprite) = u16(off::Facing);
-    u16(off::Anim) = u16(off::AnimFrame);
-    const uint16_t status = u16(off::Status) & kStatusAfterStun;
-    u16(off::Status) = status & kLifts ? status | kLifted : status;
-    u16(off::Ctrl) = (u16(off::Ctrl) | kTurnBits) & kTurnMask;
-    if (!(u16(off::Flags) & kComputer)) return;
-    u16(off::Pad) = (u16(off::Pad) & ~heading::Any) | direction_in_mind();
-    u16(kPlan) &= uint16_t(~kPlanMade);
+    r_->animation_set = r_->facing;
+    r_->animation = r_->animation_frame;
+    const uint16_t status = r_->status & kStatusAfterStun;
+    r_->status = status & kLifts ? status | kLifted : status;
+    r_->control = (r_->control | kTurnBits) & kTurnMask;
+    if (!(r_->flags & kComputer)) return;
+    r_->pad = (r_->pad & ~heading::Any) | direction_in_mind();
+    r_->plan &= uint16_t(~kPlanMade);
 }
 
 // C0:A6FD  The time is up: the players die, a rider together with its mount.
 void InFrame::check_time() const {
-    if (wram::u16(addr::TimeNotUp)) return;
-    if (const uint16_t group = u16(Object::Kind) & kKindGroup) {
+    if (g_state->clock.runs) return;
+    if (const uint16_t group = r_->kind & kKindGroup) {
         if (group != kHelperGroup) return;
-        u16(off::State) = 0;
-        u16(Object::X) = kGoneX;
-        u16(Object::Y) = kParkedY;
+        r_->state = 0;
+        r_->x = kGoneX;
+        r_->y = kParkedY;
     } else if (rides()) {
         lose_mount();
     }
@@ -87,16 +85,16 @@ void Player::update(Arena arena) const {
     const InFrame self(*this);
     const Object o(ptr());
     const bool stage = arena == Arena::Stage;
-    if (!stage && !(u16(off::State) & state::Live)) return;
-    if (u16(off::State) & state::Dying) { self.park(); return; }
-    if (!(u16(off::Status) & kStunned)) {
+    if (!stage && !(r_->state & state::Live)) return;
+    if (r_->state & state::Dying) { self.park(); return; }
+    if (!(r_->status & kStunned)) {
         hit_check();
         if (stage) enemy::Enemy::touch_player(*this);
         update_motion();
-    } else if (!stage && (u16(off::Mode) & kKeepsMotion)) {
+    } else if (!stage && (r_->mode & kKeepsMotion)) {
         hit_check();
         save_motion();
-    } else if (!(u16(off::Status) & kDead)) {
+    } else if (!(r_->status & kDead)) {
         self.get_up();
         if (stage) enemy::Enemy::touch_player(*this);
         hit_check();
@@ -110,7 +108,7 @@ void Player::update(Arena arena) const {
     o.flash();
     self.check_time();
     o.update_cell();
-    if ((u16(Object::Kind) & kKindGroup) || (u16(off::Status) & kDead)) return;
+    if ((r_->kind & kKindGroup) || (r_->status & kDead)) return;
     mind_the_walls();
     pick_up_item();
 }

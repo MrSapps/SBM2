@@ -10,8 +10,9 @@ namespace {
 
 constexpr size_t kMostParts = 64, kMostPoints = 40;
 constexpr int kStage = 0x1A, kOriginX = 0x5F01, kOriginY = 0x5EFB;
-constexpr int kX = 0x11, kY = 0x14, kHp = 0x20, kFlash = 0x26;    // fields of a record
+constexpr int kX = 0x11, kY = 0x14, kHp = 0x20;    // fields of a record
 constexpr int kFirstRecord = 0x1000, kRecordsEnd = 0x1800;
+uint16_t record_of(uint16_t place) { return uint16_t(kFirstRecord + 0x40 * place); }
 
 }  // namespace
 
@@ -23,22 +24,21 @@ BossView::Part* BossView::part(uint16_t record) {
   return &now_.back();
 }
 
-void BossView::tests_contact(uint16_t record, uint32_t box) {
-  Part* p = part(record);
+void BossView::tests_contact(uint16_t place, uint32_t box) {
+  Part* p = part(record_of(place));
   if (!p) return;
   for (unsigned k = 0; k < 4; k++) p->box[k] = int16_t(wram::rom16(box + 2 * k)) - 0x1000;
   p->hasBox = true;
 }
 
-void BossView::looks_for_flames(uint16_t record) { looking_ = record; }
+void BossView::looks_for_flames(uint16_t place) { looking_ = record_of(place); }
 
-void BossView::looks_at(uint16_t x, uint16_t y) {
+void BossView::looks_at(int16_t dx, int16_t dy, bool hurt) {
   if (looking_ < kFirstRecord || looking_ >= kRecordsEnd) return;
   Part* p = part(uint16_t(looking_));
   if (!p) return;
-  if (p->points.size() < kMostPoints)
-    p->points.push_back({int16_t(int16_t(x) - number(looking_ + kX)), int16_t(int16_t(y) - number(looking_ + kY))});
-  p->hurt = word(looking_ + kFlash) != 0;
+  if (p->points.size() < kMostPoints) p->points.push_back({dx, dy});
+  p->hurt = hurt;
 }
 
 void BossView::nextFrame() {

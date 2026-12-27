@@ -1,142 +1,139 @@
 #include "boss_engine.hpp"
 
+#include <iterator>
+
+#include "boss_bouncer.hpp"
+#include "boss_dropper.hpp"
+#include "boss_final.hpp"
+#include "boss_robot.hpp"
 #include "boss_shared.hpp"
-#include "boss_states.hpp"
+#include "boss_sun.hpp"
 #include "tile_memory.hpp"
 #include "flow.hpp"
 #include "palette_fades.hpp"
 #include "player.hpp"
 #include "tile_runs.hpp"
 #include "wram.hpp"
-#include "wram_names.hpp"
-
-namespace addr = wram::addr;
 
 namespace {
 
-constexpr uint8_t kCodeBank = 0xCC;
-constexpr uint16_t kController = 0x1000, kListHead = 0x1040, kListTail = 0x1080, kRecordsEnd = 0x1800;
-constexpr uint16_t kIdleState = 0xEB8E;                // an empty routine: the list's ends run it
+// Two records that do nothing are the ends of the list. The boss itself is not in it: it runs first.
+constexpr uint16_t kBoss = 0, kListHead = 1, kListTail = 2;
 constexpr uint8_t kHeadPriority = 0x00, kTailPriority = 0xFF;
-constexpr uint16_t kSpritesFrom = 0x2200;              // the first sprite of the buffer the bosses may take
-constexpr uint32_t kSpriteCursor = 0x001C8A;
-constexpr core::TileCopy kPicture = {0x5800, 0x7F1080, 0x03C0};
 
-struct Record {
-    uint32_t at;
-    explicit Record(uint16_t record) : at(record) {}
-    wram::Ref<uint16_t> state() const { return wram::u16(at); }
-    wram::Ref<uint8_t> state_bank() const { return wram::u8(at + 2); }
-    wram::Ref<uint8_t> priority() const { return wram::u8(at + 3); }
-    wram::Ref<uint16_t> before() const { return wram::u16(at + 4); }
-    wram::Ref<uint16_t> after() const { return wram::u16(at + 6); }
-    wram::Ref<uint16_t> spawner() const { return wram::u16(at + 0x2A); }
-    wram::Ref<uint8_t> spawner_bank() const { return wram::u8(at + 0x2C); }
+BossRecord &record(uint16_t place) { return g_state->boss.records[place]; }
 
-    void set_state(uint16_t state_address) const {
-        state() = state_address;
-        state_bank() = kCodeBank;
-    }
-};
+void idle(uint16_t) {}
 
-void make_list_end(uint16_t record, uint8_t priority, uint16_t before, uint16_t after) {
-    const Record end(record);
-    end.set_state(kIdleState);
-    end.priority() = priority;
-    end.before() = before;
-    end.after() = after;
+// A boss is set up over several frames: what can be done at once, then its tile blocks, one a frame.
+template <class B>
+void set_up(uint16_t place) {
+    const B boss(place);
+    if (boss->blocks_sent == 0) boss.prepare();
+    if (boss->blocks_sent == B::kTileBlocks) return boss.begin();
+    flow::then(flow::Step::BossSetup, place);
+    BossEngine::upload_tiles(B::tile_block(boss->blocks_sent++));
 }
 
-wram::Ref<uint8_t> hearts() { return wram::u8(addr::Player1 + player::off::Hearts); }
+uint8_t &hearts() { return g_state->objects.records[0].kit.hearts; }
 
 }  // namespace
 
 void BossEngine::reset() {
-    for (uint16_t at = kController; at < kRecordsEnd; at += 2) wram::u16(at) = 0;
-    make_list_end(kListHead, kHeadPriority, 0, kListTail);
-    make_list_end(kListTail, kTailPriority, kListHead, kNone);
+    for (BossRecord &r : g_state->boss.records) r = {};
+    record(kListHead).state = record(kListTail).state = idle;
+    record(kListHead).priority = kHeadPriority;
+    record(kListTail).priority = kTailPriority;
+    record(kListHead).after = kListTail;
+    record(kListTail).before = kListHead;
 }
 
-void BossEngine::start(Kind boss, uint32_t spawner) {
-    constexpr uint16_t kFirstStates[] = {0xB33F, 0xBE05, 0xC63D, 0x97F0, 0xA9EE};
-    const Record controller(kController);
-    if (controller.state()) return;
+void BossEngine::start(Kind boss) {
+    constexpr BossRecord::State kSetups[] = {set_up<Bouncer>, set_up<RobotArena>, set_up<FinalBoss>, set_up<SunBoss>, set_up<BombDropper>};
+    if (running()) return;
     reset();
     palette_fades::reset();
-    controller.spawner() = uint16_t(spawner);
-    controller.spawner_bank() = uint8_t(spawner >> 16);
-    controller.set_state(kFirstStates[uint8_t(boss)]);
-    wram::u16(addr::BossStageClear) = 0;
-    wram::u16(addr::BossP1Invuln) = 0;
+    record(kBoss).state = kSetups[uint8_t(boss)];
+    g_state->boss.beaten = 0;
+    g_state->boss.player_safe = 0;
 }
 
-void BossEngine::remove(uint16_t record) {
-    const Record gone(record);
-    const uint16_t before = gone.before(), after = gone.after();
-    Record(before).after() = after;
-    Record(after).before() = before;
-    gone.state() = 0;
-    wram::u16(gone.at + 2) = 0;                        // (the state's bank and the priority)
+uint16_t BossEngine::free_place() {
+    uint16_t place = 0;
+    while (place < kMostBossRecords && record(place).state) place++;
+    return place;
+}
+
+void BossEngine::insert(uint16_t place) {
+    BossRecord &r = record(place);
+    uint16_t next = kListHead;
+    while (record(next).priority <= r.priority) next = record(next).after;
+    r.after = next;
+    r.before = record(next).before;
+    record(r.before).after = place;
+    record(next).before = place;
+}
+
+// (It still says what comes after it: the engine goes on from there.)
+void BossEngine::remove(uint16_t place) {
+    BossRecord &gone = record(place);
+    record(gone.before).after = gone.after;
+    record(gone.after).before = gone.before;
+    gone.state = nullptr;
 }
 
 bool BossEngine::begin_frame() {
-    wram::u16(addr::BossTouchP1) = 0;
-    if (!Record(kController).state()) return false;
-    wram::u16(addr::BossFrameCount) += 1;
-    wram::u16(kSpriteCursor) = kSpritesFrom;
-    wram::u8(kSpriteCursor + 2) = 0x7E;
+    g_state->boss.touches_player = 0;
+    if (!running()) return false;
+    g_state->boss.frames += 1;
+    g_state->graphics.next_sprite = 0;
     return true;
 }
 
-uint16_t BossEngine::after(uint16_t record) { return record == kController ? kListHead : Record(record).after(); }
-
 void BossEngine::end_frame() {
     palette_fades::step();
-    if (wram::u16(addr::BossP1Invuln)) hearts() = 0xFF;
+    if (g_state->boss.player_safe) hearts() = 0xFF;
 }
 
 void BossEngine::end_invulnerability() {
-    if (!wram::u16(addr::BossP1Invuln)) return;
-    wram::u16(addr::BossP1Invuln) = 0;
-    hearts() = wram::u8(addr::BossSavedHearts);
+    if (!g_state->boss.player_safe) return;
+    g_state->boss.player_safe = 0;
+    hearts() = g_state->boss.saved_hearts;
 }
 
 void BossEngine::clear_picture() {
-    for (uint16_t at = 0; at < kPicture.bytes; at += 2) wram::u16(kPicture.source + at) = 0;
+    for (uint16_t &cell : g_state->graphics.boss_map) cell = 0;
 }
 
 void BossEngine::upload_picture() {
-    if (Record(kController).state()) core::TileMemory::copy(kPicture);
+    constexpr uint16_t kPlace = 0x5800;
+    const auto &map = g_state->graphics.boss_map;
+    if (running()) core::TileMemory::copy(kPlace, map, std::size(map));
 }
 
 void BossEngine::run_frame() {
-    if (begin_frame()) run(kController);
+    if (begin_frame()) run(kBoss);
 }
 
-void BossEngine::run_after(uint16_t record) {
-    const uint16_t next = after(record);
-    if (next == kNone) return end_frame();
-    run(next);
+void BossEngine::run_after(uint16_t place) {
+    if (place == kListTail) return end_frame();
+    run(place == kBoss ? kListHead : record(place).after);
 }
 
-void BossEngine::run(uint16_t record) {
-    flow::then(flow::Step::BossRecordRan, record);
-    boss_states::run(state_of(record), record);
+void BossEngine::run(uint16_t place) {
+    flow::then(flow::Step::BossRecordRan, place);
+    record(place).state(place);
 }
 
-uint16_t BossEngine::state_of(uint16_t record) { return Record(record).state(); }
-
-namespace {
-constexpr uint32_t kTiles = 0x001840;                  // unpacked, on their way to the video memory
-}
+void BossEngine::go_on_setting_up(uint16_t place) { record(place).state(place); }
 
 void BossEngine::upload_tiles(const boss_shared::TileBlock &block) {
-    constexpr uint16_t kRows = 0x20;
-    tile_runs::expand_rows(block.from, kTiles, kRows);
+    constexpr int kRows = 32;
+    tile_runs::expand_rows(block.from, g_state->graphics.boss_tiles, kRows);
     flow::next_frame(flow::Step::BossTilesUpload, block.video);
 }
 
 void BossEngine::send_tiles(uint16_t video) {
-    constexpr uint16_t kBytes = 0x0400;
-    core::TileMemory::copy({video, kTiles, kBytes});
+    const auto &tiles = g_state->graphics.boss_tiles;
+    core::TileMemory::copy(video, tiles, std::size(tiles));
 }

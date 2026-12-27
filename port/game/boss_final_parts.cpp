@@ -1,5 +1,6 @@
 // The final boss's arm, head, beam and balls: see boss_final.hpp.
 #include "boss_final.hpp"
+#include "data.hpp"
 
 #include "boss_shared.hpp"
 #include "scene_random.hpp"
@@ -12,285 +13,276 @@ namespace {
 using namespace boss_shared;
 
 // The arm.
-constexpr uint16_t kArmState[] = {0xD5A3, 0xD5CE, 0xD5FC, 0xD647, 0xD6CA, 0xD733, 0xD770, 0xD7A4};
 constexpr uint8_t kArmLayer = 0x04, kArmSheet = 0x10;
-constexpr uint16_t kArmScripts[] = {0xD08C, 0xD091, 0xD0CB, 0xD0AE, 0xD0D0, 0xD0D5, 0xD0E2};   // hang, drop, swing, lift, sink, fall, gone
+constexpr data::Ref kArmScripts[] = {data::Name::BossFinalArmScript1, data::Name::BossFinalArmScript2, data::Name::BossFinalArmScript3, data::Name::BossFinalArmScript4, data::Name::BossFinalArmScript5, data::Name::BossFinalArmScript6, data::Name::BossFinalArmScript7};   // hang, drop, swing, lift, sink, fall, gone
 constexpr uint16_t kArmDropSteps = 0x10, kArmHoldDrop = 0x10, kArmLiftBelow = 0x11;
 constexpr uint16_t kBallEvery = 0x3F, kBallAt = 0x20;   // a ball when (volley - $20) & $3F is 0
-constexpr uint16_t kBallFirst = 0xD7C6;
 constexpr uint8_t kBallPriority = 0x60;
 // The head and its beam.
-constexpr uint16_t kHeadState[] = {0xDCF6, 0xDD21, 0xDD70, 0xDDA6, 0xDDE2, 0xDE13, 0xDE67};
-constexpr uint16_t kBeamState[] = {0xDE83, 0xDEBD};
 constexpr uint8_t kHeadLayer = 0x06, kHeadSheet = 0x14, kFallenHeadSheet = 0x1C;
-constexpr uint16_t kHeadScripts[] = {0xD124, 0xE2B2, 0xE2B7, 0xE2C8, 0xE2D9};   // on the body, fallen, rising, flash, fade
+constexpr data::Ref kHeadScripts[] = {data::Name::BossFinalHeadScript1, data::Name::BossFinalHeadScript2, data::Name::BossFinalHeadScript3, data::Name::BossFinalHeadScript4, data::Name::BossFinalHeadScript5};   // on the body, fallen, rising, flash, fade
 constexpr uint16_t kHeadAbove = 0x0C, kFallenHead[2] = {0x80, 0x84};
 constexpr uint16_t kHeadRiseFrames = 0x40, kHeadRiseSpeed = 0x80, kHeadRestFrames = 0x60;
 constexpr uint16_t kHeadFlashFrames = 0x80, kHeadBeamAt = 0x0C, kHeadFadeFrames = 0x80, kHeadBlinkBelow = 0x40;
 constexpr uint8_t kBeamLayer = 0x0A, kBeamSheet = 0x1C;
-constexpr uint16_t kBeamScript = 0xE2EA, kBeamAbove = 0x48, kBeamFrames = 0x0C, kBeamFall = 6;
+constexpr data::Ref kBeamScript = data::Name::BossFinalBeamScript;
+constexpr uint16_t kBeamAbove = 0x48, kBeamFrames = 0x0C, kBeamFall = 6;
 // The balls.
-constexpr uint16_t kBallState[] = {0xD7C6, 0xD813, 0xD849, 0xDA58, 0xDAA8};
 constexpr uint8_t kBallLayer = 0x08, kBallSheet = 0x1A;
-constexpr uint16_t kBallScript = 0xD28C;          // (bank $CA)
+constexpr data::Ref kBallScript = data::Name::BossFinalBallScript;          // (bank $CA)
 constexpr uint16_t kBallLife = 0x200, kBallFirstDirection = 2, kBallBlinkFrames = 0x10, kBallY = 0x78;
 constexpr uint16_t kBallColumn = 0xFFE0;
 constexpr uint8_t kBallTakeOverPriority = 0xA0;
 constexpr uint8_t kBallBlinkOrigin[] = {0x10, 0x30};   // +$0E on even / odd frames of the blink
 constexpr uint16_t kBallFieldsFrom = 0x20, kBallFieldWords = 0x10;
-constexpr uint16_t kBallSpeeds = 0xDC19;          // (x, y) by direction
-constexpr uint16_t kBallAhead = 0xDC29;           // the point looked at ahead, by direction
-constexpr uint16_t kBallLanes = 0xDC39;           // 3 boxes by direction: ahead, to its right, to its left
+constexpr data::Ref kBallSpeeds = data::Name::BossFinalBallSpeeds;          // (x, y) by direction
+constexpr data::Ref kBallAhead = data::Name::BossFinalBallAhead;           // the point looked at ahead, by direction
+constexpr data::Ref kBallLanes = data::Name::BossFinalBallLanes;           // 3 boxes by direction: ahead, to its right, to its left
 constexpr uint16_t kBallLaneBoxes = 24, kBallBox = 8;
-constexpr uint16_t kBallScripts = 0xDC99;         // a 24-bit animation by direction
-constexpr uint16_t kBallTouchBox = 0xDC11;
+constexpr data::Ref kBallScripts = data::Name::BossFinalBallScripts;         // a 24-bit animation by direction
+constexpr data::Ref kBallTouchBox = data::Name::BossFinalBallTouchBox;
 constexpr uint16_t kBallAimFrames = 0x20, kBallTurnAt = 0x10, kBallTurns = 4;
 constexpr uint16_t kBallFlickerBelow = 0x20, kBallFlickerBit = 2, kBallHurryFrom = 0x40, kBallHurried = 0x3C;
 constexpr uint16_t kBallStuck = 0xFFFF;
 constexpr uint16_t kHardBlockTiles[] = {0xC6, 0xC5};
-bool final_boss_in(FinalBoss::Phase p) { return FinalBoss(kBossController).in_phase(p); }
-uint16_t volley_left() { return wram::u16(kBossController + 0x3C); }
-uint32_t ball_script(uint16_t direction) { return wram::rom24(rom(kBallScripts) + uint16_t((direction & 3) * 3)); }
+bool final_boss_does(BossRecord::State what) { return Boss(kBossController).does(what); }
+uint16_t volley_left() { return Boss(kBossController)->volley_timer; }
+uint32_t ball_script(uint16_t direction) { return wram::rom24(kBallScripts + uint16_t((direction & 3) * 3)); }
 }  // namespace
-
-void FinalBossArm::enter(Phase p) const { set_state_address(kArmState[uint8_t(p)]); }
 
 void FinalBossArm::appear() const {
     set_sprites(kArmLayer, kArmSheet);
     start_animation(kArmScripts[0]);
-    enter(Phase::Hang);
+    enter(state<&FinalBossArm::hang>);
 }
 
 void FinalBossArm::start_sinking() const {
     start_animation(kArmScripts[4]);
-    enter(Phase::Sink);
+    enter(state<&FinalBossArm::sink>);
 }
 
 void FinalBossArm::hang() const {
     follow_controller();
     draw();
-    if (final_boss_in(FinalBoss::Phase::Brighten)) {
+    if (final_boss_does(state<&FinalBoss::brighten>)) {
         start_sinking();
         return;
     }
     if (!volley_left()) return;
-    drop_step() = 0;
-    enter(Phase::Drop);
+    r_->drop_step = 0;
+    enter(state<&FinalBossArm::drop>);
 }
 
 void FinalBossArm::drop() const {
     follow_controller();
-    y() += drop_step();
+    r_->y += r_->drop_step;
     draw();
-    if (final_boss_in(FinalBoss::Phase::Brighten)) {
+    if (final_boss_does(state<&FinalBoss::brighten>)) {
         start_sinking();
         return;
     }
-    if (++drop_step() < kArmDropSteps) return;
+    if (++r_->drop_step < kArmDropSteps) return;
     start_animation(kArmScripts[1]);
-    enter(Phase::Hold);
+    enter(state<&FinalBossArm::hold>);
 }
 
 // Down: it swings and lets a ball go every 64 frames of the volley.
 void FinalBossArm::hold() const {
     follow_controller();
-    y() += kArmHoldDrop;
+    r_->y += kArmHoldDrop;
     if (draw()) start_animation(kArmScripts[2]);
-    if (final_boss_in(FinalBoss::Phase::Brighten)) {
+    if (final_boss_does(state<&FinalBoss::brighten>)) {
         start_sinking();
         return;
     }
-    if (!(uint16_t(volley_left() - kBallAt) & kBallEvery)) insert_child(rom(kBallFirst), kBallPriority);
+    if (!(uint16_t(volley_left() - kBallAt) & kBallEvery)) insert_child(state<&FinalBall::drop>, kBallPriority);
     if (volley_left() >= kArmLiftBelow) return;
     start_animation(kArmScripts[3]);
-    enter(Phase::Lift);
+    enter(state<&FinalBossArm::lift>);
 }
 
 void FinalBossArm::lift() const {
     follow_controller();
-    y() += volley_left();
+    r_->y += volley_left();
     draw();
-    if (final_boss_in(FinalBoss::Phase::Brighten)) {
+    if (final_boss_does(state<&FinalBoss::brighten>)) {
         start_sinking();
         return;
     }
     if (volley_left()) return;
     start_animation(kArmScripts[0]);
-    enter(Phase::Hang);
+    enter(state<&FinalBossArm::hang>);
 }
 
 void FinalBossArm::sink() const {
     follow_controller();
-    y() += kArmHoldDrop;
+    r_->y += kArmHoldDrop;
     draw();
-    if (!final_boss_in(FinalBoss::Phase::Descend)) return;
+    if (!final_boss_does(state<&FinalBoss::descend>)) return;
     start_animation(kArmScripts[5]);
-    enter(Phase::Fall);
+    enter(state<&FinalBossArm::fall>);
 }
 
 void FinalBossArm::fall() const {
     follow_controller();
-    y() += kArmHoldDrop;
+    r_->y += kArmHoldDrop;
     if (!draw()) return;
     start_animation(kArmScripts[6]);
-    enter(Phase::Gone);
+    enter(state<&FinalBossArm::gone>);
 }
 
 void FinalBossArm::gone() const {
     follow_controller();
-    y() += kArmHoldDrop;
+    r_->y += kArmHoldDrop;
     draw();
-    if (final_boss_in(FinalBoss::Phase::Reform)) remove();
+    if (final_boss_does(state<&FinalBoss::reform>)) remove();
 }
-
-void FinalBossHead::enter(Phase p) const { set_state_address(kHeadState[uint8_t(p)]); }
 
 void FinalBossHead::appear() const {
     set_sprites(kHeadLayer, kHeadSheet);
     start_animation(kHeadScripts[0]);
-    enter(Phase::Watch);
+    enter(state<&FinalBossHead::watch>);
 }
 
 void FinalBossHead::watch() const {
     follow_controller();
-    y() -= kHeadAbove;
+    r_->y -= kHeadAbove;
     draw();
-    if (!final_boss_in(FinalBoss::Phase::Brighten)) return;
-    u8(0x1D) = kFallenHeadSheet;
+    if (!final_boss_does(state<&FinalBoss::brighten>)) return;
+    r_->sheet = kFallenHeadSheet;
     start_animation(kHeadScripts[1]);
-    x() = kFallenHead[0];
-    y() = kFallenHead[1];
-    enter(Phase::Fallen);
+    r_->x = kFallenHead[0];
+    r_->y = kFallenHead[1];
+    enter(state<&FinalBossHead::fallen>);
 }
 
 void FinalBossHead::fallen() const {
     draw();
-    if (!final_boss_in(FinalBoss::Phase::Hold)) return;
+    if (!final_boss_does(state<&FinalBoss::hold>)) return;
     start_animation(kHeadScripts[2]);
-    timer() = kHeadRiseFrames;
-    enter(Phase::Rise);
+    r_->timer = kHeadRiseFrames;
+    enter(state<&FinalBossHead::rise>);
 }
 
 void FinalBossHead::rise() const {
     move_vertically(kHeadRiseSpeed);
     draw();
-    if (--timer() != 0) return;
+    if (--r_->timer != 0) return;
     start_animation(kHeadScripts[1]);
-    timer() = kHeadRestFrames;
-    enter(Phase::Rest);
+    r_->timer = kHeadRestFrames;
+    enter(state<&FinalBossHead::rest>);
 }
 
 void FinalBossHead::rest() const {
     draw();
-    if (--timer() != 0) return;
+    if (--r_->timer != 0) return;
     start_animation(kHeadScripts[3]);
-    timer() = kHeadFlashFrames;
-    enter(Phase::Flash);
+    r_->timer = kHeadFlashFrames;
+    enter(state<&FinalBossHead::flash>);
 }
 
 void FinalBossHead::flash() const {
     draw();
-    if (timer() == kHeadBeamAt) {
-        spawn_child(rom(kBeamState[uint8_t(FinalBossBeam::Phase::Appear)]));
+    if (r_->timer == kHeadBeamAt) {
+        spawn_child(state<&FinalBossBeam::appear>);
         sound::play(sound::Effect::HeadBeam);
     }
-    if (--timer() != 0) return;
+    if (--r_->timer != 0) return;
     start_animation(kHeadScripts[4]);
-    timer() = kHeadFadeFrames;
-    enter(Phase::Fade);
+    r_->timer = kHeadFadeFrames;
+    enter(state<&FinalBossHead::fade>);
 }
 
 // Blinks out (drawn on odd frames only, at the end), then is gone.
 void FinalBossHead::fade() const {
-    if (--timer() == 0) {
+    if (--r_->timer == 0) {
         remove();
         return;
     }
-    if (timer() < kHeadBlinkBelow && !(timer() & 1)) return;
+    if (r_->timer < kHeadBlinkBelow && !(r_->timer & 1)) return;
     draw();
 }
-
-void FinalBossBeam::enter(Phase p) const { set_state_address(kBeamState[uint8_t(p)]); }
 
 void FinalBossBeam::appear() const {
     set_sprites(kBeamLayer, kBeamSheet);
     start_animation(kBeamScript);
-    y() -= kBeamAbove;
-    timer() = kBeamFrames;
-    enter(Phase::Fall);
+    r_->y -= kBeamAbove;
+    r_->timer = kBeamFrames;
+    enter(state<&FinalBossBeam::fall>);
 }
 
 void FinalBossBeam::fall() const {
-    y() += kBeamFall;
+    r_->y += kBeamFall;
     draw();
-    if (--timer() == 0) remove();
+    if (--r_->timer == 0) remove();
 }
-
-void FinalBall::enter(Phase p) const { set_state_address(kBallState[uint8_t(p)]); }
 
 void FinalBall::drop() const {
     set_sprites(kBallLayer, kBallSheet);
-    life() = kBallLife;
-    direction() = kBallFirstDirection;
-    aim_timer() = kBallTurnAt;
-    x() &= kBallColumn;
-    y() = kBallY;
+    r_->life = kBallLife;
+    r_->direction = kBallFirstDirection;
+    r_->aim_timer = kBallTurnAt;
+    r_->x &= kBallColumn;
+    r_->y = kBallY;
     start_animation(kBallScript);
-    blink_timer() = kBallBlinkFrames;
-    enter(Phase::Blink);
+    r_->blink_timer = kBallBlinkFrames;
+    enter(state<&FinalBall::blink>);
 }
 
 // It blinks (and rolls); at the end a record of a later priority takes over and this one is gone.
 void FinalBall::blink() const {
-    if (blink_timer()) {
-        if (--blink_timer() == 0) {
-            Child next = insert_child(rom(kBallState[uint8_t(Phase::TakeOver)]), kBallTakeOverPriority);
-            wram::u16(next.record + 0x30) = record();
-            enter(Phase::HandOver);
+    if (r_->blink_timer) {
+        if (--r_->blink_timer == 0) {
+            BossRecord &next = insert_child(state<&FinalBall::take_over>, kBallTakeOverPriority);
+            next.taken_over = place();
+            enter(state<&FinalBall::hand_over>);
             return;
         }
-        u8(0x0E) = kBallBlinkOrigin[blink_timer() & 1];
+        r_->depth = kBallBlinkOrigin[r_->blink_timer & 1];
     }
-    roll();
+    roll(true);
 }
 
 void FinalBall::take_over() const {
     set_sprites(kBallLayer, kBallSheet);
-    uint16_t from = uint16_t(blink_timer() + kBallFieldsFrom), to = uint16_t(record() + kBallFieldsFrom);
-    for (uint16_t i = 0; i < kBallFieldWords; ++i) wram::u16(uint16_t(to + 2 * i)) = wram::u16(uint16_t(from + 2 * i));
+    const Boss before(r_->taken_over);
+    r_->life = before->life;
+    r_->direction = before->direction;
+    r_->aim_timer = before->aim_timer;
+    r_->stuck = before->stuck;
     start_animation(kBallScript);
-    enter(Phase::Roll);
+    enter(state<&FinalBall::roll_on>);
 }
 
 void FinalBall::move() const {
-    uint32_t speed = rom(kBallSpeeds) + uint16_t((direction() & 3) * 4);
+    uint32_t speed = kBallSpeeds + uint16_t((r_->direction & 3) * 4);
     move_horizontally(wram::rom16(speed));
     move_vertically(wram::rom16(speed + 2));
 }
 
 // C:D9C7  The tile under the point is a lit bomb or a hard block.
 bool FinalBall::blocked_ahead() const {
-    uint16_t tile = stage::Map::tile_under(x(), y()).tile;
+    uint16_t tile = stage::Map::tile_under(r_->x, r_->y).tile;
     return tile == tile::BombTicking || tile == kHardBlockTiles[0] || tile == kHardBlockTiles[1];
 }
 
 // C:D9F0  The point 16 px ahead is blocked: it turns clockwise, up to four times; blocked all
 // round, it stops and hurries its end.
 void FinalBall::avoid_obstacles() const {
-    turns_left() = kBallTurns;
+    r_->turns_left = kBallTurns;
     for (;;) {
-        uint16_t keep_x = x(), keep_y = y();
-        uint32_t ahead = rom(kBallAhead) + uint16_t((direction() & 3) * 4);
-        x() += wram::rom16(ahead);
-        y() += wram::rom16(ahead + 2);
+        uint16_t keep_x = r_->x, keep_y = r_->y;
+        uint32_t ahead = kBallAhead + uint16_t((r_->direction & 3) * 4);
+        r_->x += wram::rom16(ahead);
+        r_->y += wram::rom16(ahead + 2);
         bool blocked = blocked_ahead();
-        y() = keep_y;
-        x() = keep_x;
+        r_->y = keep_y;
+        r_->x = keep_x;
         if (!blocked) return;
-        direction() = (direction() + 1) & 3;
-        if (--turns_left()) continue;
-        stuck() = kBallStuck;
-        if (life() >= kBallHurryFrom) life() = kBallHurried;
+        r_->direction = (r_->direction + 1) & 3;
+        if (--r_->turns_left) continue;
+        r_->stuck = kBallStuck;
+        if (r_->life >= kBallHurryFrom) r_->life = kBallHurried;
         return;
     }
 }
@@ -298,46 +290,46 @@ void FinalBall::avoid_obstacles() const {
 // Every 32 frames: keep going while the player is in the lane ahead, turn towards a side lane the
 // player is in, else go any way.
 void FinalBall::aim() const {
-    aim_timer() = kBallAimFrames;
-    uint16_t lanes = uint16_t(kBallLanes + (direction() & 3) * kBallLaneBoxes);
+    r_->aim_timer = kBallAimFrames;
+    uint32_t lanes = kBallLanes + (r_->direction & 3) * kBallLaneBoxes;
     if (!box_has_player(lanes)) {
-        if (box_has_player(uint16_t(lanes + kBallBox))) direction() = (direction() + 1) & 3;
-        else if (box_has_player(uint16_t(lanes + 2 * kBallBox))) direction() = (direction() - 1) & 3;
-        else direction() = scene_random::next() & 3;
+        if (box_has_player(lanes + kBallBox)) r_->direction = (r_->direction + 1) & 3;
+        else if (box_has_player(lanes + 2 * kBallBox)) r_->direction = (r_->direction - 1) & 3;
+        else r_->direction = scene_random::next() & 3;
     }
     avoid_obstacles();
-    uint32_t script = ball_script(direction());
-    start_animation(uint16_t(script), uint8_t(script >> 16));
+    uint32_t script = ball_script(r_->direction);
+    start_animation(script);
 }
 
 // Half way to the next aim it looks ahead again (a new animation only for a new direction).
 void FinalBall::steer() const {
     avoid_obstacles();
-    uint32_t script = ball_script(direction());
-    if (uint16_t(u16(0x08) - 1) != uint16_t(script)) start_animation(uint16_t(script), uint8_t(script >> 16));
+    uint32_t script = ball_script(r_->direction);
+    if (!plays(script)) start_animation(script);
 }
 
 // Drawn (blinking at the end of its life), deadly to touch; once form 1 is beaten it hurries.
-void FinalBall::draw_and_age() const {
-    if (life() >= kBallFlickerBelow || (life() & kBallFlickerBit)) draw_around_player();
-    touch_player(rom(kBallTouchBox));
-    if (final_boss_in(FinalBoss::Phase::Collapse) && life() >= kBallHurryFrom) life() = kBallHurried;
-    if (--life() == 0) remove();
+void FinalBall::draw_and_age(bool in_front) const {
+    if (r_->life >= kBallFlickerBelow || (r_->life & kBallFlickerBit)) in_front ? draw() : draw_around_player();
+    touch_player(kBallTouchBox);
+    if (final_boss_does(state<&FinalBoss::collapse_scene>) && r_->life >= kBallHurryFrom) r_->life = kBallHurried;
+    if (--r_->life == 0) remove();
 }
 
 // Blocked all round it waits; else it moves, aims every 32 frames and looks ahead half way.
-void FinalBall::roll() const {
-    if (stuck()) {
-        --stuck();
+void FinalBall::roll(bool in_front) const {
+    if (r_->stuck) {
+        --r_->stuck;
     } else {
         move();
-        if (--aim_timer() == 0) aim();
-        if (aim_timer() == kBallTurnAt) steer();
+        if (--r_->aim_timer == 0) aim();
+        if (r_->aim_timer == kBallTurnAt) steer();
     }
-    draw_and_age();
+    draw_and_age(in_front);
 }
 
 void FinalBall::roll_on() const {
-    u8(0x0E) = kBallBlinkOrigin[0];
-    roll();
+    r_->depth = kBallBlinkOrigin[0];
+    roll(false);
 }

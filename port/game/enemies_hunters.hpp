@@ -21,7 +21,7 @@ public:
     void eat_bomb() const;
     // C1:B792 / B695 / B6E6 / B737  The nearest bomb within 5 cells that way, up to a solid tile:
     // its distance ($FF: none) and slot go to the two fields.
-    void smell(Heading heading, uint16_t distance_field, uint16_t bomb_field) const;
+    void smell(Heading heading, uint8_t &distance_to, uint16_t &bomb_there) const;
     // C1:B440  The way to the nearest bomb smelt.
     std::optional<Heading> nearest_smell() const;
     // C1:B5AE / B4C4 / B513 / B55F  Head that way unless another enemy has the next cell.

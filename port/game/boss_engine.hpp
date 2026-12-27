@@ -1,9 +1,11 @@
-// The boss engine: 32 records of 64 bytes at $001000. The first is the boss (or what controls it), the rest are
-// the parts, shots and flashes it makes, linked in the order they run; each runs the state its first word names.
+// The boss engine. The first record is the boss (or what controls it), the rest are the parts, shots and flashes
+// it makes, linked in the order they run; each does what its state says.
 //
 // Replaces CC:EAC4, EB31, EC05, EC40, EC7B, EB8F, EBCA, E70A, E2AF, A247, E3E1, E446, 2722.
 #pragma once
 #include <cstdint>
+
+#include "wram.hpp"
 
 namespace boss_shared { struct TileBlock; }
 
@@ -17,18 +19,24 @@ public:
         Dropper,  // C:A9EE  the 2-8 boss
     };
     // C:EC05 / EC40 / EC7B / EB8F / EBCA
-    static void start(Kind boss, uint32_t spawner);
+    static void start(Kind boss);
     // C:EB31  All records free; the list's two end records (they do nothing) linked.
     static void reset();
-    // C:E70A  Takes a record out of the list.
-    static void remove(uint16_t record);
+    static bool running() { return g_state->boss.records[0].state; }
+    static void stop() { g_state->boss.records[0].state = nullptr; }
+
+    // The first record that nothing uses, or kMostBossRecords; and into the list with one, by its priority.
+    static uint16_t free_place();
+    static void insert(uint16_t place);
+    // C:E70A  Takes one out of the list.
+    static void remove(uint16_t place);
 
     // C:EAC4  A frame of the boss and all it has made, one record after the other. A record may wait for frames (a
     // setup does): then the list goes on after it when it is done.
     static void run_frame();
-    static void run_after(uint16_t record);
-    // The code of the state a record is in (boss_states.hpp).
-    static uint16_t state_of(uint16_t record);
+    static void run_after(uint16_t place);
+    // ... with the setup of a boss.
+    static void go_on_setting_up(uint16_t place);
 
     // C:2722  The stage is over: player 1 gets back the hearts it had when the boss was beaten.
     static void end_invulnerability();
@@ -43,9 +51,7 @@ public:
     static void send_tiles(uint16_t video);
 
 private:
-    static constexpr uint16_t kNone = 0xFFFF;
     static bool begin_frame();
     static void end_frame();
-    static uint16_t after(uint16_t record);            // the record that runs next, or none
-    static void run(uint16_t record);
+    static void run(uint16_t place);
 };

@@ -1,10 +1,20 @@
-/* The dead scratch ranges (dead_scratch.h), by the module that stopped writing them. */
-#include "dead_scratch.h"
-#include <stdlib.h>
-#include <string.h>
+// The ranges, by the module that stopped writing them.
+#include "dead_scratch.hpp"
 
-static const DeadRange g_dead_scratch[] = {
-    /* bombs (bombs.cpp: update_all, the blast code, the barrel) */
+#include <bitset>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+
+namespace {
+
+struct Range {
+    uint16_t first, last;
+    const char *why;
+};
+
+const Range kRanges[] = {
+    // bombs (bombs.cpp: update_all, the blast code, the barrel)
     { 0x1C, 0x1F, "what the last loop of the frame leaves: list index and slot counter (C0:E0AA, DEEE, C1:0F10). Within a frame $1C is real: the tag of the things made" },
     { 0x48, 0x4B, "opposite flame list and the item's graphics cell while a blast is resolved (C0:EAA7-ED42)" },
     { 0x4C, 0x4F, "the flame entry's cell and the entries-left counter of the blast loops" },
@@ -16,33 +26,33 @@ static const DeadRange g_dead_scratch[] = {
     { 0x85, 0x87, "the object the push block code allocates (C1:2EC4)" },
     { 0x97, 0x99, "slot record pointer of the magnet turn (C1:46E9)" },
     { 0x5D84, 0x5D89, "centre cell, graphics index and attribute of the barrel blast (C1:26AA), read only by that routine" },
-    /* BlastExtend* (Bomb::extend) */
+    // BlastExtend* (Bomb::extend)
     { 0x40, 0x43, "previous graphics index and cell of the blast being extended (C0:323F-3423)" },
     { 0x4E, 0x4F, "entries-left counter" },
     { 0x79, 0x7B, "pointer to the last entry written and the saved +$7E byte" },
-    /* magnets (magnet.cpp) */
+    // magnets (magnet.cpp)
     { 0x20, 0x20, "slots left of the free object search (C1:2EC4)" },
     { 0x40, 0x45, "scan counter and the pixel centre of a cell (C0:EE1C)" },
     { 0x5C, 0x5F, "scan counter and the turn's graphics (C1:46E9)" },
     { 0x7F, 0x81, "the free object search pointer" },
     { 0x85, 0x87, "the object just found (C1:2EC4 leaves it for its caller; the carrier code is the only one)" },
     { 0x8E, 0x99, "bomb and object pointers of the pull and catch routines, the slot record (C1:4579-46E9)" },
-    /* objects (objects.cpp) */
+    // objects (objects.cpp)
     { 0x4A, 0x4D, "the pixel position handed to the map lookup (C0:BFE2)" },
     { 0x4E, 0x4F, "the map index it works out" },
     { 0x5E, 0x5F, "the tile it read (C0:BEA6)" },
-    /* player motion (player_motion.cpp) */
+    // player motion (player_motion.cpp)
     { 0x40, 0x43, "the speed left after a slide step (C0:C388-C4D9)" },
     { 0x4A, 0x4B, "the pad word (C0:C2CE)" },
     { 0x4E, 0x4F, "the pad bits of one axis (C0:C139, C1E3)" },
-    /* thrown bombs (thrown.cpp, Object::spawn_from, Player::pick_up_bomb) */
+    // thrown bombs (thrown.cpp, Object::spawn_from, Player::pick_up_bomb)
     { 0x20, 0x20, "slots left of the effect slot search (C0:2F1B)" },
     { 0x70, 0x78, "the record pointer, the new object and the animation tables (C0:2196-21DC, 2F1B)" },
     { 0x7C, 0x7E, "the frame pointer of the animation (C0:21B0)" },
     { 0x82, 0x84, "the bomb whose blast mark is cleared (C0:E2F7)" },
     { 0x5BFE, 0x5C00, "the object pointer C0:2F1B keeps for C0:2F0A" },
     { 0x5C08, 0x5C0C, "the path pointer bytes of C0:2C03, copied on at once" },
-    /* stage (stage.cpp: the cell search) */
+    // stage (stage.cpp: the cell search)
     { 0x46, 0x4F, "pixel position, cell and graphics index of the cell search's last look (C0:37E2, 3778)" },
     { 0x40, 0x41, "the cell counter of the map builders (C0:F6E5, C1:2139); not the decoders': UnpackRuns's caller counts VRAM addresses in $40" },
     { 0x42, 0x45, "graphics map offsets and the run marker of the decoders (C0:F6E5, F2A0, 2024, CC:7D95)" },
@@ -52,11 +62,11 @@ static const DeadRange g_dead_scratch[] = {
     { 0x5BF2, 0x5BF3, "the blocks still to go (C0:F50D)" },
     { 0x79, 0x7B, "the tileset's graphics table pointer (C0:F6E5)" },
     { 0x58, 0x5F, "its row / column counters" },
-    /* palette (palette.cpp: the stage's colours and the players') */
+    // palette (palette.cpp: the stage's colours and the players')
     { 0x40, 0x41, "the colour counter of the row copies (C0:14DD, 14F4) and the world's row (C0:139E)" },
     { 0x6D, 0x7B, "the copy's destination, the two source pointers and the world's table pointers (C0:1446, 131C)" },
     { 0x7F, 0x81, "the address of level 7's row (C0:1498)" },
-    /* screen, pads, random numbers (screen.cpp, pads.cpp, random.cpp) */
+    // screen, pads, random numbers (screen.cpp, pads.cpp, random.cpp)
     { 0x40, 0x41, "the register offset of the mode table (C0:F02A)" },
     { 0x73, 0x75, "the mode table's pointer" },
     { 0x60, 0x61, "the second layer's y position on its way to the PPU (C0:159E)" },
@@ -64,12 +74,12 @@ static const DeadRange g_dead_scratch[] = {
     { 0x40, 0x41, "the buttons being filtered (C0:1625-172A)" },
     { 0x40, 0x45, "factors and product of the multiplications (C0:0D02, 0D20)" },
     { 0xD8, 0xD9, "the multiplier C0:0D02 shifts out" },
-    /* match (match.cpp) */
+    // match (match.cpp)
     { 0x40, 0x43, "the sound command (C0:0D34) and the players counted (C0:0A38, 0AC8)" },
     { 0x6A, 0x6C, "the player looked at (C0:01EE, 0B05, 0B8A)" },
-    /* the tile lookup the C callers take as a value (stage.cpp: Stage_TileUnder) */
+    // the tile lookup the C callers take as a value (stage.cpp: Stage_TileUnder)
     { 0x4E, 0x4F, "the map index C0:BFE2 leaves; its callers use the returned cell and tile" },
-    /* player (player.cpp: bomb button) */
+    // player (player.cpp: bomb button)
     { 0x1E, 0x1F, "bomb list index of the check for a bomb under the player ($1C is the caller's object loop: not ours)" },
     { 0x5A, 0x5F, "special cell list index, object list index, the player's cell" },
     { 0x6D, 0x6F, "object pointer of the object-on-cell check" },
@@ -78,17 +88,17 @@ static const DeadRange g_dead_scratch[] = {
     { 0x4E, 0x4F, "entries-left counter of the blast extension" },
     { 0x97, 0x99, "the Louie's object while it takes the hit (C1:2A3F)" },
     { 0x40, 0x45, "the pixel centre of the cell a hazard puts the player in (C0:456D)" },
-    /* sound (sound.cpp: the SPC upload, C3:A303 / A385) */
+    // sound (sound.cpp: the SPC upload, C3:A303 / A385)
     { 0x08, 0x0D, "transfer counter, block length and stream pointer of the upload (C3:A5CE, A647)" },
     { 0x70, 0x78, "the pack list pointer the upload walks and the copies of the data pointer (C3:A385)" },
-    /* scenes (password_screen.cpp) */
+    // scenes (password_screen.cpp)
     { 0x40, 0x43, "the draw's tile word and slot counter (CC:1ABA, 1BD7)" },
     { 0x6A, 0x6C, "the value and limit pointers of the option rows (CC:6563, 66E0, 689B)" },
     { 0x7F, 0x80, "the row flag pointer of the option rows" },
     { 0x6D, 0x6E, "the digit cell the draw and the spinner point at (table CC:1A90)" },
     { 0x73, 0x78, "the cell table pointer, the code table pointer and the VRAM table pointer (CC:1AA0, 1926)" },
     { 0x7C, 0x7E, "the tile table pointer of the digit draw (CC:1AA0)" },
-    /* bosses (boss_sun*.cpp) */
+    // bosses (boss_sun*.cpp)
     { 0x40, 0x4B, "the colour and its channels on the way (CC:E7D4, E88A), the palette counted (CC:E95E)" },
     { 0x6A, 0x6F, "the shown and the wanted colour's pointers (CC:E7D4)" },
     { 0x40, 0x43, "the product (CC:5A61)" },
@@ -107,7 +117,7 @@ static const DeadRange g_dead_scratch[] = {
     { 0x48, 0x49, "the run counter of the same" },
     { 0x6A, 0x6F, "the decompression's output pointer, the tile source pointer and the last child's code pointer" },
     { 0x70, 0x78, "the colour copies' pointers, the scene map pointers and the last child's record" },
-    /* enemies (enemies.cpp, objects.cpp: the walker core) */
+    // enemies (enemies.cpp, objects.cpp: the walker core)
     { 0x52, 0x53, "centre tolerance of the near-centre test (C1:6315, 6366)" },
     { 0x5E, 0x5F, "the random direction pick (C1:6466), the harmless-type scan (C1:5624)" },
     { 0x22, 0x23, "the list position of the enemy-on-cell scan (C1:558E)" },
@@ -123,14 +133,14 @@ static const DeadRange g_dead_scratch[] = {
     { 0x68, 0x69, "the list position of the look for a bomb layer in the cell (C1:813D), set and read there only" },
     { 0xA6, 0xA8, "the pointer to the object that look is at (C1:813D), set and read there only" },
     { 0x50, 0x51, "the direction a look for the player noted (C1:8AF9, 9325-942A): only the routine that looked reads it" },
-    /* sprites (sprites.cpp) */
+    // sprites (sprites.cpp)
     { 0x40, 0x4F, "a piece's offset, attributes, high bits and tile copy (C0:9DBB-A0B8)" },
     { 0x79, 0x7B, "the pointer to the piece drawn (C0:9D93)" },
     { 0x20, 0x23, "the position of the sort (C0:28A7), the counters of the slot share-out (C0:2869)" },
     { 0x40, 0x43, "the compare and swap words of the sort (C0:28A7)" },
     { 0x6A, 0x6B, "the object drawn (C1:0F10)" },
     { 0x9A, 0x9C, "the object put into the draw list (C1:0F10)" },
-    /* objects (object_motion.cpp, object_list.cpp) */
+    // objects (object_motion.cpp, object_list.cpp)
     { 0x40, 0x43, "the headings along the two axes (C0:A8D3)" },
     { 0x48, 0x4F, "the position of the object (C0:A4F7, A515)" },
     { 0x40, 0x42, "a script's jump target (C0:2675), the animation number (C0:1DCB)" },
@@ -154,7 +164,7 @@ static const DeadRange g_dead_scratch[] = {
     { 0x3F8E, 0x3F91, "a row of fewer than four players: what lay behind the end of the list it was sorted in (C0:7C7C)" },
     { 0x3F9E, 0x3FA1, "the same of the other axis (C0:7D29)" },
     { 0x2A70, 0x2A79, "the four distances a bomb eater sorts (C1:B440, C0:28A7); every user of the list fills it first" },
-    /* blocks (blocks.cpp) */
+    // blocks (blocks.cpp)
     { 0x1E, 0x1E, "the slot count of the record search (C0:DE63, DEA5)" },
     { 0x20, 0x23, "positions in the bomb and object lists (C0:D7F3, DD9B, C1:03D2)" },
     { 0x40, 0x51, "cells, centres, pictures, counters (C0:D52B-DE13, F428, C1:0761, 2200); not $52, which thrown bombs take along" },
@@ -169,7 +179,7 @@ static const DeadRange g_dead_scratch[] = {
     { 0x2860, 0x28A1, "the list of the live records (C0:DE63, DEA5); made anew by each user" },
     { 0x5DE6, 0x5DE7, "a word C0:E076 zeroes and nothing reads" },
     { 0x5CD8, 0x5CDD, "the picture, time and tile due (C0:DA60)" },
-    /* the buttons for bombs (player.cpp, bombs.cpp) */
+    // the buttons for bombs (player.cpp, bombs.cpp)
     { 0x40, 0x43, "positions in the bomb and object lists, the owner compared (C0:2B25, 29FD)" },
     { 0x48, 0x49, "the owner whose bombs are listed (C0:2A7A)" },
     { 0x7C, 0x7E, "the bomb looked at (C0:2B25, 2AB5)" },
@@ -180,7 +190,7 @@ static const DeadRange g_dead_scratch[] = {
     { 0x4E, 0x4F, "cells left (C0:E318-E3E7)" },
     { 0x5E, 0x5F, "the cell cleared last" },
     { 0x70, 0x72, "the flame entry; the kick sets it anew at once" },
-    /* bombs on the move (moving_bomb.cpp) */
+    // bombs on the move (moving_bomb.cpp)
     { 0x22, 0x23, "the position in the object list (C0:8C6F)" },
     { 0x40, 0x45, "headings, centres, path pointers, a list position (C0:8537-9354)" },
     { 0x48, 0x4F, "the position looked up (C1:2FC2-3076)" },
@@ -195,7 +205,7 @@ static const DeadRange g_dead_scratch[] = {
     { 0x5C0E, 0x5C11, "the cell and graphics index handed to C0:EE71" },
     { 0x5C86, 0x5C88, "the bomb kept across C0:EE71" },
     { 0x5E5E, 0x5E60, "a pointer kept (C1:0000)" },
-    /* what a player loses (player_items.cpp) */
+    // what a player loses (player_items.cpp)
     { 0x20, 0x21, "slots left of the effect slot search (C0:2F1B)" },
     { 0x40, 0x43, "the path pointer (C0:2C59), the sound" },
     { 0x70, 0x84, "the spawned object's pointers, the code of a sort (C0:8F02), the player" },
@@ -204,13 +214,13 @@ static const DeadRange g_dead_scratch[] = {
     { 0x5C08, 0x5C0C, "the path pointer bytes of C0:2C59, copied on at once" },
     { 0x5C70, 0x5C7B, "things to lose, their count, the turn (C0:914A-9231)" },
     { 0x5C84, 0x5C85, "the picture of the thing lost (C0:8F02)" },
-    /* hud (hud.cpp) */
+    // hud (hud.cpp)
     { 0x40, 0x41, "the remainder of the decimal split (C1:1CA3)" },
     { 0x60, 0x67, "the digits' map words the counters, the wins and the team wins are written from (C1:1A24, 1195D, 116D2)" },
     { 0x5DEC, 0x5DED, "whether the score has shown a digit yet (C1:1AAE), set again every time it draws" },
     { 0x5DF0, 0x5DF9, "the score's digits (C1:1BA3), only turned into the map words at $5DFA" },
     { 0x5E16, 0x5E1F, "the digits of the decimal split (C1:1CA3), read by the routine that split" },
-    /* a player's frame (player_update.cpp, player_walls.cpp); not $52 and $82, which bombs on the move read */
+    // a player's frame (player_update.cpp, player_walls.cpp); not $52 and $82, which bombs on the move read
     { 0x1E, 0x20, "bombs and slots left of the searches (C0:B1F8, 2F1B)" },
     { 0x40, 0x45, "headings, list positions, cell centres (C0:A8D3, AC8D, B155)" },
     { 0x48, 0x51, "the position looked up, the cell it kicks from (C0:A98E-BFE1)" },
@@ -225,15 +235,15 @@ static const DeadRange g_dead_scratch[] = {
     { 0x5CA8, 0x5CA9, "the direction of a push (C0:ACD4)" },
     { 0x5E2E, 0x5E2F, "the cell of the block it pushes (C0:AC4B)" },
     { 0x5CAA, 0x5CAD, "the pushed block's cell and graphics index (C0:9543, 958B)" },
-    /* a player thrown off its cell (player_pushed_off.cpp) */
+    // a player thrown off its cell (player_pushed_off.cpp)
     { 0x40, 0x45, "the way it goes, the cell centre (C0:843E, 83C2, EE1C)" },
     { 0x48, 0x4F, "the position looked up (C0:BEA6)" },
-    /* a player on a spring (player_spring.cpp) */
+    // a player on a spring (player_spring.cpp)
     { 0x40, 0x45, "the direction the pad says, the cell centre (C0:5F45, EE1C)" },
     { 0x48, 0x4F, "the position looked up (C0:BEA6)" },
     { 0x5A, 0x5F, "the search for the spring's record (C0:486F, 48F5)" },
     { 0x70, 0x75, "the shadow's record and object (C0:4C0C, 5B89)" },
-    /* the battle arenas (battle_arena.cpp, player_arena.cpp); $52 is real state (the last kick's step) */
+    // the battle arenas (battle_arena.cpp, player_arena.cpp); $52 is real state (the last kick's step)
     { 0x40, 0x45, "the colours' offsets, the lever's picture, the cell centre (C0:3EBB, 40EF, EE1C)" },
     { 0x48, 0x51, "the picture put, the position looked up (C0:3778, 3E2B)" },
     { 0x58, 0x5F, "the search of the map, the mark put (C0:3778, 3E2B)" },
@@ -243,7 +253,7 @@ static const DeadRange g_dead_scratch[] = {
     { 0x94, 0x99, "the code looked for, the list made (C0:3761)" },
     { 0x5C0E, 0x5C11, "the cell and graphics index handed to C0:EE71" },
     { 0x5CE6, 0x5CEB, "the position in the lists, the cell and graphics index put (C0:38BC, 3AF6)" },
-    /* the players the game plays (computer_player.cpp) */
+    // the players the game plays (computer_player.cpp)
     { 0x40, 0x45, "the player's number times 3, half cells compared, the cell centre (C0:1DCB, C67F, EE1C)" },
     { 0x4A, 0x51, "the position looked up, the cell looked at (C0:BEA6, C1:7CA9); not $52" },
     { 0x54, 0x5F, "the ways out compared, distances, the cell looked at (C0:CA11, C86D, D344)" },
@@ -251,7 +261,7 @@ static const DeadRange g_dead_scratch[] = {
     { 0x94, 0x99, "the route and the step (C0:D504, CD53)" },
     { 0x5DB8, 0x5DC7, "the ways out (C1:7CA9-7EB5)" },
     { 0x5DCE, 0x5DD5, "what lies each way (C0:D13D-D403)" },
-    /* players that push each other (crowd.cpp) */
+    // players that push each other (crowd.cpp)
     { 0x40, 0x45, "the distance of two players, the members shared out (C0:7EAE, 7DD6)" },
     { 0x50, 0x51, "the position in the row, who presses against whom (C0:6B1B, 74F8); not $52, a kick's step" },
     { 0x54, 0x57, "who presses against whom (C0:6B1B)" },
@@ -269,52 +279,80 @@ static const DeadRange g_dead_scratch[] = {
     { 0x97, 0x99, "the object looked at (C0:5182)" },
     { 0xAF, 0xB1, "the object looked at (C1:0456)" },
     { 0x5C0E, 0x5C0F, "the cell handed to C0:EE1C (C0:4D98, 456D)" },
-    /* the player's part of a stage frame (stage_frame.cpp, stage_world.cpp, player_floor.cpp) */
+    // the player's part of a stage frame (stage_frame.cpp, stage_world.cpp, player_floor.cpp)
     { 0x40, 0x45, "the cell looked for, the colours' offsets, cell centres (C1:40B9, 42A5, 4CAB)" },
     { 0x48, 0x4F, "the player's neighbours, the position looked up (C1:4CAB, C0:BEA6)" },
     { 0x54, 0x5F, "the cells ahead of the player, the traps left (C0:642B, C1:4CAB)" },
     { 0x7F, 0x81, "the jump into the tables (C1:4031, 4281)" },
-    /* field items (field_items.cpp) */
+    // field items (field_items.cpp)
     { 0x20, 0x21, "slots left of the search (C1:2EF9)" },
     { 0x40, 0x45, "the list's fill, the cell looked at, the cell centre (C0:9712, EE1C)" },
     { 0x48, 0x51, "the position looked up, the number put (C0:A515, 963E)" },
     { 0x7F, 0x81, "the slot looked at (C1:2EF9)" },
     { 0x85, 0x87, "the slot taken (C1:2EF9)" },
     { 0x5E42, 0x5E43, "the cell; nothing reads it (C0:963E)" },
-    /* menu widgets (menu.cpp) */
+    // menu widgets (menu.cpp)
     { 0x40, 0x45, "the tile word, the loop counters and the VRAM word of the menu drawers (CC:661F, 7A64-7BC3); every caller sets $44 before a block" },
     { 0x6A, 0x6C, "the pointer into the rows' pictures and the tile bytes, left advanced (CC:661F, 69C1, 7A9E, 7BC3)" },
     { 0x6D, 0x72, "the tile table of the block lists and the list's own pointer, left advanced (CC:7A64, 7B8B)" },
     { 0x40, 0x43, "the VRAM word, the row and column counters of the scenes' graphics loaders (CC:7C4B, 613A)" },
     { 0x6D, 0x6F, "the bank pointer of the VRAM bank loader, left advanced (CC:7C4B)" },
     { 0x6D, 0x6F, "the pointer into the table of the winner's pad (CC:75EB)" },
-    /* sound (sound.cpp) */
+    // sound (sound.cpp)
     { 0x1C82, 0x1C89, "the last command of each kind, and what the sound chip had to answer" },
-    /* the picture (screen.cpp) */
+    // the state (GameState)
+    { 0x5C32, 0x5C39, "the player's speed before the frame, kept beside its place" },
+    { 0x5CEC, 0x5CED, "the cell of the note that was looked at last" },
+    // the picture (screen.cpp)
     { 0x3730, 0x38F0, "the edges of the frame, as the picture chip took them line by line" },
     { 0x38, 0x38, "that they are shown" },
     { 0x10, 0x11, "the screen mode's number" },
 };
-static const int g_ndead_scratch = sizeof g_dead_scratch / sizeof g_dead_scratch[0];
 
-static uint8_t s_dead_mask[0x20000];
-static int s_dead_ready;
+// What is in GameState now (state.hpp) or only passes through while a stage is set up.
+struct { uint32_t first, last; } constexpr kMoved[] = {
+    { 0x0001C, 0x00021 }, { 0x027A0, 0x0295F }, { 0x029B2, 0x02A1F },   // (list places, unused lists)
+    // the bosses, the computers' plans, the crowd's order, the hunters' ways, the digits of the panel, the scenes
+    { 0x00002, 0x000BB }, { 0x00500, 0x01C79 }, { 0x01C7C, 0x01FFF }, { 0x03F88, 0x03FA7 }, { 0x05DA0, 0x05DC6 },
+    { 0x05DFA, 0x05E03 }, { 0x05E0A, 0x05E0F }, { 0x14003, 0x1402F },
+    { 0x05DAE, 0x05DAF },            // (that a flame stopped, which nothing read)
+    { 0x000F8, 0x000F8 },            // (the bombs a boss dropped, once more)
+    { 0x0102A, 0x0102C },            // (what called the boss)
+    { 0x00001, 0x00003 }, { 0x000BB, 0x000BB }, { 0x01840, 0x01C61 }, { 0x01C8A, 0x01C8C },
+    { 0x02000, 0x0261F }, { 0x02A70, 0x02FEF }, { 0x03FA8, 0x04027 }, { 0x04828, 0x05827 },
+    { 0x05E6E, 0x05ECD }, { 0x05EEE, 0x05EF8 }, { 0x07800, 0x07BFF },
+    { 0x02FF0, 0x032EF }, { 0x03B48, 0x03F87 }, { 0x05828, 0x05BF1 },
+    { 0x10000, 0x1143F }, { 0x12000, 0x14002 }, { 0x16000, 0x1FFFF },
+};
 
-int dead_scratch(uint32_t off)
-{
-    if (!s_dead_ready) {
-        for (int i = 0; i < g_ndead_scratch; i++)
-            for (uint32_t a = g_dead_scratch[i].lo; a <= g_dead_scratch[i].hi; a++) s_dead_mask[a] = 1;
-        s_dead_ready = 1;
-    }
-    return off < 0x20000 && s_dead_mask[off];
+const std::bitset<0x20000> &unused() {
+    static const auto all = [] {
+        std::bitset<0x20000> bits;
+        for (const Range &r : kRanges) for (uint32_t at = r.first; at <= r.last; at++) bits.set(at);
+        for (const auto &r : kMoved) for (uint32_t at = r.first; at <= r.last; at++) bits.set(at);
+        // (of an object: the piece of its picture that was drawn last)
+        for (uint32_t object = 0x8000; object < 0x10000; object += 0x100)
+            for (uint32_t field : {0x0A, 0x0B, 0x7C, 0x7D, 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87}) bits.set(object + field);
+        return bits;
+    }();
+    return all;
 }
 
-void dead_scratch_poison(uint8_t *wram)
-{
-    static int on = -1;
-    if (on < 0) { const char *e = getenv("SBM2_POISON"); on = e && *e == '1'; }
-    if (!on) return;
-    for (int i = 0; i < g_ndead_scratch; i++)
-        for (uint32_t a = g_dead_scratch[i].lo; a <= g_dead_scratch[i].hi; a++) wram[a] = 0xA5;
+}  // namespace
+
+bool dead_scratch(uint32_t offset) { return offset < unused().size() && unused()[offset]; }
+
+// SBM2_DUMP=<frame>:<file>: the memory of that frame, to compare two builds by.
+void dump_memory(const uint8_t *memory) {
+    static const char *const wanted = std::getenv("SBM2_DUMP");
+    static long frame = 0;
+    if (!wanted || ++frame != std::atol(wanted)) return;
+    std::ofstream(std::strchr(wanted, ':') + 1, std::ios::binary).write(reinterpret_cast<const char *>(memory), 0x20000);
+}
+
+void dead_scratch_poison(uint8_t *memory) {
+    if (std::getenv("SBM2_DUMP_HERE")) dump_memory(memory);
+    static const char *const wanted = std::getenv("SBM2_POISON");
+    if (!wanted || *wanted != '1') return;
+    for (const Range &r : kRanges) for (uint32_t at = r.first; at <= r.last; at++) memory[at] = 0xA5;
 }

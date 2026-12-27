@@ -12,11 +12,11 @@
 
 namespace blocks {
 
-// A soft block that is dissolving: a 16-byte record, 32 of them at $7F0000.
+// A soft block, a trap or an item that dissolves.
 class DissolvingBlock {
 public:
     // C0:DCB4  Every other frame, a step of each. Returns how many there were.
-    static int update_all();
+    static void update_all();
     // C0:AC6E  Whether the block on `cell` is dissolving.
     static bool on(uint16_t cell);
     // C0:958B  A pushed block that stopped in a flame dissolves. (`looked_at` is the pixel position looked
@@ -24,19 +24,11 @@ public:
     static void start_pushed(uint16_t cell, uint16_t gfx, uint16_t looked_at);
     // C0:468F  A trap opens under player `number` (from 0).
     static void start_trap(uint16_t cell, uint16_t gfx, uint16_t looked_at, int number);
+    // C0:EF44  A flame burns what is on `cell`, a thing of that type.
+    static void burn(uint16_t type, uint16_t cell, uint16_t gfx, uint16_t attributes);
 
 private:
-    explicit DissolvingBlock(uint32_t base) : base_(base) {}
-    static std::optional<DissolvingBlock> start(uint16_t cell, uint16_t gfx, uint16_t looked_at, uint8_t type);
-    wram::Ref<uint16_t> gfx() const { return wram::u16(base_); }        // its graphics index; bit 15: free
-    wram::Ref<uint16_t> cell() const { return wram::u16(base_ + 2); }
-    wram::Ref<uint8_t> type() const { return wram::u8(base_ + 4); }
-    wram::Ref<uint8_t> frame() const { return wram::u8(base_ + 5); }    // offset into the type's pictures
-    wram::Ref<uint8_t> delay() const { return wram::u8(base_ + 6); }    // steps a picture stays
-    wram::Ref<uint8_t> wait() const { return wram::u8(base_ + 7); }     // steps left of this one
-    wram::Ref<uint16_t> attributes() const { return wram::u16(base_ + 8); }
-    bool live() const { return !(gfx() & 0x8000); }
-    void free() const { gfx() = 0xFFFF; }
+    explicit DissolvingBlock(DissolvingCell &record) : r_(record) {}
 
     void update() const;                   // C0:DCDA
     void gone() const;                     // C0:DD76
@@ -44,15 +36,15 @@ private:
     void show_hidden_item() const;         // C1:2200
     void let_hidden_object_out() const;    // C0:DD9B
 
-    uint32_t base_;
+    DissolvingCell &r_;
 };
 
-// A cell whose floor changes by itself: a 16-byte record, 16 of them at $7E3D88. A new picture may
-// bring another tile code with it, and what lies on the cell feels that.
+// A cell whose floor changes by itself. A new picture may bring another tile code with it, and what lies on the cell
+// feels that.
 class AnimatedCell {
 public:
     // C0:DA42  Every other frame, a step of each. Returns how many there were.
-    static int update_all();
+    static void update_all();
     // The first record not in use.
     static std::optional<AnimatedCell> allocate();
     // C0:48F5  The one on `cell` starts over; false if there is none.
@@ -63,21 +55,14 @@ public:
 private:
     struct Frame { uint16_t gfx, time, tile; };
 
-    explicit AnimatedCell(uint32_t base) : base_(base) {}
-    wram::Ref<uint16_t> state() const { return wram::u16(base_); }      // bit 15: free; bit 14: it loops
-    wram::Ref<uint16_t> gfx() const { return wram::u16(base_ + 2); }
-    wram::Ref<uint16_t> cell() const { return wram::u16(base_ + 4); }
-    wram::Ref<uint16_t> wait() const { return wram::u16(base_ + 6); }   // (counted in its low byte)
-    wram::Ref<uint16_t> frame() const { return wram::u16(base_ + 8); }
-    uint32_t table() const { return wram::ptr24(base_ + 10); }
-    bool live() const { return !(state() & 0x8000); }
-    void free() const { state() = 0xFFFF; }
+    explicit AnimatedCell(AnimatedFloor &record) : r_(record) {}
+    void free() const { r_.state = 0xFFFF; }
 
-    void update(uint16_t tag) const;                    // C0:DA60
+    void update() const;                    // C0:DA60
     std::optional<Frame> next_frame() const;
-    void clear_the_cell(uint16_t tag) const;            // C0:DB1D
+    void clear_the_cell() const;            // C0:DB1D
 
-    uint32_t base_;
+    AnimatedFloor &r_;
 };
 
 // On some stages the soft blocks grow back, one at a time.

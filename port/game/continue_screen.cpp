@@ -1,58 +1,51 @@
-// The continue screen (CC:41D5-4676). After the last life is lost the game shows the password of the world and asks
+// The continue screen. After the last life is lost the game shows the password of the world and asks
 // whether to go on, counting down from 10. Start or A chooses, left and right move the cursor between continuing and
 // ending; when the count runs out the game is over. Continuing starts the stage again with four lives, ending goes
 // back to the start.
-#include "scene_steps.hpp"
 #include "menu.hpp"
 #include "menu_input.hpp"
 #include "password_screen.hpp"
 #include "scene.hpp"
-#include "scene_codes.hpp"
+#include "screens.hpp"
 #include "scene_screen.hpp"
 #include "sound.hpp"
+#include "wram.hpp"
+#include "data.hpp"
 
 namespace {
 
 using scene::Task;
-namespace to = scene::to;
-namespace addr = wram::addr;
 
-namespace code {
-constexpr uint16_t kChoose = 0x42F1, kFade = 0x4362, kLeave = 0x439E;
-constexpr uint16_t kTitleWait = 0x45B3, kAnswerEnd = 0x460B, kAnswerContinue = 0x4610, kAnswerRise = 0x4648;
-constexpr uint16_t kTitle = 0x4578;
-}  // namespace code
+// The steps that others go on to.
+void ask(Task t), choose(Task t), fade(Task t), leave(Task t), wait_for_answer(Task t), answer(Task t);
+void rise(Task t);
 
-constexpr uint32_t kSongs = 0xC3A267;
+constexpr data::Ref kSongs = data::Name::MenuMusic;
 constexpr int kTune = 3;
-constexpr scene::Graphics kGraphics = {0xCC6F6E, 0xCC6F3E, 0xCC4667};
+constexpr scene::Graphics kGraphics = {data::Name::SceneBanksContinue, data::Name::ScenePalettesContinue, data::Name::SceneBlocksContinue};
 
-// The screen's own task: the frames left, then what was chosen (and what the cursor is on).
-constexpr uint16_t kChosen = 0x30, kCursor = 0x32;
+// What was chosen (and what the cursor is on).
 enum Choice : uint16_t { Waiting = 0, Continue = 1, End = 2 };
-constexpr uint32_t kRecords = 0x7F0000;
+struct Asked { uint16_t chosen, cursor; };
+Asked &own(Task t) { return t.own<Asked>(); }
 constexpr uint16_t kFrames = 0x02C4, kFadeWait = 0x80, kFadeFrames = 0x20, kRedrawMask = 0x3F, kLives = 4;
 
-// The world's password, shown as the password screen shows what is typed (the digits are kept for it as well).
-constexpr uint32_t kDigitWords = addr::PasswordDigits, kLastEntered = 0x001C60;   // (password_screen.cpp)
-constexpr uint32_t kRowCells = 0xCC1B32, kRowTiles = 0xCC1B4A;
-constexpr uint16_t kFirstWorld = 0x10, kWorldMask = 0x70, kPasswordBytes = 4;
+// The world's password, shown as the password screen shows what is typed, which starts with it.
+constexpr data::Ref kRowCells = data::Name::ContinueRowCells, kRowTiles = data::Name::ContinueRowTiles;
+constexpr uint16_t kFirstWorld = 0x10, kWorldMask = 0x70;
 
 // "Continue?" at the bottom, which becomes the answer: "game over" stays, "continue" shows and then rises off the screen.
-constexpr uint32_t kQuestionScript = 0xC6F031, kEndScript = 0xC6F04E, kContinueScript = 0xC6F0EB, kRiseScript = 0xC6F100;
+constexpr data::Ref kQuestionScript = data::Name::ContinueQuestionScript, kEndScript = data::Name::ContinueEndScript, kContinueScript = data::Name::ContinueScript, kRiseScript = data::Name::ContinueRiseScript;
 constexpr uint16_t kTitleX = 0x80, kTitleY = 0xC8, kRiseFirst = 0x10, kRiseStep = 8, kGone = 0xFFE0;
 constexpr uint8_t kTitleLook = 0x30;
 
 // The password of the world the player lost in: four digits, 4 bytes a world from the second.
 void show_password() {
-    const uint16_t world = uint16_t(wram::u16(addr::CurrentStage) - kFirstWorld);
+    const uint16_t world = uint16_t(g_state->stage.number - kFirstWorld);
     const uint16_t first = uint16_t((world & kWorldMask) >> 2);
-    for (unsigned k = 0; k < password_screen::kDigits; k++) {
-        const uint16_t digit = wram::rom8(password_screen::kPasswords + first + k);
-        wram::u16(kDigitWords + 2 * k) = digit;
-        wram::u16(kLastEntered + 2 * k) = digit;
-    }
-    password_screen::draw_digits(kRowCells, kRowTiles);
+    for (unsigned k = 0; k < password_screen::kDigits; k++)
+        g_state->password.last_entered[k] = wram::rom8(password_screen::kPasswords + first + k);
+    password_screen::draw_digits(g_state->password.last_entered, kRowCells, kRowTiles);
 }
 
 void open(Task t) {
@@ -60,70 +53,73 @@ void open(Task t) {
     scene_screen::turn_off();
     scene::load_graphics(kGraphics);
     scenes::MenuCursor::set_limits(0, Continue);
-    t.start(scene::kFadeIn);
-    t.u16(Task::Wait) = kFrames;
-    t.u16(kChosen) = Waiting;
-    t.u16(kCursor) = 0;
+    t.start(scene::fade_in);
+    t->wait = kFrames;
+    own(t).chosen = Waiting;
+    own(t).cursor = 0;
     show_password();
-    t.start(code::kTitle);
-    t.go_on_at(code::kChoose);
+    t.start(ask);
+    t.go_on(choose);
 }
 
 void wait_to_fade(Task t) {
-    t.u16(Task::Wait) = kFadeWait;
-    t.go_on_at(code::kFade);
+    t->wait = kFadeWait;
+    t.go_on(fade);
 }
 
 void choose(Task t) {
     if (scene::fading()) return;
     if (scene::confirmed()) {
-        t.u16(kChosen) = uint16_t(t.u16(kCursor) + 1);
+        own(t).chosen = uint16_t(own(t).cursor + 1);
         sound::play(sound::Effect::MenuConfirm);
         return wait_to_fade(t);
     }
     if (t.waited()) {                                  // the count ran out
-        t.u16(kChosen) = End;
+        own(t).chosen = End;
         return wait_to_fade(t);
     }
-    if (!(t.u16(Task::Wait) & kRedrawMask)) menu::draw_countdown(t.u16(Task::Wait));
-    scenes::MenuCursor(kRecords + t.record() + kCursor).run(scenes::MenuCursor::Axis::Horizontal, menu::ChoiceColumn::draw);
+    if (!(t->wait & kRedrawMask)) menu::draw_countdown(t->wait);
+    scenes::MenuCursor(own(t).cursor).run(scenes::MenuCursor::Axis::Horizontal, menu::ChoiceColumn::draw);
 }
 
 void fade(Task t) {
     if (!t.waited()) return;
-    t.u16(Task::Wait) = kFadeFrames;
+    t->wait = kFadeFrames;
     sound::fade_out_music();
-    t.start(scene::kFadeOut);
-    t.go_on_at(code::kLeave);
+    t.start(scene::fade_out);
+    t.go_on(leave);
 }
 
 void leave(Task t) {
     if (!t.waited()) return;
-    const uint16_t chosen = t.u16(kChosen);
-    if (chosen == Waiting || chosen == End) return t.hand_over(to::kRestart);
-    wram::u16(addr::Lives) = kLives;
-    t.hand_over(to::kStageStart);
+    const uint16_t chosen = own(t).chosen;
+    if (chosen == Waiting || chosen == End) {
+        t->next = scene::Next::Restart;
+        return;
+    }
+    g_state->mode.lives = kLives;
+    t->next = scene::Next::Stage;
 }
 
 // ---- the question and its answer ----
 
 void ask(Task t) {
     t.place(kTitleX, kTitleY);
-    t.u8(Task::Flags) = kTitleLook;
+    t->look = kTitleLook;
     t.show(kQuestionScript);
-    t.go_on_at(code::kTitleWait);
+    t.go_on(wait_for_answer);
 }
 
 void wait_for_answer(Task t) {
     t.draw();
-    const uint16_t chosen = Task(0).u16(kChosen);
+    const uint16_t chosen = own(scene::screen_task()).chosen;
     if (chosen == Waiting) return;
     if (chosen == End) {
         t.show(kEndScript);
-        t.go_on_at(code::kAnswerEnd);
+        t.go_on(scene::show);
     } else {
         t.show(kContinueScript);
-        t.go_on_at(code::kAnswerContinue);
+        t.go_on(answer);
     }
 }
 
@@ -131,29 +127,17 @@ void wait_for_answer(Task t) {
 void answer(Task t) {
     if (!t.draw()) return;
     t.show(kRiseScript);
-    t.u16(Task::Y) = uint16_t(t.u16(Task::Y) - kRiseFirst);
-    t.go_on_at(code::kAnswerRise);
+    t->y = uint16_t(t->y - kRiseFirst);
+    t.go_on(rise);
 }
 
 void rise(Task t) {
     t.draw();
-    const uint16_t y = uint16_t(t.u16(Task::Y) - kRiseStep);
-    t.u16(Task::Y) = y;
+    const uint16_t y = uint16_t(t->y - kRiseStep);
+    t->y = y;
     if (y & 0x8000 && y < kGone) t.end();
 }
 
 }  // namespace
 
-namespace {
-constexpr scene::Step kSteps[] = {
-    {0x41D5, open},
-    {code::kChoose, choose},
-    {code::kFade, fade},
-    {code::kLeave, leave},
-    {code::kTitle, ask},
-    {code::kTitleWait, wait_for_answer},
-    {code::kAnswerContinue, answer},
-    {code::kAnswerRise, rise},
-};
-}  // namespace
-const scene::Steps scene::steps::kContinueScreen(kSteps);
+void screens::continue_game(Task t) { open(t); }

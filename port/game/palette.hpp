@@ -17,6 +17,8 @@ namespace core {
 
 class Palette {
 public:
+    // The 16 colours at `source` go in a row.
+    static void set_row(int row, uint32_t source);
     // C0:0F2C  Sends the 256 colours to the PPU (DMA channel 5; every NMI).
     static void send();
     // C0:1582  Makes all of the PPU's colours black (the copy in WRAM stays).

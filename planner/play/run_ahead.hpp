@@ -10,7 +10,7 @@ namespace sbm2 {
 
 class RunAhead : public Oracle {
  public:
-  RunAhead(Snes& live, video::Picture& picture) : live_(live), picture_(picture) {}
+  RunAhead(Machine& live, video::Picture& picture) : live_(live), picture_(picture) {}
   // The live game waits for the pad of its frame (game::run_logic() has returned), and does so again after this.
   void run(const std::vector<SimReq>& requests, std::vector<SimOut>& results) override;
 
@@ -18,9 +18,9 @@ class RunAhead : public Oracle {
   long frames() const { return frames_; }
 
  private:
-  Snes& live_;
+  Machine& live_;
   video::Picture& picture_;
-  Snes copy_{};
+  Machine copy_{};
   video::Picture unseen_;
   long runs_ = 0, frames_ = 0;
 };

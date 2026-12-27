@@ -1,38 +1,39 @@
 // The colours of the players' characters: see character_colours.hpp.
 #include "character_colours.hpp"
 
-#include "battle_settings.hpp"
 #include "scene.hpp"
+#include "shared_constants.hpp"
+#include "wram.hpp"
+#include "data.hpp"
 
 namespace character_colours {
 namespace {
 
-namespace settings = battle_settings;
 
 // Lists in the ROM, 3 bytes an entry: a character's colours.
 struct Set {
-    uint32_t list;
-    uint16_t first, step;      // where a place's go in the palette buffer
-    uint16_t bytes;
+    data::Ref list;
+    int first, step;           // the number of the first player's first colour, and from there to the next one's
+    int count;
 };
-constexpr Set kNames = {0xCC2A83, 0x26, 6, 4};
-constexpr Set kSmallSprites = {0xCC2B78, 0x100, 0x20, 0x20};
-constexpr Set kBackgrounds = {0xCC2C3A, 0x20, 0x20, 0x20};
-constexpr Set kLargeSprites = {0xCC2D2F, 0x100, 0x40, 0x40};
+constexpr Set kNames = {data::Name::CharacterColoursNames, 19, 3, 2};
+constexpr Set kSmallSprites = {data::Name::CharacterColoursSmallSprites, 128, 16, 16};
+constexpr Set kBackgrounds = {data::Name::CharacterColoursBackgrounds, 16, 16, 16};
+constexpr Set kLargeSprites = {data::Name::CharacterColoursLargeSprites, 128, 32, 32};
 
 uint16_t character(Of whose, unsigned place) {
     switch (whose) {
-    case Of::Picks: return settings::of_player(settings::menu::kPicks, place);
-    case Of::Characters: return settings::of_player(settings::menu::kCharacters, place);
+    case Of::Picks: return g_state->menu.picks[place];
+    case Of::Characters: return g_state->menu.options.characters[place];
     case Of::Teams: break;
     }
-    return settings::of_player(settings::menu::kCharacters, place / 2);
+    return g_state->menu.options.characters[place / 2];
 }
 
 void set(const Set &s, Of whose) {
     for (unsigned place = 0; place < kPlayers; place++) {
         const uint32_t colours = wram::rom24(s.list + 3u * (character(whose, place) & 0x0F));
-        scene::copy_colours(colours, uint16_t(s.first + place * s.step), s.bytes);
+        scene::copy_colours(colours, s.first + int(place) * s.step, s.count);
     }
 }
 
@@ -44,8 +45,8 @@ void set_small_sprites(Of whose) { set(kSmallSprites, whose); }
 void set_large_sprites(Of whose) { set(kLargeSprites, whose); }
 
 void reset_names() {
-    constexpr uint32_t kFirstNames = 0xC47BC5;
-    scene::copy_colours(kFirstNames, kNames.first, 12);
+    constexpr data::Ref kFirstNames = data::Name::CharacterColoursFirstNames;
+    scene::copy_colours(kFirstNames, kNames.first, 6);
 }
 
 }  // namespace character_colours

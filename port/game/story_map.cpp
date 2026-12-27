@@ -2,114 +2,105 @@
 #include "boss_engine.hpp"
 #include "boss_shared.hpp"
 #include "flow.hpp"
-#include "scene_steps.hpp"
 #include "story_map.hpp"
 
 #include <initializer_list>
 
 #include "scene.hpp"
+#include "screens.hpp"
 #include "scene_random.hpp"
 #include "scene_screen.hpp"
 #include "sound.hpp"
+#include "wram.hpp"
+#include "data.hpp"
 
 namespace story_map {
 namespace {
 
 using scene::Task;
 
-// The codes of the tasks.
-namespace code {
-constexpr uint16_t kWatchFirst = 0x2E49, kLeaveFirst = 0x2E9F, kWatch = 0x372E, kLeave = 0x3780;
-constexpr uint16_t kCastle = 0x30EE, kWay = 0x3330;
-constexpr uint16_t kFireStart = 0x3365, kFire = 0x33B0, kBlastStart = 0x343D, kBlast = 0x3468;
-constexpr uint16_t kNewGame = 0x02B0, kNextStage = 0x26E9;   // the scenes after the map
-}  // namespace code
+// The steps that others go on to.
+void run_castle(Task t), load_blast_tiles(Task t), start_blast(Task t), run_blast(Task t), run_way(Task t);
+void watch_first(Task t), watch_story(Task t), leave_first(Task t), leave_story(Task t), run_fire(Task t);
 
-constexpr uint32_t kOpeningSongs = 0xC3A25B, kStorySongs = 0xC3A267;
+constexpr data::Ref kOpeningSongs = data::Name::TitleMusic, kStorySongs = data::Name::MenuMusic;
 constexpr int kOpeningTune = 1, kStoryTune = 0;
-constexpr scene::Graphics kGraphics = {0xCC70FD, 0xCC7069, 0xCC7024};
+constexpr scene::Graphics kGraphics = {data::Name::SceneBanksStory, data::Name::ScenePalettesStory, data::Name::SceneBlocksStory};
 constexpr uint16_t kFirstFrames = 0x0100, kFrames = 0x0180, kFadeFrames = 0x40;
-constexpr uint32_t kSkyScroll = 0x7F4024;
 
 // ---- the castles ----
 
 struct Castle {
-    uint16_t burns, stands;    // the codes that make it
     uint16_t x, y;
-    uint32_t script;
-    uint16_t lights;           // the code of its blinking lights, or 0
+    data::Ref script;
+    Task::State lights;        // its blinking ones, or none
 };
 constexpr Castle kCastles[] = {
-    {0x2EDB, 0x2EE6, 0x80, 0xA0, 0xC7FEEE, 0x3473},
-    {0x2F4C, 0x2F57, 0xB4, 0x70, 0xC7FEF3, 0x34DB},
-    {0x2FBD, 0x2FC8, 0x80, 0x40, 0xC7FEF8, 0},
-    {0x301D, 0x3028, 0x50, 0x70, 0xC7FF05, 0},
-    {0x307D, 0x3088, 0x80, 0x70, 0xC7FF12, 0x3515},
+    {0x80, 0xA0, data::Name::StoryMapCastleScript1, castle1_lights},
+    {0xB4, 0x70, data::Name::StoryMapCastleScript2, castle2_lights},
+    {0x80, 0x40, data::Name::StoryMapCastleScript3, nullptr},
+    {0x50, 0x70, data::Name::StoryMapCastleScript4, nullptr},
+    {0x80, 0x70, data::Name::StoryMapCastleScript5, castle5_lights},
 };
-constexpr uint8_t kInFront = 0x30;                    // Task::Flags
+constexpr uint8_t kInFront = 0x30;                    // its look
 
-// A castle's fields. One that stands has more frames than anybody watches.
-constexpr uint16_t kFramesLeft = 0x30, kFireArea = 0x20;
+// How long a castle is there: one that stands, longer than anybody watches.
 constexpr uint16_t kBurnsAfter = 0x80, kStandsFor = 0xFFFF;
 constexpr uint16_t kFireAt = 0x60, kBlinksFrom = 0x20;
 
-// The fire's: where its blasts go (a ROM record: the range and the middle in x, then in y).
-constexpr uint32_t kCastleArea = 0xCC335D;
-constexpr uint16_t kArea = 0x30, kFireFrames = 0x3A, kFireLasts = 0x60;
+// Where the blasts of a fire go (a ROM record: the range and the middle in x, then in y).
+constexpr data::Ref kCastleArea = data::Name::StoryMapCastleArea;
+constexpr uint16_t kFireLasts = 0x60;
 constexpr uint16_t kBlastEvery = 4, kCrackleEvery = 16;
 constexpr uint8_t kBlastPriority = 0x40, kBlastFlags = 0x3E;
-constexpr uint32_t kBlastScript = 0xCADB66;
+constexpr data::Ref kBlastScript = data::Name::StoryMapBlastScript;
 
 void make_castle(Task t, const Castle &c, uint16_t frames) {
-    t.u16(kFramesLeft) = frames;
-    t.set_pointer(kFireArea, kCastleArea);
+    t->wait = frames;
     if (c.lights) t.start(c.lights);
     t.place(c.x, c.y);
-    t.u8(Task::Flags) = kInFront;
+    t->look = kInFront;
     t.show(c.script);
-    t.go_on_at(code::kCastle);
+    t.go_on(run_castle);
 }
 template <unsigned n> void castle_burns(Task t) { make_castle(t, kCastles[n - 1], kBurnsAfter); }
 template <unsigned n> void castle_stands(Task t) { make_castle(t, kCastles[n - 1], kStandsFor); }
 
 void run_castle(Task t) {
-    if (t.u16(kFramesLeft) == 0) return;
-    const uint16_t left = --t.u16(kFramesLeft);
-    if (left == kFireAt)
-        if (const auto fire = t.start(code::kFireStart, scene_task::TaskList::kDefaultPriority))
-            fire->set_pointer(kArea, wram::u16(0x7F0000 + t.record() + kFireArea) | uint32_t(t.u8(kFireArea + 2)) << 16);
+    if (t->wait == 0) return;
+    const uint16_t left = --t->wait;
+    if (left == kFireAt) t.start(load_blast_tiles);
     if (left >= kBlinksFrom || (left & 1)) t.draw();
 }
 
 // ---- the fire ----
 
 // The blasts' tiles go to the video memory in two blocks, a frame each, and then it burns.
-constexpr boss_shared::TileBlock kBlastTiles[] = {{0xCAD2F3, 0x7000}, {0xCAD6F5, 0x7200}};
+constexpr boss_shared::TileBlock kBlastTiles[] = {{data::Name::BossBlastTilesUpper, 0x7000}, {data::Name::BossBlastTilesLower, 0x7200}};
 
 void load_blast_tiles(Task t) {
-    flow::then(flow::Step::StoryFireSecondBlock, t.record());
+    flow::then(flow::Step::StoryFireSecondBlock, t.number());
     BossEngine::upload_tiles(kBlastTiles[0]);
 }
 
 void run_fire(Task t) {
-    if (t.waited(kFireFrames)) return t.end();
-    const uint16_t left = t.u16(kFireFrames);
+    if (t.waited()) return t.end();
+    const uint16_t left = t->wait;
     if (left % kBlastEvery) return;
     if (left % kCrackleEvery == 0) sound::play(sound::Effect::BlastCrackle);
-    const auto blast = t.start(code::kBlastStart, kBlastPriority);
+    const auto blast = t.start(start_blast, kBlastPriority);
     if (!blast) return;
-    const uint32_t area = t.u16(kArea) | uint32_t(t.u8(kArea + 2)) << 16;
-    const auto somewhere = [area](unsigned axis) {
-        return uint16_t(scene_random::below(wram::rom16(area + 4 * axis)) - wram::rom16(area + 4 * axis + 2));
+    const auto somewhere = [](unsigned axis) {
+        return uint16_t(scene_random::below(wram::rom16(kCastleArea + 4 * axis)) - wram::rom16(kCastleArea + 4 * axis + 2));
     };
-    const uint16_t x = uint16_t(t.u16(Task::X) + somewhere(0));
-    blast->place(x, uint16_t(t.u16(Task::Y) + somewhere(1)));
+    const uint16_t x = uint16_t(t->x + somewhere(0));
+    blast->place(x, uint16_t(t->y + somewhere(1)));
 }
 
 void start_blast(Task t) {
-    t.u8(Task::Flags) = kBlastFlags;
+    t->look = kBlastFlags;
     t.show(kBlastScript);
-    t.go_on_at(code::kBlast);
+    t.go_on(run_blast);
 }
 
 void run_blast(Task t) {
@@ -119,184 +110,158 @@ void run_blast(Task t) {
 // ---- the way to the next castle ----
 
 struct Way {
-    uint16_t code, frames;     // until it appears
+    uint16_t frames;           // until it appears
     uint16_t x, y;
-    uint32_t script, colours;
+    data::Ref script, colours;
 };
 constexpr Way kWays[] = {
-    {0x313C, 0x60, 0x80, 0xC8, 0xC7FF17, 0xCBE5E2},
-    {0x31A0, 0xC0, 0xB4, 0x98, 0xC7FF28, 0xCBE6C2},
-    {0x3204, 0xC0, 0x80, 0x32, 0xC7FF31, 0xCBE502},
-    {0x3268, 0xC0, 0x50, 0x98, 0xC7FF5A, 0xCBE4E2},
-    {0x32CC, 0xC0, 0x80, 0x98, 0xC7FF5F, 0xCBE6A2},
+    {0x60, 0x80, 0xC8, data::Name::StoryMapWayScript1, data::Name::StoryMapWayColours1},
+    {0xC0, 0xB4, 0x98, data::Name::StoryMapWayScript2, data::Name::StoryMapWayColours2},
+    {0xC0, 0x80, 0x32, data::Name::StoryMapWayScript3, data::Name::StoryMapWayColours3},
+    {0xC0, 0x50, 0x98, data::Name::StoryMapWayScript4, data::Name::StoryMapWayColours4},
+    {0xC0, 0x80, 0x98, data::Name::StoryMapWayScript5, data::Name::StoryMapWayColours5},
 };
-constexpr uint16_t kUntilWay = 0x30, kWayFrames = 0x32, kWayBlinks = 0x40;
-constexpr uint16_t kWayColours = 0x100;                // rows of the palette buffer
+constexpr uint16_t kWayBlinks = 0x40;
+constexpr int kWayColours = 128;
 
 template <unsigned n> void show_way_to(Task t) {
     const Way &w = kWays[n - 1];
-    t.u16(kUntilWay) = w.frames;
-    t.u16(kWayFrames) = 0;
+    t->wait = w.frames;
     t.place(w.x, w.y);
-    t.u8(Task::Flags) = kInFront;
+    t->look = kInFront;
     t.show(w.script);
     scene::copy_colours(w.colours, kWayColours);
-    t.go_on_at(code::kWay);
+    t.go_on(run_way);
 }
 
 void run_way(Task t) {
-    if (t.u16(kUntilWay)) {
-        --t.u16(kUntilWay);
+    if (t->wait) {
+        --t->wait;
         return;
     }
-    if (t.u16(kWayFrames) < kWayBlinks && (++t.u16(kWayFrames) & 1)) return;
+    uint16_t &frames_shown = t.own<uint16_t>();
+    if (frames_shown < kWayBlinks && (++frames_shown & 1)) return;
     t.draw();
 }
 
+}  // namespace
+
 // ---- the castles' lights ----
 
-void light(uint32_t colours, uint16_t row) { scene::copy_colours(colours, row); }
+namespace {
+void light(uint32_t colours, int first) { scene::copy_colours(colours, first); }
+}  // namespace
 
 void castle1_lights(Task) {
-    constexpr uint32_t kLights[] = {0xCBE602, 0xCBE522, 0xCBE542, 0xCBE562};
+    constexpr data::Ref kLights[] = {data::Name::StoryMapCastleLights1, data::Name::StoryMapCastleLights2, data::Name::StoryMapCastleLights3, data::Name::StoryMapCastleLights4};
     const uint16_t frame = scene::frame_count();
-    if (frame % 16 == 0) light(kLights[frame / 16 % 4], 0x120);
+    if (frame % 16 == 0) light(kLights[frame / 16 % 4], 144);
 }
 
 void castle2_lights(Task) {
-    constexpr uint32_t kLights[] = {0xCBE622, 0xCBE5C2};
+    constexpr data::Ref kLights[] = {data::Name::StoryMapCastleLights5, data::Name::StoryMapCastleLights6};
     const uint16_t frame = scene::frame_count();
-    if (frame % 16 == 0) light(kLights[frame / 16 % 2], 0x140);
+    if (frame % 16 == 0) light(kLights[frame / 16 % 2], 160);
 }
 
 void castle5_lights(Task) {
-    constexpr uint16_t kRow = 0x1A0;
+    constexpr int kRow = 208;
     switch (scene::frame_count() % 64) {
-    case 0x02: return light(0xCBE682, kRow);
-    case 0x16: return light(0xCBE582, kRow);
-    case 0x2B: return light(0xCBE5A2, kRow);
+    case 0x02: return light(data::at(data::Name::StoryMapLightA), kRow);
+    case 0x16: return light(data::at(data::Name::StoryMapLightB), kRow);
+    case 0x2B: return light(data::at(data::Name::StoryMapLightC), kRow);
     }
 }
+
+namespace {
 
 // ---- the screen ----
 
 void show_map(Task t) {
     scene_screen::turn_off();
     scene::load_graphics(kGraphics);
-    t.start(scene::kFadeIn);
+    t.start(scene::fade_in);
 }
 
 void open_first(Task t) {
     scene_screen::turn_off();
     scene::play_music(kOpeningSongs, kOpeningTune);
     show_map(t);
-    for (uint16_t c : {kWays[0].code, kCastles[0].stands, kCastles[1].stands, kCastles[3].stands, kCastles[4].stands,
-                       kCastles[2].stands})
+    for (const Task::State c : {show_way_to<1>, castle_stands<1>, castle_stands<2>, castle_stands<4>, castle_stands<5>,
+                               castle_stands<3>})
         t.start(c);
-    t.u16(Task::Wait) = kFirstFrames;
-    t.go_on_at(code::kWatchFirst);
+    t->wait = kFirstFrames;
+    t.go_on(watch_first);
 }
 
-void open_story(Task t, std::initializer_list<uint16_t> tasks) {
-    for (uint16_t c : tasks) t.start(c);
+void open_story(Task t, std::initializer_list<Task::State> tasks) {
+    for (const Task::State c : tasks) t.start(c);
     scene_screen::turn_off();
     scene::play_music(kStorySongs, kStoryTune);
     show_map(t);
-    t.u16(Task::Wait) = kFrames;
-    t.go_on_at(code::kWatch);
+    t->wait = kFrames;
+    t.go_on(watch_story);
 }
 void open_after_world1(Task t) {
-    open_story(t, {kWays[1].code, kCastles[0].burns, kCastles[1].stands, kCastles[3].stands, kCastles[4].stands,
-                   kCastles[2].stands});
+    open_story(t, {show_way_to<2>, castle_burns<1>, castle_stands<2>, castle_stands<4>, castle_stands<5>,
+                   castle_stands<3>});
 }
 void open_after_world2(Task t) {
-    open_story(t, {kWays[2].code, kCastles[1].burns, kCastles[3].stands, kCastles[4].stands, kCastles[2].stands});
+    open_story(t, {show_way_to<3>, castle_burns<2>, castle_stands<4>, castle_stands<5>, castle_stands<3>});
 }
 void open_after_world3(Task t) {
-    open_story(t, {kWays[3].code, kCastles[3].stands, kCastles[4].stands, kCastles[2].burns});
+    open_story(t, {show_way_to<4>, castle_stands<4>, castle_stands<5>, castle_burns<3>});
 }
-void open_after_world4(Task t) { open_story(t, {kWays[4].code, kCastles[3].burns, kCastles[4].stands}); }
+void open_after_world4(Task t) { open_story(t, {show_way_to<5>, castle_burns<4>, castle_stands<5>}); }
 
 // Until the time is up or a button is pressed.
-void watch(Task t, uint16_t then) {
+void watch(Task t, Task::State then) {
     scroll_sky();
     if (scene::fading()) return;
     if (!scene::confirmed() && !t.waited()) return;
-    t.u16(Task::Wait) = kFadeFrames;
+    t->wait = kFadeFrames;
     sound::fade_out_music();
-    t.start(scene::kFadeOut);
-    t.go_on_at(then);
+    t.start(scene::fade_out);
+    t.go_on(then);
 }
-void watch_first(Task t) { watch(t, code::kLeaveFirst); }
-void watch_story(Task t) { watch(t, code::kLeave); }
+void watch_first(Task t) { watch(t, leave_first); }
+void watch_story(Task t) { watch(t, leave_story); }
 
 void leave_first(Task t) {
     scroll_sky();
     if (!t.waited()) return;
-    wram::u16(wram::addr::PasswordIndex) = 0;
-    t.leave_for(code::kNewGame);
+    g_state->password.index = 0;
+    t.leave_for(scene::Next::NewGame);
 }
 
 void leave_story(Task t) {
     scroll_sky();
-    if (t.waited()) t.leave_for(code::kNextStage);
+    if (t.waited()) t.leave_for(scene::Next::Stage);
 }
 
 }  // namespace
 
-void upload_second_blast_tiles(uint16_t record) {
-    flow::then(flow::Step::StoryFireStart, record);
+void last_castle_burns(Task t) { castle_burns<5>(t); }
+
+void upload_second_blast_tiles(uint16_t task) {
+    flow::then(flow::Step::StoryFireStart, task);
     BossEngine::upload_tiles(kBlastTiles[1]);
 }
 
-void start_fire(uint16_t record) {
-    const Task t(record);
-    t.u16(kFireFrames) = kFireLasts;
-    t.go_on_at(code::kFire);
+void start_fire(uint16_t task) {
+    const Task t(task);
+    t->wait = kFireLasts;
+    t.go_on(run_fire);
 }
 
 void scroll_sky() {
-    if (scene::frame_count() & 1) ++wram::u16(kSkyScroll);
+    if (scene::frame_count() & 1) ++g_state->scene.scroll1_y;
 }
 
 }  // namespace story_map
 
-namespace {
-using namespace story_map;
-constexpr scene::Step kSteps[] = {
-    {0x2D5F, open_first},
-    {code::kWatchFirst, watch_first},
-    {code::kLeaveFirst, leave_first},
-    {0x2EDB, castle_burns<1>},
-    {0x2EE6, castle_stands<1>},
-    {0x2F4C, castle_burns<2>},
-    {0x2F57, castle_stands<2>},
-    {0x2FBD, castle_burns<3>},
-    {0x2FC8, castle_stands<3>},
-    {0x301D, castle_burns<4>},
-    {0x3028, castle_stands<4>},
-    {0x307D, castle_burns<5>},
-    {0x3088, castle_stands<5>},
-    {code::kCastle, run_castle},
-    {0x313C, show_way_to<1>},
-    {0x31A0, show_way_to<2>},
-    {0x3204, show_way_to<3>},
-    {0x3268, show_way_to<4>},
-    {0x32CC, show_way_to<5>},
-    {code::kWay, run_way},
-    {code::kFireStart, load_blast_tiles},
-    {code::kFire, run_fire},
-    {code::kBlastStart, start_blast},
-    {code::kBlast, run_blast},
-    {0x3473, castle1_lights},
-    {0x34DB, castle2_lights},
-    {0x3515, castle5_lights},
-    {0x356E, open_after_world1},
-    {0x35D8, open_after_world2},
-    {0x362F, open_after_world3},
-    {0x3675, open_after_world4},
-    {code::kWatch, watch_story},
-    {code::kLeave, leave_story},
-};
-}  // namespace
-const scene::Steps scene::steps::kStoryMap(kSteps);
+void screens::story_map(Task t) { ::story_map::open_first(t); }
+void screens::story_after_world1(Task t) { ::story_map::open_after_world1(t); }
+void screens::story_after_world2(Task t) { ::story_map::open_after_world2(t); }
+void screens::story_after_world3(Task t) { ::story_map::open_after_world3(t); }
+void screens::story_after_world4(Task t) { ::story_map::open_after_world4(t); }

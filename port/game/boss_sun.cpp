@@ -1,12 +1,15 @@
 // The sun and its sparks: see boss_sun.hpp.
 #include "boss_sun.hpp"
+#include "palette.hpp"
 
 #include <utility>
 
 #include "boss.hpp"
+#include "boss_blast.hpp"
 #include "boss_shared.hpp"
 #include "scene_random.hpp"
 #include "wram.hpp"
+#include "data.hpp"
 
 namespace {
 using namespace boss_shared;
@@ -28,50 +31,49 @@ constexpr uint16_t kSparkSpread = 0x40;        // a spark lands within +-$20 of 
 constexpr uint8_t kSparkAnimSet = 0x1A, kSparkAnimLayer = 0x08;
 // Boxes and lists in the ROM, as the checks below take them (all relative to the body; box words
 // are offsets + $1000: x1, x2, y1, y2).
-constexpr uint16_t kBombBox = 0x97C0;          // thrown bombs that hit the body
-constexpr uint16_t kBodyBox = 0x9B4C;          // contact with the player
-constexpr uint16_t kHurtFlashTable = 0xA771;   // the hurt flash: palette scripts by hit points ...
-constexpr uint16_t kHurtFlashRepeat = 0xA77D;  // ... and the one played on the frames between
-constexpr uint16_t kSightBoxLeft = 0x9E9A, kSightBoxRight = 0x9EA2;   // where the player is "beside" it
-constexpr uint16_t kExplosionCallback = 0xA8CB;   // ... and the code its +$30 pointer gets
-constexpr uint16_t kFlashChild = 0x9DCE;       // the white-out child after the blast
-constexpr uint16_t kSparkScript = 0xC79F;      // animation script (bank $CA)
-// The state routine each phase is: the game keeps the address in the record, so this table is the
-// only place the ROM addresses live (the hook rows in game.c name the same ones).
-constexpr uint16_t kSunState[] = {0x9A85, 0x9ABA, 0x9B54, 0x9BDD, 0x9CA7, 0x9D44, 0x9DB4};
-constexpr uint16_t kSparkState[] = {0x9EE4, 0x9F37};
-constexpr Colours kSetupColours[] = {{0xC7886C, 0x2460}};
-constexpr Colours kSceneColours[] = {{0xC9FB22, 0x2560}, {0xC9FAA2, 0x2580}, {0xC9FBA2, 0x25A0},
-                                     {0xCAE454, 0x25E0}, {0xC1F61C, 0x25C0}};
+constexpr data::Ref kBombBox = data::Name::BossSunBombBox;          // thrown bombs that hit the body
+constexpr data::Ref kBodyBox = data::Name::BossSunBodyBox;          // contact with the player
+constexpr data::Ref kHurtFlashTable = data::Name::BossSunHurtFlashTable;   // the hurt flash: palette scripts by hit points ...
+constexpr data::Ref kHurtFlashRepeat = data::Name::BossSunHurtFlashRepeat;  // ... and the one played on the frames between
+constexpr data::Ref kSightBoxLeft = data::Name::BossSunSightBoxLeft, kSightBoxRight = data::Name::BossSunSightBoxRight;   // where the player is "beside" it
+constexpr data::Ref kSunExplosionArea = data::Name::BossSunExplosionArea;
+constexpr data::Ref kSparkScript = data::Name::BossSunSparkScript;      // animation script (bank $CA)
+constexpr DeathFlashLook kSunFlashLook = {0x0A, 0x16, data::Name::BossSunFlashScript1, data::Name::BossSunFlashScript2, true};
+constexpr Colours kSetupColours[] = {{data::Name::BossSunSetupColours, 2}};
+constexpr Colours kSceneColours[] = {{data::Name::BossSunColours1, 10}, {data::Name::BossSunColours2, 11}, {data::Name::BossSunColours3, 12},
+                                     {data::Name::BossBlastColours, 14}, {data::Name::BossSunColours4, 13}};
 constexpr TileBlock kTileUploads[SunBoss::kTileBlocks] = {
-    {0xCA8910, 0x7000}, {0xCA865E, 0x7200}, {0xCA8A56, 0x7400}, {0xCAD2F3, 0x6C00}, {0xCAD6F5, 0x6E00},
-    {0xCA8B80, 0x7A00}, {0xCA8F2E, 0x7C00}, {0xC39C0B, 0x7600}, {0xC39F2D, 0x7800}};
-// Where C:E3E1 returns to after each upload (the setup goes on from there).
+    {data::Name::BossSunTiles1, 0x7000}, {data::Name::BossSunTiles2, 0x7200}, {data::Name::BossSunTiles3, 0x7400}, {data::Name::BossBlastTilesUpper, 0x6C00}, {data::Name::BossBlastTilesLower, 0x6E00},
+    {data::Name::BossSunTiles4, 0x7A00}, {data::Name::BossSunTiles5, 0x7C00}, {data::Name::BossSunTiles6, 0x7600}, {data::Name::BossSunTiles7, 0x7800}};
 // The parts, in the order the original makes them: flare, glow, right hand, right arm (outer
 // segment first), left hand, left arm.
-constexpr uint16_t kSunParts[] = {0x9FC0, 0x9F51, 0xA1A2, 0xA089, 0xA070, 0xA055, 0xA1C2, 0xA0D4, 0xA0BB, 0xA0A2};
+struct SunPartStart { BossRecord::State state; SunSide side; uint16_t segment; };
+constexpr SunPartStart kSunParts[] = {
+    {Boss::state<&SunFlare::appear>, {}, 0}, {Boss::state<&SunGlow::appear>, {}, 0},
+    {Boss::state<&SunHand::appear>, SunSide::Right, 0}, {Boss::state<&SunArm::appear>, SunSide::Right, 2},
+    {Boss::state<&SunArm::appear>, SunSide::Right, 1}, {Boss::state<&SunArm::appear>, SunSide::Right, 0},
+    {Boss::state<&SunHand::appear>, SunSide::Left, 0}, {Boss::state<&SunArm::appear>, SunSide::Left, 2},
+    {Boss::state<&SunArm::appear>, SunSide::Left, 1}, {Boss::state<&SunArm::appear>, SunSide::Left, 0}};
 constexpr uint8_t kSunFacingLeft = 0x80;
 constexpr uint16_t kSunHitPoints = 0x0B, kSunIntroFrames = 0x0100;
 }  // namespace
 
-void SunBoss::enter(Phase p) const { set_state_address(kSunState[uint8_t(p)]); }
-
 void SunBoss::intro() const {
     anchor_sprites();
-    if (phase_timer() >= kIntroFlickerAbove) x() ^= kFlickerX;
-    if (--phase_timer() != 0) return;
-    walk_timer() = kFirstWalkFrames;
-    wram::u16(wram::addr::PlayerCutsceneLock) = 0;
-    enter(Phase::Walk);
+    if (r_->phase_timer >= kIntroFlickerAbove) r_->x ^= kFlickerX;
+    if (--r_->phase_timer != 0) return;
+    r_->walk_timer = kFirstWalkFrames;
+    g_state->player.held = 0;
+    enter(state<&SunBoss::walk>);
 }
 
 void SunBoss::walk() const {
-    if (walk_timer()) --walk_timer();
+    if (r_->walk_timer) --r_->walk_timer;
     move_along_facing(kWalkSpeed);
     if (checks()) return take_hit();
-    if (!walk_timer()) {
-        phase_timer() = kPauseFrames;
-        enter(Phase::TurnPause);
+    if (!r_->walk_timer) {
+        r_->phase_timer = kPauseFrames;
+        enter(state<&SunBoss::turn_pause>);
         return;
     }
     watch_for_player();
@@ -79,10 +81,10 @@ void SunBoss::walk() const {
 
 void SunBoss::turn_pause() const {
     if (checks()) return take_hit();
-    if (--phase_timer() == 0) {
+    if (--r_->phase_timer == 0) {
         turn_around();
-        walk_timer() = kWalkFrames;
-        enter(Phase::Walk);
+        r_->walk_timer = kWalkFrames;
+        enter(state<&SunBoss::walk>);
         return;
     }
     watch_for_player();
@@ -90,20 +92,20 @@ void SunBoss::turn_pause() const {
 
 void SunBoss::strike() const {
     if (checks()) return take_hit();
-    if (--strike_timer() != 0) return;
-    strike_cooldown() = kStrikeCooldownFrames;
-    seen_side() = 0;
-    enter(walk_timer() ? Phase::Walk : Phase::TurnPause);
+    if (--r_->strike_timer != 0) return;
+    r_->strike_cooldown = kStrikeCooldownFrames;
+    r_->seen_side = 0;
+    enter(r_->walk_timer ? state<&SunBoss::walk> : state<&SunBoss::turn_pause>);
 }
 
 void SunBoss::hurt() const {
     anchor_sprites();
     spawn_sparks();
-    hurt_tick({rom(kHurtFlashTable), rom(kHurtFlashRepeat)});
-    touch_player(rom(kBodyBox));
+    hurt_tick({kHurtFlashTable, kHurtFlashRepeat});
+    touch_player(kBodyBox);
     keep_alive_while_player_dies();
-    if (hit_points()) {
-        if (!hurt_timer()) restore_state();
+    if (r_->hit_points) {
+        if (!r_->hurt_timer) restore_state();
         return;
     }
     start_dying();
@@ -113,14 +115,14 @@ void SunBoss::dying() const {
     dying_blink(kDeathBlinkBelow);
     anchor_sprites();
     spawn_sparks();
-    if (--phase_timer() != 0) return;
-    vanish(kFlashChild, kFadeFrames);
-    enter(Phase::Fading);
+    if (--r_->phase_timer != 0) return;
+    vanish(kSunFlashLook, kFadeFrames);
+    enter(state<&SunBoss::fading>);
 }
 
 // Gone from the screen; the stage ends when the timer runs out.
 void SunBoss::fading() const {
-    if (--phase_timer() != 0) return;
+    if (--r_->phase_timer != 0) return;
     end_stage();
 }
 
@@ -129,40 +131,40 @@ void SunBoss::fading() const {
 bool SunBoss::checks() const {
     anchor_sprites();
     spawn_sparks();
-    sense_thrown_bombs(rom(kBombBox));
-    sense_flames(rom(kFlameSenseList));
-    touch_player(rom(kBodyBox));
-    return hit() != 0;
+    sense_thrown_bombs(kBombBox);
+    sense_flames(kFlameSenseList);
+    touch_player(kBodyBox);
+    return r_->hit != 0;
 }
 
 // Remember the phase, show the hurt flash.
 void SunBoss::take_hit() const {
     save_state();
-    enter(Phase::Hurt);
+    enter(state<&SunBoss::hurt>);
 }
 
 // Hit points gone: the player is frozen, the body stays where it is and the blast child starts.
 void SunBoss::start_dying() const {
-    begin_dying(kExplosionCallback, kDeathFrames);
-    enter(Phase::Dying);
+    begin_dying(kSunExplosionArea, kDeathFrames);
+    enter(state<&SunBoss::dying>);
 }
 
 // While walking or pausing: once the cooldown is over and the player stands beside it, strike.
 void SunBoss::watch_for_player() const {
-    if (strike_cooldown()) {
-        --strike_cooldown();
+    if (r_->strike_cooldown) {
+        --r_->strike_cooldown;
         return;
     }
     if (!sees_player()) return;
-    strike_timer() = kStrikeFrames;
-    enter(Phase::Strike);
+    r_->strike_timer = kStrikeFrames;
+    enter(state<&SunBoss::strike>);
 }
 
 // Two boxes beside the body (right first); the side the player is on is noted.
 bool SunBoss::sees_player() const {
     for (auto [box, side] : {std::pair{kSightBoxRight, uint16_t(2)}, std::pair{kSightBoxLeft, uint16_t(1)}}) {
         if (box_has_player(box)) {
-            seen_side() |= side;
+            r_->seen_side |= side;
             return true;
         }
     }
@@ -171,55 +173,53 @@ bool SunBoss::sees_player() const {
 
 // Below 5 hit points it throws a spark every 32 frames, below 3 every 8.
 void SunBoss::spawn_sparks() const {
-    uint16_t hp = hit_points();
+    uint16_t hp = r_->hit_points;
     if (hp >= kSparkHitPoints) return;
     uint16_t every = hp < kFastSparkHitPoints ? 8 : 32;
-    if (wram::u16(wram::addr::NmiCount) & (every - 1)) return;
-    insert_child(rom(kSparkState[uint8_t(SunSpark::Phase::Appear)]), kSparkPriority);
+    if (g_state->frame.count & (every - 1)) return;
+    insert_child(state<&SunSpark::appear>, kSparkPriority);
 }
-
-void SunSpark::enter(Phase p) const { set_state_address(kSparkState[uint8_t(p)]); }
 
 // Somewhere within +-$20 of the boss controller's position (the sun's), a short animation.
 void SunSpark::appear() const {
     uint16_t jitter_x = scene_random::next() & (kSparkSpread - 1);
-    x() = wram::u16(kBossController + 0x11) + jitter_x - kSparkSpread / 2;
+    r_->x = Boss(kBossController)->x + jitter_x - kSparkSpread / 2;
     uint16_t jitter_y = scene_random::next() & (kSparkSpread - 1);
-    y() = wram::u16(kBossController + 0x14) + jitter_y - kSparkSpread / 2;
-    u8(0x1E) = kSparkAnimLayer;
-    u8(0x1D) = kSparkAnimSet;
+    r_->y = Boss(kBossController)->y + jitter_y - kSparkSpread / 2;
+    r_->layer = kSparkAnimLayer;
+    r_->sheet = kSparkAnimSet;
     start_animation(kSparkScript);
-    enter(Phase::Burn);
+    enter(state<&SunSpark::burn>);
 }
 
 void SunSpark::burn() const {
     if (draw()) remove();
 }
 
-bool SunBoss::in_phase(Phase p) const { return state_address() == kSunState[uint8_t(p)]; }
-
 void SunBoss::prepare() const {
-    wram::u16(wram::addr::PlayerCutsceneLock) = 0xFFFF;
-    x() = kSunFirstPosition[0];
-    y() = kSunFirstPosition[1];
-    for (const Colours &c : kSetupColours) copy_colours(0x7E0000 | c.to, c.from);
-    expand_scene_map(kSceneMap, kSceneMapWords, kSceneBuffer);
+    g_state->player.held = 0xFFFF;
+    r_->x = kSunFirstPosition[0];
+    r_->y = kSunFirstPosition[1];
+    for (const Colours &c : kSetupColours) core::Palette::set_row(c.row, c.from);
+    expand_scene_map(kSceneMap, kSceneMapWords);
     anchor_sprites();
-    for (const Colours &c : kSceneColours) copy_colours(0x7E0000 | c.to, c.from);
+    for (const Colours &c : kSceneColours) core::Palette::set_row(c.row, c.from);
 }
 
 boss_shared::TileBlock SunBoss::tile_block(unsigned i) { return kTileUploads[i]; }
 
-Boss::Child SunBoss::begin() const {
-    Child last{kNoRecord, 0};
-    for (uint16_t part : kSunParts) last = spawn_child(rom(part));
-    u8(0x0F) = kSunFacingLeft;
-    hit_points() = kSunHitPoints;
-    walk_timer() = 0;
-    strike_timer() = 0;
-    seen_side() = 0;
-    strike_cooldown() = 0;
-    phase_timer() = kSunIntroFrames;
-    enter(Phase::Intro);
-    return last;
+void SunBoss::begin() const {
+    for (const SunPartStart &part : kSunParts) {
+        BossRecord &r = spawn_child(part.state);
+        r.side = uint16_t(part.side);
+        r.segment = part.segment;
+    }
+    r_->facing = kSunFacingLeft;
+    r_->hit_points = kSunHitPoints;
+    r_->walk_timer = 0;
+    r_->strike_timer = 0;
+    r_->seen_side = 0;
+    r_->strike_cooldown = 0;
+    r_->phase_timer = kSunIntroFrames;
+    enter(state<&SunBoss::intro>);
 }

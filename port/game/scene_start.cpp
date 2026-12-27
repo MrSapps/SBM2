@@ -3,65 +3,51 @@
 
 #include <cassert>
 
-#include "battle_settings.hpp"
+#include "boss_engine.hpp"
 #include "flow.hpp"
 #include "game_flow.hpp"
 #include "next_stage.hpp"
 #include "palette_fades.hpp"
-#include "scene_codes.hpp"
 #include "scene_graphics.hpp"
 #include "screen.hpp"
 #include "scene_loop.hpp"
 #include "scene_screen.hpp"
 #include "scene_tasks.hpp"
+#include "screens.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
+#include "shared_constants.hpp"
+#include "data.hpp"
 
 namespace scene_start {
 namespace {
 
-namespace addr = wram::addr;
-namespace settings = battle_settings;
-
-// The code of a screen's own task.
-constexpr uint32_t kScreenTask = 0x7F0000;
-constexpr uint32_t kIntro = 0xCC03F4, kDraw = 0xCC4677, kResults = 0xCC49EB, kResultsOfTeams = 0xCC4904, kContinue = 0xCC41D5;
-
-constexpr uint32_t kSecondBossCode = 0x001001;        // (cleared with the first word)
-constexpr uint32_t kDemoRuns = 0x001CB3, kModePlayed = 0x001CAD;
-constexpr uint32_t kRandomWalk = 0x7F4008, kRandomMix = 0x7F400A, kFrameCount = 0x7F4006;   // (scene_random.cpp)
-constexpr uint32_t kContinues = 0x7E5DCC;
-constexpr uint32_t kPlayerFlags = addr::Player1 + 2;
 constexpr uint16_t kStageLeft = 0x4000;               // the player went through the exit
 
 // Parts of CurrentStage.
 constexpr uint16_t kWorld = 0x00F0, kLevel = 0x000F, kBossLevel = 7, kLevelBeforeBoss = 6, kLastStage = 0x60;
 
 namespace rom {
-constexpr uint32_t kMapAfterWorld = 0xCC28A9;         // 3 bytes a world: its story map, the ending after the last
-constexpr uint32_t kDemoArenas = 0xCC02A8;            // words
-constexpr uint32_t kArenas = 0xCC03E4;                // a byte an entry of the menu
+constexpr data::Ref kDemoArenas = data::Name::SceneStartDemoArenas;            // words
+constexpr data::Ref kArenas = data::Name::SceneStartArenas;                // a byte an entry of the menu
 constexpr uint16_t kDemos = 3;
 }  // namespace rom
 
-void set_word(uint32_t menu, uint32_t battle, uint16_t v) {
-    wram::u16(menu) = v;
-    wram::u16(battle) = v;
+// Nobody is the champion, nothing was won.
+void forget_champion() {
+    for (BattleOptions *options : {&g_state->battle.options, &g_state->menu.options})
+        options->champion = options->prize = BattleOptions::kNone;
 }
 
-void first_characters(uint32_t words) {
-    for (unsigned n = 0; n < kPlayers; n++) settings::of_player(words, n) = uint16_t(n);
+void first_characters(uint16_t (&of_players)[kMostPlayers]) {
+    for (unsigned n = 0; n < kPlayers; n++) of_players[n] = uint16_t(n);
 }
 
-void go_on_with(uint32_t screen) {
-    wram::u16(kScreenTask) = uint16_t(screen);
-    wram::u8(kScreenTask + 2) = uint8_t(screen >> 16);
+// What is left of the play goes: the screen may lead to another world.
+void go_on_with(scene::Task::State screen) {
+    for (BombRecord &bomb : g_state->bombs.records) bomb = {};
+    scene::screen_task().go_on(screen);
     scene_loop::wait_for_frame();
-}
-
-void clear_boss() {
-    wram::u16(addr::BossObj) = 0;
-    wram::u16(kSecondBossCode) = 0;
 }
 
 void clear_scenes() {
@@ -70,14 +56,15 @@ void clear_scenes() {
     scene_screen::clear_sprites();
     scene_task::TaskList::clear();
     palette_fades::reset();
+    g_state->field.grow_places[0] = {};       // (the next stage may have no blocks that grow back)
+    g_state->field.growing = {};
 }
 
 // The scenes run in the game mode of the scenes; the mode that was played is put back and the play goes on: with the
 // next stage, or with the same stage or battle again (the picture is set up from the start for the last).
 void return_to_play(void (*go_on)(), bool set_up_picture) {
-    constexpr uint32_t kSetUpPicture = 0x7E5C40;
-    wram::u16(kSetUpPicture) = set_up_picture ? 1 : 0;
-    wram::u16(addr::GameModeFlags) = uint16_t(wram::u16(kModePlayed));
+    g_state->stage.set_up_again = set_up_picture ? 1 : 0;
+    g_state->mode.flags = g_state->menu.mode_played;
     go_on();
 }
 
@@ -86,73 +73,76 @@ void return_to_play(void (*go_on)(), bool set_up_picture) {
 // ---- the title ----
 
 void open_title() {
-    wram::u16(addr::GameModeFlags) = game_mode::Demo;
-    wram::u16(addr::LogicDone) = 0;
-    clear_boss();
+    g_state->mode.flags = game_mode::Demo;
+    g_state->frame.logic_done = 0;
+    BossEngine::stop();
     flow::next_frame(flow::Step::TitleScreenOff);
 }
 
 void show_title() {
     clear_scenes();
-    first_characters(settings::menu::kPicks);
-    first_characters(settings::menu::kCharacters);
-    first_characters(settings::kCharacters);
-    const uint16_t frame = wram::u16(kFrameCount), start = (frame & 0x3F) >> 1;
-    wram::u16(kRandomWalk) = start;
-    wram::u16(kRandomMix) = uint16_t(start + frame);
-    go_on_with(kIntro);
+    first_characters(g_state->menu.picks);
+    first_characters(g_state->menu.options.characters);
+    first_characters(g_state->battle.options.characters);
+    const uint16_t frame = g_state->scene.frame, start = (frame & 0x3F) >> 1;
+    g_state->scene.random_place = start;
+    g_state->scene.random_behind = uint16_t(start + frame);
+    go_on_with(screens::intro);
 }
 
 // ---- after a stage or a battle ----
 
 void leave_play() {
-    if (wram::u16(kDemoRuns)) return open_title();
-    wram::u16(kModePlayed) = uint16_t(wram::u16(addr::GameModeFlags));
-    wram::u16(addr::GameModeFlags) = game_mode::Demo;
-    wram::u16(settings::kPrize) = uint16_t(wram::u16(settings::menu::kPrize));
-    wram::u16(settings::kChampion) = uint16_t(wram::u16(settings::menu::kChampion));
-    wram::u16(addr::LogicDone) = 0;
+    if (g_state->title.demo_runs) return open_title();
+    g_state->menu.mode_played = g_state->mode.flags;
+    g_state->mode.flags = game_mode::Demo;
+    g_state->battle.options.prize = g_state->menu.options.prize;
+    g_state->battle.options.champion = g_state->menu.options.champion;
+    g_state->frame.logic_done = 0;
     flow::next_frame(flow::Step::AfterPlayScreenOff);
 }
 
 namespace {
+// The story of the world that has just been won, or the ending.
 void show_story() {
-    const uint32_t entry = rom::kMapAfterWorld + 3u * ((wram::u16(addr::CurrentStage) & 0x70) >> 4);
-    go_on_with(wram::rom24(entry));
+    using namespace screens;
+    constexpr scene::Task::State kStories[] = {story_after_world1, story_after_world1, story_after_world1, story_after_world2,
+                                               story_after_world3, story_after_world4, ending, ending};
+    go_on_with(kStories[(g_state->stage.number & 0x70) >> 4]);
 }
 
 // The stage is won: the next one, or the story when that is in another world.
 void go_on_after_win() {
-    const uint16_t world = wram::u16(addr::CurrentStage) & kWorld;
-    wram::u16(addr::BossStageClear) = 0;
+    const uint16_t world = g_state->stage.number & kWorld;
+    g_state->boss.beaten = 0;
     stage::NextStage::advance();
-    if ((wram::u16(addr::CurrentStage) & kWorld) == world) return return_to_play(core::GameFlow::start_stage, false);
+    if ((g_state->stage.number & kWorld) == world) return return_to_play(core::GameFlow::start_stage, false);
     show_story();
 }
 
 void after_stage() {
-    wram::u16(addr::BossTouchP1) = 0;
-    auto stage = wram::u16(addr::CurrentStage);
+    g_state->boss.touches_player = 0;
+    auto &stage = g_state->stage.number;
     if (stage == kLastStage) return show_story();
-    if (wram::u16(addr::BossStageClear)) return go_on_after_win();
-    const bool left = wram::u16(kPlayerFlags) & kStageLeft;
+    if (g_state->boss.beaten) return go_on_after_win();
+    const bool left = g_state->objects.records[0].mode & kStageLeft;
     if (!left && (stage & kLevel) == kBossLevel) stage = uint16_t((stage & kWorld) | kLevelBeforeBoss);
     if (left) return go_on_after_win();
-    if (--wram::u16(addr::Lives)) return return_to_play(core::GameFlow::start_stage, false);
-    wram::u16(kContinues) = 0;
-    go_on_with(kContinue);
+    if (--g_state->mode.lives) return return_to_play(core::GameFlow::start_stage, false);
+    g_state->player.continues = 0;
+    go_on_with(screens::continue_game);
 }
 
 }  // namespace
 
 void after_play() {
-    clear_boss();
+    BossEngine::stop();
     clear_scenes();
-    const uint16_t mode = wram::u16(kModePlayed);
+    const uint16_t mode = g_state->menu.mode_played;
     if (mode & game_mode::Demo) return return_to_play(core::GameFlow::after_battle_scenes, true);
     if (!(mode & game_mode::Battle)) return after_stage();
-    if (wram::u16(wram::addr::Winner) == settings::kNone) return go_on_with(kDraw);
-    go_on_with(mode & game_mode::TeamBattle ? kResultsOfTeams : kResults);
+    if (g_state->battle.winner == BattleOptions::kNone) return go_on_with(screens::tie);
+    go_on_with(mode & game_mode::TeamBattle ? screens::results_of_teams : screens::results);
 }
 
 // ---- into the play ----
@@ -160,77 +150,74 @@ void after_play() {
 namespace {
 
 void start_play(uint16_t mode) {
-    wram::u16(addr::GameModeFlags) = mode;
+    g_state->mode.flags = mode;
     core::GameFlow::leave_scenes();
 }
 
 void start_demo() {
-    wram::u16(kDemoRuns) = 0xFFFF;
-    for (unsigned n = 0; n < kPlayers; n++) settings::of_player(settings::kPlayedBy, n) = settings::Computer;
-    first_characters(settings::kCharacters);
-    wram::u16(settings::kBattlesToWin) = 3;
-    wram::u16(settings::kLevelOfComputers) = 3;
-    wram::u16(settings::kTimeLimit) = 0;
-    wram::u16(settings::kGoldenBomber) = 0;
-    wram::u16(settings::kPrize) = settings::kNone;
-    wram::u16(settings::kChampion) = settings::kNone;
-    constexpr uint32_t kDemo = 0x001CD3;
-    const uint16_t next = uint16_t(wram::u16(kDemo) + 1);
+    g_state->title.demo_runs = 0xFFFF;
+    for (unsigned n = 0; n < kPlayers; n++) g_state->battle.options.played_by[n] = BattleOptions::Computer;
+    first_characters(g_state->battle.options.characters);
+    g_state->battle.options.battles_to_win = 3;
+    g_state->battle.options.level_of_computers = 3;
+    g_state->battle.options.time_limit = 0;
+    g_state->battle.options.golden_bomber = 0;
+    g_state->battle.options.prize = BattleOptions::kNone;
+    g_state->battle.options.champion = BattleOptions::kNone;
+    const uint16_t next = uint16_t(g_state->title.demo_on + 1);
     const uint16_t demo = next < rom::kDemos ? next : 0;
-    wram::u16(kDemo) = demo;
-    wram::u16(addr::CurrentStage) = wram::rom16(rom::kDemoArenas + 2u * (demo & 3));
+    g_state->title.demo_on = demo;
+    g_state->stage.number = wram::rom16(rom::kDemoArenas + 2u * (demo & 3));
     start_play(game_mode::Battle | game_mode::Demo);
 }
 
 void start_new_game() {
-    wram::u16(kDemoRuns) = 0;
+    g_state->title.demo_runs = 0;
     start_play(0);
 }
 
 void start_battle() {
-    namespace menu = settings::menu;
     for (unsigned n = 0; n < kPlayers; n++) {
-        const uint16_t pick = settings::of_player(menu::kPicks, n);
-        settings::of_player(menu::kCharacters, n) = pick;
-        settings::of_player(settings::kCharacters, n) = pick;
+        const uint16_t pick = g_state->menu.picks[n];
+        g_state->menu.options.characters[n] = pick;
+        g_state->battle.options.characters[n] = pick;
     }
-    wram::u16(kDemoRuns) = 0;
-    const bool teams = wram::u16(menu::kMatch) != menu::Single;
+    g_state->title.demo_runs = 0;
+    const bool teams = g_state->menu.match != kSingleMatch;
     if (teams) {
-        first_characters(menu::kCharacters);
-        first_characters(settings::kCharacters);
-        set_word(menu::kChampion, settings::kChampion, settings::kNone);
-        set_word(menu::kPrize, settings::kPrize, settings::kNone);
+        first_characters(g_state->menu.options.characters);
+        first_characters(g_state->battle.options.characters);
+        forget_champion();
     }
     for (unsigned n = 0; n < kPlayers; n++)
-        settings::of_player(settings::kPlayedBy, n) = uint16_t(settings::of_player(menu::kPlayedBy, n));
-    wram::u16(settings::kBattlesToWin) = uint16_t(wram::u16(menu::kBattlesToWin) + 1);
-    wram::u16(settings::kLevelOfComputers) = uint16_t(wram::u16(menu::kLevelOfComputers));
-    wram::u16(settings::kTimeLimit) = uint16_t(wram::u16(menu::kTimeLimit));
-    const uint16_t golden = wram::u16(menu::kGoldenBomber);
-    wram::u16(settings::kGoldenBomber) = golden;
+        g_state->battle.options.played_by[n] = g_state->menu.options.played_by[n];
+    g_state->battle.options.battles_to_win = uint16_t(g_state->menu.options.battles_to_win + 1);
+    g_state->battle.options.level_of_computers = g_state->menu.options.level_of_computers;
+    g_state->battle.options.time_limit = g_state->menu.options.time_limit;
+    const uint16_t golden = g_state->menu.options.golden_bomber;
+    g_state->battle.options.golden_bomber = golden;
     if (golden) {
-        wram::u16(settings::kPrize) = uint16_t(wram::u16(menu::kPrize));
-        wram::u16(settings::kChampion) = uint16_t(wram::u16(menu::kChampion));
+        g_state->battle.options.prize = g_state->menu.options.prize;
+        g_state->battle.options.champion = g_state->menu.options.champion;
     } else {
-        set_word(menu::kPrize, settings::kPrize, settings::kNone);
-        set_word(menu::kChampion, settings::kChampion, settings::kNone);
+        forget_champion();
     }
-    wram::u16(addr::CurrentStage) = wram::rom8(rom::kArenas + (wram::u16(menu::kArena) & 0x0F)) & 0x0F;
+    g_state->stage.number = wram::rom8(rom::kArenas + (g_state->menu.arena & 0x0F)) & 0x0F;
     start_play(teams ? game_mode::Battle | game_mode::TeamBattle : uint16_t(game_mode::Battle));
 }
 
 }  // namespace
 
-void go_on_at(uint16_t scene) {
-    namespace to = scene::to;
-    switch (scene) {
-    case to::kRestart: return open_title();
-    case to::kDemo: return start_demo();
-    case to::kNewGame: return start_new_game();
-    case to::kBattle: return start_battle();
-    case to::kStageStart: return return_to_play(core::GameFlow::start_stage, false);
-    case to::kStageRestart: return return_to_play(core::GameFlow::after_battle_scenes, false);
+void go_on_to(scene::Next next) {
+    using scene::Next;
+    switch (next) {
+    case Next::Restart: return open_title();
+    case Next::Demo: return start_demo();
+    case Next::NewGame: return start_new_game();
+    case Next::Battle: return start_battle();
+    case Next::Stage: return return_to_play(core::GameFlow::start_stage, false);
+    case Next::StageAgain: return return_to_play(core::GameFlow::after_battle_scenes, false);
+    case Next::None: break;
     }
     assert(false);
 }

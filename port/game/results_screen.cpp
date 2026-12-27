@@ -1,37 +1,34 @@
-// The battle results (CC:4904-5212). After a battle with a winner ($7E5C3E, set at CC:27C2) the winner's bomber flies
-// up, falls back onto its place in the row of trophies and gets one more, and the four players' trophies are drawn.
-// When the winner has the trophies the match needs ($7E5C5A) the champion screen follows, else the next battle.
-#include "scene_steps.hpp"
+// The battle results. After a battle with a winner the winner's bomber flies up, falls back onto its place in the row of
+// trophies and gets one more, and the four players' trophies are drawn. When the winner has the trophies the match
+// needs the champion screen follows, else the next battle.
 #include "character_colours.hpp"
 #include "tile_memory.hpp"
 #include "menu.hpp"
 #include "scene.hpp"
-#include "scene_codes.hpp"
+#include "screens.hpp"
 #include "scene_motion.hpp"
 #include "scene_screen.hpp"
 #include "scene_tasks.hpp"
 #include "sound.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
+#include "wram.hpp"
+#include "data.hpp"
 
 namespace {
 
 using scene::Task;
 
-namespace code {
-constexpr uint16_t kWait = 0x4BE7, kLeave = 0x4C5B, kWinner = 0x4D16, kTrophies = 0x4F2A, kWinnerRise = 0x4E43,
-                   kWinnerFall = 0x4EB5, kWinnerLanded = 0x4F25, kTrophiesTeam = 0x4F72, kTrophiesSingle = 0x4FAD,
-                   kSpark = 0x5062, kSparkRun1 = 0x50B1, kSparkRun2 = 0x50C3, kSparkRun3 = 0x50D5, kPanel = 0x51E1;
-constexpr uint16_t kPanels[] = {0x50E0, 0x5100, 0x512F, 0x515E};
-}  // namespace code
+// The steps that others go on to.
+void winner_open(Task t), trophies_open(Task t), wait(Task t), leave(Task t), rise(Task t), spark_open(Task t);
+void fall(Task t), trophies_team(Task t), trophies_single(Task t), spark_run1(Task t), spark_run2(Task t);
+void spark_last(Task t);
 
-constexpr uint32_t kModePlayed = 0x001CAD;
-constexpr uint32_t kTrophies = 0x7E5E66;              // a word a player
-constexpr uint32_t kTrophiesToWin = 0x7E5C5A;
-constexpr uint32_t kBackdropScroll = 0x7F4026, kScrollY = 0x7F4028, kAllHaveTrophies = 0x7F402A;
+void panel1(Task t), panel2(Task t), panel3(Task t), panel4(Task t);
+constexpr Task::State kPanels[] = {panel1, panel2, panel3, panel4};
 
-constexpr scene::Graphics kGraphics = {0xCC6EEA, 0xCC6EBA, 0xCC4CD8};
-constexpr scene::Graphics kTeamGraphics = {0xCC6EEA, 0xCC6EBA, 0xCC4CF7};
+constexpr scene::Graphics kGraphics = {data::Name::SceneBanksBattle, data::Name::ScenePalettesBattle, data::Name::SceneBlocksResults};
+constexpr scene::Graphics kTeamGraphics = {data::Name::SceneBanksBattle, data::Name::ScenePalettesBattle, data::Name::SceneBlocksTeamResults};
 constexpr uint16_t kScrollTop = 0x30;
 constexpr uint16_t kFrames = 0x0140, kSkippableFrom = 0x0110, kFadeFrames = 0x20;
 
@@ -39,40 +36,38 @@ constexpr uint16_t kFrames = 0x0140, kSkippableFrom = 0x0110, kFadeFrames = 0x20
 struct TallyPair { uint16_t vram; uint8_t tile; };
 constexpr TallyPair kTally[] = {{0x4044, 0x95}, {0x4064, 0x97}, {0x4084, 0x99}, {0x40A4, 0x97}, {0x40C4, 0x99},
                                 {0x40E4, 0x97}, {0x4104, 0x99}, {0x4124, 0x97}, {0x4144, 0x9B}};
-constexpr uint32_t kTallyTiles = 0xCC9575;
+constexpr data::Ref kTallyTiles = data::Name::MenuTiles;
 
 // Where the winner's bomber and its new trophy go: a word a player (a team battle: a team), from the tables.
-constexpr uint32_t kWinnerX = 0xCC4E2B, kWinnerY = 0xCC4E33, kWinnerFrames = 0xCC4E3B;
+constexpr data::Ref kWinnerX = data::Name::ResultsWinnerX, kWinnerY = data::Name::ResultsWinnerY, kWinnerFrames = data::Name::ResultsWinnerFrames;
 constexpr uint16_t kTrophySpacing = 0x20;
-constexpr uint32_t kWinnerScript = 0xC77D06, kWinnerLandScript = 0xC77D0B, kSparkScript = 0xC77D24;
-constexpr uint32_t kPanelScript = 0xC77CE4, kPanelWinnerScript = 0xC77CFD;
+constexpr data::Ref kWinnerScript = data::Name::ResultsWinnerScript, kWinnerLandScript = data::Name::ResultsWinnerLandScript, kSparkScript = data::Name::ResultsSparkScript;
+constexpr data::Ref kPanelScript = data::Name::ResultsPanelScript, kPanelWinnerScript = data::Name::ResultsPanelWinnerScript;
 constexpr uint8_t kLook = 0x30;
 constexpr uint16_t kWinnerPull = 0x20, kWinnerFallSpeed = 0xFE00, kWinnerFallFrames = 0x20, kWinnerDrift = 0xFF40;
 constexpr uint16_t kPanelY = 0xC0, kPanelRaise = 8;
 constexpr uint16_t kTrophiesX = 0x4C, kTeamRowY[] = {0x58, 0x78}, kSingleRowY = 0x38, kSingleRowStep = 0x20;
 
-bool team_battle() { return wram::u16(kModePlayed) & game_mode::TeamBattle; }
-unsigned winner() { return wram::u16(wram::addr::Winner) & 3; }
+bool team_battle() { return g_state->menu.mode_played & game_mode::TeamBattle; }
+unsigned winner() { return g_state->battle.winner & 3; }
 
 // ---- the tally line ----
 
-// CC:4B72
 void draw_tally_pair(uint16_t vram, uint8_t tile) {
     core::TileMemory::seek(vram);
     core::TileMemory::put(wram::rom16(kTallyTiles + 2u * tile));
     core::TileMemory::put(wram::rom16(kTallyTiles + 2u * uint8_t(tile + 1)));
 }
 
-// CC:4BB8  $7F402A tells whether all four players hold a trophy.
+// All four players hold a trophy.
 bool all_have_trophies() {
-    wram::u16(kAllHaveTrophies) = 0;
+    g_state->scene.all_have_trophies = 0;
     for (unsigned player = 0; player < kPlayers; player++)
-        if (!wram::u16(kTrophies + 2 * player)) return false;
-    wram::u16(kAllHaveTrophies) = 1;
+        if (!g_state->battle.wins[player]) return false;
+    g_state->scene.all_have_trophies = 1;
     return true;
 }
 
-// CC:4ACD
 void draw_tally() {
     if (!all_have_trophies()) return;
     for (const TallyPair &p : kTally) draw_tally_pair(p.vram, p.tile);
@@ -83,125 +78,124 @@ void draw_tally() {
 void open(Task t, bool team) {
     scene_screen::turn_off();
     scene::load_graphics(team ? kTeamGraphics : kGraphics);
-    wram::u16(kScrollY) = kScrollTop;
-    t.start(scene::kFadeIn);
-    t.u16(Task::Wait) = kFrames;
-    t.start(code::kWinner);
-    t.start(code::kTrophies);
-    if (team) wram::u16(kAllHaveTrophies) = 0;
+    g_state->scene.scroll2_y = kScrollTop;
+    t.start(scene::fade_in);
+    t->wait = kFrames;
+    t.start(winner_open);
+    t.start(trophies_open);
+    if (team) g_state->scene.all_have_trophies = 0;
     else draw_tally();
-    for (const uint16_t c : code::kPanels) t.start(c);
+    for (const Task::State c : kPanels) t.start(c);
     character_colours::set_names(character_colours::Of::Characters);
     character_colours::set_small_sprites(team ? character_colours::Of::Teams : character_colours::Of::Characters);
-    t.go_on_at(code::kWait);
+    t.go_on(wait);
 }
 
 // Every fourth frame the backdrop scrolls a line.
 void scroll_backdrop() {
-    if (!(scene::frame_count() & 3)) wram::u16(kBackdropScroll) += 1;
+    if (!(scene::frame_count() & 3)) g_state->scene.scroll2_x += 1;
 }
 
 void wait(Task t) {
     scroll_backdrop();
     if (scene::fading()) return;
-    if (t.u16(Task::Wait) < kSkippableFrom && scene::confirmed()) t.u16(Task::Wait) = 1;
+    if (t->wait < kSkippableFrom && scene::confirmed()) t->wait = 1;
     if (!t.waited()) return;
-    t.u16(Task::Wait) = kFadeFrames;
-    t.start(scene::kFadeOut);
+    t->wait = kFadeFrames;
+    t.start(scene::fade_out);
     sound::fade_out_music();
-    t.go_on_at(code::kLeave);
+    t.go_on(leave);
 }
 
 // The winner's trophy is counted: the champion screen, or the next battle.
 void leave(Task t) {
     scroll_backdrop();
     if (!t.waited()) return;
-    const uint16_t count = uint16_t(wram::u16(kTrophies + 2 * winner()) + 1);
-    wram::u16(kTrophies + 2 * winner()) = count;
-    if (count < wram::u16(kTrophiesToWin)) return t.hand_over(scene::to::kStageRestart);
+    const uint16_t count = uint16_t(g_state->battle.wins[winner()] + 1);
+    g_state->battle.wins[winner()] = count;
+    if (count < g_state->battle.options.battles_to_win) {
+        t->next = scene::Next::StageAgain;
+        return;
+    }
     scene_task::TaskList::clear();
-    t.go_on_at(scene::to::kChampion);
+    t.go_on(screens::champion);
 }
 
 // ---- the winner ----
 
 // The table entry of the winner (a team battle: its team, 1 or 2).
 uint16_t winner_entry() {
-    return uint16_t((team_battle() ? (wram::u16(wram::addr::Winner) & 1) + 1 : winner()) << 1);
+    return uint16_t((team_battle() ? (g_state->battle.winner & 1) + 1 : winner()) << 1);
 }
 
 uint16_t from_table(uint32_t table) { return wram::rom16(table + winner_entry()); }
 
 void winner_open(Task t) {
-    const uint16_t trophies = wram::u16(kTrophies + 2 * winner());
-    t.u16(Task::X) = uint16_t(from_table(kWinnerX) + ((trophies & 7) << 5));
-    t.u16(Task::Wait) = from_table(kWinnerFrames);
-    t.u16(Task::Y) = from_table(kWinnerY);
-    t.u8(Task::Flags) = kLook;
-    t.u16(scene::kPull) = kWinnerPull;
-    t.u16(scene::kSpeed) = 0;
+    const uint16_t trophies = g_state->battle.wins[winner()];
+    t->x = uint16_t(from_table(kWinnerX) + ((trophies & 7) << 5));
+    t->wait = from_table(kWinnerFrames);
+    t->y = from_table(kWinnerY);
+    t->look = kLook;
+    t.own<scene::Flight>() = {0, kWinnerPull};
     t.show(kWinnerScript);
-    t.go_on_at(code::kWinnerRise);
+    t.go_on(rise);
 }
 
 // One frame of its flight; true when its frames ran out.
 bool fly(Task t) {
-    if (!(scene::frame_count() & 1)) t.start(code::kSpark);
-    scene::accelerate(t);
-    const menu::TaskPosition position(t.record());
-    position.move_y(t.u16(scene::kSpeed));
-    position.move_x(kWinnerDrift);
+    if (!(scene::frame_count() & 1)) t.start(spark_open);
+    scene::accelerate(t.own<scene::Flight>());
+    t.move_y(t.own<scene::Flight>().speed);
+    t.move_x(kWinnerDrift);
     t.draw();
     return t.waited();
 }
 
 void rise(Task t) {
     if (!fly(t)) return;
-    t.u16(scene::kPull) = kWinnerPull;
-    t.u16(scene::kSpeed) = kWinnerFallSpeed;
-    t.u16(Task::Wait) = kWinnerFallFrames;
-    t.go_on_at(code::kWinnerFall);
+    t.own<scene::Flight>() = {kWinnerFallSpeed, kWinnerPull};
+    t->wait = kWinnerFallFrames;
+    t.go_on(fall);
 }
 
 void fall(Task t) {
     if (!fly(t)) return;
     t.show(kWinnerLandScript);
     sound::play(sound::Effect::CueRecordStart);
-    t.go_on_at(code::kWinnerLanded);
+    t.go_on(scene::show);
 }
 
 // ---- the trophies ----
 
 void trophies_open(Task t) {
-    t.u8(Task::Flags) = kLook;
+    t->look = kLook;
     t.show(kWinnerScript);
-    t.go_on_at(team_battle() ? code::kTrophiesTeam : code::kTrophiesSingle);
+    t.go_on(team_battle() ? trophies_team : trophies_single);
 }
 
-// CC:5032  `count` trophies in a row from the record's x; once every player holds one ($7F402A) the first place
+// `count` trophies in a row from the task's x; once every player holds one the first place
 // is left out.
 void draw_trophies(Task t, uint16_t count) {
-    bool skip = wram::u16(kAllHaveTrophies);
+    bool skip = g_state->scene.all_have_trophies;
     for (; count; count--) {
-        if (!skip) scene_task::Animation(t.record()).draw_pieces();
+        if (!skip) scene_task::Animation(t).draw_pieces();
         skip = false;
-        t.u16(Task::X) += kTrophySpacing;
+        t->x += kTrophySpacing;
     }
 }
 
 void trophies_team(Task t) {
     for (unsigned team = 0; team < 2; team++) {
-        // (the team rows keep the high bytes of the position)
-        t.u8(Task::X) = uint8_t(kTrophiesX);
-        t.u8(Task::Y) = uint8_t(kTeamRowY[team]);
-        draw_trophies(t, wram::u16(kTrophies + 2 * team));
+        // (a row that went past the right edge leaves the next one there: the high byte stays)
+        t.place(uint16_t((t->x & 0xFF00) | kTrophiesX), kTeamRowY[team]);
+        draw_trophies(t, g_state->battle.wins[team]);
     }
 }
 
 void trophies_single(Task t) {
     for (unsigned player = 0; player < kPlayers; player++) {
         t.place(kTrophiesX, uint16_t(kSingleRowY + kSingleRowStep * player));
-        draw_trophies(t, wram::u16(kTrophies + 2 * player));
+        draw_trophies(t, g_state->battle.wins[player]);
     }
 }
 
@@ -209,31 +203,31 @@ void trophies_single(Task t) {
 
 // A spark beside the winner, a little off by the record it has.
 void spark_open(Task t) {
-    const uint16_t offset = uint16_t(((t.record() & 0xC0) >> 4) - 2);
-    t.u16(Task::X) += offset;
-    t.u16(Task::Y) += offset;
-    t.u8(Task::Flags) = kLook;
+    const uint16_t offset = uint16_t((t.number() & 3) * 4 - 2);
+    t->x += offset;
+    t->y += offset;
+    t->look = kLook;
     t.show(kSparkScript);
-    t.go_on_at(code::kSparkRun1);
+    t.go_on(spark_run1);
 }
 
-void spark_run1(Task t) { t.go_on_at(code::kSparkRun2); }
-void spark_run2(Task t) { t.go_on_at(code::kSparkRun3); }
+void spark_run1(Task t) { t.go_on(spark_run2); }
+void spark_run2(Task t) { t.go_on(spark_last); }
 void spark_last(Task t) { if (t.draw()) t.end(); }
 
 // A player's panel (a team battle: its team's, `team` unless it is the first); the winner's is raised.
 constexpr uint8_t kNoTeam = 0xFF;
 void panel_open(Task t, uint16_t x, uint8_t look, uint8_t player, uint8_t team) {
     t.place(x, kPanelY);
-    t.u8(Task::Flags) = look;
+    t->look = look;
     const unsigned mine = (team != kNoTeam && team_battle() ? team : player) & 3;
     if (mine == winner()) {
         t.show(kPanelWinnerScript);
-        t.u16(Task::Y) += kPanelRaise;
+        t->y += kPanelRaise;
     } else {
         t.show(kPanelScript);
     }
-    t.go_on_at(code::kPanel);
+    t.go_on(scene::show);
 }
 
 void panel1(Task t) { panel_open(t, 0x38, 0x31, 0, kNoTeam); }
@@ -243,30 +237,5 @@ void panel4(Task t) { panel_open(t, 0xC8, 0x37, 3, 1); }
 
 }  // namespace
 
-namespace {
-constexpr scene::Step kSteps[] = {
-    {0x4904, [](Task t) { open(t, true); }},
-    {0x49EB, [](Task t) { open(t, false); }},
-    {0x4ACD, [](Task) { draw_tally(); }},
-    {0x4B72, [](Task) { draw_tally_pair(wram::u16(0x42), wram::u8(0x44)); }},
-    {0x4BB8, [](Task) { all_have_trophies(); }},
-    {code::kWait, wait},
-    {code::kLeave, leave},
-    {code::kWinner, winner_open},
-    {code::kWinnerRise, rise},
-    {code::kWinnerFall, fall},
-    {code::kTrophies, trophies_open},
-    {code::kTrophiesTeam, trophies_team},
-    {code::kTrophiesSingle, trophies_single},
-    {0x5032, [](Task t) { draw_trophies(t, wram::rom16(wram::ptr24(0x6A))); }},
-    {code::kSpark, spark_open},
-    {code::kSparkRun1, spark_run1},
-    {code::kSparkRun2, spark_run2},
-    {code::kSparkRun3, spark_last},
-    {0x50E0, panel1},
-    {0x5100, panel2},
-    {0x512F, panel3},
-    {0x515E, panel4},
-};
-}  // namespace
-const scene::Steps scene::steps::kResultsScreen(kSteps);
+void screens::results(Task t) { open(t, false); }
+void screens::results_of_teams(Task t) { open(t, true); }

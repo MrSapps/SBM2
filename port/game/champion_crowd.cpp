@@ -1,6 +1,5 @@
-// The champion screen's bombers and confetti (CC:56AC-5A60). The champion (a team battle: its team) cheers, the others
+// The champion screen's bombers and confetti. The champion (a team battle: its team) cheers, the others
 // sulk facing it; confetti in the champion's colour falls and sways.
-#include "scene_steps.hpp"
 #include "champion_screen.hpp"
 
 #include "menu.hpp"
@@ -9,138 +8,111 @@
 #include "scene_random.hpp"
 #include "sound.hpp"
 #include "tiles.hpp"
+#include "wram.hpp"
+#include "data.hpp"
 
 namespace {
 
 using scene::Task;
-using namespace champion;
 
-constexpr uint32_t kModePlayed = 0x001CAD;
-constexpr uint16_t kFanfareWait = 0x30;   // the cheering task: frames to the next fanfare (a random number)
+void confetti_falls(Task t);
+
 constexpr uint16_t kBomberY = 0xC0, kCheerRaise = 8, kMiddle = 0x80;
-// the bomber's own: how far it steps aside, when it stands after the champion (its number is higher) or before it
-constexpr uint16_t kShiftAfter = 0x30, kShiftBefore = 0x32;
-constexpr uint32_t kCheerScript = 0xC6EF2E, kCheerLeftScript = 0xC6F12A, kSulkAfterScript = 0xC6EF9C,
-                   kSulkBeforeScript = 0xC6EF7B;
-constexpr uint8_t kLook = 0x30, kTeamLook = 0x04;
+constexpr data::Ref kCheerScript = data::Name::ChampionCrowdCheerScript, kCheerLeftScript = data::Name::ChampionCrowdCheerLeftScript, kSulkAfterScript = data::Name::ChampionCrowdSulkAfterScript,
+                   kSulkBeforeScript = data::Name::ChampionCrowdSulkBeforeScript;
+constexpr uint8_t kLook = 0x30;
 
-bool team_battle() { return wram::u16(kModePlayed) & game_mode::TeamBattle; }
-uint16_t winner() { return wram::u16(wram::addr::Winner); }
-
-// The crowd's sound every 128 frames; the fanfare when the random wait runs out, and at frame $70 of every 256.
-void cheer(Task t) {
-    constexpr uint16_t kCrowdEvery = 0x7F, kFanfareAt = 0x70;
-    const uint16_t frame = scene::frame_count();
-    if (!(frame & kCrowdEvery)) sound::play(sound::Effect::CuePasswordIdle);
-    if ((frame & 0xFF) != kFanfareAt) {
-        t.u16(kFanfareWait) = (t.u16(kFanfareWait) - 1) & 0xFF;
-        if (t.u16(kFanfareWait)) return;
-        t.u16(kFanfareWait) = scene_random::next();
-    }
-    sound::play(sound::Effect::PasswordChecked);
-}
+bool team_battle() { return g_state->menu.mode_played & game_mode::TeamBattle; }
+uint16_t winner() { return g_state->battle.winner; }
 
 // ---- the bombers ----
 
-// `mine` is the bomber's player (a team battle: team), `won` the champion's; `faces_left` is for the team bomber
-// on the left half.
-void pose(Task t, unsigned mine, unsigned won, bool after, bool faces_left, uint16_t next_code) {
-    uint16_t shift = 0;
-    uint32_t script;
-    if (mine == won) {
-        script = faces_left ? kCheerLeftScript : kCheerScript;
-        t.u16(Task::Y) -= kCheerRaise;
-    } else if (after) {
-        script = kSulkAfterScript;
-        shift = t.u16(kShiftAfter);
-    } else {
-        script = kSulkBeforeScript;
-        shift = t.u16(kShiftBefore);
-    }
-    t.u16(Task::X) += shift;
-    t.show(script);
-    t.go_on_at(next_code);
-}
-
-// The single battle: the champion cheers (8 pixels higher), the others sulk facing it.
-void pose_single(Task t, unsigned player) {
-    const unsigned won = winner() & 3;
-    pose(t, player, won, player > won, false, code::kBomberSingle);
-}
-
-// The team battle: the champion's team cheers (facing the middle), the other sulks.
-void pose_team(Task t, unsigned team) {
-    const unsigned won = winner() & 1;
-    pose(t, team, won, t.u16(Task::X) >= kMiddle, t.u16(Task::X) < kMiddle, code::kBomberTeam);
-}
-
+// `after`, `before`: how far it steps aside when it stands after the champion or before it.
 struct Bomber { uint16_t x, after, before; uint8_t look; bool opponents; };
 constexpr Bomber kBombers[] = {
     {0x4C, 0x0000, 0xFFD0, 0x30, true},  {0x64, 0x003C, 0xFFD8, 0x34, false},
     {0x9C, 0x0028, 0xFFC4, 0x38, false}, {0xB4, 0x0030, 0x0000, 0x3C, true},
 };
 
-// In a team battle a bomber takes its team's look: the champion's team's, or the opponents' (CC:56E7, CC:5708).
-template <unsigned n> void bomber(Task t) {
-    const Bomber &b = kBombers[n];
-    t.place(b.x, kBomberY);
-    t.u16(kShiftAfter) = b.after;
-    t.u16(kShiftBefore) = b.before;
-    t.u8(Task::Flags) = b.look;
-    if (!team_battle()) return pose_single(t, n);
-    const unsigned team = (winner() + (b.opponents ? 1 : 0)) & 1;
-    t.u8(Task::Flags) = uint8_t(team << 2 | kLook);
-    pose_team(t, team);
+// The champion (`won`: its team) cheers, 8 pixels higher, and the others sulk facing it. In a battle of teams the
+// bomber on the left half cheers facing the middle.
+void pose(Task t, const Bomber &b, bool won, bool stands_after, bool faces_left) {
+    if (won) {
+        t->y -= kCheerRaise;
+        t.show(faces_left ? kCheerLeftScript : kCheerScript);
+    } else {
+        t->x += stands_after ? b.after : b.before;
+        t.show(stands_after ? kSulkAfterScript : kSulkBeforeScript);
+    }
+    t.go_on(scene::show);
 }
 
 // ---- the confetti ----
 
-constexpr uint32_t kScripts = 0xCC593F;
+constexpr data::Ref kScripts = data::Name::ChampionCrowdScripts;
 constexpr uint16_t kFallSpeed = 0x0380, kBottom = 0xE0;
-constexpr uint16_t kSwayField1 = 0x0C, kSwayField2 = 0x0D;
 
 uint16_t random_below(uint16_t mask) { return scene_random::next() & mask; }
+uint16_t random_pull() { return uint16_t(random_below(0x1F) - 0x10); }
 
-void confetti_open(Task t) {
-    const uint16_t pick = random_below(0xE);
-    t.show(wram::rom24(kScripts + uint16_t((pick >> 1) + pick)));
-    t.u16(Task::X) = random_below(0xFF);
-    t.u16(Task::Y) = random_below(0xFF);
-    t.u8(Task::Flags) = uint8_t(((winner() & 3) << 2) | kLook);
-    t.u16(scene::kSpeed) = 0;
-    t.u16(scene::kPull) = uint16_t(random_below(0x1F) - 0x10);
-    t.u8(kSwayField1) = uint8_t(random_below(3));
-    t.u8(kSwayField2) = uint8_t(random_below(3));
-    t.go_on_at(code::kConfettiFall);
-}
-
-void confetti_fall(Task t) {
-    scene::accelerate(t);
-    const menu::TaskPosition position(t.record());
-    position.move_x(t.u16(scene::kSpeed));
-    position.move_y(kFallSpeed);
+void confetti_falls(Task t) {
+    scene::Flight &flight = t.own<scene::Flight>();
+    scene::accelerate(flight);
+    t.move_x(flight.speed);
+    t.move_y(kFallSpeed);
     t.draw();
-    t.u16(Task::X) &= 0xFF;
-    const uint16_t y = t.u16(Task::Y);
+    t->x &= 0xFF;
+    const uint16_t y = t->y;
     if ((y & 0x8000) || y < kBottom) return;
     // below the screen: again from the top somewhere
-    t.u16(Task::X) = random_below(0xFF);
-    t.u16(Task::Y) = uint16_t(random_below(0x1F) - 0x20);
-    t.u16(scene::kSpeed) = 0;
-    t.u16(scene::kPull) = uint16_t(random_below(0x1F) - 0x10);
+    t->x = random_below(0xFF);
+    t->y = uint16_t(random_below(0x1F) - 0x20);
+    flight = {0, random_pull()};
 }
 
 }  // namespace
 
-namespace {
-constexpr scene::Step kSteps[] = {
-    {0x56AC, cheer},
-    {0x5727, bomber<0>},
-    {0x5762, bomber<1>},
-    {0x579B, bomber<2>},
-    {0x57D4, bomber<3>},
-    {0x5957, confetti_open},
-    {0x59F1, confetti_fall},
-};
-}  // namespace
-const scene::Steps scene::steps::kChampionCrowd(kSteps);
+// The crowd's sound every 128 frames; the fanfare when the random wait runs out, and at frame 0x70 of every 256.
+void champion::cheer(Task t) {
+    constexpr uint16_t kCrowdEvery = 0x7F, kFanfareAt = 0x70;
+    const uint16_t frame = scene::frame_count();
+    if (!(frame & kCrowdEvery)) sound::play(sound::Effect::CuePasswordIdle);
+    if ((frame & 0xFF) != kFanfareAt) {
+        t->wait = (t->wait - 1) & 0xFF;
+        if (t->wait) return;
+        t->wait = scene_random::next();
+    }
+    sound::play(sound::Effect::PasswordChecked);
+}
+
+// In a team battle a bomber takes its team's look: the champion's team's, or the opponents'.
+template <unsigned n> void champion::bomber(Task t) {
+    const Bomber &b = kBombers[n];
+    t.place(b.x, kBomberY);
+    if (team_battle()) {
+        const unsigned team = (winner() + (b.opponents ? 1 : 0)) & 1;
+        t->look = uint8_t(team << 2 | kLook);
+        pose(t, b, team == (winner() & 1), b.x >= kMiddle, b.x < kMiddle);
+    } else {
+        const unsigned won = winner() & 3;
+        t->look = b.look;
+        pose(t, b, n == won, n > won, false);
+    }
+}
+template void champion::bomber<0>(Task);
+template void champion::bomber<1>(Task);
+template void champion::bomber<2>(Task);
+template void champion::bomber<3>(Task);
+
+void champion::confetti(Task t) {
+    const uint16_t pick = random_below(0xE);
+    t.show(wram::rom24(kScripts + uint16_t((pick >> 1) + pick)));
+    t->x = random_below(0xFF);
+    t->y = random_below(0xFF);
+    t->look = uint8_t(((winner() & 3) << 2) | kLook);
+    const uint16_t pull = random_pull();
+    t.own<scene::Flight>() = {0, pull};
+    t->picture = uint8_t(random_below(3));
+    t->picture_frames = uint8_t(random_below(3));
+    t.go_on(confetti_falls);
+}

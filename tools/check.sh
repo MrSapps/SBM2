@@ -1,7 +1,7 @@
 #!/bin/bash
 # Is the game still the game, and does the bot still play it? What to run before a change is merged:
 #   tools/check.sh          everything (a few minutes)
-#   tools/check.sh quick    all but the bot's whole game: it plays the first stages only
+#   tools/check.sh quick    all but the bot's whole game: it plays up to the first boss's end
 # ROM = the ROM (the asset files are made from it), BIN = where the programs are, OUT = where the results go.
 # Heavy work goes through tools/heavy.sh, a few jobs at a time. Status 0 = all green.
 cd "$(dirname "$0")/.." || exit 2
@@ -43,10 +43,17 @@ check_sounds() {
 
 # The bot presses the buttons it pressed when it recorded its game.
 check_bot() {
-  local frames=400000; [ "$MODE" = quick ] && frames=20000
+  local frames=400000; [ "$MODE" = quick ] && frames=38000
   tools/heavy.sh "$BIN/bot" "$ROM" --after $GAME --take $BOT_STARTS --expect $GAME --frames $frames \
     --until 58 --tail 20000 > "$OUT/bot.log" 2>&1
   say $? bot "$(grep -E 'DIFFERENT|DEATH|SAME|END' "$OUT/bot.log" | tail -2 | tr -s ' ' | tr '\n' ';')"
+}
+
+# The bot sees what it saw, in the whole recorded game. (Where not: compare the output of `bot --views` of two builds.)
+check_views() {
+  tools/heavy.sh "$BIN/bot" "$ROM" --after $GAME --views 11 > "$OUT/views.txt" 2>&1
+  [ "$(md5sum < "$OUT/views.txt")" = "$(cat bot/test/views.md5)" ]
+  say $? views ""
 }
 
 check_planner() {
@@ -55,7 +62,7 @@ check_planner() {
 }
 
 pids=(); fail=0
-for part in game assets sounds bot planner; do check_$part & pids+=($!); done
+for part in game assets sounds bot views planner; do check_$part & pids+=($!); done
 for p in "${pids[@]}"; do wait "$p" || fail=1; done
 [ $fail = 0 ] && echo "ALL GREEN ($MODE)" || echo "FAILED ($MODE)"
 exit $fail

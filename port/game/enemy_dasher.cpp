@@ -8,9 +8,7 @@ namespace enemy {
 namespace {
 
 // $86.
-constexpr uint16_t kWarmCount = 0xBC;             // counts its first frames ...
 constexpr uint16_t kWarmFrames = 0x40;            // ... up to 64
-constexpr uint16_t kDashedCells = 0xBE;           // the cells of the dash so far ...
 constexpr uint16_t kDashCells = 4;                // ... at most
 constexpr uint16_t kDashRest = 0x80;              // frames it rests after a dash
 constexpr uint16_t kDashRestAnim = 0x12;
@@ -26,30 +24,30 @@ bool blocked_tile(uint16_t tile) { return tile == tile::BombTicking || (tile & t
 
 // Start the animation `anim` from its first frame (the timer and the restart flag cleared).
 void start_pose(const Enemy &e, uint16_t anim) {
-    e.u16(Object::Timer) = 0;
-    e.u16(Object::AnimFlags) &= uint16_t(~kRestartAnim);
-    e.u16(Object::AnimNumber) = anim;
+    e->timer = 0;
+    e->animation_flags &= uint16_t(~kRestartAnim);
+    e->animation_number = anim;
 }
 
 }  // namespace
 
 bool Dasher::warming_up() const {
-    uint16_t n = u16(kWarmCount);
+    uint16_t n = r_->warm_count;
     if (n >= kWarmFrames) return false;
-    u16(kWarmCount) = uint16_t(n + 1);
-    u16(off_wait) = 0;
+    r_->warm_count = uint16_t(n + 1);
+    r_->wait = 0;
     return true;
 }
 
 void Dasher::dash_step() const {
     keep_to_lane();
     // The cell on from its own and the target cell must be free; then it counts the cells it has dashed.
-    bool stops = blocked_tile(wram::tile(uint16_t(u16(Cell) + u16(off_step)))) || blocked_tile(wram::tile(target_cell()));
+    bool stops = blocked_tile(cells::tile(uint16_t(r_->cell + r_->step))) || blocked_tile(cells::tile(target_cell()));
     if (!stops) {
-        if (u16(Cell) != target_cell()) return;
-        if (!near_cell_centre(rom::enemy_centre_tolerance(u16(off_speed)))) return;
-        uint16_t cells = uint16_t(u16(kDashedCells) + 1);
-        u16(kDashedCells) = cells;
+        if (r_->cell != target_cell()) return;
+        if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return;
+        uint16_t cells = uint16_t(r_->dashed_cells + 1);
+        r_->dashed_cells = cells;
         if (cells < kDashCells && try_continue()) return;
     }
     stop_for_a_while(kKeepAfterStop, kDashRest);
@@ -60,9 +58,9 @@ bool Dasher::pick_dash_direction() const {
     if (count_down_wait()) return false;
     release_own_entry();
     auto sight = look_around(kDashSightRange);
-    uint16_t h = sight ? heading_index(sight->way) : uint16_t(wram::u16(wram::addr::RandomWord) & 3);
+    uint16_t h = sight ? heading_index(sight->way) : uint16_t(g_state->random.numbers[0] & 3);
     if (!pick_heading(h)) return false;
-    u16(kDashedCells) = 0;
+    r_->dashed_cells = 0;
     return true;
 }
 
@@ -77,7 +75,7 @@ void Dasher::update() const {
 
 void Lurker::lurk_pose() const {
     if (has(Move::Hurt)) return;
-    if (u16(off_wait) == kLurkCrouchAt) start_pose(*this, kLurkCrouchAnim);
+    if (r_->wait == kLurkCrouchAt) start_pose(*this, kLurkCrouchAnim);
 }
 
 void Lurker::lurk_step() const {

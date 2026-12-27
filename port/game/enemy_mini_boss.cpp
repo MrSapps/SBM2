@@ -1,15 +1,24 @@
 // The mini-bosses $A4-$A8: the walk out of the gate while the intro runs, and the frame round the hunt.
+#include <algorithm>
+
+#include "bombs.hpp"
 #include "enemy_mini_boss.hpp"
+#include <algorithm>
+
+#include "bombs.hpp"
 #include "enemy_fields.hpp"
+#include <algorithm>
+
+#include "bombs.hpp"
 #include "enemy_hunt.hpp"
+#include <algorithm>
+
+#include "bombs.hpp"
 #include "stage.hpp"
 
 namespace enemy {
 namespace {
 
-constexpr uint32_t kIntroRunning = 0x7E5E48;    // the stage's intro runs (the mini-bosses wait)
-constexpr uint32_t kWalkInState = 0x7E5E4A;     // the walk's progress (the bits below)
-constexpr uint32_t kWalkInQuarter = 0x7E5E4C;   // the quarter of the screen it started in
 constexpr uint16_t kWalkInStarted = 0x0001;
 constexpr uint16_t kAsideOver = 0x0002;
 constexpr uint16_t kAcrossOver = 0x0004;
@@ -24,42 +33,37 @@ constexpr uint16_t kFirstSpawned = 0x8500;      // the first spawned object (the
 constexpr uint16_t kGateSideOpen = 0xC2;        // a cell beside the column of this tile is open
 constexpr uint16_t kSolid = 0x0080;
 constexpr uint16_t kTileCode = 0x003F, kArrivalCode = 0x09;
-constexpr uint16_t kNormalPalette = field::NormalPalette;
 // The frame round the hunt.
-constexpr uint32_t kLingerCount = 0x7E5E22;     // frames on one cell
-constexpr uint32_t kLingerCell = 0x7E5E24;      // ... that cell
-constexpr uint32_t kLingerMark = 0x7E5E26;      // the cell it marked (0: none)
 constexpr uint16_t kLingerLimit = 0xC0;
 constexpr uint16_t kMarked = 0xFFFF;            // BlastMap: a blast reaches it
 constexpr int16_t kBorderReach = 6;             // px the border looks reach
 constexpr uint16_t kBorderTile = 0xC6;
 constexpr uint16_t kTouchCleared[] = {0xD0, 0xC0, 0x68, 0xDA};
-constexpr uint16_t kHeldFields = 0xBA, kHeldWords = 0x13;      // [$97]+$BA.. (19 words)
 
 }  // namespace
 
 void MiniBoss::start_walk_in() const {
-    wram::u16(kWalkInState) = wram::u16(kWalkInState) | kWalkInStarted;
+    g_state->stage.walk_in = g_state->stage.walk_in | kWalkInStarted;
     for (const Object &o : {Object(ptr()), first_player()}) {
-        o.u16(Flags) = uint16_t(o.u16(Flags) & ~kFlashing);
-        o.u16(field::Palette) = o.u16(kNormalPalette);
+        o->flags = uint16_t(o->flags & ~kFlashing);
+        o->palette = o->own_palette;
     }
     stop_on_cell_centre();
-    uint16_t quarter = u16(X) >= kRightHalfX ? kRightQuarter : 0;
-    if (u16(Y) >= kBottomHalfY) quarter |= kBottomQuarter;
-    wram::u16(kWalkInQuarter) = quarter;
+    uint16_t quarter = r_->x >= kRightHalfX ? kRightQuarter : 0;
+    if (r_->y >= kBottomHalfY) quarter |= kBottomQuarter;
+    g_state->stage.walk_in_quarter = quarter;
 }
 
 void MiniBoss::walk_in() const {
-    if (!(wram::u16(kWalkInState) & kWalkInStarted)) start_walk_in();
-    if (wram::tile(Object(kIntroGate).u16(Cell)) & kSolid) return;      // the gate is shut: it waits
+    if (!(g_state->stage.walk_in & kWalkInStarted)) start_walk_in();
+    if (cells::tile(Object(kIntroGate)->cell) & kSolid) return;      // the gate is shut: it waits
     // The quarters: 0 top left, 1 top right, 2 bottom left, any other bottom right.
-    uint16_t quarter = wram::u16(kWalkInQuarter);
+    uint16_t quarter = g_state->stage.walk_in_quarter;
     bool right = quarter != 0 && quarter != kBottomQuarter;
     bool bottom = quarter >= kBottomQuarter;
-    wram::Ref<uint16_t> state = wram::u16(kWalkInState);
+    uint16_t &state = g_state->stage.walk_in;
     if (!(state & kAsideOver)) {                            // along the gate's column until the way to the middle is open
-        uint16_t tile = wram::tile(uint16_t(u16(Cell) + (right ? 0xFFFE : 2)));
+        uint16_t tile = cells::tile(uint16_t(r_->cell + (right ? 0xFFFE : 2)));
         if (tile == kGateSideOpen || !(tile & kSolid)) {
             state = state | kAsideOver;
             stop_on_cell_centre();
@@ -67,14 +71,14 @@ void MiniBoss::walk_in() const {
         }
         if (!(state & kAsidePosed)) {
             state = state | kAsidePosed;
-            u16(AnimFlags) = 0;
-            u16(AnimNumber) = bottom ? kChaseAnims.up : kChaseAnims.down;
+            r_->animation_flags = 0;
+            r_->animation_number = bottom ? kChaseAnims.up : kChaseAnims.down;
         }
-        u16(Y) = uint16_t(u16(Y) + (bottom ? 0xFFFF : 1));
+        r_->y = uint16_t(r_->y + (bottom ? 0xFFFF : 1));
         return;
     }
     if (!(state & kAcrossOver)) {                           // along the row to the middle column
-        bool there = right ? u16(X) <= kMiddleX : u16(X) >= kMiddleX;
+        bool there = right ? r_->x <= kMiddleX : r_->x >= kMiddleX;
         if (there) {
             state = state | kAcrossOver;
             stop_on_cell_centre();
@@ -82,26 +86,26 @@ void MiniBoss::walk_in() const {
         }
         if (!(state & kAcrossPosed)) {
             state = state | kAcrossPosed;
-            u16(AnimFlags) = 0;
-            u16(AnimNumber) = right ? kChaseAnims.left : kChaseAnims.right;
+            r_->animation_flags = 0;
+            r_->animation_number = right ? kChaseAnims.left : kChaseAnims.right;
         }
-        u16(X) = uint16_t(u16(X) + (right ? 0xFFFF : 1));
+        r_->x = uint16_t(r_->x + (right ? 0xFFFF : 1));
         return;
     }
     if (!(state & kUpPosed)) {                              // up until it stands on a tile of code 9: the intro is over
         state = state | kUpPosed;
-        u16(AnimFlags) = 0;
-        u16(AnimNumber) = kChaseAnims.up;
+        r_->animation_flags = 0;
+        r_->animation_number = kChaseAnims.up;
     }
-    u16(Y) = uint16_t(u16(Y) - 1);
-    if ((wram::tile(u16(Cell)) & kTileCode) == kArrivalCode) {
-        Object(kFirstSpawned).u16(State) = 0;
-        wram::u16(kIntroRunning) = 0;
+    r_->y = uint16_t(r_->y - 1);
+    if ((cells::tile(r_->cell) & kTileCode) == kArrivalCode) {
+        Object(kFirstSpawned)->state = 0;
+        g_state->stage.intro_runs = 0;
     }
 }
 
 bool MiniBoss::intro_tick() const {
-    if (!wram::u16(kIntroRunning)) return false;
+    if (!g_state->stage.intro_runs) return false;
     update_tile();
     flash();
     walk_in();
@@ -110,23 +114,23 @@ bool MiniBoss::intro_tick() const {
 
 void MiniBoss::linger() const {
     if (has(Move::Hurt)) return;
-    const uint16_t cell = u16(Cell);
-    if (cell != wram::u16(kLingerCell)) {                   // on another cell: the count starts again
-        wram::u16(kLingerCell) = cell;
-        wram::u16(kLingerCount) = 0;
-        uint16_t mark = wram::u16(kLingerMark);
-        if (mark) wram::blast_map(mark) = 0;                // the old mark goes
+    const uint16_t cell = r_->cell;
+    if (cell != g_state->enemies.linger_cell) {                   // on another cell: the count starts again
+        g_state->enemies.linger_cell = cell;
+        g_state->enemies.linger_count = 0;
+        uint16_t mark = g_state->enemies.linger_mark;
+        if (mark) cells::blast(mark) = 0;                // the old mark goes
         return;
     }
-    uint16_t count = uint16_t(wram::u16(kLingerCount) + 1);
-    wram::u16(kLingerCount) = count;
+    uint16_t count = uint16_t(g_state->enemies.linger_count + 1);
+    g_state->enemies.linger_count = count;
     if (count < kLingerLimit) {
-        wram::u16(kLingerMark) = 0;
+        g_state->enemies.linger_mark = 0;
         return;
     }
-    if (wram::u16(kLingerMark)) return;                     // already marked
-    wram::u16(kLingerMark) = cell;
-    wram::blast_map(cell) = kMarked;
+    if (g_state->enemies.linger_mark) return;                     // already marked
+    g_state->enemies.linger_mark = cell;
+    cells::blast(cell) = kMarked;
 }
 
 void MiniBoss::look_for_border() const {
@@ -134,17 +138,23 @@ void MiniBoss::look_for_border() const {
     bool touched = false;
     for (Look l : {Look{kBorderReach, 0}, Look{int16_t(-kBorderReach), 0}, Look{0, int16_t(-kBorderReach)},
                    Look{0, kBorderReach}}) {
-        if (stage::Map::tile_under(uint16_t(u16(X) + l.dx), uint16_t(u16(Y) + l.dy)).tile == kBorderTile) {
+        if (stage::Map::tile_under(uint16_t(r_->x + l.dx), uint16_t(r_->y + l.dy)).tile == kBorderTile) {
             touched = true;
             break;
         }
     }
     if (!touched) return;
     stop_on_cell_centre();
-    for (uint16_t f : kTouchCleared) u16(f) = 0;
-    u16(off_target) = u16(Cell);
-    const uint32_t held = wram::u16(0x97) | uint32_t(wram::u8(0x99)) << 16;    // (what [$97] points at)
-    for (uint16_t i = 0; i < kHeldWords; i++) wram::u16(held + kHeldFields + 2 * i) = 0;
+    r_->chase = r_->move = r_->animation_flags = r_->facing_shown = 0;
+    r_->target = r_->cell;
+    // (The original means to clear its own fields here, but clears the ends of the flames of the bomb it looked at.)
+    if (!g_state->bombs.looked_at) return;
+    auto &flames = g_state->bombs.record(g_state->bombs.looked_at).flames;
+    Flame *const left = flames[int(bombs::Side::Left)], *const right = flames[int(bombs::Side::Right)];
+    left[8] = {left[8].picture, 0, 0};
+    left[9] = {};
+    std::fill_n(right, 4, Flame{});
+    right[4] = {0, 0, right[4].segment};
 }
 
 void MiniBoss::update() const {
@@ -154,7 +164,7 @@ void MiniBoss::update() const {
     else play_bombs();
     linger();
     look_for_border();
-    if (kind_ == MiniBossKind::Lifter && u16(off_action)) return;       // the lifter carries
+    if (kind_ == MiniBossKind::Lifter && r_->action) return;       // the lifter carries
     if (has(Move::Hurt)) {
         if (!has(Move::Recovered)) return;
         set_move_flags(Move::None);         // (the original keeps bits 14-15 first, then clears all)

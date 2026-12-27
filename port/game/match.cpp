@@ -13,72 +13,60 @@
 namespace match {
 namespace {
 
-namespace addr = wram::addr;
-namespace off = player::off;
 using player::Player;
 
 // GameModeFlags.
 constexpr uint16_t kDemo = 0x1000, kTeamBattle = 0x2000, kOver = 0x4000;
-constexpr uint32_t kFramesToClose = 0xBE;             // a battle that is over plays on for this long
 constexpr uint16_t kCloseFrames = 0x100, kDemoCloseFrames = 0x10;
 
-constexpr uint32_t kMeetings = 0x7E5C5E;              // a bit a pair of players: on one cell since the swap
-constexpr uint32_t kGoldenBomberOption = 0x7E5C5C;
-constexpr uint32_t kLastWinner = 0x7E5C3C;            // its number, $8n00 once it is crowned, or kNobody
-constexpr uint32_t kDemoFrames = 0x7E5C6C;
-constexpr uint32_t kExitFrames = 0x7E5E5C;            // a stage that is left goes on for this long
-constexpr uint32_t kPauseBlocked = 0x7E5E20;
-constexpr uint32_t kContinues = 0x7E5DCC;             // (cleared with the score)
-
 // Player fields.
-constexpr uint16_t kSkulls = 0xE9;
-constexpr uint16_t kLocked = 0x0001;                  // off::Status
-constexpr uint16_t kGolden = 0x0100;                  // off::Flags
-constexpr uint16_t kLeftStage = 0x4000;               // off::Mode
+constexpr uint16_t kLocked = 0x0001;                  // ObjectRecord::status
+constexpr uint16_t kGolden = 0x0100;                  // ObjectRecord::flags
+constexpr uint16_t kLeftStage = 0x4000;               // ObjectRecord::mode
 constexpr uint16_t kGoldenAnimation = 2;
 
-Player player_at(int n) { return Player(uint16_t(addr::Player1 + n * 0x100)); }
-bool is_dead(int n) { return player_at(n).u16(off::State) & player::state::Dying; }
-bool is_locked(int n) { return player_at(n).u16(off::Status) & kLocked; }
-uint16_t mode() { return wram::u16(addr::GameModeFlags); }
+Player player_at(int n) { return Player::numbered(uint8_t(n)); }
+bool is_dead(int n) { return player_at(n)->state & player::state::Dying; }
+bool is_locked(int n) { return player_at(n)->status & kLocked; }
+uint16_t mode() { return g_state->mode.flags; }
 
-void swap_bytes(const Player &a, const Player &b, uint16_t field) {
-    const uint8_t kept = a.u8(field);
-    a.u8(field) = uint8_t(b.u8(field));
-    b.u8(field) = kept;
+void swap_bytes(const Player &a, const Player &b, PlayerKit::Count field) {
+    const uint8_t kept = a->kit.*field;
+    a->kit.*field = b->kit.*field;
+    b->kit.*field = kept;
 }
 
 void meet(int n, int other, uint16_t pair) {
     if (is_dead(other) || is_locked(other)) return;
     const Player a = player_at(n), b = player_at(other);
-    auto meetings = wram::u16(kMeetings);
-    if (a.u16(off::Cell) != b.u16(off::Cell)) {
+    auto &meetings = g_state->battle.meetings;
+    if (a->cell != b->cell) {
         meetings &= uint16_t(~pair);
         return;
     }
     if (meetings & pair) return;
     meetings |= pair;
-    swap_bytes(a, b, off::Kind);
-    swap_bytes(a, b, kSkulls);
+    swap_bytes(a, b, &PlayerKit::disease);
+    swap_bytes(a, b, &PlayerKit::skulls);
     a.apply_disease();
     b.apply_disease();
 }
 
 // C0:0A27  The bell after the last second.
 void count_down_bell() {
-    const uint16_t left = wram::u16(addr::TimeNotUp);
-    if (left != 0 && left != 0xFFFF) --wram::u16(addr::TimeNotUp);
+    const uint16_t left = g_state->clock.runs;
+    if (left != 0 && left != 0xFFFF) --g_state->clock.runs;
 }
 
 // Whether the demo ends now: a button, or its time is up.
 bool demo_ends() {
-    return (mode() & kDemo) && (wram::u16(addr::Joy1Raw) || --wram::u16(kDemoFrames) == 0);
+    return (mode() & kDemo) && (g_state->pads.buttons[0] || --g_state->demo.frames == 0);
 }
 
 void close_battle(uint16_t frames) {
-    wram::u16(addr::GameModeFlags) |= kOver;
-    wram::u16(kPauseBlocked) = 0x8000;
-    wram::u16(kFramesToClose) = frames;
+    g_state->mode.flags |= kOver;
+    g_state->stage.over = 0x8000;
+    g_state->mode.frames_to_close = frames;
 }
 
 bool team_is_dead(int team) { return is_dead(team * 2) && is_dead(team * 2 + 1); }
@@ -92,21 +80,21 @@ int players_dead() {
 }  // namespace
 
 void reset() {
-    wram::u16(kLastWinner) = kNobody;
-    wram::u16(kContinues) = 0;
+    g_state->battle.options.champion = kNobody;
+    g_state->player.continues = 0;
     sound::play(sound::Effect::Silence);
-    wram::u16(addr::ScoreHundreds) = 0;
+    g_state->player.score_hundreds = 0;
 }
 
 void crown_last_winner() {
-    if (!(mode() & game_mode::Battle) || (mode() & kTeamBattle) || !wram::u16(kGoldenBomberOption)) return;
-    const uint16_t last = wram::u16(kLastWinner) | 0x80;
+    if (!(mode() & game_mode::Battle) || (mode() & kTeamBattle) || !g_state->battle.options.golden_bomber) return;
+    const uint16_t last = g_state->battle.options.champion | 0x80;
     const uint16_t object = uint16_t(last << 8 | last >> 8);   // the player's record
-    wram::u16(kLastWinner) = object;
+    g_state->battle.options.champion = object;
     if (object == kNobody) return;
     const Player p(object);
-    p.u16(off::Flags) |= kGolden;
-    p.u16(off::Anim) = kGoldenAnimation;
+    p->flags |= kGolden;
+    p->animation = kGoldenAnimation;
 }
 
 void swap_diseases() {
@@ -121,7 +109,7 @@ void swap_diseases() {
 
 void check_battle_over() {
     if (mode() & kOver) {
-        --wram::u16(kFramesToClose);
+        --g_state->mode.frames_to_close;
         return;
     }
     if (demo_ends()) return close_battle(kDemoCloseFrames);
@@ -132,17 +120,17 @@ void check_battle_over() {
 
 void check_stage_over() {
     const Player p = player_at(0);
-    if (demo_ends() || (p.u16(off::Mode) & kLeftStage)) {
-        auto frames = wram::u16(kExitFrames);
+    if (demo_ends() || (p->mode & kLeftStage)) {
+        auto &frames = g_state->stage.leaving_frames;
         if (frames > 1) {
             --frames;
             return;
         }
     } else {
         count_down_bell();
-        if (!is_dead(0) || p.u16(Object::Timer) != kAnimationOver) return;
+        if (!is_dead(0) || p->timer != kAnimationOver) return;
     }
-    wram::u16(addr::GameModeFlags) |= kOver;
+    g_state->mode.flags |= kOver;
 }
 
 void find_winner() {
@@ -155,7 +143,7 @@ void find_winner() {
         for (int n = kPlayers - 1; n >= 0; n--)
             if (!is_dead(n)) winner = uint16_t(n);
     }
-    wram::u16(wram::addr::Winner) = winner;
+    g_state->battle.winner = winner;
 }
 
 }  // namespace match

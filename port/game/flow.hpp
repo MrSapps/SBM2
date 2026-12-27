@@ -30,8 +30,21 @@ enum class Step : uint16_t {
     SceneBlockUpload,
     // what a scene's task does after its wait: its record
     TitleOpened, TitleCreditsShown, PreviewBlockSent, StoryFireSecondBlock, StoryFireStart,
-    // boss_engine.cpp: the record that has run; the record, the next tile block; the video address
+    // boss_engine.cpp: the record that has run; the boss; the video address
     BossRecordRan, BossSetup, BossTilesUpload,
+};
+
+// What is still to be done, the next at the end.
+struct Stack {
+    static constexpr unsigned kMost = 16;              // (the deepest is five: frame, bosses, record, setup, upload)
+    struct Entry {
+        Step step;
+        uint16_t record;
+        uint32_t detail;
+    };
+    uint16_t used;
+    bool frame_ended;
+    Entry entries[kMost];
 };
 
 // `step` runs when what is put on after it is done.

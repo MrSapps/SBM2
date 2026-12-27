@@ -1,12 +1,9 @@
-// The lottery (CC:5B0E-60FF). After the champion screen of a match with the lottery on ($7E5C5C) a wheel (mode 7) spins and
-// slows; six prizes light up in turn until the roll stops, and the prize it stops on ($7F0034, a handicap for the next
-// match) is kept at $7E5C42 / $1CB1. Then the battle menu comes back (CC:1D6E).
-//   CC:5B0E open   CC:5C0A spin   CC:5CC2 stop   CC:5D1E wait   CC:5D9B roll   CC:5E3D rolled   CC:5E60 blink
-//   CC:5F4A leave  CC:5FA4 arrow  CC:5FE4 buttons CC:6033 prize CC:609A prize lit
-#include "scene_steps.hpp"
+// The lottery. After the champion screen of a match that is played with it a wheel spins and slows; six prizes light up
+// in turn until the roll stops, and the champion has the prize it stops on in the next match. Then the battle menu
+// comes back.
 #include "menu.hpp"
 #include "scene.hpp"
-#include "scene_codes.hpp"
+#include "screens.hpp"
 #include "scene_graphics.hpp"
 #include "screen.hpp"
 #include "scene_plane.hpp"
@@ -14,35 +11,36 @@
 #include "scene_screen.hpp"
 #include "scene_tasks.hpp"
 #include "sound.hpp"
+#include "wram.hpp"
+#include "data.hpp"
 
 namespace {
 
 using scene::Task;
 
-namespace code {
-constexpr uint16_t kSpin = 0x5C0A, kStop = 0x5CC2, kWait = 0x5D1E, kRoll = 0x5D9B, kRolled = 0x5E3D, kBlink = 0x5E60,
-                   kLeave = 0x5F4A, kPrize = 0x6033, kPrizeLit = 0x609A, kArrow = 0x5FA4, kButtons = 0x5FE4,
-                   kButtonsRun = 0x601F, kArrowRun = 0x5FDF;
-}  // namespace code
+// The steps that others go on to.
+void spin(Task t), prize_open(Task t), stop(Task t), arrow(Task t), buttons_open(Task t), wait(Task t);
+void roll(Task t), rolled(Task t), blink(Task t), leave(Task t), buttons(Task t), prize_lit(Task t);
 
-constexpr uint32_t kSongs = 0xC3A2F7;
+constexpr data::Ref kSongs = data::Name::PrizeMusic;
 constexpr int kTune = 1;
-constexpr uint32_t kBanks = 0xCC60F3, kTiles = 0xC4CB55, kMap = 0xC4EFC3, kPalettes = 0xCC617A;
-constexpr uint32_t kStoppedColour = 0xC4F3C3;       // the backdrop's colour once the wheel stands
-constexpr uint32_t kLuckyFlags = 0x7F4050;          // a word a player: the champion's roll is shorter when set (CC:681E)
-constexpr uint32_t kPrizeKept[] = {0x7E5C42, 0x001CB1}, kChampionKept[] = {0x001CAF, 0x7E5C3C};
+constexpr data::Ref kBanks = data::Name::LotteryBanks, kTiles = data::Name::LotteryTiles, kMap = data::Name::LotteryMap, kPalettes = data::Name::LotteryPalettes;
+constexpr data::Ref kStoppedColour = data::Name::LotteryStoppedColour;       // the backdrop's colour once the wheel stands
 
 // The wheel: the plane's centre and settings, its first matrix, how fast it turns and where it starts (degrees).
 constexpr uint16_t kCentre = 0x80, kSettings = 0xC0, kFirstMatrix = 0x7F00;
 constexpr uint16_t kSpinStart = 0x1000, kAngleStart = 0x86, kSpinStop = 0xD0, kAngleWrap = 0x0169, kWheelScale = 0xD0;
 constexpr uint16_t kPrizes = 6, kNoPrize = 0x0F;
 
-// What the task keeps. While the wheel turns: its speed and angle. Afterwards: the prize that is lit, the frames
-// between two steps and the length of a step, the steps left when the roll ends, the frames left of the roll. When
-// the roll is over: the blinking frame and the prize.
-constexpr uint16_t kSpeed = 0x30, kAngle = 0x32;
-constexpr uint16_t kLit = 0x30, kStepWait = 0x32, kStepLength = 0x34, kLastSteps = 0x36, kRollWait = 0x38;
-constexpr uint16_t kBlinkFrame = 0x32, kPrize = 0x34, kFadeFrames = 0x22;
+struct Lottery {
+    uint16_t speed, angle;             // of the wheel
+    uint16_t lit;                      // the prize that is
+    uint16_t step_wait, step_length;   // frames until the next one is
+    uint16_t last_steps;               // left, when the roll ends
+    uint16_t blink_frame, prize;       // the roll is over
+};
+Lottery &own(Task t) { return t.own<Lottery>(); }
+struct Prize { uint16_t number; };
 
 constexpr uint16_t kRollBase = 0x0200, kLuckyRoll = 0x40, kFirstStep = 2, kSlowStep = 0x0C, kSlowerBy = 8, kLastStepsBase = 0x0A;
 constexpr uint16_t kStopWait = 0x40, kFirstLit = 8;
@@ -58,17 +56,17 @@ void open(Task t) {
     scene_graphics::Loader::unpack_nibbles(kTiles);
     scene_graphics::Loader::copy_rows(kMap);
     scene::load_palettes(kPalettes);
-    wram::u16(scene::kPaletteBuffer) = 0;
-    t.start(scene::kFadeIn);
+    g_state->graphics.colours[0] = 0;
+    t.start(scene::fade_in);
     scene_graphics::Loader::clear_scroll();
     scene_plane::enter();
     scene_plane::zoom_about(kFirstMatrix, kCentre, kCentre);
     scene_plane::set_settings(kSettings);
     scene_plane::set_turn(0, 0);
-    t.u16(kSpeed) = kSpinStart;
-    t.u16(kAngle) = kAngleStart;
+    own(t).speed = kSpinStart;
+    own(t).angle = kAngleStart;
     sound::play(sound::Effect::CueAccepted);
-    t.go_on_at(code::kSpin);
+    t.go_on(spin);
 }
 
 // The faster it turns the more it slows: by an eighth below $100, a sixteenth below $200, a 32nd below $400,
@@ -79,76 +77,76 @@ unsigned slowing_shift(uint16_t speed) {
 
 void start_prizes(Task t) {
     for (uint16_t prize = 0; prize < kPrizes; prize++)
-        if (const auto task = t.start(code::kPrize, scene_task::TaskList::kDefaultPriority)) task->u16(kLit) = prize;
-    t.u16(kLit) = scene_random::next() & 3;
-    t.u16(kStepWait) = kFirstStep;
-    t.u16(kStepLength) = kFirstStep;
-    t.go_on_at(code::kStop);
+        if (const auto task = t.start(prize_open, scene_task::TaskList::kDefaultPriority)) task->own<Prize>().number = prize;
+    own(t).lit = scene_random::next() & 3;
+    own(t).step_wait = kFirstStep;
+    own(t).step_length = kFirstStep;
+    t.go_on(stop);
 }
 
 void spin(Task t) {
-    scene_screen::turn_plane(t.u16(kSpeed), t.u16(kAngle));
-    const uint16_t speed = t.u16(kSpeed);
+    scene_screen::turn_plane(own(t).speed, own(t).angle);
+    const uint16_t speed = own(t).speed;
     const uint16_t slower = uint16_t(speed - (speed >> slowing_shift(speed)));
-    t.u16(kSpeed) = slower;
+    own(t).speed = slower;
     if (slower < kSpinStop) return start_prizes(t);
-    uint16_t angle = uint16_t((slower >> 5) + t.u16(kAngle));
+    uint16_t angle = uint16_t((slower >> 5) + own(t).angle);
     if (angle >= kAngleWrap) angle -= kAngleWrap;
-    t.u16(kAngle) = angle;
+    own(t).angle = angle;
 }
 
 void stop(Task t) {
     scene_screen::turn_plane(kWheelScale, 0);
-    wram::u16(scene::kPaletteBuffer) = wram::rom16(kStoppedColour);
-    t.u16(kRollWait) = kStopWait;
-    t.u16(kLit) = kFirstLit;
-    t.start(code::kArrow);
-    t.start(code::kButtons);
-    t.go_on_at(code::kWait);
+    g_state->graphics.colours[0] = wram::rom16(kStoppedColour);
+    t->wait = kStopWait;
+    own(t).lit = kFirstLit;
+    t.start(arrow);
+    t.start(buttons_open);
+    t.go_on(wait);
 }
 
 // ---- the roll ----
 
 // A press or the wait starts the roll; the champion's lucky flag makes it shorter.
 void wait(Task t) {
-    if (!scene::confirmed_on_any_pad() && !t.waited(kRollWait)) return;
-    t.u16(kLastSteps) = 0;
-    t.u16(kRollWait) = uint16_t((scene_random::next() & 0x1F) + kRollBase);
-    if (wram::u16(kLuckyFlags + 2 * (wram::u16(wram::addr::Winner) & 3)))
-        t.u16(kRollWait) = uint16_t(t.u16(kRollWait) - kRollBase + kLuckyRoll);
-    t.go_on_at(code::kRoll);
+    if (!scene::confirmed_on_any_pad() && !t.waited()) return;
+    own(t).last_steps = 0;
+    t->wait = uint16_t((scene_random::next() & 0x1F) + kRollBase);
+    if (g_state->menu.options.played_by[g_state->battle.winner & 3])
+        t->wait = uint16_t(t->wait - kRollBase + kLuckyRoll);
+    t.go_on(roll);
 }
 
 // The light moves on one prize; with the steps left running out the roll is over.
 void light_moves_on(Task t) {
-    t.u16(kStepWait) = t.u16(kStepLength);
-    uint16_t lit = uint16_t(t.u16(kLit) + 1);
+    own(t).step_wait = own(t).step_length;
+    uint16_t lit = uint16_t(own(t).lit + 1);
     if (lit >= kPrizes) {
-        if (t.u16(kStepLength) >= kSlowStep) t.u16(kStepLength) += kSlowerBy;
+        if (own(t).step_length >= kSlowStep) own(t).step_length += kSlowerBy;
         lit = 0;
     }
-    t.u16(kLit) = lit;
-    if (t.u16(kLastSteps) && t.waited(kLastSteps)) {
+    own(t).lit = lit;
+    if (own(t).last_steps && t.waited(own(t).last_steps)) {
         sound::play(sound::Effect::CueCountdownEnd);
-        return t.go_on_at(code::kRolled);
+        return t.go_on(rolled);
     }
     sound::play(sound::Effect::CueCountdown);
 }
 
 void roll(Task t) {
-    if (t.waited(kStepWait)) light_moves_on(t);
-    if (t.u16(kStepLength) >= kSlowStep) return;
-    if (!t.waited(kRollWait) && !scene::confirmed_on_any_pad()) return;
+    if (t.waited(own(t).step_wait)) light_moves_on(t);
+    if (own(t).step_length >= kSlowStep) return;
+    if (!t.waited() && !scene::confirmed_on_any_pad()) return;
     // the roll ends: a few last steps, slow ones
-    t.u16(kStepWait) = kSlowStep;
-    t.u16(kStepLength) = kSlowStep;
-    t.u16(kLastSteps) = uint16_t((scene_random::next() & 1) + kLastStepsBase);
+    own(t).step_wait = kSlowStep;
+    own(t).step_length = kSlowStep;
+    own(t).last_steps = uint16_t((scene_random::next() & 1) + kLastStepsBase);
 }
 
 void rolled(Task t) {
-    t.u16(kBlinkFrame) = 0;
-    t.u16(kPrize) = t.u16(kLit);
-    t.go_on_at(code::kBlink);
+    own(t).blink_frame = 0;
+    own(t).prize = own(t).lit;
+    t.go_on(blink);
 }
 
 // The prize lights at frames 8, $18, $30, $50 ... $D0 and goes dark at $10, $20, $40 ... $E0 (the sixteen switches).
@@ -156,84 +154,68 @@ constexpr uint16_t kSwitches[] = {0x08, 0x10, 0x18, 0x20, 0x30, 0x40, 0x50, 0x60
                                   0x70, 0x80, 0x90, 0xA0, 0xB0, 0xC0, 0xD0, 0xE0};
 
 void blink(Task t) {
-    if (t.u16(kBlinkFrame) >= kBlinkSkipFrom && scene::confirmed_on_any_pad()) t.u16(kBlinkFrame) = kBlinkSkipTo;
-    const uint16_t frame = ++t.u16(kBlinkFrame);
+    if (own(t).blink_frame >= kBlinkSkipFrom && scene::confirmed_on_any_pad()) own(t).blink_frame = kBlinkSkipTo;
+    const uint16_t frame = ++own(t).blink_frame;
     for (unsigned k = 0; k < sizeof kSwitches / sizeof *kSwitches; k++) {
         if (frame != kSwitches[k]) continue;
-        t.u16(kLit) = k % 2 == 0 ? t.u16(kPrize) : kNoPrize;
+        own(t).lit = k % 2 == 0 ? own(t).prize : kNoPrize;
         return;
     }
     if (frame != kBlinkEnd) return;
-    t.u16(kFadeFrames) = kFadeOutFrames;
+    t->wait = kFadeOutFrames;
     sound::fade_out_music();
-    t.start(scene::kFadeOut);
-    t.go_on_at(code::kLeave);
+    t.start(scene::fade_out);
+    t.go_on(leave);
 }
 
 void leave(Task t) {
-    if (!t.waited(kFadeFrames)) return;
-    for (const uint32_t at : kPrizeKept) wram::u16(at) = t.u16(kPrize);
-    for (const uint32_t at : kChampionKept) wram::u16(at) = wram::u16(wram::addr::Winner) & 3;
+    if (!t.waited()) return;
+    for (BattleOptions *options : {&g_state->battle.options, &g_state->menu.options}) {
+        options->prize = own(t).prize;
+        options->champion = g_state->battle.winner & 3;
+    }
     scene_task::TaskList::clear();
     core::Screen::set_up_scene();
-    t.go_on_at(scene::to::kBattleMenu);
+    t.go_on(screens::battle_menu);
 }
 
 // ---- the arrow, the buttons and the prizes ----
 
 constexpr uint8_t kLook = 0x30;
-constexpr uint32_t kArrowScript = 0xC77F29, kButtonsScript = 0xC77F20;
+constexpr data::Ref kArrowScript = data::Name::LotteryArrowScript, kButtonsScript = data::Name::LotteryButtonsScript;
 
-void sprite(Task t, uint16_t x, uint16_t y, uint32_t script, uint16_t next_code) {
+void sprite(Task t, uint16_t x, uint16_t y, uint32_t script, Task::State then) {
     t.place(x, y);
-    t.u8(Task::Flags) = kLook;
+    t->look = kLook;
     t.show(script);
-    t.go_on_at(next_code);
+    t.go_on(then);
 }
 
-void arrow(Task t) { sprite(t, 0x88, 0x30, kArrowScript, code::kArrowRun); }
-void buttons_open(Task t) { sprite(t, 0x80, 0xC8, kButtonsScript, code::kButtonsRun); }
+void arrow(Task t) { sprite(t, 0x88, 0x30, kArrowScript, scene::show); }
+void buttons_open(Task t) { sprite(t, 0x80, 0xC8, kButtonsScript, buttons); }
 
 // The buttons are shown until the roll has begun to end (the screen's task knows).
 void buttons(Task t) {
-    if (Task(0).u16(kStepLength) >= kSlowStep) return t.end();
+    if (own(scene::screen_task()).step_length >= kSlowStep) return t.end();
     t.draw();
 }
 
-// A prize (its number in +$30): its picture and its place round the wheel; lit while it is the roll's.
-constexpr uint32_t kPrizeScripts = 0xCC60DB, kPrizePlaces = 0xCC60BB;
+// A prize: its picture and its place round the wheel; lit while it is the roll's.
+constexpr data::Ref kPrizeScripts = data::Name::LotteryPrizeScripts, kPrizePlaces = data::Name::LotteryPrizePlaces;
 constexpr uint8_t kDarkLook = 0x02, kLitLook = 0x00;
-constexpr uint16_t kNumberMask = 7;
 
 void prize_open(Task t) {
-    const uint16_t number = t.u16(kLit) & kNumberMask;
+    const uint16_t number = t.own<Prize>().number;
     t.show(wram::rom24(kPrizeScripts + 3u * number));
     t.place(wram::rom16(kPrizePlaces + 4u * number), wram::rom16(kPrizePlaces + 4u * number + 2));
-    t.go_on_at(code::kPrizeLit);
+    t.go_on(prize_lit);
 }
 
 void prize_lit(Task t) {
-    t.u8(Task::Flags) = Task(0).u16(kLit) == t.u16(kLit) ? kLitLook : kDarkLook;
+    t->look = own(scene::screen_task()).lit == t.own<Prize>().number ? kLitLook : kDarkLook;
     t.draw();
 }
 
 }  // namespace
 
-namespace {
-constexpr scene::Step kSteps[] = {
-    {0x5B0E, open},
-    {code::kSpin, spin},
-    {code::kStop, stop},
-    {code::kWait, wait},
-    {code::kRoll, roll},
-    {code::kRolled, rolled},
-    {code::kBlink, blink},
-    {code::kLeave, leave},
-    {code::kArrow, arrow},
-    {code::kButtons, buttons_open},
-    {code::kButtonsRun, buttons},
-    {code::kPrize, prize_open},
-    {code::kPrizeLit, prize_lit},
-};
-}  // namespace
-const scene::Steps scene::steps::kLotteryScreen(kSteps);
+void screens::lottery(Task t) { open(t); }

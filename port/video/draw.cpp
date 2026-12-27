@@ -75,6 +75,7 @@ void plane_line(const Picture &p, int row, Line &line) {
 // Of two sprites, the first in the list is in front, whatever their priorities (those are about the layers).
 void sprite_line(const Picture &p, int row, Line &line) {
     for (const Sprite &s : p.sprites) {
+        if (!s.shown) continue;
         const int side = s.large ? p.large_sprite : p.small_sprite;
         int y = (row - s.y) & 0xFF;
         if (y >= side) continue;

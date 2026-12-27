@@ -12,7 +12,7 @@ constexpr uint16_t kPlayerGroup = 0x0000, kBombGroup = 0x0100, kItemGroup = 0x02
 }  // namespace
 
 void update_by_kind(Object o) {
-    const uint16_t state = o.u16(Object::State), kind = o.u16(Object::Kind);
+    const uint16_t state = o->state, kind = o->kind;
     if (!(state & player::state::Live) || (state & player::state::Dying) || (kind & kSpecialKind)) return;
     switch (kind & kGroup) {
     case kPlayerGroup: player::Player(o.ptr()).leave_solid_cell(player::Arena::Battle); break;

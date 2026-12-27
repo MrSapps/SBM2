@@ -31,38 +31,36 @@ uint8_t repeated(uint8_t code, uint8_t &last) {
 }
 
 // What the rules of the game have decided: by name, in an order of their own.
-uint64_t state(const Snes &m) {
-    const auto word = [&](uint32_t a) {
-        const uint32_t at = (a >> 16) == 0x7F ? (a & 0xFFFF) | 0x10000 : a & 0xFFFF;
-        return uint16_t(m.wram[at] | m.wram[at + 1] << 8);
-    };
+uint64_t state(const Machine &m) {
     Hash h;
-    for (uint32_t a : {addr::RngSeed, addr::GameModeFlags, addr::CurrentStage, addr::ScoreHundreds,
-                       addr::TimerMinutes, addr::TimerSeconds, addr::TimerFrames, addr::Winner})
-        h.add(word(a));
-    h.add(m.wram[addr::Lives]);
-    h.add(m.wram[addr::Brightness]);
-    if (word(addr::BossObj)) for (uint32_t field : {0x11, 0x14, 0x20}) h.add(word(addr::BossObj + field));
+    const GameState &g = m.state;
+    for (uint16_t v : {g.random.seed, g.mode.flags, g.stage.number, g.player.score_hundreds, g.clock.minutes, g.clock.seconds,
+                       g.clock.frames, g.battle.winner})
+        h.add(v);
+    h.add(uint8_t(g.mode.lives));
+    h.add(g.frame.brightness);
+    if (const BossRecord &boss = g.boss.records[0]; boss.state) for (uint16_t v : {boss.x, boss.y, boss.hit_points}) h.add(v);
 
     constexpr uint16_t kEnd = 0xFFFF;
     constexpr uint32_t kMostObjects = 64, kMostBombs = 40;
-    constexpr uint32_t kX = 0x10, kY = 0x18, kCell = 0xA8, kAnimation = 0x20;
     for (uint32_t i = 0; i < kMostObjects; i++) {
-        const uint16_t object = word(addr::ObjectList + 2 * i);
+        const uint16_t object = g.objects.list[i];
         if (object == kEnd) break;
         if (object < 0x8000) { h.add(0); continue; }
-        for (uint32_t field : {0u, kX, kY, kCell, kAnimation}) h.add(word(0x7E0000 + object + field));
+        const ObjectRecord &o = g.objects.records[object >> 8 & 31];
+        for (uint16_t v : {o.state, o.x, o.y, o.cell, o.x_pull}) h.add(v);
     }
-    for (uint32_t i = 0; i < kMostBombs; i++) {
-        const uint16_t bomb = word(addr::BombList + 2 * i);
+    for (uint32_t i = 0; i < kMostBombs && !g.frame.scene_shown && !g.frame.loading; i++) {
+        const uint16_t bomb = g.bombs.list[i];
         if (bomb == kEnd) break;
-        for (uint32_t field : {0u, kX, kY}) h.add(word(0x7F0000 + bomb + field));
+        const BombRecord &b = g.bombs.record(bomb);
+        for (uint16_t v : {b.state, b.flames[0][0].picture, b.flames[0][1].cell}) h.add(v);
     }
     for (uint32_t cell = 0; cell < 0x1000; cell += 2) {
         if ((cell & 0x7F) >= 0x40) continue;
-        h.add(word(addr::TileMap + cell));
-        h.add(word(addr::CellItems + cell));
-        h.add(word(addr::BlastMap + cell));
+        h.add(g.field.maps.tiles[cell / 2]);
+        h.add(g.field.maps.tiles[CellMaps::kCells + cell / 2]);
+        h.add(g.field.maps.blasts[cell / 2]);
     }
     return h.value();
 }
@@ -95,7 +93,7 @@ void Sounds::play_effect(int effect) { play(0x41 + effect); }
 void Sounds::fade_out_music(uint8_t speed) { command(0x18, speed); }
 void Sounds::stop_effects() { command(0x12, 0); }
 
-void print_frame(long frame, const Snes &machine, const uint32_t *pixels) {
+void print_frame(long frame, const Machine &machine, const uint32_t *pixels) {
     char picture[17] = "-";
     if (pixels) {
         Hash h;

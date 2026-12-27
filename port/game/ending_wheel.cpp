@@ -1,8 +1,7 @@
-// The ending's wheel (CC:38E3-3B1E): a wheel on the mode 7 plane turns and zooms in on the middle, with the emblem in
-// front of it. When it is near the screen fades out.
-//   CC:38E3 open  CC:39E3 emblem open  CC:3A0D emblem  CC:3A23 (the turn)  CC:3AAA spin  CC:3AF3 fade
-#include "scene_steps.hpp"
-#include "ending_codes.hpp"
+// The ending's wheel: it turns on the plane and zooms in on the middle, with the emblem in front of it. When it is
+// near the screen fades out.
+#include "ending.hpp"
+#include "screens.hpp"
 #include "scene.hpp"
 #include "scene_graphics.hpp"
 #include "screen.hpp"
@@ -10,18 +9,17 @@
 #include "scene_screen.hpp"
 #include "scene_tasks.hpp"
 #include "sound.hpp"
+#include "data.hpp"
 
 namespace {
 
 using scene::Task;
 
-namespace code {
-constexpr uint16_t kEmblemOpen = 0x39E3, kEmblem = 0x3A0D, kSpin = 0x3AAA, kSpinFade = 0x3AF3;
-}  // namespace code
+// The steps that others go on to.
+void emblem_open(Task t), spin(Task t), emblem(Task t), fade(Task t);
 
-constexpr uint32_t kBanks = 0xCC7099, kPalettes = 0xCC7171, kMap = 0xCD731E;
-constexpr uint32_t kEmblemScript = 0xC7FA07;
-constexpr uint32_t kLayerScrollX = 0x7F4022, kLayerScrollY = 0x7F4024;
+constexpr data::Ref kBanks = data::Name::EndingWheelBanks, kPalettes = data::Name::EndingWheelPalettes, kMap = data::Name::EndingWheelMap;
+constexpr data::Ref kEmblemScript = data::Name::EndingWheelEmblemScript;
 
 // The wheel starts at a zoom of $1000 (the plane's scale) and shrinks it to $40; it turns 9 degrees a frame.
 constexpr uint16_t kStartZoom = 0x1000, kNear = 0x40, kFadeFrames = 0x20;
@@ -29,12 +27,11 @@ constexpr uint16_t kCentreX = 0x7C, kCentreY = 0x84, kEmblemAt = 0x80;
 constexpr uint16_t kFullTurn = 0x0169, kTurnStep = 9;
 constexpr uint16_t kSlowZoom = 0x100, kFastZoom = 0x800, kScrollPeriodMask = 3;
 
-// What the task keeps: the zoom and the angle, the scroll (in the sprite's y), the second wait; and two words
-// the original clears (the emblem's, unread).
-constexpr uint16_t kZoom = 0x30, kAngle = 0x32, kScroll = Task::Y, kTimer = 0x22, kUnread1 = 0x2C, kUnread2 = 0x2E;
+struct Wheel { uint16_t zoom, angle, scroll; };
+Wheel &own(Task t) { return t.own<Wheel>(); }
 
 void open(Task t) {
-    if (!t.waited(kTimer)) return;
+    if (!t.waited()) return;
     scene_screen::turn_off();
     scene_plane::set_sprites(true);
     scene::load_banks(kBanks);
@@ -42,23 +39,20 @@ void open(Task t) {
     scene_graphics::Loader::copy_rows(kMap);
     scene::load_palettes(kPalettes);
     scene_graphics::Loader::clear_scroll();
-    t.start(code::kEmblemOpen);
-    t.start(scene::kFadeIn);
+    t.start(emblem_open);
+    t.start(scene::fade_in);
     sound::play(sound::Effect::CueEndingPicture);
     scene_plane::enter();
     scene_plane::zoom_about(kStartZoom, kCentreX, kCentreY);
     scene_plane::set_settings(ending::kPlaneSettings);
-    t.u16(kZoom) = kStartZoom;
-    t.u16(kUnread1) = 2;
-    t.u16(kUnread2) = 0;
-    t.u16(kScroll) = 0;
-    t.go_on_at(code::kSpin);
+    own(t) = {kStartZoom, 0, 0};
+    t.go_on(spin);
 }
 
 void emblem_open(Task t) {
     t.place(kEmblemAt, kEmblemAt);
-    t.u8(Task::Flags) = 0;
-    t.go_on_at(code::kEmblem);
+    t->look = 0;
+    t.go_on(emblem);
 }
 
 // (its script starts again every frame)
@@ -70,52 +64,43 @@ void emblem(Task t) {
 // The layer scrolls (the faster the nearer the wheel is), the matrix is set for the zoom and the angle, the zoom
 // shrinks by a fraction of itself and the angle moves on.
 void turn(Task t) {
-    const uint16_t zoom = t.u16(kZoom);
+    const uint16_t zoom = own(t).zoom;
     if (zoom < kFastZoom) {
         const bool slow = zoom >= kSlowZoom;
         if (!slow || !(zoom & kScrollPeriodMask)) {
-            const uint16_t y = uint16_t(t.u16(kScroll) + (slow ? 1 : 2));
-            t.u16(kScroll) = y;
-            wram::u16(kLayerScrollX) = y;
-            wram::u16(kLayerScrollY) = y;
+            const uint16_t y = uint16_t(own(t).scroll + (slow ? 1 : 2));
+            own(t).scroll = y;
+            g_state->scene.scroll1_x = y;
+            g_state->scene.scroll1_y = y;
         }
     }
-    scene_screen::turn_plane(zoom, t.u16(kAngle));
+    scene_screen::turn_plane(zoom, own(t).angle);
     // slower the further it is: a eighth below $100, a sixteenth below $200, a 32nd below $400, else a 64th
     const unsigned shifts = 3 + (zoom >= 0x100) + (zoom >= 0x200) + (zoom >= 0x400);
     const uint16_t shrunk = uint16_t(zoom - (zoom >> shifts));
-    if (!(shrunk & 0x8000)) t.u16(kZoom) = shrunk;
-    uint16_t angle = uint16_t(t.u16(kAngle) + kTurnStep);
+    if (!(shrunk & 0x8000)) own(t).zoom = shrunk;
+    uint16_t angle = uint16_t(own(t).angle + kTurnStep);
     if (angle >= kFullTurn) angle -= kFullTurn;
-    t.u16(kAngle) = angle;
+    own(t).angle = angle;
 }
 
 void spin(Task t) {
     turn(t);
-    if (scene::fading() || t.u16(kZoom) >= kNear) return;
-    t.u16(kTimer) = kFadeFrames;
-    t.start(scene::kFadeOut);
+    if (scene::fading() || own(t).zoom >= kNear) return;
+    t->wait = kFadeFrames;
+    t.start(scene::fade_out);
     sound::fade_out_music();
-    t.go_on_at(code::kSpinFade);
+    t.go_on(fade);
 }
 
 void fade(Task t) {
     turn(t);
-    if (!t.waited(kTimer)) return;
+    if (!t.waited()) return;
     scene_task::TaskList::clear();
     core::Screen::set_up_scene();
-    t.go_on_at(ending::code::kCredits);
+    t.go_on(screens::ending_credits);
 }
 
 }  // namespace
 
-namespace {
-constexpr scene::Step kSteps[] = {
-    {0x38E3, open},
-    {code::kEmblemOpen, emblem_open},
-    {code::kEmblem, emblem},
-    {code::kSpin, spin},
-    {code::kSpinFade, fade},
-};
-}  // namespace
-const scene::Steps scene::steps::kEndingWheel(kSteps);
+void screens::ending_wheel(Task t) { open(t); }

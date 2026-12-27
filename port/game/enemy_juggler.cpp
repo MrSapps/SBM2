@@ -29,29 +29,26 @@ struct BombLine { Heading heading; uint16_t step; };
 constexpr BombLine kBombLines[] = {
     {Heading::Right, 2}, {Heading::Left, 0xFFFE}, {Heading::Down, 0x80}, {Heading::Up, 0xFF80}};
 
-bool player_absent() { return first_player().u16(Object::State) & kPlayerAbsent; }
+bool player_absent() { return first_player()->state & kPlayerAbsent; }
 
 }  // namespace
 
 void MiniBoss::play_bombs() const {
-    wram::u8(0x99) = 0x7F;                      // [$97]: each bomb of the list in turn (bank $7F)
-    for (uint16_t i = 0;; i += 2) {
-        uint16_t bomb = wram::u16(wram::addr::BombList + i);
-        if (bomb == kListEnd) return;
-        wram::u16(0x97) = bomb;
-        uint16_t state = bombs::Bomb(bomb).state();
+    for (int i = 0; const auto bomb = bombs::listed(i); i++) {
+        g_state->bombs.looked_at = bomb->ptr();
+        const uint16_t state = bomb->state();
         if ((state & kNotPlayable) || !(state & bombs::state::AltAnim)) continue;
-        play_bomb(bomb);
+        play_bomb(bomb->ptr());
     }
 }
 
 void MiniBoss::play_bomb(uint16_t bomb) const {
-    switch (wram::u16(wram::addr::CurrentStage) & kWorldOf) {
+    switch (g_state->stage.number & kWorldOf) {
     case kKickWorld:
         return kick_bomb(bomb);
     case kWalkWorld:
         if (auto o = bomb_object(bomb)) {
-            o->u16(off_speed) = kWalkSpeed;
+            (*o)->speed = kWalkSpeed;
             finish_bomb_object(*o, bomb, kWalkingBomb);
         }
         return;
@@ -62,7 +59,7 @@ void MiniBoss::play_bomb(uint16_t bomb) const {
 
 void MiniBoss::kick_bomb(uint16_t bomb) const {
     if (player_absent()) return;
-    const uint16_t from = bombs::Bomb(bomb).cell(), player_cell = first_player().u16(Cell);
+    const uint16_t from = bombs::Bomb(bomb).cell(), player_cell = first_player()->cell;
     for (const BombLine &line : kBombLines) {
         uint16_t at = from;
         for (uint16_t n = kKickRange; n; n--) {
@@ -70,7 +67,7 @@ void MiniBoss::kick_bomb(uint16_t bomb) const {
             if (at != player_cell) continue;
             // The player is in line: the bomb slides if the cell next to it is free.
             uint16_t next = uint16_t(from + line.step);
-            uint16_t tile = wram::tile(next);
+            uint16_t tile = cells::tile(next);
             if ((tile & kSolid) || tile == kBombTile || next == player_cell) break;
             if (auto o = bomb_object(bomb)) {
                 slide(*o, line.heading);
@@ -85,11 +82,11 @@ void MiniBoss::detonate_bomb(uint16_t bomb) const {
     if (player_absent()) return;
     bombs::Bomb b(bomb);
     const uint16_t from = b.cell();
-    if (from == u16(Cell)) return;                          // the bomb lies on the boss's own cell
+    if (from == r_->cell) return;                          // the bomb lies on the boss's own cell
     const uint16_t reach = uint8_t(b.range() + 1) & kReachMask;    // (0: 65536 cells)
     // The first spawned object in its reach spares it; then the player sets it off.
     for (bool player : {false, true}) {
-        const uint16_t target = Object(player ? kPlayerOne : kFirstSpawned).u16(Cell);
+        const uint16_t target = Object(player ? kPlayerOne : kFirstSpawned)->cell;
         for (const BombLine &line : kBombLines) {
             uint16_t at = from, n = reach;
             do {
@@ -112,34 +109,34 @@ std::optional<Object> MiniBoss::bomb_object(uint16_t bomb) const {
     b.state() = uint16_t(b.state() | bombs::state::Frozen);
     const uint16_t cell = b.cell();
     stage::Map::restore(cell, b.gfx());
-    o->u16(State) = kLiveState;
-    o->u16(Flags) = kDroppedFlags;
-    o->u16(Cell) = cell;
-    o->u16(off_target) = cell;
+    (*o)->state = kLiveState;
+    (*o)->flags = kDroppedFlags;
+    (*o)->cell = cell;
+    (*o)->target = cell;
     stage::CellCentre at = stage::Map::centre(cell);
-    o->u16(X) = at.x;
-    o->u16(Y) = at.y;
+    (*o)->x = at.x;
+    (*o)->y = at.y;
     return o;
 }
 
 void MiniBoss::slide(const Object &o, Heading heading) {
-    o.u16(off_step) = step_towards(heading);
+    o->step = step_towards(heading);
     bool across = heading == Heading::Right || heading == Heading::Left;
-    o.u16(across ? XSpeed : YSpeed) = kSlideSpeed;
-    uint16_t state = uint16_t(o.u16(State) & ~(RunsLeft | RunsUp));
+    o->*(across ? &ObjectRecord::x_speed : &ObjectRecord::y_speed) = kSlideSpeed;
+    uint16_t state = uint16_t(o->state & ~(RunsLeft | RunsUp));
     if (heading == Heading::Left) state |= RunsLeft;
     if (heading == Heading::Up) state |= RunsUp;
-    o.u16(State) = state;
+    o->state = state;
 }
 
 void MiniBoss::finish_bomb_object(const Object &o, uint16_t bomb, uint16_t kind) const {
-    o.u16(field::NormalPalette) = u16(field::NormalPalette);
-    o.u16(field::Palette) = u16(field::NormalPalette);
-    o.u16(Kind) = kind;
-    o.u16(field::FrameCount) = u16(field::FrameCount);
-    o.u16(AnimNumber) = kBombObjectAnim;
-    for (uint16_t i = 0; i < 3; i++) o.u8(AiRoutine + i) = u8(AiRoutine + i);
-    o.u16(field::CarriedWord) = bomb;
+    o->own_palette = r_->own_palette;
+    o->palette = r_->own_palette;
+    o->kind = kind;
+    o->base_tile = r_->base_tile;
+    o->animation_number = kBombObjectAnim;
+    o->animations[0] = r_->animations[0];
+    o->carried = bomb;
     bombs::Bomb(bomb).clear_blast_map();
 }
 

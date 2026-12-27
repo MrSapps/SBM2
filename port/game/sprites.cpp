@@ -1,39 +1,25 @@
 // Drawing the objects: see sprites.hpp.
 #include "sprites.hpp"
 
-#include <initializer_list>
+#include <algorithm>
+#include <utility>
+#include <vector>
 
+#include "object_list.hpp"
 #include "picture.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
 #include "shared_constants.hpp"
+#include "data.hpp"
 
 namespace sprites {
 namespace {
 
-namespace addr = wram::addr;
-
-constexpr int kBufferSlots = 128;
-constexpr uint32_t kSlotTaken = 0x7E2000;             // a word a slot
-constexpr uint32_t kObjectList = 0x7E2620;            // the live objects, kListEnd-ended
-constexpr uint32_t kDrawList = 0x7E2A70;              // object | y on the screen, kListEnd-ended
-constexpr uint32_t kTileBuffer = 0x7E7800;            // the players' tiles, sent up in the NMI ...
-constexpr uint32_t kTilesDirty = 0xBB;                // ... when this is kDirty
-constexpr uint8_t kDirty = 0x80;
+constexpr int kSlots = 128;
 constexpr uint32_t kTileSource = 0xC50000;
-constexpr uint32_t kFirstSlots = 0xC5D862;            // of an enemy, by its slot group
+constexpr data::Ref kFirstSlots = data::Name::SpritesFirstSlots;            // of an enemy, by its slot group
 
 // Object fields.
-constexpr uint16_t kPalette = 0x06;                   // negative: the pieces' own
-constexpr uint16_t kSlotGroup = 0x08;
-constexpr uint16_t kPictureFlags = 0x0E;
-constexpr uint16_t kFace = 0x42;
-constexpr uint16_t kPicture = 0x79;                   // 24-bit pointer: a count, then the pieces
-constexpr uint16_t kPiecesLeft = 0x7C;
-// The piece drawn last.
-constexpr uint16_t kSlot = 0x80, kPieceX = 0x82, kPieceY = 0x84, kPieceAttributes = 0x86, kPieceTile = 0x87;
-constexpr uint16_t kBaseTile = 0x88;                  // enemies: added to tile and attributes
-constexpr uint16_t kTileList = 0x88;                  // players: a word a piece, negative after the last
 
 // Bits of the fields.
 constexpr uint16_t kLive = 0x8000, kOffScreen = 0x2000;              // Object::State
@@ -50,7 +36,7 @@ constexpr uint16_t kFirstFixedTile = 0x03C0;          // from here on the tile i
 constexpr uint16_t kFirstPlainFixedTile = 0x03CA;     // the ones before it depend on the player's face
 constexpr uint16_t kSecondTile = 0x0800;
 constexpr int kBufferTileShift = 10;
-constexpr uint32_t kFaceTiles = 0xC5FC17, kFixedTiles = 0xC5FC07;
+constexpr data::Ref kFaceTiles = data::Name::SpritesFaceTiles, kFixedTiles = data::Name::SpritesFixedTiles;
 constexpr uint16_t kFixedTileMask = 0x0F, kFixedLowerRow = 0x0020;
 constexpr uint8_t kLowerRowTiles = 0x40;
 
@@ -58,9 +44,9 @@ constexpr uint16_t kFirstEffect = 0x8400;             // the objects before it a
 constexpr uint16_t kPlayerFirstSlot = 0x14, kEffectFirstSlot = 0x20, kEffectFirstSlotBattle = 0x50;
 constexpr uint16_t kBattleFirstSlot = 0x30, kSlotsPerPlayer = 8;
 
-bool in_battle() { return wram::u16(addr::GameModeFlags) & game_mode::Battle; }
-bool in_world_4() { return (wram::u16(addr::CurrentStage) & 0xF0) == 0x40; }
-bool on_boss_stage() { return (wram::u16(addr::CurrentStage) & 0x0F) == 7; }
+bool in_battle() { return g_state->mode.flags & game_mode::Battle; }
+bool in_world_4() { return (g_state->stage.number & 0xF0) == 0x40; }
+bool on_boss_stage() { return (g_state->stage.number & 0x0F) == 7; }
 
 // One piece of a picture, 5 bytes in ROM.
 struct Piece {
@@ -75,34 +61,31 @@ struct Piece {
     uint16_t picture_tile() const { return uint16_t((flags & 0x0F) << 8 | tile); }
 };
 
-// Goes through the pieces of an object's picture; the object counts the ones left.
+// The pieces of an object's picture.
 class Picture {
 public:
-    explicit Picture(const Object &o) : object_(o), at_(wram::ptr24(o.base() + kPicture)) {
-        object_.u16(kPiecesLeft) = wram::rom8(at_);
+    explicit Picture(const Object &o) : object_(o), at_(o->picture), count_(wram::rom8(at_)) {
         at_ = next(at_, 1);
     }
-    int count() const { return object_.u16(kPiecesLeft); }
     template <class Draw>
-    void for_each(Draw draw) {
-        for (;;) {
-            draw(Piece(at_));
-            at_ = next(at_, Piece::kBytes);
-            const uint16_t left = object_.u16(kPiecesLeft) - 1;
-            if (!left) return;
-            object_.u16(kPiecesLeft) = left;
-        }
+    void for_each(Draw draw) const {
+        uint32_t at = at_;
+        int left = count_;
+        do {                               // (there is always one)
+            draw(Piece(at));
+            at = next(at, Piece::kBytes);
+        } while (--left);
     }
 
     // The tile list of a new picture.
     void list_tiles() const {
         uint32_t at = at_;
-        uint16_t entry = kTileList;
-        for (int n = count(); n > 0; n--, at = next(at, Piece::kBytes), entry += 2) {
+        uint16_t *entry = object_->picture_tiles;
+        for (int n = count_; n > 0; n--, at = next(at, Piece::kBytes)) {
             const Piece piece(at);
-            object_.u16(entry) = uint16_t((piece.flags & 0x7F) << 8 | piece.tile);
+            *entry++ = uint16_t((piece.flags & 0x7F) << 8 | piece.tile);
         }
-        object_.u16(entry) = kListEnd;
+        *entry = kListEnd;
     }
 
 private:
@@ -110,260 +93,208 @@ private:
 
     const Object &object_;
     uint32_t at_;
+    int count_;
 };
 
-// The slot after the object's current one that no object took this frame.
-void take_free_slot(const Object &o) {
-    auto slot = o.u16(kSlot);
-    while (wram::u16(kSlotTaken + uint16_t(slot * 2))) ++slot;
-    wram::u16(kSlotTaken + uint16_t(slot * 2)) = 0xFFFF;
-}
-
-// C0:A077
-void place(const Object &o, const Piece &piece) {
-    o.u16(kPieceX) = uint16_t(o.u16(Object::X) + piece.dx);
-    o.u16(kPieceY) = uint16_t(o.u16(Object::Y) + piece.dy);
+// The next slot from this one on that no object took this frame.
+int take_free_slot(int slot) {
+    bool *const taken = g_state->graphics.taken;
+    while (slot < kSlots && taken[slot]) ++slot;
+    if (slot < kSlots) taken[slot] = true;
+    return slot;
 }
 
 // C0:A056  The object's palette instead of the piece's own.
-void set_palette(const Object &o) {
-    const uint16_t palette = o.u16(kPalette);
-    if (palette & 0x8000) return;
-    auto attributes = o.u8(kPieceAttributes);
-    attributes = uint8_t((attributes & ~kPaletteBits) | palette << 1);
+uint8_t with_palette(const Object &o, uint8_t attributes) {
+    const uint16_t palette = o->palette;
+    return palette & 0x8000 ? attributes : uint8_t((attributes & ~kPaletteBits) | palette << 1);
 }
 
-// C0:A02D with 9FFB  Attributes and tile as the piece gives them.
-void set_own_tile(const Object &o, const Piece &piece) {
+// C0:A02D with 9FFB  The attributes as the piece gives them.
+uint8_t own_attributes(const Object &o, const Piece &piece) {
     uint8_t attributes = piece.attributes | (piece.flags & kHighTiles);
-    const bool in_front = on_boss_stage() && (o.u16(Object::Status) & kInFront);
+    const bool in_front = on_boss_stage() && (o->status & kInFront);
     if (!in_battle() && (in_world_4() || in_front)) attributes |= kPriorityBits;
-    o.u8(kPieceAttributes) = attributes;
-    o.u8(kPieceTile) = piece.tile;
-    set_palette(o);
+    return with_palette(o, attributes);
 }
 
 // C0:9DBB  Where a tile that is always in VRAM lies.
 uint8_t fixed_tile(const Object &o, uint16_t listed) {
     const bool face = (listed & kPictureTile) < kFirstPlainFixedTile;
-    const uint16_t tile = face ? wram::rom16(kFaceTiles + uint8_t(o.u8(kFace) << 1)) : listed;
+    const uint16_t tile = face ? wram::rom16(kFaceTiles + uint8_t(o->bomb_kind << 1)) : listed;
     const uint8_t at = wram::rom8(kFixedTiles + (tile & kFixedTileMask));
     return listed & kFixedLowerRow ? uint8_t((at & 0x0F) | kLowerRowTiles) : at;
 }
 
-// C0:9E15  Attributes, and the tile the piece's picture tile was copied to.
-void set_copied_tile(const Object &o, const Piece &piece) {
+// C0:9E15
+uint8_t copied_attributes(const Object &o, const Piece &piece) {
     uint8_t attributes = piece.attributes & uint8_t(~kHighTiles);
     if (in_world_4() && !on_boss_stage()) attributes |= kPriorityBits;
-    o.u8(kPieceAttributes) = attributes;
+    return with_palette(o, attributes);
+}
 
-    uint16_t entry = kTileList;
-    while ((o.u16(entry) & kPictureTile) != piece.picture_tile()) entry += 2;
-    const uint16_t listed = o.u16(entry);
+// The tile the piece's picture tile was copied to.
+uint8_t copied_tile(const Object &o, const Piece &piece) {
+    const uint16_t *entry = o->picture_tiles;
+    while ((*entry & kPictureTile) != piece.picture_tile()) entry++;
+    const uint16_t listed = *entry;
     const bool fixed = (listed & kPictureTile) >= kFirstFixedTile;
-    o.u8(kPieceTile) = fixed ? fixed_tile(o, listed) : uint8_t(listed >> kBufferTileShift);
-    set_palette(o);
+    return fixed ? fixed_tile(o, listed) : uint8_t(listed >> kBufferTileShift);
 }
 
-// C0:A0B8  The slot's two bits in the buffer's high table: x bit 8 and the size.
-void set_high_bits(const Object &o, const Piece &piece) {
-    const uint16_t slot = o.u16(kSlot);
-    const int shift = 2 * (slot & 3);
-    const int bits = ((o.u16(kPieceX) >> 8) & 1) | (piece.flags & Piece::kLarge ? 2 : 0);
-    auto high = wram::u8(addr::OamHigh + (slot & 0xFF) / 4);
-    high = uint8_t((high & ~(3 << shift)) | bits << shift);
+bool is_hidden(const Object &o) { return o->flags & kHidden; }
+
+// C0:A077, A0B8
+void put_piece(const Object &o, int slot, const Piece &piece, uint8_t tile, uint8_t attributes) {
+    if (is_hidden(o) || slot >= kSlots) return;
+    put(g_state->graphics.sprites[slot], uint16_t(o->x + piece.dx), uint16_t(o->y + piece.dy), tile,
+        attributes, piece.flags & Piece::kLarge);
 }
 
-struct BufferEntry {
-    uint32_t at;
-    explicit BufferEntry(const Object &o) : at(addr::OamBuffer + uint16_t(o.u16(kSlot) * 4)) {}
-    void write(const Object &o) const {
-        wram::u8(at) = uint8_t(o.u8(kPieceX));
-        wram::u8(at + 1) = uint8_t(o.u8(kPieceY));
-        wram::u8(at + 2) = uint8_t(o.u8(kPieceTile));
-        wram::u8(at + 3) = uint8_t(o.u8(kPieceAttributes));
-    }
-    wram::Ref<uint8_t> attributes() const { return wram::u8(at + 3); }
-};
-
-bool is_hidden(const Object &o) { return o.u16(Object::Flags) & kHidden; }
-
-// C0:9F9A
-void write_to_buffer(const Object &o) {
-    if (is_hidden(o)) return;
-    const BufferEntry entry(o);
-    entry.write(o);
-    const uint16_t status = o.u16(Object::Status);
+// C0:9F9A  A player that falls is behind everything.
+uint8_t behind_if_falling(const Object &o, uint8_t attributes) {
+    const uint16_t status = o->status;
     const bool behind = (status & kLocked) && (status & kSinking) && !(status & kSunk);
-    if (behind) entry.attributes() &= uint8_t(~kPriorityBits);
+    return behind ? attributes & uint8_t(~kPriorityBits) : attributes;
 }
 
 // C0:9E05
-void draw_copied_piece(const Object &o, const Piece &piece) {
-    place(o, piece);
-    set_copied_tile(o, piece);
-    set_high_bits(o, piece);
-    write_to_buffer(o);
+void draw_copied_piece(const Object &o, int slot, const Piece &piece) {
+    put_piece(o, slot, piece, copied_tile(o, piece), behind_if_falling(o, copied_attributes(o, piece)));
 }
 
 // C0:9F8E
-void draw_own_piece(const Object &o, const Piece &piece) {
-    place(o, piece);
-    set_own_tile(o, piece);
-    set_high_bits(o, piece);
-    write_to_buffer(o);
+void draw_own_piece(const Object &o, int slot, const Piece &piece) {
+    put_piece(o, slot, piece, piece.tile, behind_if_falling(o, own_attributes(o, piece)));
 }
 
 // C1:4E1E  The tile and the attributes (its ninth bit) count from the enemy's base tile.
-void draw_enemy_piece(const Object &o, const Piece &piece) {
-    place(o, piece);
-    set_own_tile(o, piece);
-    set_high_bits(o, piece);
-    if (is_hidden(o)) return;
-    const uint16_t tile = uint16_t((o.u8(kPieceAttributes) << 8 | o.u8(kPieceTile)) + o.u16(kBaseTile));
-    o.u8(kPieceTile) = uint8_t(tile);
-    o.u8(kPieceAttributes) = uint8_t(tile >> 8);
-    BufferEntry(o).write(o);
+void draw_enemy_piece(const Object &o, int slot, const Piece &piece) {
+    const uint16_t tile = uint16_t((own_attributes(o, piece) << 8 | piece.tile) + o->base_tile);
+    put_piece(o, slot, piece, uint8_t(tile), uint8_t(tile >> 8));
 }
 
 // C0:9F2F  Each player has room for two large tiles: its first copied one, and the others.
 void assign_buffer_tiles(const Object &o) {
     const uint16_t player = uint16_t((o.ptr() & 0x7FFF) << 4);
     uint16_t place = 0;
-    for (uint16_t entry = kTileList; !(o.u16(entry) & 0x8000); entry += 2) {
-        if (o.u16(entry) >= kFirstFixedTile) continue;
-        o.u16(entry) |= uint16_t(player | place);
+    for (uint16_t *entry = o->picture_tiles; !(*entry & 0x8000); entry++) {
+        if (*entry >= kFirstFixedTile) continue;
+        *entry |= uint16_t(player | place);
         place = kSecondTile;
     }
 }
 
 // C0:9E7D, 9EA0, 9EDA  A large tile is two rows of two tiles, 16 tiles apart.
 void copy_tiles(const Object &o) {
-    constexpr uint16_t kTileBytes = 0x20, kRow = 16 * kTileBytes, kRowBytes = 2 * kTileBytes;
-    for (uint16_t entry = kTileList; !(o.u16(entry) & 0x8000); entry += 2) {
-        const uint16_t listed = o.u16(entry), tile = listed & kPictureTile;
+    constexpr int kTileBytes = 0x20;
+    for (uint16_t *entry = o->picture_tiles; !(*entry & 0x8000); entry++) {
+        const uint16_t listed = *entry, tile = listed & kPictureTile;
         if (tile >= kFirstFixedTile) continue;
         const uint32_t from = kTileSource + tile * kTileBytes;
-        const uint32_t to = kTileBuffer + (listed >> kBufferTileShift) * kTileBytes;
-        for (uint16_t row : {uint16_t(0), kRow})
-            for (uint16_t i = 0; i < kRowBytes; i++) wram::u8(to + row + i) = wram::rom8(from + row + i);
+        uint16_t *const to = g_state->graphics.players_tiles + (listed >> kBufferTileShift) * GraphicsState::kTileWords;
+        for (int row : {0, 16})
+            for (int i = 0; i < 2 * GraphicsState::kTileWords; i++)
+                to[row * GraphicsState::kTileWords + i] = wram::rom16(from + row * kTileBytes + 2 * i);
     }
-    wram::u8(kTilesDirty) = kDirty;
+    g_state->graphics.players_tiles_changed = true;
 }
 
 void draw_effect(const Object &o) {
-    Picture picture(o);
-    o.u16(kSlot) = o.u16(kSlotGroup) ? 0 : in_battle() ? kEffectFirstSlotBattle : kEffectFirstSlot;
-    picture.for_each([&](const Piece &piece) {
-        take_free_slot(o);
-        draw_own_piece(o, piece);
+    int slot = o->slot_group ? 0 : in_battle() ? kEffectFirstSlotBattle : kEffectFirstSlot;
+    Picture(o).for_each([&](const Piece &piece) {
+        slot = take_free_slot(slot);
+        draw_own_piece(o, slot, piece);
     });
 }
 
 }  // namespace
 
 void clear() {
-    for (int slot = 0; slot < kBufferSlots; slot++) {
-        wram::u16(addr::OamBuffer + slot * 4) = 0xE0FF;   // x $FF, y $E0: below the screen
-        wram::u16(kSlotTaken + slot * 4) = 0;
-        wram::u16(kSlotTaken + slot * 4 + 2) = 0;
-    }
+    for (video::Sprite &sprite : g_state->graphics.sprites) sprite.shown = false;
+    for (bool &taken : g_state->graphics.taken) taken = false;
 }
 
-// The buffer has four bytes a sprite (x, y, tile, and: tile bit 8, palette, priority, mirrored), then two bits a sprite
-// (x bit 8, large).
-void send() {
-    for (int n = 0; n < kBufferSlots; n++) {
-        const uint8_t *const from = wram::ptr(addr::OamBuffer + n * 4);
-        const uint8_t more = uint8_t(wram::u8(addr::OamBuffer + kBufferSlots * 4 + n / 4) >> (n % 4 * 2));
-        video::Sprite &to = core::picture().sprites[n];
-        to.x = int16_t(more & 1 ? from[0] - 256 : from[0]);
-        to.y = uint8_t(from[1] - 1);
-        to.tile = uint16_t(from[2] | (from[3] & 1) << 8);
-        to.palette = from[3] >> 1 & 7;
-        to.priority = from[3] >> 4 & 3;
-        to.mirrored_x = from[3] & 0x40;
-        to.mirrored_y = from[3] & 0x80;
-        to.large = more & 2;
-    }
+void put(video::Sprite &sprite, uint16_t x, uint16_t y, uint8_t tile, uint8_t attributes, bool large) {
+    sprite.shown = true;
+    sprite.x = int16_t((x & 0xFF) - (x & 0x100));
+    sprite.y = uint8_t(y - 1);
+    sprite.tile = uint16_t(tile | (attributes & 1) << 8);
+    sprite.palette = attributes >> 1 & 7;
+    sprite.priority = attributes >> 4 & 3;
+    sprite.mirrored_x = attributes & 0x40;
+    sprite.mirrored_y = attributes & 0x80;
+    sprite.large = large;
 }
+
+void send() { std::copy_n(g_state->graphics.sprites, kSlots, core::picture().sprites); }
 
 void draw_player(const Object &o) {
-    const uint16_t state = o.u16(Object::State);
+    const uint16_t state = o->state;
     if (!(state & kLive) || (state & kOffScreen)) return;
     if (o.ptr() >= kFirstEffect) return draw_effect(o);
 
-    if (o.u16(kPictureFlags) & kNewPicture) {
-        o.u16(kPictureFlags) &= uint16_t(~kNewPicture);
+    if (o->picture_flags & kNewPicture) {
+        o->picture_flags &= uint16_t(~kNewPicture);
         Picture(o).list_tiles();
         assign_buffer_tiles(o);
         copy_tiles(o);
     }
-    Picture picture(o);
+    const Picture picture(o);
     if (in_battle()) {
-        o.u16(kSlot) = o.u16(kSlotGroup);                 // its block: share_out_player_slots
-        picture.for_each([&](const Piece &piece) {
-            draw_copied_piece(o, piece);
-            ++o.u16(kSlot);
-        });
+        int slot = o->slot_group;                     // its block: share_out_player_slots
+        picture.for_each([&](const Piece &piece) { draw_copied_piece(o, slot++, piece); });
     } else {
-        o.u16(kSlot) = kPlayerFirstSlot;
+        int slot = kPlayerFirstSlot;
         picture.for_each([&](const Piece &piece) {
-            take_free_slot(o);
-            draw_copied_piece(o, piece);
+            slot = take_free_slot(slot);
+            draw_copied_piece(o, slot, piece);
         });
     }
 }
 
 void draw_enemy(const Object &o) {
-    const uint16_t state = o.u16(Object::State);
+    const uint16_t state = o->state;
     if (!(state & kLive) || (state & kOffScreen)) return;
-    Picture picture(o);
-    o.u16(kSlot) = wram::rom16(kFirstSlots + uint16_t(o.u16(kSlotGroup) * 2));
-    picture.for_each([&](const Piece &piece) {
-        take_free_slot(o);
-        draw_enemy_piece(o, piece);
+    int slot = wram::rom16(kFirstSlots + uint16_t(o->slot_group * 2));
+    Picture(o).for_each([&](const Piece &piece) {
+        slot = take_free_slot(slot);
+        draw_enemy_piece(o, slot, piece);
     });
 }
 
-void sort_draw_list() {
-    auto entry = [](int i) { return wram::u16(kDrawList + 2 * i); };
-    for (int i = 0; entry(i) != kListEnd; i++)
-        for (int j = i + 1; entry(j) != kListEnd; j++) {
-            const uint16_t front = entry(i), other = entry(j);
-            if ((other & 0xFF) <= (front & 0xFF)) continue;
-            entry(i) = other;
-            entry(j) = front;
-        }
+void sort_by_low_byte(uint16_t *list) {
+    for (int i = 0; list[i] != kListEnd; i++)
+        for (int j = i + 1; list[j] != kListEnd; j++)
+            if ((list[j] & 0xFF) > (list[i] & 0xFF)) std::swap(list[i], list[j]);
 }
 
+namespace {
+// An object in the order they are drawn in: by its y.
+uint16_t in_order(const Object &o) { return uint16_t(o.ptr() | (o->y & 0xFF)); }
+Object ordered(uint16_t entry) { return Object(entry & 0xFF00); }
+}  // namespace
+
 void draw_all() {
-    int n = 0;
-    for (;; n++) {
-        const uint16_t p = wram::u16(kObjectList + 2 * n);
-        wram::u16(kDrawList + 2 * n) = p == kListEnd ? kListEnd : uint16_t(p | (Object(p).u16(Object::Y) & 0xFF));
-        if (p == kListEnd) break;
-    }
-    sort_draw_list();
-    for (int i = 0; i < n; i++) {
-        const Object o(wram::u16(kDrawList + 2 * i) & 0xFF00);
-        const bool enemy = o.u16(Object::Kind) & 0xF0;
+    std::vector<uint16_t> order;
+    for (const Object &o : object_list::all()) order.push_back(in_order(o));
+    order.push_back(kListEnd);
+    sort_by_low_byte(order.data());
+    order.pop_back();
+    for (uint16_t entry : order) {
+        const Object o = ordered(entry);
+        const bool enemy = o->kind & 0xF0;
         if (!enemy) draw_player(o);
-        else if (!(o.u16(Object::Flags) & kDormant)) draw_enemy(o);
+        else if (!(o->flags & kDormant)) draw_enemy(o);
     }
 }
 
 void share_out_player_slots() {
-    for (int n = 0; n < kPlayers; n++) {
-        const Object o(uint16_t(addr::Player1 + n * 0x100));
-        wram::u16(kDrawList + 2 * n) = uint16_t(o.ptr() | (o.u16(Object::Y) & 0xFF));
-    }
-    wram::u16(kDrawList + 2 * kPlayers) = kListEnd;
-    sort_draw_list();
-    for (int i = 0; i < kPlayers; i++) {
-        const Object o(wram::u16(kDrawList + 2 * i) & 0xFF00);
-        o.u16(kSlotGroup) = uint16_t(kBattleFirstSlot + i * kSlotsPerPlayer);
-    }
+    uint16_t order[kPlayers + 1];
+    for (int n = 0; n < kPlayers; n++) order[n] = in_order(Object(uint16_t((0x80 + n) << 8)));
+    order[kPlayers] = kListEnd;
+    sort_by_low_byte(order);
+    for (int i = 0; i < kPlayers; i++) ordered(order[i])->slot_group = uint16_t(kBattleFirstSlot + i * kSlotsPerPlayer);
 }
 
 }  // namespace sprites

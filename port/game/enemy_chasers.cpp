@@ -8,18 +8,14 @@ namespace {
 
 constexpr uint16_t kHurtChaseSpeed = 1;           // $82 chases at 1 px a frame
 // $93.
-constexpr uint16_t kHitsTaken = 0xBE;             // the hits it got over (it speeds up after three)
 constexpr uint16_t kSpeedUps = 3;
 constexpr uint16_t kFirstSpeedUp = 1, kNextSpeedUp = 2;   // what it notes in its action word
 constexpr uint16_t kHalfPixel = 0x8000;
 // $8A / $97.
-constexpr uint32_t kSwitchState = 0x7E5AAC;       // the switch panel: bit 0 which way, $FFFF none
-constexpr uint16_t kNotedSwitch = 0xBE;           // the state it last noted
 constexpr uint16_t kNoSwitch = 0xFFFF;
 constexpr uint16_t kChaserSpeed = 1, kChaserSpeedFrac = 0x4000;   // 1.25 px a frame
 constexpr uint16_t kWalkerSpeed = 0, kWalkerSpeedFrac = 0x8000;   // 0.5
-constexpr uint16_t kSwitchPalette = 0x90, kChaserPalette = 0x93, kWalkerPalette = 0x96;   // 3 bytes each
-constexpr uint16_t kAimTarget = 0x4C;
+constexpr uint16_t kChaserLook = 1, kWalkerLook = 2;   // in its list of animations
 
 bool noted_odd(uint16_t noted) { return noted != kNoSwitch && (noted & 1); }
 
@@ -40,8 +36,8 @@ void HurtChaser::update() const {
     if (resume == Resume::Resumed) {                       // got over the hit: a chaser from now on
         forget_hurt();
         chase_for_good();
-        u16(off_speed) = kHurtChaseSpeed;
-        u16(off_speed_frac) = 0;
+        r_->speed = kHurtChaseSpeed;
+        r_->speed_fraction = 0;
         start_move();
     }
     if (chasing()) {
@@ -52,13 +48,13 @@ void HurtChaser::update() const {
 }
 
 void QuickeningChaser::speed_up_after_hit() const {
-    uint16_t hits = u16(kHitsTaken);
+    uint16_t hits = r_->hits_taken;
     if (hits >= kSpeedUps) return;
-    u16(off_action) = hits == 0 ? kFirstSpeedUp : kNextSpeedUp;
-    u16(off_speed) = 1;
-    u16(off_speed_frac) = hits == 0 ? 0 : kHalfPixel;
-    u16(kHitsTaken) = uint16_t(hits + 1);
-    u16(AnimFlags) = u16(AnimFlags) & ~kRestartAnim;
+    r_->action = hits == 0 ? kFirstSpeedUp : kNextSpeedUp;
+    r_->speed = 1;
+    r_->speed_fraction = hits == 0 ? 0 : kHalfPixel;
+    r_->hits_taken = uint16_t(hits + 1);
+    r_->animation_flags = r_->animation_flags & ~kRestartAnim;
 }
 
 void QuickeningChaser::update() const {
@@ -80,30 +76,29 @@ void QuickeningChaser::update() const {
 
 void SwitchChaser::switch_ways() const {
     stop_on_cell_centre();
-    u16(field::Chase) = 0;
-    u16(off_move) = 0;
-    u16(AnimFlags) = 0;
-    u16(field::FacingShown) = 0;
-    u16(kAimTarget) = u16(Cell);
-    bool odd = noted_odd(u16(kNotedSwitch));
+    r_->chase = 0;
+    r_->move = 0;
+    r_->animation_flags = 0;
+    r_->facing_shown = 0;
+    r_->target = r_->cell;
+    bool odd = noted_odd(r_->noted_switch);
     bool fast = odd == (parity_ == SwitchParity::Odd);
-    u16(off_speed) = fast ? kChaserSpeed : kWalkerSpeed;
-    u16(off_speed_frac) = fast ? kChaserSpeedFrac : kWalkerSpeedFrac;
-    uint16_t from = odd ? kChaserPalette : kWalkerPalette;
-    for (uint16_t i = 0; i < 3; i++) u8(uint16_t(kSwitchPalette + i)) = u8(uint16_t(from + i));
+    r_->speed = fast ? kChaserSpeed : kWalkerSpeed;
+    r_->speed_fraction = fast ? kChaserSpeedFrac : kWalkerSpeedFrac;
+    r_->animations[0] = r_->animations[odd ? kChaserLook : kWalkerLook];
 }
 
 bool SwitchChaser::chases() const {
-    uint16_t noted = u16(kNotedSwitch);
+    uint16_t noted = r_->noted_switch;
     return noted != kNoSwitch && bool(noted & 1) == (parity_ == SwitchParity::Odd);
 }
 
 void SwitchChaser::update() const {
     // Not hurt and at the centre of its cell: has the panel changed since it last looked?
-    if (!has(Move::Hurt) && near_cell_centre(rom::enemy_centre_tolerance(u16(off_speed)))) {
-        uint16_t state = wram::u16(kSwitchState);
-        if (state != u16(kNotedSwitch)) {
-            u16(kNotedSwitch) = state;
+    if (!has(Move::Hurt) && near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) {
+        uint16_t state = g_state->field.light_switch[0].state;
+        if (state != r_->noted_switch) {
+            r_->noted_switch = state;
             switch_ways();
         }
     }

@@ -10,14 +10,12 @@
 #include "special_cells.hpp"
 #include "wram.hpp"
 #include "shared_constants.hpp"
+#include "data.hpp"
 
 namespace core {
 namespace {
 
-namespace addr = wram::addr;
-
-constexpr uint32_t kColours = 0x7E2420;
-constexpr uint16_t kColoursPerRow = 16, kRowBytes = 32, kRows = 16;
+constexpr uint16_t kColoursPerRow = 16, kRowBytes = 32;
 
 // Which rows hold what.
 constexpr int kTextRow = 0, kPanelRow = 1, kStageRow = 2, kLevel7Row = 4, kStatusRow = 5, kBattleStageRow = 6;
@@ -25,37 +23,33 @@ constexpr int kPlayerRow = 8, kStageSpriteRow = 12, kWorldSpriteRow = 13;
 
 // ROM colours. The tables hold 16-bit addresses in bank $C1.
 constexpr uint32_t kBank = 0xC10000;
-constexpr uint32_t kTextColours = 0xC1DCBE, kStatusColours = 0xC1E05C;
-constexpr uint32_t kGoldenPanel = 0xC1DD3C, kGoldenPlayer = 0xC1DCFC, kGoldenSick = 0xC1DD1C;
-constexpr uint32_t kCharacterPanels = 0xC1D78E, kCharacters = 0xC1D7B0, kSickCharacters = 0xC1D7DA;
-constexpr uint32_t kTeamPlayers = 0xC1D7D2;             // by player
-constexpr uint32_t kCharacterMarks = 0xC1DCDE;          // one colour a character
-constexpr uint32_t kBattleStages = 0xC1D7FA, kBattleSprites = 0xC1D812;   // by stage
-constexpr uint32_t kWorlds = 0xC1D82A;                  // by world: a table by level
-constexpr uint32_t kWorldSprites = 0xC1DF5C, kWorldSpriteRows = 0xC1DF9C;   // (the second: a row a world)
-constexpr uint32_t kLevel7Rows = 0xC1DA86;              // by world, 24-bit addresses
-constexpr uint32_t kLightsOutColours = 0xC1D8C6, kLightsOnColours = 0xC1D9A6;   // seven rows
+constexpr data::Ref kTextColours = data::Name::PaletteTextColours, kStatusColours = data::Name::PaletteStatusColours;
+constexpr data::Ref kGoldenPanel = data::Name::PaletteGoldenPanel, kGoldenPlayer = data::Name::PaletteGoldenPlayer, kGoldenSick = data::Name::PaletteGoldenSick;
+constexpr data::Ref kCharacterPanels = data::Name::PaletteCharacterPanels, kCharacters = data::Name::PaletteCharacters, kSickCharacters = data::Name::PaletteSickCharacters;
+constexpr data::Ref kTeamPlayers = data::Name::PaletteTeamPlayers;             // by player
+constexpr data::Ref kCharacterMarks = data::Name::PaletteCharacterMarks;          // one colour a character
+constexpr data::Ref kBattleStages = data::Name::PaletteBattleStages, kBattleSprites = data::Name::PaletteBattleSprites;   // by stage
+constexpr data::Ref kWorlds = data::Name::PaletteWorlds;                  // by world: a table by level
+constexpr data::Ref kWorldSprites = data::Name::PaletteWorldSprites, kWorldSpriteRows = data::Name::PaletteWorldSpriteRows;   // (the second: a row a world)
+constexpr data::Ref kLevel7Rows = data::Name::PaletteLevel7Rows;              // by world, 24-bit addresses
+constexpr data::Ref kLightsOutColours = data::Name::PaletteLightsOutColours, kLightsOnColours = data::Name::PaletteLightsOnColours;   // seven rows
 constexpr int kLightRow = 1, kLightRows = 7;
-constexpr uint32_t kLightColours = 0x7E5E2C;            // which are in place
 constexpr uint16_t kLightIsOn = 0x0001, kLightIsOff = 0x0002;
 
 constexpr uint16_t kTeamBattle = 0x2000;                // GameModeFlags
 constexpr uint16_t kLevel7 = 6;                         // the level that has colours of its own
 constexpr uint16_t kLightSwitchStage = 0x05;            // world 0, level 6: no game reaches it
 
-constexpr uint32_t kCharacterOf = 0x7E5C44;             // a word a player: the character it plays
 constexpr uint16_t kGoldenBomber = 0x0100;              // player flag: won the last battle
 
 // The colours that blink (animate).
-constexpr uint32_t kBlinkState = 0x7E5C60;              // bit 4 the exit, bit 3 - n player n, bit 11 - n below
-constexpr uint32_t kExitBlinkWait = 0x7E5C62, kSickBlinkWait = 0x7E5C64;   // frames left (a word a player)
 constexpr uint16_t kExitLit = 0x0010, kLooksSick = 0x0008;
 constexpr uint16_t kLooksHealthy = 0x0800;              // a healthy player's own colours are in place
 constexpr int kExitColour = 0x5F;
 constexpr uint16_t kExitBright = 0x7D83, kExitDark = 0x00BF;
 constexpr uint16_t kExitBlinkFrames = 1, kSickBlinkFrames = 3;
 
-wram::Ref<uint16_t> colour(int index) { return wram::u16(kColours + index * 2u); }
+uint16_t &colour(int index) { return g_state->graphics.colours[index]; }
 
 void copy_rows(int row, uint32_t source, int rows = 1) {
     for (int i = 0; i < rows * kColoursPerRow; i++) colour(row * kColoursPerRow + i) = wram::rom16(source + i * 2u);
@@ -64,15 +58,15 @@ void copy_rows(int row, uint32_t source, int rows = 1) {
 // Entry `index` of a table of addresses in bank $C1.
 uint32_t entry(uint32_t table, uint16_t index) { return kBank | wram::rom16(table + index * 2u); }
 
-bool in_battle() { return wram::u16(addr::GameModeFlags) & game_mode::Battle; }
-bool in_team_battle() { return wram::u16(addr::GameModeFlags) & kTeamBattle; }
-uint16_t stage() { return wram::u16(addr::CurrentStage); }
+bool in_battle() { return g_state->mode.flags & game_mode::Battle; }
+bool in_team_battle() { return g_state->mode.flags & kTeamBattle; }
+uint16_t stage() { return g_state->stage.number; }
 uint16_t world() { return (stage() & 0xF0) >> 4; }
 uint16_t level() { return stage() & 0x0F; }
 
-player::Player player_at(int n) { return player::Player(uint16_t(addr::Player1 + n * 0x100)); }
-uint16_t character_of(int n) { return wram::u16(kCharacterOf + n * 2u); }
-bool is_golden(int n) { return player_at(n).u16(player::off::Flags) & kGoldenBomber; }
+player::Player player_at(int n) { return player::Player::numbered(uint8_t(n)); }
+uint16_t character_of(int n) { return g_state->battle.options.characters[n]; }
+bool is_golden(int n) { return player_at(n)->flags & kGoldenBomber; }
 
 // C0:0FB0  The shadow colours of the stage are the players' panels' too.
 void share_shadow_colours() {
@@ -135,27 +129,27 @@ void load_world_stage() {
 void load_light_switch() {
     if (stage() != kLightSwitchStage) return;
     stage::find_light_switch();
-    if (!(wram::u16(addr::SwitchState) & 0x8000)) copy_rows(kLightRow, kLightsOutColours, kLightRows);
+    if (!(g_state->field.light_switch[0].state & 0x8000)) copy_rows(kLightRow, kLightsOutColours, kLightRows);
 }
 
 // C0:062C  The exit's colour changes every other time.
 void blink_exit() {
-    if (wram::u16(kExitBlinkWait)) {
-        --wram::u16(kExitBlinkWait);
+    if (g_state->colours.exit_blink_wait) {
+        --g_state->colours.exit_blink_wait;
         return;
     }
-    wram::u16(kExitBlinkWait) = kExitBlinkFrames;
-    wram::u16(kBlinkState) ^= kExitLit;
-    colour(kExitColour) = wram::u16(kBlinkState) & kExitLit ? kExitBright : kExitDark;
+    g_state->colours.exit_blink_wait = kExitBlinkFrames;
+    g_state->colours.blink ^= kExitLit;
+    colour(kExitColour) = g_state->colours.blink & kExitLit ? kExitBright : kExitDark;
 }
 
 // C0:06B7 / 076B / 081D / 08CF  A player with a disease blinks; a healthy one gets its own colours back once.
 void animate_player(int n) {
-    auto state = wram::u16(kBlinkState);
-    auto wait = wram::u16(kSickBlinkWait + n * 2u);
+    auto &state = g_state->colours.blink;
+    auto &wait = g_state->colours.sick_wait[n];
     const uint16_t looks_healthy = kLooksHealthy >> n, looks_sick = kLooksSick >> n;
 
-    if (player_at(n).u8(player::off::Kind) == 0) {
+    if (player_at(n)->kit.disease == 0) {
         if (state & looks_healthy) return;
         state |= looks_healthy;
         load_player(n);
@@ -174,9 +168,11 @@ void animate_player(int n) {
 
 }  // namespace
 
+void Palette::set_row(int row, uint32_t source) { copy_rows(row, source); }
+
 void Palette::send() {
     constexpr uint16_t kBits = 0x7FFF;
-    for (unsigned i = 0; i < video::kColours; i++) picture().colours[i] = wram::u16(kColours + 2 * i) & kBits;
+    for (unsigned i = 0; i < video::kColours; i++) picture().colours[i] = colour(int(i)) & kBits;
 }
 
 void Palette::blacken_screen() { std::fill(std::begin(picture().colours), std::end(picture().colours), uint16_t(0)); }
@@ -195,7 +191,7 @@ void Palette::load_stage() {
 }
 
 void Palette::animate() {
-    if (!(wram::u16(addr::NmiFrames) & 1)) return;
+    if (!(g_state->frame.shown & 1)) return;
     blink_exit();
     const int players = in_battle() ? kPlayers : 1;
     for (int n = 0; n < players; n++) animate_player(n);
@@ -203,8 +199,8 @@ void Palette::animate() {
 
 void Palette::set_light(bool on) {
     const uint16_t wanted = on ? kLightIsOn : kLightIsOff;
-    if (wram::u16(kLightColours) & wanted) return;
-    wram::u16(kLightColours) = wanted;
+    if (g_state->colours.light & wanted) return;
+    g_state->colours.light = wanted;
     copy_rows(kLightRow, on ? kLightsOnColours : kLightsOutColours, kLightRows);
 }
 

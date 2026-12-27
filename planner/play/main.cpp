@@ -9,11 +9,13 @@
 
 #include "agent.hpp"
 #include "boss_view.hpp"
+#include "capture.hpp"
 #include "game/game.hpp"
 #include "game_data.hpp"
 #include "recording.hpp"
 #include "referee.hpp"
 #include "run_ahead.hpp"
+#include "old_layout.hpp"
 
 namespace {
 
@@ -28,13 +30,14 @@ const char kUsage[] =
     "  --seed N          wait 0 to 63 frames at each stage start, chosen by N: another playthrough\n"
     "  --record FILE     record the game, from its start\n"
     "  --expect FILE     stop at the first pad that is not that of this recording, with status 1\n"
+    "  --views N         do not play: print what the bot would see, every N frames of the recording\n"
     "  --verbose         say what the oracle answers\n"
     "Status 0: done; 1: a death with --stop-early, or a pad that was not expected; 2: bad use.\n";
 
 struct Options {
   const char *data = nullptr, *after = nullptr, *record = nullptr, *expect = nullptr, *goal = "powerups+exit";
   long take = -1;
-  int frames = 3600, until = -1, tail = 0, seed = 0;
+  int frames = 3600, until = -1, tail = 0, seed = 0, views = 0;
   bool stopEarly = false, verbose = false;
 };
 
@@ -58,6 +61,7 @@ bool parse(int argc, char** argv, Options& o) {
     else if (a == "--goal") o.goal = value;
     else if (a == "--seed") o.seed = std::atoi(value);
     else if (a == "--record") o.record = value;
+    else if (a == "--views") o.views = std::atoi(value);
     else if (a == "--expect") o.expect = value;
     else return false;
     i++;
@@ -77,9 +81,24 @@ int seedWait(int seed, int stage) {
 
 class Player {
  public:
-  Player(const Options& o, Snes& machine)
+  Player(const Options& o, Machine& machine)
       : o_(o), m_(machine), ahead_(machine, picture_), bosses_(machine.wram), referee_(machine.wram, [this](const std::string& s) { say(s); }), agent_(goal(o.goal)) {
     agent_.verbose = o.verbose;
+  }
+
+  // What the bot would see, every so many frames of a recorded game.
+  int views(const Pads& pads) {
+    game::use(m_, picture_);
+    game::start();
+    boss_watch::watcher = &bosses_;
+    for (const uint16_t pad : pads) {
+      game::run_logic();
+      write_old_layout(m_.state, m_.wram);
+      bosses_.nextFrame();
+      if (frame_++ % o_.views == 0) std::printf("%s%s\n", sbm2::encodeWorld(sbm2::captureWorld(m_.wram, frame_)).c_str(), bosses_.lines().c_str());
+      game::end_frame(pad);
+    }
+    return 0;
   }
 
   // The recorded game, then the bot's. The program's status.
@@ -88,12 +107,14 @@ class Player {
     game::start();
     for (const uint16_t pad : pads) {
       game::run_logic();
+      write_old_layout(m_.state, m_.wram);
       game::end_frame(pad);
     }
     boss_watch::watcher = &bosses_;
     int status = -1;
     while (status < 0) {
       game::run_logic();
+      write_old_layout(m_.state, m_.wram);
       const uint16_t pad = choose(status);
       if (status >= 0) break;
       pads.push_back(pad);
@@ -167,7 +188,7 @@ class Player {
   }
 
   const Options& o_;
-  Snes& m_;
+  Machine& m_;
   video::Picture picture_;
   sbm2::RunAhead ahead_;
   sbm2::BossView bosses_;
@@ -184,10 +205,10 @@ int main(int argc, char** argv) {
     std::fputs(kUsage, stderr);
     return 2;
   }
-  static Snes machine;
+  static Machine machine;
   Pads pads, expected;
   if (!game_data::load(machine, o.data) || !recording::load(o.after, pads) || (o.expect && !recording::load(o.expect, expected))) return 2;
   if (o.take >= 0 && size_t(o.take) < pads.size()) pads.resize(size_t(o.take));
-  snes_power(&machine);
+  if (o.views > 0) return Player(o, machine).views(pads);
   return Player(o, machine).play(std::move(pads), expected);
 }

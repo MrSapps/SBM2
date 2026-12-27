@@ -14,9 +14,9 @@ class BossView : public boss_watch::Watcher {
  public:
   explicit BossView(const uint8_t* wram) : w_(wram) {}
 
-  void tests_contact(uint16_t record, uint32_t box) override;
-  void looks_for_flames(uint16_t record) override;
-  void looks_at(uint16_t x, uint16_t y) override;
+  void tests_contact(uint16_t place, uint32_t box) override;
+  void looks_for_flames(uint16_t place) override;
+  void looks_at(int16_t dx, int16_t dy, bool hurt) override;
 
   // The logic of a frame has run; the next one's tests are kept apart.
   void nextFrame();

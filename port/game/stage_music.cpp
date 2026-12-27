@@ -4,13 +4,14 @@
 #include "sound.hpp"
 #include "wram.hpp"
 #include "wram_names.hpp"
+#include "data.hpp"
 
 namespace rom {
 namespace {
-inline uint16_t battle_music(uint16_t arena) { return wram::rom16(0xC5D560u + 2u * arena); }
-inline uint16_t world_music(uint16_t world) { return wram::rom16(0xC5D580u + 2u * world); }
-inline uint32_t music_pack(uint16_t n) { return wram::rom24(0xC5D58Cu + 3u * n); }
-constexpr uint32_t kMiniBossMusic = 0xC3A2DF, kBossMusic = 0xC3A2EB;
+inline uint16_t battle_music(uint16_t arena) { return wram::rom16(data::at(data::Name::BattleMusic) + 2u * arena); }
+inline uint16_t world_music(uint16_t world) { return wram::rom16(data::at(data::Name::WorldMusic) + 2u * world); }
+inline uint32_t music_pack(uint16_t n) { return wram::rom24(data::at(data::Name::StageMusicPacks) + 3u * n); }
+constexpr data::Ref kMiniBossMusic = data::Name::MiniBossMusic, kBossMusic = data::Name::BossMusic;
 }  // namespace
 }  // namespace rom
 
@@ -20,7 +21,7 @@ namespace {
 constexpr uint16_t kMiniBossLevel = 6, kBossLevel = 7;
 constexpr int kFirstTune = 0, kStageTune = 2;
 
-uint16_t current_stage() { return wram::u16(wram::addr::CurrentStage); }
+uint16_t current_stage() { return g_state->stage.number; }
 uint16_t level() { return current_stage() & 0x0F; }
 uint16_t world() { return (current_stage() & 0xF0) >> 4; }
 

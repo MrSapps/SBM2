@@ -8,20 +8,17 @@
 #include "tiles.hpp"
 #include "wram.hpp"
 #include "shared_constants.hpp"
+#include "data.hpp"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
-// The status bar's digits: the map word (tile in the low byte, attributes above) that shows a digit
-// 0-9 (C5:D432; the original indexes it by the digit doubled in 16 bits, so a larger value reads on
-// into the ROM).
-inline uint16_t hud_digit(uint16_t digit) { return wram::rom16(0xC5D432u + uint16_t(digit * 2u)); }
+// The status bar's digits: the tile that shows each.
+inline uint8_t hud_digit(uint16_t digit) { return wram::rom8(data::at(data::Name::HudDigits) + uint16_t(digit * 2u)); }
 }  // namespace rom
 
 namespace hud {
 namespace {
 
-namespace addr = wram::addr;
-namespace off = player::off;
 using core::TileMemory;
 using player::Player;
 
@@ -72,67 +69,60 @@ constexpr uint8_t kMaxCounter = 9;                     // the counters show 9 fo
 
 // ---- the game's state that it shows ----
 
-constexpr uint32_t kClosing = 0x7E5E20;                // bit 15: the stage or battle is closing, the HUD and the clock stop
 constexpr uint16_t kClosed = 0x8000;
-constexpr uint32_t kPauseLatch = 0x7E5E36;
 constexpr uint16_t kPaused = 0x0001;                   // its bit 0: the game is paused
-constexpr uint32_t kClockSetting = 0x7E5C54;           // a stage: its minutes ($0A and more: no limit); a battle: the option
 constexpr uint16_t kNoLimitInBattle = 4, kNoLimitInStage = 0x0A;
-constexpr uint32_t kWins = 0x7E5E66;                   // a word per player: the battles it has won
-constexpr uint32_t kScoreGlyphs = 0x7E5DFA;            // the score's five digits as map words (Score::update_glyphs)
-constexpr uint32_t kClockGlyphs = 0x7E5E0A;            // the clock's minutes, tens and ones as map words
-constexpr uint32_t kClockDigits = addr::TimerDigitVals;   // the same as plain digits
 constexpr uint16_t kFramesPerSecond = 0x40;            // a second goes after this many frames and one more
 constexpr uint16_t kLastSecond = 59;
 constexpr uint8_t kBattleMinutes[3] = {1, 2, 3};       // the battle options 0-2; any other is five
 constexpr uint8_t kLongBattleMinutes = 5;
 
 // Player fields.
-constexpr uint16_t kEmptySlot = 0x0002;                // off::Flags: nobody plays this slot (C0:1BDD sets the slot's state to $A800)
-constexpr uint16_t kGone = 0x2800;                     // off::State: dying (player::state::Dying) and off the field ($2000)
+constexpr uint16_t kEmptySlot = 0x0002;                // ObjectRecord::flags: nobody plays this slot (C0:1BDD sets the slot's state to $A800)
+constexpr uint16_t kGone = 0x2800;                     // ObjectRecord::state: dying (player::state::Dying) and off the field ($2000)
 
-Player player_at(int n) { return Player(uint16_t(addr::Player1 + n * 0x100)); }
+Player player_at(int n) { return Player::numbered(uint8_t(n)); }
 
-uint16_t mode() { return wram::u16(addr::GameModeFlags); }
-bool closing() { return wram::u16(kClosing) & kClosed; }
+uint16_t mode() { return g_state->mode.flags; }
+bool closing() { return g_state->stage.over & kClosed; }
 
 // ---- writing cells ----
 
 void put(uint8_t tile, uint8_t attributes) { TileMemory::put(tile, attributes); }
-// A digit's cell: the tile of the map word, in the text colours.
-void put_digit(uint16_t glyph) { put(uint8_t(glyph), kText); }
-void put_digit_at(uint16_t at, uint16_t glyph) {
+void put_digit_at(uint16_t at, uint8_t tile) {
     TileMemory::seek(at);
-    put_digit(glyph);
+    put(tile, kText);
 }
 
 // ---- the clock ----
 
 bool clock_runs() {
-    const uint16_t setting = wram::u16(kClockSetting);
+    const uint16_t setting = g_state->battle.options.time_limit;
     return mode() & game_mode::Battle ? setting != kNoLimitInBattle : setting < kNoLimitInStage;
 }
 
 // C1:1D17  A second less; at 0:00 the time is up.
 void count_down() {
-    const uint16_t seconds = uint16_t(wram::u16(addr::TimerSeconds) - 1);
+    const uint16_t seconds = uint16_t(g_state->clock.seconds - 1);
     if (!(seconds & 0x8000)) {
-        wram::u16(addr::TimerSeconds) = seconds;
-    } else if (wram::u16(addr::TimerMinutes)) {
-        --wram::u16(addr::TimerMinutes);
-        wram::u16(addr::TimerSeconds) = kLastSecond;
+        g_state->clock.seconds = seconds;
+    } else if (g_state->clock.minutes) {
+        --g_state->clock.minutes;
+        g_state->clock.seconds = kLastSecond;
     } else {
-        wram::u16(addr::TimeNotUp) = 0;
+        g_state->clock.runs = 0;
     }
 }
 
-// C1:1C78 with the copy before it: the clock's digits and the map words that show them.
+// The clock's digits and the tiles that show them.
 void show_clock_digits() {
-    const Decimal seconds = split_decimal(wram::u16(addr::TimerSeconds));
-    wram::u16(kClockDigits) = wram::u16(addr::TimerMinutes);
-    wram::u16(kClockDigits + 2) = seconds.digit[3];
-    wram::u16(kClockDigits + 4) = seconds.digit[4];
-    for (int i = 0; i < 3; i++) wram::u16(kClockGlyphs + 2 * i) = rom::hud_digit(wram::u16(kClockDigits + 2 * i));
+    const Decimal seconds = split_decimal(g_state->clock.seconds);
+    g_state->clock.minute_digit = g_state->clock.minutes;
+    g_state->clock.ten_digit = seconds.digit[3];
+    g_state->clock.second_digit = seconds.digit[4];
+    uint8_t *tile = g_state->hud.clock;
+    for (uint16_t digit : {g_state->clock.minute_digit, g_state->clock.ten_digit, g_state->clock.second_digit})
+        *tile++ = rom::hud_digit(digit);
 }
 
 // The clock's four cells (m:ss), or the infinity sign between blanks.
@@ -144,10 +134,8 @@ void draw_clock(uint16_t at, bool unlimited) {
         put(kBlankTile, kText);
         return;
     }
-    put_digit(wram::u16(kClockGlyphs));
-    put(kColonTile, kText);
-    put_digit(wram::u16(kClockGlyphs + 2));
-    put_digit(wram::u16(kClockGlyphs + 4));
+    const uint8_t(&digits)[3] = g_state->hud.clock;
+    for (uint8_t tile : {digits[0], kColonTile, digits[1], digits[2]}) put(tile, kText);
 }
 
 // ---- the pause text ----
@@ -173,19 +161,19 @@ void clear_pause_text() {
 // C1:1195D  The wins of each player, in the middle of its box.
 void draw_wins() {
     for (int n = 0; n < kPlayers; n++)
-        put_digit_at(cell(1, kPanelColumn[n] + kWinsColumn), rom::hud_digit(wram::u16(kWins + 2 * n) & 0xF));
+        put_digit_at(cell(1, kPanelColumn[n] + kWinsColumn), rom::hud_digit(g_state->battle.wins[n] & 0xF));
 }
 
 // C1:116D2  A team battle shows the wins of the two teams.
 void draw_team_wins() {
     if (closing() || TileMemory::sprite_tiles_pending()) return;
     for (int team = 0; team < 2; team++)
-        put_digit_at(cell(1, kTeamWinsColumn[team]), rom::hud_digit(wram::u16(kWins + 2 * team) & 0xF));
+        put_digit_at(cell(1, kTeamWinsColumn[team]), rom::hud_digit(g_state->battle.wins[team] & 0xF));
 }
 
 // C1:118D6, 11741, 117C8, 1184F  A slot nobody plays has a plate over its box.
 void draw_plate(int n) {
-    if (!(player_at(n).u16(off::Flags) & kEmptySlot)) return;
+    if (!(player_at(n)->flags & kEmptySlot)) return;
     for (int row = 0; row < 3; row++) {
         TileMemory::seek(cell(row, kPanelColumn[n] + kBoxColumn));
         for (uint8_t tile : kPlate[row]) put(tile, kText);
@@ -210,9 +198,9 @@ void draw_picture(int n, uint8_t label, uint8_t face) {
 // C1:115FF, 11386, 11459, 1152C  The picture of an empty slot, or of a player that is out.
 void draw_portrait(int n) {
     const Player p = player_at(n);
-    if (p.u16(off::Flags) & kEmptySlot)
+    if (p->flags & kEmptySlot)
         draw_picture(n, kEmptyLabel, kEmptyFace);
-    else if ((p.u16(off::State) & kGone) == kGone)
+    else if ((p->state & kGone) == kGone)
         draw_picture(n, kDeadLabel, kDeadFace);
 }
 
@@ -235,7 +223,7 @@ Decimal split_decimal(uint16_t value) {
 }
 
 void PauseText::draw() {
-    if (wram::u16(kPauseLatch) & kPaused)
+    if (g_state->pause.latch & kPaused)
         show_pause_text();
     else
         clear_pause_text();
@@ -244,17 +232,17 @@ void PauseText::draw() {
 void Counters::draw() {
     const Player p1 = player_at(0);
     // The range is shown as one more than it is stored; lives as one less than the game counts.
-    const uint16_t range = std::min<uint16_t>((p1.u8(off::Range) + 1) & 0xF, kMaxCounter);
-    const uint16_t lives = wram::u16(addr::Lives);
+    const uint16_t range = std::min<uint16_t>((p1->kit.range + 1) & 0xF, kMaxCounter);
+    const uint16_t lives = g_state->mode.lives;
     const uint16_t spare = lives ? std::min<uint16_t>(lives - 1, kMaxCounter) : 0;
     put_digit_at(kLivesCell, rom::hud_digit(spare & 0xF));
     put_digit_at(kRangeCell, rom::hud_digit(range));
-    put_digit_at(kBombsCell, rom::hud_digit(p1.u8(off::MaxBombs) & 0xF));
+    put_digit_at(kBombsCell, rom::hud_digit(p1->kit.bombs & 0xF));
 }
 
 void Score::update_glyphs() {
-    const Decimal score = split_decimal(wram::u16(addr::ScoreHundreds));
-    for (int i = 0; i < kScoreDigits; i++) wram::u16(kScoreGlyphs + 2 * i) = rom::hud_digit(score.digit[i]);
+    const Decimal score = split_decimal(g_state->player.score_hundreds);
+    for (int i = 0; i < kScoreDigits; i++) g_state->hud.score[i] = rom::hud_digit(score.digit[i]);
 }
 
 void Score::draw() {
@@ -263,7 +251,7 @@ void Score::draw() {
     TileMemory::seek(kScoreCell);
     bool started = false;   // a digit other than 0 was shown: from then on zeros are shown
     for (int i = 0; i < kScoreDigits; i++) {
-        uint8_t tile = wram::u8(kScoreGlyphs + 2 * i);
+        uint8_t tile = g_state->hud.score[i];
         if (tile != kZeroTile)
             started = true;
         else if (!started)
@@ -275,7 +263,7 @@ void Score::draw() {
 
 void Clock::tick() {
     if (closing() || !clock_runs()) return;
-    auto frames = wram::u16(addr::TimerFrames);
+    auto &frames = g_state->clock.frames;
     if (frames != kFramesPerSecond) {
         ++frames;
         return;
@@ -285,23 +273,26 @@ void Clock::tick() {
     show_clock_digits();
 }
 
+void Clock::show_minutes(uint16_t minutes) {
+    uint8_t(&tiles)[3] = g_state->hud.clock;
+    tiles[0] = rom::hud_digit(minutes);
+    tiles[1] = tiles[2] = kZeroTile;
+}
+
 void Clock::show_battle_length() {
-    const uint16_t option = wram::u16(kClockSetting);
+    const uint16_t option = g_state->battle.options.time_limit;
     if (option == kNoLimitInBattle) return;
-    const uint8_t minutes = option < 3 ? kBattleMinutes[option] : kLongBattleMinutes;
-    wram::u16(kClockGlyphs) = rom::hud_digit(minutes);
-    wram::u16(kClockGlyphs + 2) = rom::hud_digit(0);
-    wram::u16(kClockGlyphs + 4) = rom::hud_digit(0);
+    show_minutes(option < 3 ? kBattleMinutes[option] : kLongBattleMinutes);
 }
 
 void Clock::draw_in_battle() {
     if (closing()) return;
-    draw_clock(kBattleClockCell, wram::u16(kClockSetting) == kNoLimitInBattle);
+    draw_clock(kBattleClockCell, g_state->battle.options.time_limit == kNoLimitInBattle);
 }
 
 void Clock::draw_in_stage() {
     if (closing()) return;
-    draw_clock(kStageClockCell, wram::u16(kClockSetting) == kNoLimitInStage);
+    draw_clock(kStageClockCell, g_state->battle.options.time_limit == kNoLimitInStage);
 }
 
 void BattlePanels::draw() {

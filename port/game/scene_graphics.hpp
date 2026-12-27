@@ -21,19 +21,17 @@ public:
     // CC:7C4B  8 banks (the list gives a pointer to each): unpacked and sent to video memory, the first four
     // from word $0000, the others from $6000, $1000 words apart.
     static void load_banks(uint32_t list);
-    // CC:7CC2  8 KB from `source` to the video word address `vram`.
-    static void upload_bank(uint32_t source, uint16_t vram);
     // CC:7784  The four background scroll words back to zero.
     static void clear_scroll();
     // CC:6105  8 KB of nibbles from `source`: every byte becomes two words, its high then its low nibble.
     static void unpack_nibbles(uint32_t source);
     // CC:613A  32 rows of 32 bytes from `source` into video memory, a row every 128 words.
     static void copy_rows(uint32_t source);
-    // CC:7D95  Run-length data at `source` unpacked to $7F2000 (8 KB, a bank's tiles or a map).
+    // CC:7D95  Run-length data at `source` unpacked to GraphicsState::scene_tiles (a bank's tiles or a map).
     static void unpack_runs(uint32_t source);
-    // CC:7D41  2 KB from `source` to the video word address `vram` at the end of the frame: this waits for it.
-    static void upload_block(uint32_t source, uint16_t vram);
-    static void send_block(uint32_t source, uint16_t vram);
+    // CC:7D41  1024 words of them, by their number, to the tile memory at the end of the frame: this waits for it.
+    static void upload_block(int block, uint16_t to);
+    static void send_block(int block, uint16_t to);
 };
 
 }  // namespace scene_graphics

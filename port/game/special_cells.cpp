@@ -4,7 +4,6 @@
 
 #include "stage.hpp"
 #include "cells.hpp"
-#include "wram_names.hpp"
 
 namespace stage {
 namespace {

@@ -40,8 +40,8 @@ Credits &own(Task t) { return t.own<Credits>(); }
 // 32 words apart; a line is cleared after it has gone by.
 constexpr uint8_t kNewline = 0x0A, kTextEnd = 0xFF, kSpace = 0x20;
 constexpr uint8_t kBlankTile = 0x8F, kFirstLetter = 0x40, kDigitShift = 0x50, kTileShift = 0x40;
-constexpr uint16_t kTextVram = 0x1047, kRowStep = 0x80, kRowMask = 0x3FC0, kClearAhead = 0x2F80, kClearBytes = 0x40,
-                   kVramMask = 0x3FFF;
+constexpr uint16_t kTextPlace = 0x1047, kRowStep = 0x80, kRowMask = 0x3FC0, kClearAhead = 0x2F80, kClearBytes = 0x40,
+                   kTileMemoryMask = 0x3FFF;
 constexpr uint16_t kTypePeriod = 8;     // (a line every 8 scroll steps)
 
 void open(Task t) {
@@ -59,8 +59,8 @@ void open(Task t) {
     scene_graphics::Loader::clear_scroll();
     g_state->scene.scroll1_x = kScrollX;
     own(t).text = kText;
-    own(t).line = kTextVram;
-    own(t).cursor = kTextVram;
+    own(t).line = kTextPlace;
+    own(t).cursor = kTextPlace;
     t.start(ending::start_cast);
     t->wait = kWaitFrames;
     t.go_on(wait);
@@ -108,7 +108,7 @@ void type(Task t) {
         const uint8_t c = data::byte(own(t).text);
         if (c == kNewline) return end_line(t);
         if (c == kTextEnd) return start_zoom(t);
-        core::TileMemory::seek(uint16_t(own(t).cursor & kVramMask));
+        core::TileMemory::seek(uint16_t(own(t).cursor & kTileMemoryMask));
         core::TileMemory::put_low(tile_of(c));
         own(t).cursor += 1;
         own(t).text += 1;

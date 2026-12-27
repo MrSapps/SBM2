@@ -1,4 +1,4 @@
-// The animated background tiles of a stage (docs/restructure-plan.md, batch C): a list of records,
+// The animated background tiles of a stage: a list of records,
 // each a picture that changes every few frames. A change is sent to tile memory, one a frame.
 #pragma once
 #include <cstdint>

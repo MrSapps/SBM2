@@ -85,8 +85,8 @@ TEST("enemies: a chaser heads for P1") {
   CHECK(EnemyModel::nearOdds(runs, 9, 1, 0, 9 * 32) > 0.95);
 }
 
-TEST("enemies: $8C halts once it sees P1 down its column") {
-  // P1 at (5,4), the $8C at (5,1) walking down: it stops in sight (column
+TEST("enemies: 0x8C halts once it sees P1 down its column") {
+  // P1 at (5,4), the 0x8C at (5,1) walking down: it stops in sight (column
   // 5, 3 cells) and stays there; a plain chaser would walk on to P1.
   World w = mkw({"#######",
                  "#.....#",
@@ -113,7 +113,7 @@ TEST("enemies: a measured hold keeps a stopped enemy in its cell") {
   CHECK(EnemyModel::nearOdds(runs, 3, 1, 150, 190) > 0.95);
 }
 
-TEST("enemies: $A5 walks 1 px/f, unhurt in the mini-boss intro until it moves") {
+TEST("enemies: 0xA5 walks 1 px/f, unhurt in the mini-boss intro until it moves") {
   // spd=1: 16 frames a cell, no rest when blocked.
   World w = mkw({"#########",
                  "#.......#",
@@ -143,7 +143,7 @@ TEST("enemies: $A5 walks 1 px/f, unhurt in the mini-boss intro until it moves") 
   CHECK(EnemyModel::nearOdds(runs, 6, 1, 0, 100 + 8 * 16) > 0.3);
 }
 
-TEST("enemies: $A5 at its spd (1 px/f), turning back at a wall at once") {
+TEST("enemies: 0xA5 at its spd (1 px/f), turning back at a wall at once") {
   // From (1,1) in a corridor: right only. 16 frames a cell: at (7,1) by
   // ~96 (0.5 px/f: ~192), and straight back (the generic rests 32 first).
   World w = mkw({"#########",
@@ -157,7 +157,7 @@ TEST("enemies: $A5 at its spd (1 px/f), turning back at a wall at once") {
   CHECK(EnemyModel::nearOdds(runs, 4, 1, 110, 145) > 0.95);  // (back by (5,1) at 121..143; generic 153+)
 }
 
-TEST("enemies: $86 goes at most 4 cells, rests 128, then heads for P1 in sight") {
+TEST("enemies: 0x86 goes at most 4 cells, rests 128, then heads for P1 in sight") {
   // A long corridor, P1 far off to the right, out of sight (9+ cells).
   World w = mkw({"################",
                  "#..............#",
@@ -182,9 +182,9 @@ TEST("enemies: $86 goes at most 4 cells, rests 128, then heads for P1 in sight")
   CHECK(EnemyModel::nearOdds(r2, 5, 1, 190, 240) > 0.95);
 }
 
-// $90/$98 (docs/enemies.md) walk as generic enemies; +$BE bit 15 is a
-// mount ($90) or hidden ($98): not an enemy to model then.
-TEST("enemies: $90/$98 modelled unless a mount or hidden") {
+// 0x90/0x98 (docs/enemies.md) walk as generic enemies; its mount state bit 15 is a
+// mount (0x90) or hidden (0x98): not an enemy to model then.
+TEST("enemies: 0x90/0x98 modelled unless a mount or hidden") {
   Enemy e;
   e.type = 0x98, e.hp = 1;
   CHECK(EnemyModel::modelled(e));
@@ -192,16 +192,16 @@ TEST("enemies: $90/$98 modelled unless a mount or hidden") {
   CHECK(!EnemyModel::modelled(e));
   e.type = 0x90, e.be = 0;
   CHECK(EnemyModel::modelled(e));
-  e.hp = 0xFF;  // (firing: hp $FF)
+  e.hp = 0xFF;  // (firing: hp 0xFF)
   CHECK(!EnemyModel::modelled(e));
   Enemy a0;
   a0.type = 0xA0, a0.hp = 1;  // (a jump pad)
   CHECK(!EnemyModel::modelled(a0));
 }
 
-// A $98 vanishes at +$BC = $1C0 (then reappears anywhere): a blast after
+// A 0x98 vanishes when its count of steps is 0x1C0 (then reappears anywhere): a blast after
 // that hits nothing (3-1: bombs timed past it, a stage of misses).
-TEST("enemies: a $98 can't be hit once it vanishes") {
+TEST("enemies: a 0x98 can't be hit once it vanishes") {
   World w = mkw({"#########",
                  "#.......#",
                  "####.####",
@@ -215,10 +215,10 @@ TEST("enemies: a $98 can't be hit once it vanishes") {
   CHECK(EnemyModel::killOdds(EnemyModel(w, 400).roll(&b, 4, 3, 64)) < 0.05);
 }
 
-// A $91 stops at hp $FF while P1 is within 4 cells in line, walls blocking
-// (docs/enemies.md, C1:BA6B). 5-3: P1 waited 2 cells below one for 9000
+// A 0x91 stops at hp 0xFF while P1 is within 4 cells in line, walls blocking
+// (docs/enemies.md). 5-3: P1 waited 2 cells below one for 9000
 // frames; it never moved and could not be hurt.
-TEST("enemies: what a $91 sees") {
+TEST("enemies: what a 0x91 sees") {
   World w = mkw({"#########",
                  "#.......#",
                  "#.#.#.#.#",
@@ -234,8 +234,8 @@ TEST("enemies: what a $91 sees") {
   CHECK(EnemyModel::x91Sees(w, e, 3, 5));    // 4 below, open: sees
   CHECK(!EnemyModel::x91Sees(w, e, 4, 3));   // not in line
   w.enemies[0].type = 0x83;
-  CHECK(!EnemyModel::x91Sees(w, w.enemies[0], 3, 3));  // only a $91
-  // a wall between: (2,1) open, the $91 at (1,3) looking up past (1,2)
+  CHECK(!EnemyModel::x91Sees(w, w.enemies[0], 3, 3));  // only a 0x91
+  // a wall between: (2,1) open, the 0x91 at (1,3) looking up past (1,2)
   World v = mkw({"#####",
                  "#...#",
                  "##..#",

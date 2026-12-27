@@ -1,5 +1,5 @@
 // The switch panels of the stages: panels that light when a bomb has been on them (tile 0x6F); when every one
-// is lit, every enemy of kind 0x8F is struck (docs/restructure-plan.md, batch C).
+// is lit, every enemy of kind 0x8F is struck.
 #pragma once
 
 namespace stage {

@@ -1,5 +1,5 @@
 // The stage's camera: it follows player 1 across the screen, a stage of world 5 drifts, and the sub-pixel
-// offset follows the steps taken (docs/restructure-plan.md, batch C).
+// offset follows the steps taken.
 #pragma once
 
 namespace stage {

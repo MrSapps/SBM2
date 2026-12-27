@@ -3,7 +3,6 @@
 
 #include "objects.hpp"
 #include "state.hpp"
-#include "wram_names.hpp"
 
 namespace {
 constexpr uint8_t kLeft = 12, kRight = 4, kDown = 8, kCircle = 16;

@@ -12,12 +12,14 @@ namespace assets {
 namespace {
 
 // A value: B, X a byte (decimal, hexadecimal), b a signed one; W, H, w words likewise; N a reference to something
-// in the same group of files, in 16 bits; P one to anything, or a number, in 24 bits; T the ticks of a wait.
+// in the same group of files, in 16 bits; P one to anything, or a number, in 24 bits; T the ticks of a wait; R a row of the palette and S a tile of
+// the scene's, both kept as the original's places for them.
 struct Kind {
     const char *name;
     int opcode;                       // a word before the values that the name stands for; -1: none
     const char *values;               // may come several times in a row
     const char *columns;
+    uint32_t end = 0;                 // bytes of 0 after the last value
 };
 constexpr Kind kKinds[] = {
     {"bytes", -1, "B", nullptr},
@@ -30,8 +32,10 @@ constexpr Kind kKinds[] = {
     {"paths", -1, "PB", "a path, or a list of paths, 0"},
     {"flight", -1, "Hww", "state bits, speed across, speed down"},
     {"picture", -1, "PH", "its piece numbers, where it goes in the picture memory"},
+    {"scene_tiles", -1, "SH", "the first of its tiles in the scene's, where it goes in the picture memory"},
     {"small", -1, "PPH", "the tile of each piece, its piece numbers, where it goes in the picture memory"},
     {"hurt", -1, "BP", "up to so many hit points (0: any), its list of colours"},
+    {"hurt_colours", -1, "RP", "a row of the palette, its colours", 3},
     {"map", -1, "NNN", "a map: its runs of pieces, the tile of each piece, the type of each piece"},
     {"show", kScriptShow, "N", "the picture"},
     {"wait", -1, "T", "frames"},
@@ -53,7 +57,10 @@ const Kind *kind_named(const std::string &name) {
 
 constexpr long kLongestWait = kScriptStop - kScriptWait - 1;
 
-uint32_t width(char value) { return std::strchr("BXb", value) ? 1 : value == 'P' ? 3 : 2; }
+uint32_t width(char value) { return std::strchr("BXb", value) ? 1 : std::strchr("PRS", value) ? 3 : 2; }
+
+// Where the original had them.
+constexpr uint32_t kPaletteRows = 0x7E2420, kPaletteRowBytes = 32, kSceneTiles = 0x7F2000, kTileBytes = 32;
 
 std::string format(const char *how, unsigned v) {
     char b[16];
@@ -71,6 +78,8 @@ std::string show(char value, uint32_t v) {
     case 'H': return format("0x%04X", v);
     case 'N': case 'P': return v < 0x100000 ? std::to_string(v) : format("0x%06X", v);
     case 'T': return std::to_string(v - kScriptWait);
+    case 'R': return std::to_string((v - kPaletteRows) / kPaletteRowBytes);
+    case 'S': return std::to_string((v - kSceneTiles) / kTileBytes);
     default: return std::to_string(v);
     }
 }
@@ -84,6 +93,8 @@ bool parse(char value, const std::string &text, uint32_t &out) {
     case 'w': return v >= -32768 && v <= 32767;
     case 'P': return v >= 0 && v <= 0xFFFFFF;
     case 'T': out += kScriptWait; return v >= 0 && v <= kLongestWait;
+    case 'R': out = kPaletteRows + out * kPaletteRowBytes; return v >= 0 && v < 15;
+    case 'S': out = kSceneTiles + out * kTileBytes; return v >= 0 && v < 256;
     default: return v >= 0 && v < (width(value) == 1 ? 0x100 : 0x10000);
     }
 }
@@ -102,11 +113,13 @@ uint32_t row_unit(const std::string &kind) {
     return n;
 }
 
+uint32_t row_end(const std::string &kind) { return kind_named(kind)->end; }
+
 std::vector<RowReference> row_references(const Bytes &rom, const Row &row) {
     std::vector<RowReference> out;
     const Kind &k = *kind_named(row.kind);
     uint32_t at = k.opcode >= 0 ? 2 : 0;
-    while (*k.values && at < row.size) {
+    while (*k.values && at + k.end < row.size) {
         for (const char *v = k.values; *v; at += width(*v++)) {
             if (!refers(*v)) continue;
             uint32_t to = 0;
@@ -131,7 +144,7 @@ std::string rows_to_csv(const Bytes &rom, const std::vector<Row> &rows, const Na
         if (!r.note.empty()) out += "# " + r.note + "\n";
         out += std::string(k.name) + "," + names.label(r.at);
         uint32_t at = k.opcode >= 0 ? 2 : 0;
-        while (at < r.size) {
+        while (at + k.end < r.size) {
             for (const char *v = k.values; *v; at += width(*v++)) {
                 uint32_t n = 0;
                 for (uint32_t i = 0; i < width(*v); i++) n |= uint32_t(rom[r.at - Layout::kBase + at + i]) << 8 * i;
@@ -164,6 +177,7 @@ bool rows_from_csv(const Bytes &file, Block &out, std::string &why) {
             else if (!parse(value, row[i], v)) return wrong("\"" + row[i] + "\" can't be there");
             put(out.bytes, v, width(value));
         }
+        put(out.bytes, 0, k->end);
     }
     return true;
 }

@@ -75,7 +75,7 @@ void bombAndCover(const SimReq& r, int& bc, int& br, int& yc, int& yr) {
 }  // namespace
 
 // An idle mount on the only way to the gate: walking through boards it,
-// and its rider, woken, blocks the exit (3-1: the $98 on (14,4), 12000
+// and its rider, woken, blocks the exit (3-1: the 0x98 on (14,4), 12000
 // frames by the open gate). Ride in and bomb P1 off it on the cell before
 // the gate, then step in.
 TEST("agent: an idle mount in the way to the gate: ride in, bomb off it, step in") {
@@ -175,7 +175,7 @@ TEST("agent: 1-1: own bomb ticking: wait in cover") {
   CHECK(!DangerMap(w).deadly(yc, yr, 0, 400));
 }
 
-// 1-2: P1 starts in a pocket shut by a barrel ($D6). Before barrels were
+// 1-2: P1 starts in a pocket shut by a barrel (0xD6). Before barrels were
 // breakable the planner found no plan and P1 waited out the clock.
 TEST("agent: 1-2 start: boxed in by a barrel, the plan bombs through it") {
   World w;
@@ -241,7 +241,7 @@ TEST("agent: 1-8 boss: bomb next to the sense points, not on them") {
   CHECK(reaches);
 }
 
-TEST("snapshot text: encode(parse(file)) gives the file back (worldview.lua's format)") {
+TEST("snapshot text: encode(parse(file)) gives the file back (docs/worldview.md)") {
   for (const char* name : {"1-1_bomb.txt", "1-2_barrel.txt", "s3_36_m300.txt", "1-8_boss.txt"}) {
     std::string path = sbm2test::worldsDir + "/" + name, err;
     std::ifstream f(path);
@@ -281,7 +281,7 @@ void bossAnswers(FakeOracle& o, const World& w, int hpNow, int hpAfter) {
 }  // namespace
 
 // 1-7: P1 is frozen (the cutscene lock) for ~200 frames while the
-// $A5 walks in. Plans made then were all mistimed (the A press came 200
+// 0xA5 walks in. Plans made then were all mistimed (the A press came 200
 // frames late); the agent now sits the lock out.
 TEST("agent: the cutscene lock counts as locked") {
   TestState t;
@@ -366,7 +366,7 @@ TEST("agent: boss hit whose run ends 3 px off the cover's centre") {
   CHECK(a.what().find("bomb at") != std::string::npos);
 }
 
-// Soft blocks grow back (C0:D8E8): with the countdown out, the first empty
+// Soft blocks grow back: with the countdown out, the first empty
 // listed cell with nothing on or next to it grows at once. A cover whose
 // walk crosses such a gap after P1 has left its side goes last (5-1: P1
 // beside (4,4) held it open, walked off to push (8,6), and (4,4) grew back
@@ -1183,9 +1183,9 @@ TEST("agent: a cut walk never ends on a pad") {
   }
 }
 
-// The oracle's enemy count: a $90/$98 counts until a blast
-// makes it a mount (bit 15 of its mount state, bit 14 clear; 3-1 never saw a $98 hit).
-TEST("agent: enemy count: $90/$98 until they are mounts") {
+// The oracle's enemy count: a 0x90/0x98 counts until a blast
+// makes it a mount (bit 15 of its mount state, bit 14 clear; 3-1 never saw a 0x98 hit).
+TEST("agent: enemy count: 0x90/0x98 until they are mounts") {
   TestState t;
   auto put = [&](int slot, int kind, int mount) {
     ObjectRecord& o = t.enemy(slot, kind);
@@ -1225,7 +1225,7 @@ TEST("agent: rides: probe an unknown one, then use it") {
   CHECK(!o.seen.empty() && o.seen[0].frames > 300);
   CHECK_EQ(a.pending(), 101);  // (to the landing, not the probe's whole run)
   // Dead before the ride let P1 off: no ride; dead later (idle at the
-  // landing, 3-5's $8B): the ride stands.
+  // landing, 3-5's 0x8B): the ride stands.
   SimOut x;
   x.trace.assign(2 * 400, 0);
   SimReq q;
@@ -1281,7 +1281,7 @@ TEST("agent: rides: a dock's ride is flagged too") {
 
 // A short move over a pad (closing in on an enemy) is not cut to 40 frames:
 // a jump takes ~90, and a move ending in the air leaves P1 landing blind
-// (3-1: by the $98 it then landed beside).
+// (3-1: by the 0x98 it then landed beside).
 TEST("agent: a short move over a pad lasts the jump") {
   World w = mk({"###########",
                 "#.S...#...#",
@@ -1296,7 +1296,7 @@ TEST("agent: a short move over a pad lasts the jump") {
 }
 
 // A kill counts when the target's slot stops holding an enemy, even if the
-// count stays (a $98 hit: a mount, and a new $99 rider elsewhere).
+// count stays (a 0x98 hit: a mount, and a new 0x99 rider elsewhere).
 TEST("agent: a kill is the target's slot gone, whatever the count") {
   World w = mk({"#######",
                 "#.....#",
@@ -1321,7 +1321,7 @@ TEST("agent: a kill is the target's slot gone, whatever the count") {
 }
 
 // Every option dies (something passing by): the best ones again after
-// standing still a while (3-2 at fire 1: an immune $8F patrolled the only
+// standing still a while (3-2 at fire 1: an immune 0x8F patrolled the only
 // way; P1 survived in place a whole stage).
 TEST("agent: all options die: try them again after a wait") {
   World w = mk({"#######",
@@ -1449,10 +1449,10 @@ TEST("agent: spring pads: survive doesn't wait on one, traps don't fire from one
   CHECK_EQ(b.trapCheck(t), 1);
 }
 
-// Riding, an idle mount's cell is a wall ($C9, C1:C75A); off the mount it
-// is floor again. A flame on P1 costs the mount, not a heart (C0:A630): no
+// Riding, an idle mount's cell is a wall (0xC9); off the mount it
+// is floor again. A flame on P1 costs the mount, not a heart: no
 // plan but one through an idle mount's cell -> bomb P1's own cell and stay
-// (3-3: a $90 parked at (6,4) shut the corridor to the last $99).
+// (3-3: a 0x90 parked at (6,4) shut the corridor to the last 0x99).
 TEST("agent: riding, an idle mount in the way: get off by a bomb on P1") {
   const std::string mount = "enemy slot=5 type=90 x=" + std::to_string(3 * 16 + 8) + " y=24 be=8001";
   World w = mk({"########",
@@ -1524,7 +1524,7 @@ TEST("agent: trap: no B while P1 is in any of its remote bombs' blasts") {
   CHECK_EQ(b.trapCheck(t), 1);
 }
 
-// Riding a $98, its $99 rider is parked dormant and the gate stays shut
+// Riding a 0x98, its 0x99 rider is parked dormant and the gate stays shut
 // (3-1: 10000 frames by the gate): get off; not riding: no.
 TEST("agent: riding, gate shut, only the parked rider left: get off") {
   World w = mk({"########",
@@ -1604,7 +1604,7 @@ TEST("agent: a dormant enemy in a soft block: bomb the block to wake it") {
 }
 
 // A dormant enemy's x/y don't follow the scroll: where it was first seen
-// dormant is where it is (4-6: the $93 in the (3,7) block read as in the
+// dormant is where it is (4-6: the 0x93 in the (3,7) block read as in the
 // wall over the gate after the view scrolled, and no task woke it).
 TEST("agent: a dormant enemy stays where first seen while the view scrolls") {
   World w = mk({"#########",
@@ -1715,7 +1715,7 @@ TEST("agent: only a blast that reaches the gate opens the way to it: bomb") {
 }
 
 // The nearest spots to wake a dormant enemy burn an item: try further ones
-// (4-6 played on, frame 42222: a heart at (11,25) between P1 and the $89
+// (4-6 played on, frame 42222: a heart at (11,25) between P1 and the 0x89
 // in (12,25); "closing in" for 22000 frames).
 TEST("agent: wake spots that burn an item are passed over for the next") {
   World w;
@@ -1731,9 +1731,9 @@ TEST("agent: wake spots that burn an item are passed over for the next") {
 
 // A first plan step with no move that lives gives way to a later one P1
 // can walk to (5-1, snapshot at 1336: P1 boxed in the top-left corner by a
-// regrown (4,4), a $8A patrolling column 2: step 1 "kill 12,4" needs (4,4)
+// regrown (4,4), a 0x8A patrolling column 2: step 1 "kill 12,4" needs (4,4)
 // broken and every cover is down column 2. P1 sat 600 frames in survive
-// and died; the $8A itself was step 6).
+// and died; the 0x8A itself was step 6).
 TEST("agent: a first step that only dies gives way to a later one") {
   World w;
   std::string err;
@@ -1756,9 +1756,9 @@ TEST("agent: a first step that only dies gives way to a later one") {
   CHECK(a.what() != "survive");
 }
 
-// A trap ($4B 'T') with no heart is the life (PlayerOnTrap C1:40B9): P1
+// A trap (0x4B 'T') with no heart is the life (PlayerOnTrap): P1
 // bombs it like a soft block rather than walk over it (5-1: every move to
-// the panel at (4,11) crossed the $4B at (2,11) and died there). While P1
+// the panel at (4,11) crossed the 0x4B at (2,11) and died there). While P1
 // flashes it is free.
 TEST("agent: a trap is bombed, not walked over") {
   World w = mk({"#######",
@@ -1780,7 +1780,7 @@ TEST("agent: a trap is bombed, not walked over") {
 }
 
 // A trap's B mid-move: the oracle plays B then the rest of the move first
-// (world 3, 3-7: B on the (4,11) trap mid-move stirred the RNG; the $B0
+// (world 3, 3-7: B on the (4,11) trap mid-move stirred the RNG; the 0xB0
 // came on where the move's run had it turn, and P1 died). Dies: the trap
 // waits, the move goes on; lives: P1 plays that run, B first.
 TEST("agent: a trap mid-move goes off only if the rest of the move lives") {
@@ -1808,7 +1808,7 @@ TEST("agent: a trap mid-move goes off only if the rest of the move lives") {
 }
 
 // Survive keeping P1 on one cell kStuckFrames moves it off (5-3: P1 stood 9000
-// frames two cells from a $91 waiting to flame it, till the timer ran out).
+// frames two cells from a 0x91 waiting to flame it, till the timer ran out).
 TEST("agent: survive stuck on one cell moves off it") {
   World w = mk({"#######",
                 "#.....#",
@@ -1854,7 +1854,7 @@ TEST("agent: in a boss fight a move must live longer past its end") {
   if (!p.seen.empty()) CHECK(p.seen.back().frames < b.pending() + 180);
 }
 
-// 5-8 form 2 (CC:D139) takes no flame: only a thrown bomb in its +-24 box.
+// 5-8 form 2 takes no flame: only a thrown bomb in its +-24 box.
 // With the glove the agent walks to a cell, places a bomb, lifts it (A
 // held), faces the way and lets go, where the flight meets the body's path.
 TEST("agent: final boss form 2: throw a bomb at it") {
@@ -1912,7 +1912,7 @@ TEST("agent: a bomb spot's only way out is over an item: pick it up first") {
 }
 
 // 3-7 in a world 3 run (frame 120 of the cut): three remote traps out, no
-// bomb kills the $A7 yet. Closing in swung between (3,6) and (4,8), each in
+// bomb kills the 0xA7 yet. Closing in swung between (3,6) and (4,8), each in
 // a trap's blast, so the stale rule never set one off: 108000 frames, the
 // timer. Close in to a cell clear of (and not next to) every trap blast.
 TEST("agent: closing in with traps out ends clear of their blasts") {
@@ -1999,7 +1999,7 @@ TEST("agent: with softpass, closing in never ends in a soft block") {
 }
 
 // 4-1 in the whole game (softpass; frame 0 of the cut): every enemy left
-// is dormant in a soft block, the $93 at (10,8) between the softs (10,7)
+// is dormant in a soft block, the 0x93 at (10,8) between the softs (10,7)
 // and (10,9), so no blast reaches its block and the wake step had no spot.
 // Closing in looped 15000 frames, the timer. Break a neighbour first.
 TEST("agent: a dormant enemy walled in by soft blocks: break one first") {
@@ -2034,7 +2034,7 @@ TEST("agent: a failed throw with no plan without it: drop optional steps") {
   CHECK(a.what().find("gate 4,3") == 0);
 }
 
-// 5-6 in the whole game, softpass: traps ($63) are soft blocks to the
+// 5-6 in the whole game, softpass: traps (0x63) are soft blocks to the
 // agent (bombed, not walked), and with softpass soft blocks are floor, so
 // every route walked onto a trap and died (21000 frames, the timer). The
 // way round, never over one.
@@ -2063,11 +2063,11 @@ TEST("agent: softpass never routes over a trap") {
 }
 
 // 5-6 in the whole game (softpass, frame 0 of the cut): two remote bombs
-// out, (2,27) and (3,24), wall off the way. A $63 trap is a soft block to
+// out, (2,27) and (3,24), wall off the way. A 0x63 trap is a soft block to
 // the agent, but a flame goes on past one (docs/mechanics.md 3): survive
 // kept P1 at (2,22), in the (2,27) blast through the trap at (2,25), so
 // B never went (23000 frames, the timer). The agent's blasts go past it.
-TEST("agent: a blast goes on past a $63 trap shown as a soft block") {
+TEST("agent: a blast goes on past a 0x63 trap shown as a soft block") {
   World w = mk({"#####",
                 "#...#",
                 "#.t.#",
@@ -2082,8 +2082,8 @@ TEST("agent: a blast goes on past a $63 trap shown as a soft block") {
       if (q.c == x && q.r == y) return true;
     return false;
   };
-  CHECK(has(blastCells(c, 2, 3, 3, false), 2, 1));   // (up through the $63)
-  c.traps[size_t(2 * c.cols + 2)] = 2;                // (a $4B stops it)
+  CHECK(has(blastCells(c, 2, 3, 3, false), 2, 1));   // (up through the 0x63)
+  c.traps[size_t(2 * c.cols + 2)] = 2;                // (a 0x4B stops it)
   CHECK(!has(blastCells(c, 2, 3, 3, false), 2, 1));
   CHECK(has(blastCells(c, 2, 3, 3, false), 2, 2));
 }
@@ -2473,7 +2473,7 @@ TEST("agent: way to a stand: the one bomb spot lights the gate: bomb anyway") {
   CHECK(a.what().find("clear the way to panel 15,8: bomb at (14,8)") != std::string::npos);
 }
 
-// A $93 and P1 walking head-on swap cells on one frame (4-2, frame 119361):
+// A 0x93 and P1 walking head-on swap cells on one frame (4-2, frame 119361):
 // the game sees no shared cell and nobody dies. The sims must count it.
 static void putEnemy(TestState& t, int slot, int kind, int x, int y) {
   ObjectRecord& o = t.enemy(slot, kind);
@@ -2481,8 +2481,8 @@ static void putEnemy(TestState& t, int slot, int kind, int x, int y) {
 }
 TEST("readings: P1 and an enemy swapping cells is a pass-through") {
   TestState a, b;
-  // P1 at (22,5) going down, the $93 in (22,6) going up; one frame on
-  // both are past the half-way line: P1 in (22,6), the $93 in (22,5)
+  // P1 at (22,5) going down, the 0x93 in (22,6) going up; one frame on
+  // both are past the half-way line: P1 in (22,6), the 0x93 in (22,5)
   a.p1At(22 * 16 + 8, 5 * 16 + 15); putEnemy(a, 2, 0x93, 22 * 16 + 8, 6 * 16 + 1);
   b.p1At(22 * 16 + 8, 6 * 16 + 0);  putEnemy(b, 2, 0x93, 22 * 16 + 8, 5 * 16 + 15);
   const int16_t pa = playerCell(a.g), pb = playerCell(b.g);
@@ -2490,7 +2490,7 @@ TEST("readings: P1 and an enemy swapping cells is a pass-through") {
   CHECK_EQ(pa, int16_t(22 | 5 << 8));
   ea = contactCells(a.g), eb = contactCells(b.g);
   CHECK_EQ(passedThrough(pa, pb, ea, eb), 2);
-  // a type that never hurts on contact ($24) may be walked through
+  // a type that never hurts on contact (0x24) may be walked through
   putEnemy(a, 2, 0x24, 22 * 16 + 8, 6 * 16 + 1); putEnemy(b, 2, 0x24, 22 * 16 + 8, 5 * 16 + 15);
   ea = contactCells(a.g), eb = contactCells(b.g);
   CHECK_EQ(passedThrough(pa, pb, ea, eb), -1);
@@ -2503,9 +2503,9 @@ TEST("readings: P1 and an enemy swapping cells is a pass-through") {
 }
 
 // A chaser near P1: a move must live 180 frames past its end, not 60 (4-2,
-// seed 0: trap covers at dead ends lived 60 frames, then the $93 came up
-// the one way out; every move died). Same world, same move: a $93 (may
-// chase on sight) or a $83 (never chases), walled in at (9,3).
+// seed 0: trap covers at dead ends lived 60 frames, then the 0x93 came up
+// the one way out; every move died). Same world, same move: a 0x93 (may
+// chase on sight) or a 0x83 (never chases), walled in at (9,3).
 static int firstFrames(int type) {
   char e[200];
   std::snprintf(e, sizeof e, "enemy slot=0 type=%02X x=152 y=56 vx=0 vy=0 step=- target=0,0 wait=0 hp=1 f4=0C00 "
@@ -2562,7 +2562,7 @@ TEST("agent: a walk to an item ends when P1 is there") {
 
 // A chaser near: a move that hits an enemy lives if its run lives kTail (60)
 // past its end, not the long tail (5-1, fire 1: in a pocket with a 2 HP
-// $8A, every attack's run died standing still in the 180-frame tail; P1
+// 0x8A, every attack's run died standing still in the 180-frame tail; P1
 // only dodged until it was cornered).
 TEST("agent: a chaser near: a hit needs only the short tail") {
   World w = mk({"###########",
@@ -2617,9 +2617,9 @@ TEST("agent: no cover back over cracked floor the way crossed") {
   CHECK_EQ(over, 0);
 }
 
-// Closing in on a $91: not to a cell it sees (5-3: P1 two cells below one
-// for 9000 frames; it stood at hp $FF the whole time, then got P1).
-TEST("agent: closing in on a $91: out of its sight") {
+// Closing in on a 0x91: not to a cell it sees (5-3: P1 two cells below one
+// for 9000 frames; it stood at hp 0xFF the whole time, then got P1).
+TEST("agent: closing in on a 0x91: out of its sight") {
   World w = mk({"#########",
                 "#.......#",
                 "#.#####.#",
@@ -2639,9 +2639,9 @@ TEST("agent: closing in on a $91: out of its sight") {
   CHECK(c >= 0 && !EnemyModel::x91Sees(w, w.enemies[0], c, r));
 }
 
-// Survive: among cells that live, last the ones a $91 sees (5-3: each
-// survive went back into its line; it stayed stopped at hp $FF).
-TEST("agent: survive: out of a $91's sight first") {
+// Survive: among cells that live, last the ones a 0x91 sees (5-3: each
+// survive went back into its line; it stayed stopped at hp 0xFF).
+TEST("agent: survive: out of a 0x91's sight first") {
   World w = mk({"#########",
                 "#.......#",
                 "#.#####.#",

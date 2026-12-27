@@ -24,10 +24,10 @@ using player::Player;
 
 // ---- where the HUD lives ----
 
-// The status bar is the third layer's map, 32 cells to a row (core.cpp: kStatusBarVram).
-constexpr uint16_t kBarVram = 0x5C00;
+// The status bar is the third layer's map, 32 cells to a row.
+constexpr uint16_t kBarPlace = 0x5C00;
 constexpr uint16_t kBarWidth = 32;
-constexpr uint16_t cell(int row, int column) { return uint16_t(kBarVram + row * kBarWidth + column); }
+constexpr uint16_t cell(int row, int column) { return uint16_t(kBarPlace + row * kBarWidth + column); }
 
 // A map cell's attributes: the palette of the status bar's colours, in front of the sprites.
 constexpr uint8_t kInFront = 0x20;
@@ -56,7 +56,7 @@ constexpr uint8_t kPanelColumn[kPlayers] = {3, 8, 19, 24};
 constexpr int kBoxColumn = 2, kWinsColumn = 3;
 constexpr int kTeamWinsColumn[2] = {9, 24};
 
-// The cells the numbers go in: their boxes are in the frame the bar starts with (core.cpp: one for a
+// The cells the numbers go in: their boxes are in the frame the bar starts with (one for a
 // stage, one for a battle, one for a team battle).
 constexpr uint16_t kScoreCell = cell(1, 4);
 constexpr int kScoreDigits = 5;

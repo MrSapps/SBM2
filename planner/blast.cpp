@@ -13,7 +13,7 @@ void cellsInto(const World& w, int c, int r, int range, bool pierce, bool throug
       int cc = c + d[0] * k, rr = r + d[1] * k;
       if (!w.inside(cc, rr)) break;
       char t = w.at(cc, rr);
-      // (a $63 trap shown as a soft block: cleared, the flame goes on;
+      // (a 0x63 trap shown as a soft block: cleared, the flame goes on;
       // 5-6, whole game: survive kept P1 in the blast of its own remote
       // bomb through one, so B never went: 23000 frames, the timer)
       if (t == '%' && w.trapAt(cc, rr) && w.traps[size_t(rr * w.cols + cc)] == 1) {
@@ -30,7 +30,7 @@ void cellsInto(const World& w, int c, int r, int range, bool pierce, bool throug
       }
       if (t == 'B') {
         if (!inBarrel) {
-          // BarrelExplode C1:26AA: bursts on the barrel and 2 cells away
+          // BarrelExplode: bursts on the barrel and 2 cells away
           // (skipped where the tile has bit 6 set: walls and the like).
           cellsInto(w, cc, rr, 2, true, true, true, out);
           for (auto& e : kDirs) {

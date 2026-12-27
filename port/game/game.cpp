@@ -2,7 +2,7 @@
 #include "game.hpp"
 
 #include "flow.hpp"
-#include "nmi.hpp"
+#include "frame_output.hpp"
 #include "pads.hpp"
 #include "picture.hpp"
 #include "sound.hpp"
@@ -27,7 +27,7 @@ void run_logic() { flow::run_frame(); }
 
 void end_frame(const core::Input &input) {
     core::Pads::hold(input);
-    core::VerticalBlank::run();
+    core::FrameOutput::run();
 }
 
 }  // namespace game

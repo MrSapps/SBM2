@@ -1,4 +1,4 @@
-// Things a blast meets on the floor (docs/restructure-plan.md, module "items"): the panels that
+// Things a blast meets on the floor: the panels that
 // flip when a flame leaves their cell, the bombs a flame sets off, the items and traps it burns.
 // Magnets live in magnet.hpp, bombs in bombs.hpp.
 #pragma once

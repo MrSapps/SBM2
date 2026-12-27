@@ -1,4 +1,4 @@
-// The player (docs/restructure-plan.md): the bomb button, the hit check, dying.
+// The player: the bomb button, the hit check, dying.
 //
 // A player is a 256-byte object (one record of the object table).
 #pragma once

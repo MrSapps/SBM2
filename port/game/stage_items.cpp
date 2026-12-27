@@ -6,7 +6,6 @@
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "cells.hpp"
-#include "wram_names.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
 

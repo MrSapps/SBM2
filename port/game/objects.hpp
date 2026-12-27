@@ -1,5 +1,5 @@
 // Game objects: the 256-byte records of the players, enemies, carried things and effects in
-// the object table (docs/restructure-plan.md). Only what the converted modules need so far.
+// the object table.
 #pragma once
 #include <cstdint>
 #include <optional>

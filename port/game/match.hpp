@@ -1,4 +1,4 @@
-// The rules around the players (docs/restructure-plan.md, "Core module plan"): diseases that jump from
+// The rules around the players: diseases that jump from
 // player to player, when a battle or a stage is over, who won, the golden bomber.
 #pragma once
 #include <cstdint>

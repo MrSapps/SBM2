@@ -33,7 +33,7 @@ constexpr uint16_t kScrollTop = 0x30;
 constexpr uint16_t kFrames = 0x0140, kSkippableFrom = 0x0110, kFadeFrames = 0x20;
 
 // The tally line of tiles drawn once every player has a trophy: two tiles at each place of the map.
-struct TallyPair { uint16_t vram; uint8_t tile; };
+struct TallyPair { uint16_t to; uint8_t tile; };
 constexpr TallyPair kTally[] = {{0x4044, 0x95}, {0x4064, 0x97}, {0x4084, 0x99}, {0x40A4, 0x97}, {0x40C4, 0x99},
                                 {0x40E4, 0x97}, {0x4104, 0x99}, {0x4124, 0x97}, {0x4144, 0x9B}};
 constexpr data::Ref kTallyTiles = data::Name::MenuTiles;
@@ -53,8 +53,8 @@ unsigned winner() { return g_state->battle.winner & 3; }
 
 // ---- the tally line ----
 
-void draw_tally_pair(uint16_t vram, uint8_t tile) {
-    core::TileMemory::seek(vram);
+void draw_tally_pair(uint16_t to, uint8_t tile) {
+    core::TileMemory::seek(to);
     core::TileMemory::put(data::word(kTallyTiles + 2u * tile));
     core::TileMemory::put(data::word(kTallyTiles + 2u * uint8_t(tile + 1)));
 }
@@ -70,7 +70,7 @@ bool all_have_trophies() {
 
 void draw_tally() {
     if (!all_have_trophies()) return;
-    for (const TallyPair &p : kTally) draw_tally_pair(p.vram, p.tile);
+    for (const TallyPair &p : kTally) draw_tally_pair(p.to, p.tile);
 }
 
 // ---- the screen ----

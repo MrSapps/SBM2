@@ -21,15 +21,15 @@ namespace sbm2 {
 
 enum class TaskKind { KillEnemy, BombSoft /* or a barrel */, TogglePanel, LightCrystal, PickItem, EnterGate, HurtBoss,
                       PushBlock /* into the hole at (c+dc, r+dr) */, PressButton,
-                      SpawnPlatform /* a flame on a $6A spawner: lanes with no platform get one */,
-                      FlipSwitch /* world 5's light switch: a flame on it slows the $8A/$97 */ };
+                      SpawnPlatform /* a flame on a 0x6A spawner: lanes with no platform get one */,
+                      FlipSwitch /* world 5's light switch: a flame on it slows the 0x8A/0x97 */ };
 const char* taskName(TaskKind k);
 
 struct Task {
   TaskKind kind;
   int c = 0, r = 0;   // target cell
   int ref = -1;       // index into world.enemies / panels / items / bosses, else -1
-  bool needsCrystals = false;  // $8F: immune until every crystal is lit
+  bool needsCrystals = false;  // 0x8F: immune until every crystal is lit
   bool blocksExit = false;     // KillEnemy: keeps the gate shut while alive
   bool powerup = false;        // PickItem: a bomb up, fire up or heart (the "powerups" goal)
   bool hidden = false;         // PickItem: still inside the soft block at (c,r)
@@ -38,16 +38,16 @@ struct Task {
 bool wantedItem(int kind, const Player& p);  // (not one P1 is at the cap of)
 // The glove: in 5-7 with none yet (5-8's form 2 needs throws).
 bool gloveWanted(int kind, const World& w);
-// Items to keep off: another bomb kind would replace the remote (+$F3 is
-// set, not or'ed: C0:9965 pierce 4, C0:9B1D remote 1, C0:9C3A 2, C0:9C19 8).
+// Items to keep off: another bomb kind would replace the remote (the bomb kind is
+// set, not or'ed: pierce 4 remote 1 2 8).
 bool unwantedItem(int kind, const Player& p);
 
-// The final boss's form 2 (5-8: fighting CC:D139, hurt CC:D2E7) takes no
-// flame (D139 clears +$24 at once): only a thrown bomb object inside its
-// +-24 box hurts it (CC:97E8, docs/enemies.md 7.4).
+// The final boss's form 2 (5-8: fighting, hurt) takes no
+// flame (it clears its hit mark at once): only a thrown bomb object inside its
+// +-24 box hurts it (docs/enemies.md 7.4).
 bool throwOnly(const BossObj& b);
 
-// UpdateExitBlocked C1:531D: does this object keep the exit shut?
+// UpdateExitBlocked: does this object keep the exit shut?
 bool blocksExit(const Enemy& e);
 
 // Goal: a set of conditions, all of which must hold.
@@ -138,15 +138,15 @@ struct PlanOptions {
 };
 
 // Rules shared with the lower layers.
-// World 5's light switch ($7E5AAC bit 0, docs/mechanics.md 4; docs/
-// enemies.md $8A/$97): odd makes the $8A slow wanderers and the $97 fast
+// World 5's light switch (docs/mechanics.md 4; docs/
+// enemies.md 0x8A/0x97): odd makes the 0x8A slow wanderers and the 0x97 fast
 // x-ray chasers, even the other way round. 1: a flame on it now slows more
 // of the live ones than it speeds up; 0: it is right (a flame undoes it);
 // -1: no switch, or none of them.
 int switchFlip(const World& w);
 bool walkableClass(char c);  // P1 can stand here (soft blocks excepted)
 bool canPlaceOn(char c);     // ...and drop a bomb here
-// A blast clears it: soft blocks and barrels (a barrel bursts, C1:26AA).
+// A blast clears it: soft blocks and barrels (a barrel bursts).
 bool breakable(char c);
 // Spring pads ('S', docs/mechanics.md 5): stepping on one locks P1 ~20
 // frames, then throws it the way held. Let go in the air (the path
@@ -158,12 +158,12 @@ bool breakable(char c);
 // (3-6's left climb, (5,21) Up held to the (5,16) pad, let go it drowns).
 bool springLanding(const World& w, int c, int r, int dc, int dr, int& lc, int& lr, bool hold = false);
 constexpr int kSpringFrames = 90;  // locked + in the air
-// Jump-pad objects ($E0 right, $A0/$E1 left, docs/enemies.md): P1 on the
+// Jump-pad objects (0xE0 right, 0xA0/0xE1 left, docs/enemies.md): P1 on the
 // object's cell is caught and thrown 8 cells. The way (+1/-1), or 0.
 int throwerAt(const World& w, int c, int r);
 inline bool isThrower(int type) { return type == 0xE0 || type == 0xA0 || type == 0xE1; }
 // Objects that carry P1 once it walks onto their cell (3-5's submarines
-// $DA/$DB, docs/mechanics.md 5b). Where to is learnt (World::rides).
+// 0xDA/0xDB, docs/mechanics.md 5b). Where to is learnt (World::rides).
 inline bool isRideable(int type) { return type == 0xDA || type == 0xDB; }
 bool rideableAt(const World& w, int c, int r);
 // (c,r) is where a ride P1 can take docks its object: boardable there later.
@@ -184,13 +184,13 @@ constexpr int16_t kRideEnd = 0x2000;
 // PP_LANE): held toward it, waiting by the lane and riding.
 constexpr int16_t kLaneEnd = 0x1000;
 constexpr int16_t kWpFlags = kJumpHold | kRideEnd | kLaneEnd;
-// World 4 platform lanes (docs/mechanics.md 7): a board cell 'L' ($36),
-// a straight run of walls, a board cell at the far end, and a $DC
+// World 4 platform lanes (docs/mechanics.md 7): a board cell 'L' (0x36),
+// a straight run of walls, a board cell at the far end, and a 0xDC
 // platform on the run. P1 held toward the far end boards the platform when
 // it waits by the near end and steps off when it waits by the far one.
 // The far ends from (c,r) (out: col, row, lane cells); how many.
-// spawned: lanes with no platform count too (a $6A spawner was bombed:
-// World4Update C1:4A16 spawns one more $DC).
+// spawned: lanes with no platform count too (a 0x6A spawner was bombed:
+// World4Update spawns one more 0xDC).
 int lanes(const World& w, int c, int r, int out[4][3], bool spawned = false);
 // Frames a lane ride of n wall cells may take: the platform's worst wait
 // plus the ride (0.406 px/f: ~40 frames a cell, 64 frames at each end).
@@ -211,7 +211,7 @@ std::vector<Task> worldTasks(const World& w);
 // broken until every goal (a set of cells: a task's cell and the cells by
 // it) has a cell P1's region reaches, soft blocks counting as open (the
 // plan bombs those). Returns the bomb cells in order (cell indices), empty
-// when none does within maxStates. Bot.lua's stagePlan: weighted A* over
+// when none does within maxStates. Weighted A* over
 // (map, P1's region), the heuristic each goal's relaxed distance (push
 // block 2, hole 2), summed; a plan that walls P1 off from where it stands
 // now is only a fallback.

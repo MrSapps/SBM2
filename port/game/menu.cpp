@@ -47,7 +47,7 @@ uint8_t pointer_picture(bool selected) {
 
 // ---- the count ----
 
-constexpr uint16_t kCountVram = 0x408B;        // the count's own picture ...
+constexpr uint16_t kCountPlace = 0x408B;        // the count's own picture ...
 constexpr uint8_t kCountMask = 0x0F;           // ... of the count's low four bits
 constexpr unsigned kCountArrows = 2;
 constexpr unsigned kArrowPeriod = 2;           // the arrows change every 4 frames, through 4 pairs
@@ -60,7 +60,7 @@ constexpr unsigned kRowTiles = 3;
 
 // ---- the continue screen ----
 
-constexpr uint16_t kCountdownVram = 0x40C7;
+constexpr uint16_t kCountdownPlace = 0x40C7;
 constexpr unsigned kCountdownTiles = 2;
 constexpr uint16_t kCountdownMask = 0x0FC0;    // of the frames left: the seconds ...
 constexpr unsigned kCountdownShift = 5;        // ... as the table's pair of tiles
@@ -87,12 +87,11 @@ uint16_t tile_word(uint8_t index) { return tables::menu_tile(index); }
 // A table of a picture: a tile number picks a word.
 uint16_t table_word(uint32_t table, uint8_t tile) { return data::word(table + 2u * tile); }
 
-// Bytes read one after the other from a 24-bit address that wraps inside its 64 KB segment, as the original's
-// 16-bit pointer does.
+// Bytes of the data, read one after the other.
 class Stream {
 public:
-    explicit Stream(uint32_t at) : bank_(uint8_t(at >> 16)), offset_(uint16_t(at)) {}
-    uint8_t u8() { return data::byte(address(offset_++)); }
+    explicit Stream(uint32_t at) : at_(at) {}
+    uint8_t u8() { return data::byte(at_++); }
     uint32_t u24() {
         const uint32_t low = u8(), mid = u8();
         return low | mid << 8 | uint32_t(u8()) << 16;
@@ -101,12 +100,10 @@ public:
         const uint16_t low = u8();
         return uint16_t(low | u8() << 8);
     }
-    void skip(uint16_t bytes) { offset_ = uint16_t(offset_ + bytes); }
+    void skip(uint16_t bytes) { at_ += bytes; }
 
 private:
-    uint32_t address(uint16_t offset) const { return uint32_t(bank_) << 16 | offset; }
-    uint8_t bank_;
-    uint16_t offset_;
+    uint32_t at_;
 };
 
 // A block of tiles written to the map: `rows` rows of `columns` tiles. `take` makes a tile's word.
@@ -137,7 +134,7 @@ void PointerColumn::draw(Where where, uint16_t offset, uint16_t selected) {
 }
 
 void CountColumn::draw(uint16_t offset, uint16_t count) {
-    TileMemory::seek(uint16_t(kCountVram + offset));
+    TileMemory::seek(uint16_t(kCountPlace + offset));
     TileMemory::put(tile_word(tables::count_tile(uint8_t(count & kCountMask))));
     const uint16_t pair = (g_state->scene.frame >> kArrowPeriod) & kArrowPairMask;
     for (unsigned arrow = 0; arrow < kCountArrows; arrow++) {
@@ -155,7 +152,7 @@ void ChoiceColumn::draw(uint16_t selected) {
 }
 
 void draw_countdown(uint16_t frames_left) {
-    TileMemory::seek(kCountdownVram);
+    TileMemory::seek(kCountdownPlace);
     const uint16_t pair = uint16_t((frames_left & kCountdownMask) >> kCountdownShift);
     for (unsigned digit = 0; digit < kCountdownTiles; digit++)
         TileMemory::put(tables::scene_tile(tables::countdown_tile(uint16_t(pair + digit))));

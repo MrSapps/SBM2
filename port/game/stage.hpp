@@ -1,4 +1,4 @@
-// The stage's map (docs/restructure-plan.md, module "stage"): which cell a pixel position lies
+// The stage's map: which cell a pixel position lies
 // in, the graphics cell that goes with it, a cell's screen centre, putting a cell back to what
 // lies under it, and listing the cells that hold a code.
 //

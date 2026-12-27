@@ -39,8 +39,6 @@
 namespace core {
 namespace {
 
-// Direct page.
-
 constexpr uint16_t kDemoStages = 4;
 constexpr uint16_t kPlayerStageLeft = 0x4000;
 

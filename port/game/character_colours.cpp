@@ -9,7 +9,6 @@
 namespace character_colours {
 namespace {
 
-
 // Lists in the data, 3 bytes an entry: a character's colours.
 struct Set {
     data::Ref list;

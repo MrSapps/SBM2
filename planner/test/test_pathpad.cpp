@@ -14,8 +14,8 @@ struct Walk : TestState {
 };
 }  // namespace
 
-// Thrown by a spring pad ($1801 in the air): nothing held, so P1 lands 3
-// cells on; the path is not over (botrun's sim_pad goes on to the bomb
+// Thrown by a spring pad (0x1801 in the air): nothing held, so P1 lands 3
+// cells on; the path is not over (the look-ahead goes on to the bomb
 // press only with every waypoint used: 3-2 pressed A in the air).
 TEST("path_pad: let go in a jump's flight, the path not over") {
   Walk r;
@@ -28,7 +28,7 @@ TEST("path_pad: let go in a jump's flight, the path not over") {
   CHECK_EQ(pathPad(r.g, wp.data(), 2, &at, mem), PP_DOWN);
 }
 
-// Held by a pad ($0801): P1 can't move; the way held when it lets go is
+// Held by a pad (0x0801): P1 can't move; the way held when it lets go is
 // the jump. Aim at the next waypoint, not the pad's centre a pixel or two
 // off, and never swap axes for want of progress (3-2's (13,7) pad: 12
 // frames still, the swap held Down and it jumped down).
@@ -100,8 +100,8 @@ TEST("path_pad: riding presses nothing and skips to the ride's end") {
   CHECK_EQ(at2, 2);
 }
 
-// A $0801 lock on a spring pad is the pad's, not a death (the death checks
-// in botrun's sims and bot/agent.lua; a long jump read as one in 3-1).
+// A 0x0801 lock on a spring pad is the pad's, not a death (the death checks
+// in the look-ahead and the referee; a long jump read as one in 3-1).
 TEST("path_pad: on a spring pad") {
   Walk r;
   r.put(12 * 16 + 8, 8 * 16 + 8, 0x0801);

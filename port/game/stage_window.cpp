@@ -4,7 +4,6 @@
 #include <algorithm>
 
 #include "state.hpp"
-#include "wram_names.hpp"
 #include "data.hpp"
 
 namespace tables {

@@ -41,20 +41,8 @@ constexpr uint16_t kBelowTheScreen = 225;
 constexpr uint16_t kLowestOnScreen = 0x20;          // (y + 32 must not carry into the high byte)
 constexpr uint8_t kLowByteMask = 0xFF;
 
-// A sign-extended byte (the original tests bit 7 and fills the high byte).
-uint16_t extend(uint8_t v) { return (v & 0x80) ? uint16_t(0xFF00 | v) : uint16_t(v); }
-
-// A 24-bit pointer the way the original keeps one: a word that wraps, and its high byte.
-class Far {
-public:
-    Far(uint32_t bank, uint16_t word) : bank_(uint8_t(bank)), word_(word) {}
-    uint8_t at(uint32_t offset) const { return data::byte((uint32_t(bank_) << 16) + word_ + offset); }
-    void advance(uint16_t by) { word_ = uint16_t(word_ + by); }
-
-private:
-    uint8_t bank_;
-    uint16_t word_;
-};
+// A sign-extended byte.
+uint16_t extend(uint8_t v) { return uint16_t(int8_t(v)); }
 
 // (When there is no room, the last sprite is replaced again and again.)
 void put_sprite(uint16_t x, uint16_t y, uint8_t tile, uint8_t attributes, bool large) {
@@ -119,7 +107,7 @@ void TaskList::clear() {
 // ---- the animation ----
 
 void Animation::start(uint32_t script) const {
-    const uint32_t frames = (script & 0xFF0000) | uint16_t(script + 1);   // (the table starts after the count)
+    const uint32_t frames = script + 1;   // (the table starts after the count)
     task_->pictures = data::byte(script);
     task_->picture = 0;
     task_->script = frames;
@@ -131,32 +119,28 @@ namespace {
 // The pieces of one frame, drawn at the task's position.
 class PieceDrawer {
 public:
-    PieceDrawer(Task task, Far pieces, unsigned count, bool whole_frame)
+    PieceDrawer(Task task, uint32_t pieces, unsigned count, bool whole_frame)
         : task_(task), pieces_(pieces), count_(count), whole_frame_(whole_frame) {}
 
     void draw() {
         do {
             draw_piece();
-            pieces_.advance(kPieceSize);
+            pieces_ += kPieceSize;
         } while (--count_ & kLowByteMask);
     }
 
 private:
+    uint8_t part(uint32_t offset) const { return data::byte(pieces_ + offset); }
     void draw_piece() {
         const uint8_t flags = task_->look;
-        const uint8_t attributes_in = pieces_.at(kPieceAttributes);
-        uint16_t x;
-        if (whole_frame_ && (flags & kMirrored)) {
-            // mirrored: the piece's x is taken from the other side of the task (its width away)
-            const uint16_t width = (attributes_in & kWide) ? kMirrorWideWidth : kMirrorWidth;
-            const uint16_t word = uint16_t(pieces_.at(kPieceX) | pieces_.at(kPieceY) << 8);
-            x = uint16_t(0 - word - width);
-        } else {
-            x = pieces_.at(kPieceX);
-        }
-        x = uint16_t(extend(uint8_t(x)) + task_->x);
+        const uint8_t attributes_in = part(kPieceAttributes);
+        uint8_t from_task = part(kPieceX);
+        // (mirrored: on the other side of the task, its width away)
+        if (whole_frame_ && (flags & kMirrored))
+            from_task = uint8_t(-from_task - ((attributes_in & kWide) ? kMirrorWideWidth : kMirrorWidth));
+        uint16_t x = uint16_t(extend(from_task) + task_->x);
         if (!whole_frame_) x &= 0xFF;
-        uint16_t y = uint16_t(extend(pieces_.at(kPieceY)) + task_->y);
+        uint16_t y = uint16_t(extend(part(kPieceY)) + task_->y);
         if (whole_frame_ && ((y + kLowestOnScreen) & 0xFF00)) y = kBelowTheScreen;
         uint8_t attributes = attributes_in & kKeepAttributes;
         if (whole_frame_) attributes ^= flags & kFlipBits;
@@ -165,12 +149,12 @@ private:
             attributes = uint8_t((attributes & kKeepAttributes) | kCyclingPalette);
         else
             attributes = shifted_palette(flags, attributes);
-        put_sprite(x, y, pieces_.at(kPieceTile), attributes, attributes_in & kWide);
+        put_sprite(x, y, part(kPieceTile), attributes, attributes_in & kWide);
     }
 
     static constexpr uint8_t kCyclingPalette = 0x08;
     Task task_;
-    Far pieces_;
+    uint32_t pieces_;
     unsigned count_;
     bool whole_frame_;
 };
@@ -178,38 +162,29 @@ private:
 // A list of pieces: their count, then the pieces. (The original draws a frame of none as nothing; pieces drawn
 // without their frame are counted down from the count, so none would be 256.)
 enum class Draw { WholeFrame, PiecesOnly };
-void draw_list(Task task, Far list, Draw how) {
-    const uint8_t count = list.at(0);
+void draw_list(Task task, uint32_t list, Draw how) {
+    const uint8_t count = data::byte(list);
     if (!count && how == Draw::WholeFrame) return;
-    list.advance(1);
-    PieceDrawer(task, list, count, how == Draw::WholeFrame).draw();
+    PieceDrawer(task, list + 1, count, how == Draw::WholeFrame).draw();
 }
 
 }  // namespace
 
 bool Animation::draw_frame() const {
     const uint32_t script = task_->script;
-    const uint8_t script_low = uint8_t(script), script_high = uint8_t(script >> 8), bank = uint8_t(script >> 16);
-    // (the original adds the frame's offset a byte at a time: it wraps inside 256 bytes, its carry goes on)
-    const auto frame_entry = [&](uint8_t frame) {
-        const unsigned low = uint8_t(frame << kFrameShift) + script_low;
-        return (uint32_t(bank) << 16) | uint32_t(uint8_t(script_high + (low > 0xFF))) << 8 | (low & 0xFF);
-    };
-    const uint32_t table = frame_entry(task_->picture);
-    const Far pieces_pointer(table >> 16, uint16_t(table));
-    draw_list(task_, Far(pieces_pointer.at(2), uint16_t(pieces_pointer.at(0) | pieces_pointer.at(1) << 8)), Draw::WholeFrame);
+    const auto entry = [&](uint8_t picture) { return script + (picture << kFrameShift); };
+    draw_list(task_, data::place(entry(task_->picture)), Draw::WholeFrame);
 
     if (--task_->picture_frames) return false;
     const uint8_t next = uint8_t(task_->picture + 1);
     const bool wrapped = next >= task_->pictures;
     task_->picture = wrapped ? 0 : next;
-    task_->picture_frames = data::byte((wrapped ? script : frame_entry(next)) + kFrameDelay);
+    task_->picture_frames = data::byte(entry(task_->picture) + kFrameDelay);
     return wrapped;
 }
 
 void Animation::draw_pieces() const {
-    const Far table(task_->script >> 16, uint16_t(task_->script));
-    draw_list(task_, Far(table.at(2), uint16_t(table.at(0) | table.at(1) << 8)), Draw::PiecesOnly);
+    draw_list(task_, data::place(task_->script), Draw::PiecesOnly);
 }
 
 }  // namespace scene_task

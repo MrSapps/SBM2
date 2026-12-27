@@ -4,7 +4,6 @@
 #include "player.hpp"
 #include "tiles.hpp"
 #include "state.hpp"
-#include "wram_names.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
 

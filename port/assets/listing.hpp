@@ -20,6 +20,8 @@ struct Row {
 
 // The bytes one value (or one group of values) of the kind takes; 0 for an unknown kind.
 uint32_t row_unit(const std::string &kind);
+// ... and those that end the row.
+uint32_t row_end(const std::string &kind);
 
 // The places a row refers to: where in the row, in how many bytes (2: in the row's own 64 KB), and the address.
 struct RowReference { uint32_t offset, bytes, to; };

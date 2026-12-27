@@ -71,10 +71,10 @@ inline uint16_t pathPad(const GameState &g, const int16_t *wp, int n, int *at, i
         if (mem) mem[1] = 0, mem[2] = -1;
         return 0;
     }
-    /* thrown by a spring pad ($52 = $1801 in the air): let go, so it lands
+    /* thrown by a spring pad (status 0x1801 in the air): let go, so it lands
      * 3 cells on (docs/mechanics.md 5), unless the waypoint says hold (4) */
     if (air && !(wp[2 * *at] & PP_HOLD)) return 0;
-    /* held by a pad ($0801): P1 can't move, and the way held when it lets
+    /* held by a pad (0x0801): P1 can't move, and the way held when it lets
      * go is the jump: aim past waypoints in P1's own cell (3-2: landed on
      * the (13,7) pad 2 px below its centre, Down to line up was the jump) */
     int held = (lock & 0xF801) == 0x0801;

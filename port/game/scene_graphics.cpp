@@ -24,19 +24,18 @@ constexpr uint16_t kNibbleSourceBytes = 0x2000;
 constexpr unsigned kRows = 32, kRowBytes = 32;
 constexpr uint16_t kRowStep = 0x80;
 
-// A list of 24-bit pointers, read one after the other (inside the list's 64 KB segment).
+// A list of places in the data, read one after the other.
 class Pointers {
 public:
-    explicit Pointers(uint32_t list) : bank_(list & 0xFF0000), at_(uint16_t(list)) {}
+    explicit Pointers(uint32_t list) : at_(list) {}
     uint32_t next() {
-        const uint32_t p = data::place(bank_ + at_);
-        at_ = uint16_t(at_ + 3);
-        return p;
+        const uint32_t place = data::place(at_);
+        at_ += 3;
+        return place;
     }
 
 private:
-    uint32_t bank_;
-    uint16_t at_;
+    uint32_t at_;
 };
 
 }  // namespace
@@ -61,12 +60,12 @@ void Loader::send_block(int block, uint16_t to) {
 void Loader::load_banks(uint32_t list) {
     Pointers pointers(list);
     const auto &tiles = g_state->graphics.scene_tiles;
-    const auto bank = [&](uint16_t to) {
+    const auto unpack = [&](uint16_t to) {
         unpack_runs(pointers.next());
         TileMemory::copy(to, tiles, std::size(tiles));
     };
-    for (uint16_t vram = 0; vram != kLowBanksEnd; vram += kBankStep) bank(vram);
-    for (uint16_t vram = kHighBanksStart; vram != kHighBanksEnd; vram += kBankStep) bank(vram);
+    for (uint16_t to = 0; to != kLowBanksEnd; to += kBankStep) unpack(to);
+    for (uint16_t to = kHighBanksStart; to != kHighBanksEnd; to += kBankStep) unpack(to);
 }
 
 void Loader::clear_scroll() {

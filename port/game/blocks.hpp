@@ -1,4 +1,4 @@
-// The blocks of a stage that change while it is played (docs/restructure-plan.md): soft blocks that
+// The blocks of a stage that change while it is played: soft blocks that
 // dissolve when a flame hits them and what they hid, cells with an animated floor, soft blocks that
 // grow back, and the battle arena that fills up with solid blocks when the time runs out.
 #pragma once

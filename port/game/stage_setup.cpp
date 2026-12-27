@@ -13,7 +13,6 @@
 #include "tile_runs.hpp"
 #include "tiles.hpp"
 #include "cells.hpp"
-#include "wram_names.hpp"
 #include "data.hpp"
 
 using core::TileMemory;
@@ -114,7 +113,7 @@ public:
     }
 
 private:
-    uint32_t part(int n) const { return (at_ & 0xFF0000) | data::word(at_ + 2 * n); }
+    uint32_t part(int n) const { return data::beside(at_, data::word(at_ + 2 * n)); }
     // The number of cells as a product of two bytes, then words: a length and a piece.
     void expand(std::vector<uint16_t> &pieces) const {
         constexpr int kLengthShift = 10;

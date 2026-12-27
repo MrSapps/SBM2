@@ -30,9 +30,9 @@ struct ClassTable {
     t[0x00] = '.';
     for (int i = 0x01; i <= 0x03; i++) t[i] = '*';
     for (int i = 0x40; i <= 0x43; i++) t[i] = 'b';
-    // Floor the game won't take a bomb on (C0:30C8: the tile under P1 has
-    // bit 6, or its low 6 bits are $01/$11): done panels etc. (2-5: a bomb
-    // on the done panel $70 at (3,5) to push (5,5) was never placed).
+    // Floor the game won't take a bomb on (the tile under P1 has
+    // bit 6, or its low 6 bits are 0x01/0x11): done panels etc. (2-5: a bomb
+    // on the done panel 0x70 at (3,5) to push (5,5) was never placed).
     for (int i : {0x6F, 0x70, 0x72, 0x11}) t[i] = 'n';
     t[0x6B] = 'v';
     t[0x44] = 'i';
@@ -52,7 +52,7 @@ struct ClassTable {
     t[0x4C] = 'S';
     t[0x36] = 'L';
     t[0x71] = '#';  // 4-4 (2,5), on top and under, where the spawner was bombed: solid as far as seen
-    t[0x6A] = 'a';  // platform spawner (a flame on it: one more $DC)  // platform lane end (board cell, docs/mechanics.md 7)
+    t[0x6A] = 'a';  // platform spawner (a flame on it: one more 0xDC)  // platform lane end (board cell, docs/mechanics.md 7)
     t[0x4B] = 'T';
     t[0x63] = 't';
     t[0x25] = 'c';
@@ -117,8 +117,8 @@ World captureWorld(const GameState& g, int frame) {
     w.gateR = CellAt(gate).r;
     w.gateOpen = w.gateR < kMapH && raw(w.gateC, w.gateR) == 0x49;
   }
-  // $C9 off the gate's cell: a mount standing idle while P1 rides one
-  // (C1:C75A writes $C9 to its cell, solid, until P1 gets off; 3-3 rode
+  // 0xC9 off the gate's cell: a mount standing idle while P1 rides one
+  // (writes 0xC9 to its cell, solid, until P1 gets off; 3-3 rode
   // into one in a 1-wide way and stood there for 12000 frames).
   for (int r = 0; r < w.rows; r++)
     for (int c = 0; c < w.cols; c++)

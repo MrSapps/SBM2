@@ -10,15 +10,15 @@
 //                  bomb), then stop 32 frames, then a random free direction
 //   chaser  (4.2)  legs toward P1 along the longer axis; blocked: a detour
 //                  of up to 3 cells to a random side
-//   $A5            generic at 1 px/f with no rest when blocked (1-7);
+//   0xA5            generic at 1 px/f with no rest when blocked (1-7);
 //                  it rests while its own bomb is out (see hold); in the
 //                  intro (world.intro), or before it ever started (c0 0, no
 //                  step or target), it can't be hurt until it first moves
-//   $86            generic at 2.5 px/f, at most 4 cells a go, then rests
+//   0x86            generic at 2.5 px/f, at most 4 cells a go, then rests
 //                  128 frames; then toward P1 if it sees it (8 cells, no
-//                  solid between), else random (C1:664B)
-//   $8C            a chaser that halts at a cell centre while it sees P1
-//                  (SeesP1 C1:8AF9: same column, up to 4 cells, no solid
+//                  solid between), else random
+//   0x8C            a chaser that halts at a cell centre while it sees P1
+//                  (SeesP1: same column, up to 4 cells, no solid
 //                  tile or bomb between; the same-row test never fires
 //                  while both are centred) and pulls P1 in
 //
@@ -41,7 +41,7 @@ struct ModelBomb {
   bool pierce = false;
 };
 
-// Where P1 is from frame t on (chasers head there; $8C halts on sight).
+// Where P1 is from frame t on (chasers head there; 0x8C halts on sight).
 struct P1At { int t, c, r; };
 
 struct EnemyRun {
@@ -69,21 +69,21 @@ class EnemyModel {
   static double nearOdds(const std::vector<EnemyRun>& runs, int c, int r, int t0, int t1);
 
   static bool isChaser(const Enemy& e);
-  // A type that chases P1 now or may start to (on sight: +$D0 bit 7).
+  // A type that chases P1 now or may start to (on sight: bit 7 of its chase flags).
   static bool mayChase(const Enemy& e);
-  // A $91 (x-ray chaser) at a centre with P1 within 4 cells in line (walls
-  // block) stops with hp $FF and attacks (docs/enemies.md, C1:BA6B): from
+  // A 0x91 (x-ray chaser) at a centre with P1 within 4 cells in line (walls
+  // block) stops with hp 0xFF and attacks (docs/enemies.md): from
   // (c,r) P1 keeps it stopped and unhurtable.
   static bool x91Sees(const World& w, const Enemy& e, int c, int r);
   static bool modelled(const Enemy& e);
   // Frames a stopped enemy rests before it picks a new way (the generic
-  // 32; $A5 turns at once).
+  // 32; 0xA5 turns at once).
   static int stopWait(const Enemy& e);
 
   // Per enemy (world.enemies order): frames it stays in its cell from now
   // (measured: a run of the real game with P1 holding still), or -1 if not
   // known. A stopped enemy waits this long instead of its wait word: some
-  // rest on timers the world view doesn't show ($A5's start, its own bomb).
+  // rest on timers the world view doesn't show (0xA5's start, its own bomb).
   std::vector<int> hold;
 
  private:

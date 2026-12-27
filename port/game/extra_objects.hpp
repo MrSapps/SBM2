@@ -1,5 +1,4 @@
-// The extra objects of a stage (16 slots): the ones in use are listed and run each frame
-// (docs/restructure-plan.md, batch C).
+// The extra objects of a stage (16 slots): the ones in use are listed and run each frame.
 #pragma once
 
 namespace stage {

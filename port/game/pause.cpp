@@ -8,7 +8,6 @@
 #include "sound.hpp"
 #include "tiles.hpp"
 #include "state.hpp"
-#include "wram_names.hpp"
 
 namespace pause {
 namespace {

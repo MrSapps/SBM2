@@ -153,24 +153,23 @@ void Object::choose_animation() const {
 // Runs steps up to the next wait.
 void Object::run_script() const {
     uint32_t at = r_->script;
-    auto next = [&at](uint16_t bytes) { at = (at & 0xFF0000) | uint16_t(at + bytes); };
     for (;;) {
         const uint16_t step = data::word(at);
         switch (Step(step >> 12)) {
         case Step::Wait:
             r_->timer = step & kStepValue;
-            next(2);
+            at += 2;
             r_->script = at;
             return;
         case Step::Picture:
-            r_->picture = (at & 0xFF0000) | data::word(at + 2);
-            next(4);
+            r_->picture = data::beside(at, data::word(at + 2));
+            at += 4;
             break;
         case Step::Jump:                              // (its other uses, and the other commands, are in no script)
             at = data::place(at + 2);
             break;
         case Step::Skip:
-            next(2);
+            at += 2;
             break;
         default:
             return;
@@ -190,7 +189,7 @@ void Object::restart_own_animation() const {
     uint16_t &flags = r_->animation_flags;
     if (flags & 0x8000) return;
     const uint32_t list = r_->animations[r_->animation];
-    r_->script = (list & 0xFF0000) | data::word(list + r_->animation_number);
+    r_->script = data::beside(list, data::word(list + r_->animation_number));
     r_->timer = 0;
     flags |= 0x8000;
 }

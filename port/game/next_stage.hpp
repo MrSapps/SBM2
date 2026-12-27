@@ -1,4 +1,4 @@
-// The stage the game goes on to (docs/restructure-plan.md, batch C).
+// The stage the game goes on to.
 #pragma once
 
 namespace stage {

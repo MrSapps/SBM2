@@ -1,4 +1,4 @@
-// The colours (docs/restructure-plan.md, "Core module plan"): a copy of the picture chip's 256 colours in
+// The colours: a copy of the picture's 256 colours in
 // the work area that the stage setup fills, that a few effects change, and that every frame sends
 // up. It is 16 rows of 16 colours: rows 0-7 for the backgrounds, 8-15 for the sprites.
 //
@@ -15,9 +15,9 @@ class Palette {
 public:
     // The 16 colours at `source` go in a row.
     static void set_row(int row, uint32_t source);
-    // Sends the 256 colours to the picture chip (every frame).
+    // Sends the 256 colours to the picture (every frame).
     static void send();
-    // Makes all of the picture chip's colours black (the copy stays).
+    // Makes all of the picture's colours black (the copy stays).
     static void blacken_screen();
     // Fills the copy for the stage that starts.
     static void load_stage();

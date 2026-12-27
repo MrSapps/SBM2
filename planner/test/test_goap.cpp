@@ -112,7 +112,7 @@ TEST("goap: with gold panels the exit needs the panels and the enemies") {
   CHECK(p.tasks[size_t(p.steps.back().task)].kind == TaskKind::EnterGate);
 }
 
-TEST("goap: what keeps the exit shut (UpdateExitBlocked C1:531D)") {
+TEST("goap: what keeps the exit shut (UpdateExitBlocked)") {
   Enemy e;
   e.type = 0x80;
   CHECK(blocksExit(e));
@@ -129,14 +129,14 @@ TEST("goap: what keeps the exit shut (UpdateExitBlocked C1:531D)") {
   CHECK(blocksExit(e));
   e.be = 0x8000;
   CHECK(!blocksExit(e));
-  // A $96 alone doesn't keep the gate shut: straight to the exit.
+  // A 0x96 alone doesn't keep the gate shut: straight to the exit.
   World w = mk({"#######",
                 "#..g..#",
                 "#######"}, 1, 1, "gate 3 1 closed\n" + enemy(5, 1, "96"));
   CHECK_EQ(tasksOf(run(w, "exit")), std::string("gate 3,1"));
 }
 
-TEST("goap: $8F enemies die only when every crystal is lit") {
+TEST("goap: 0x8F enemies die only when every crystal is lit") {
   World w = mk({"###########",
                 "#g.y.....y#",
                 "#.........#",
@@ -206,9 +206,9 @@ TEST("goap: s3_36: gate open, only springs lead out of the pocket") {
   CHECK_EQ(tasksOf(p), std::string("gate 5,2"));
 }
 
-// 1-1 (frame 110): three $94 block the exit and there is one $69 panel, so
+// 1-1 (frame 110): three 0x94 block the exit and there is one 0x69 panel, so
 // the gate needs all four (sub_C194F6), P1 starts boxed in by soft blocks
-// and the route bombs its way out. The $C0 is not an enemy.
+// and the route bombs its way out. The 0xC0 is not an enemy.
 TEST("goap: 1-1: kill the three, light the panel, then the gate") {
   World w;
   std::string err;
@@ -222,7 +222,7 @@ TEST("goap: 1-1: kill the three, light the panel, then the gate") {
   CHECK(p.expanded < 500);
 }
 
-// Items: kind from the $3C48 list. Bomb ups, fire ups and hearts are worth
+// Items: kind from the list of hidden items. Bomb ups, fire ups and hearts are worth
 // a detour, even still inside their block (the route bombs it open); other
 // kinds (score) are not.
 TEST("goap: powerups: open the block hiding a bomb up, pick up a fire up, then the exit") {
@@ -255,9 +255,9 @@ TEST("goap: powerups: open the block hiding a bomb up, pick up a fire up, then t
   CHECK(Goal::parse("powerups+exit", g) && g.powerups && g.str() == "powerups+exit");
 }
 
-// World 5 starts P1 at the slowest speed, slower than its $8A (1.25 px/f):
+// World 5 starts P1 at the slowest speed, slower than its 0x8A (1.25 px/f):
 // a speed item lying a few cells off is worth the steps then (5-1 boxed in
-// beside one), not a far one (2-7's detour lost to the $A6) or with speed.
+// beside one), not a far one (2-7's detour lost to the 0xA6) or with speed.
 TEST("goap: a speed item close by is a step only when P1 is slowest") {
   auto has = [](const Plan& p) {
     for (auto& st : p.steps)
@@ -302,8 +302,8 @@ TEST("goap: push the block into the hole, then the panel behind it") {
   CHECK_EQ(tasksOf(run(u, "exit")), std::string("gate 1,2"));
 }
 
-// World 2's $F5 (x) is a wall until a flame has been on the $6B button (v)
-// (C1:4897); the same blast doesn't count for both.
+// World 2's 0xF5 (x) is a wall until a flame has been on the 0x6B button (v)
+//; the same blast doesn't count for both.
 TEST("goap: a dormant block needs the button first") {
   World w = mk({"#######",
                 "#..xOP#",
@@ -317,7 +317,7 @@ TEST("goap: a dormant block needs the button first") {
   CHECK(!run(v, "exit").ok);
 }
 
-// +$F3 is set, not or'ed: another bomb kind costs the remote.
+// The bomb kind is set, not or'ed: another bomb kind costs the remote.
 TEST("goap: items: the remote is wanted; with it, other bomb kinds are not") {
   Player p;
   CHECK(wantedItem(kItemRemote, p) && wantedItem(kItemFullFire, p) && !wantedItem(kItemPierce, p));
@@ -334,7 +334,7 @@ TEST("goap: items: the remote is wanted; with it, other bomb kinds are not") {
   CHECK(!unwantedItem(kItemBomb, p) && !unwantedItem(kItemRemote, p));
 }
 
-// Soft pass (kind 12, +$FB) is wanted until held (3-6's was left lying).
+// Soft pass (kind 12) is wanted until held (3-6's was left lying).
 TEST("goap: items: kick and glove wanted until held; soft pass not fetched") {
   Player p;
   CHECK(!wantedItem(kItemSoftPass, p) && wantedItem(kItemKick, p) && wantedItem(kItemGlove, p));
@@ -476,7 +476,7 @@ TEST("goap: spring pads: landings, and a room reached only by a jump") {
   CHECK(!run(flat, "items").ok);
 }
 
-// Jump-pad objects (docs/enemies.md): $E0 throws P1 8 cells right, $A0/$E1
+// Jump-pad objects (docs/enemies.md): 0xE0 throws P1 8 cells right, 0xA0/0xE1
 // 8 left; its cell is left only that way.
 TEST("goap: jump-pad objects throw P1 8 cells") {
   World w = mk({"#############",
@@ -497,7 +497,7 @@ TEST("goap: jump-pad objects throw P1 8 cells") {
                    "#############"}, 10, 1, enemy(10, 1, "E1") + "item 2 1 item kind=2");
   CHECK_EQ(throwerAt(back, 10, 1), -1);
   CHECK(run(back, "items").ok);
-  // ($A0 too; none of them is an enemy to kill, nor keeps the gate shut)
+  // (0xA0 too; none of them is an enemy to kill, nor keeps the gate shut)
   World a0 = mk({"#############",
                  "#...#.......#",
                  "#############"}, 10, 1, enemy(10, 1, "A0") + "gate 1 1 closed");
@@ -576,7 +576,7 @@ TEST("goap: a block pushed down a line of floor into a hole") {
 }
 
 // Softpass (P1 walks through soft blocks) doesn't make one floor for a
-// push: the game pushes only onto $00 or a hole (5-5 played on with
+// push: the game pushes only onto 0x00 or a hole (5-5 played on with
 // softpass: (21,12) planned pushed over the soft (22,12); 5000 frames of
 // the same bomb, the timer).
 TEST("goap: softpass: a soft block still stops a push") {
@@ -591,9 +591,9 @@ TEST("goap: softpass: a soft block still stops a push") {
   CHECK(!p.ok || (push != std::string::npos && soft != std::string::npos && soft < push));
 }
 
-// C0:30C8 refuses a bomb on a tile with bit 6: no bomb cell on the track
-// $4D 'k' (4-6: the panel at (7,23) planned from the track at (5,23); the
-// bomb never went down, the $DD on the track changed the map, and it was
+// refuses a bomb on a tile with bit 6: no bomb cell on the track
+// 0x4D 'k' (4-6: the panel at (7,23) planned from the track at (5,23); the
+// bomb never went down, the 0xDD on the track changed the map, and it was
 // tried again for 18000 frames).
 TEST("goap: no bomb on a track cell") {
   CHECK(!canPlaceOn('k') && !canPlaceOn('C'));
@@ -647,7 +647,7 @@ TEST("goap: open the way: a block pushed along the floor") {
 }
 
 // 5-5 from its start: blocks in two corridors, holes at column 25, the rest
-// of the stage beyond (bot.lua's stagePlan took 323 states).
+// of the stage beyond.
 TEST("goap: 5-5 from its start opens a way east") {
   World w;
   std::string err;
@@ -661,7 +661,7 @@ TEST("goap: 5-5 from its start opens a way east") {
 }
 
 // openWay() opens a way to every goal or none: 2-2 at 1990, the block just
-// pushed into the hole at (4,11) is still moving ($C5 on the hole: a wall
+// pushed into the hole at (4,11) is still moving (0xC5 on the hole: a wall
 // for ~160 frames), so the panel at (3,10) is shut off a while. A way to
 // the two east panels alone began with the soft block (6,7), which grows
 // back: bombed again and again for 14000 frames.
@@ -763,7 +763,7 @@ TEST("goap: 3-1: no bomb from a pocket with no cover") {
 }
 
 // World 4 platform lanes (docs/mechanics.md 7): board cells 'L' at both
-// ends of a run of walls, joined while a $DC platform is on the run (4-2:
+// ends of a run of walls, joined while a 0xDC platform is on the run (4-2:
 // (12,9) to (16,9) over walls (13..15,9), the only way to the gate side).
 TEST("goap: platform lanes join their ends, while a platform runs there") {
   World w = mk({"###########",
@@ -783,7 +783,7 @@ TEST("goap: platform lanes join their ends, while a platform runs there") {
   CHECK(!run(none, "exit").ok);
 }
 
-// A $6A spawner ('a'): a flame on it spawns one more $DC, so a lane with no
+// A 0x6A spawner ('a'): a flame on it spawns one more 0xDC, so a lane with no
 // platform yet is ridden only after bombing it (4-3: the lane (4,25) to
 // (9,25) to the gate side had none; "no plan" for 20000 frames).
 TEST("goap: a platform spawner opens the lanes that have no platform") {
@@ -888,11 +888,11 @@ TEST("goap: a hidden glove is fetched before the exit, unless held") {
 }
 
 
-// World 5's light switch: while it makes most of the live $8A/$97 fast
-// chasers, a flame on it is worth a detour (5-1, seed 2: three fast $8A,
+// World 5's light switch: while it makes most of the live 0x8A/0x97 fast
+// chasers, a flame on it is worth a detour (5-1, seed 2: three fast 0x8A,
 // 2 HP each, boxed P1 into column 14 till the timer). Right as it is, it is
 // left alone; with none of them about, it is nothing.
-TEST("goap: the light switch is flipped while it makes the $8A fast") {
+TEST("goap: the light switch is flipped while it makes the 0x8A fast") {
   const std::string e8A = "enemy type=8A x=104 y=24 hp=2\n";
   World w = mk({"#########",
                 "#.......#",
@@ -904,10 +904,10 @@ TEST("goap: the light switch is flipped while it makes the $8A fast") {
   CHECK(p.ok);
   CHECK(tasksOf(p).find("switch 3,3") != std::string::npos);
   World on = w;
-  on.light = "on";  // (odd: the $8A wander)
+  on.light = "on";  // (odd: the 0x8A wander)
   CHECK_EQ(switchFlip(on), 0);
   CHECK(tasksOf(run(on, "powerups+exit")).find("switch") == std::string::npos);
-  World v = w;  // (a $97 is the other way round)
+  World v = w;  // (a 0x97 is the other way round)
   v.enemies[0].type = 0x97;
   CHECK_EQ(switchFlip(v), 0);
   World none = w;
@@ -915,8 +915,8 @@ TEST("goap: the light switch is flipped while it makes the $8A fast") {
   CHECK_EQ(switchFlip(none), -1);
 }
 
-// A power-up P1 is at the cap of does nothing (C0:98CF bombs stop at 9,
-// C0:992B fire at 10): not wanted. 4-2: back over the platform for a fire
+// A power-up P1 is at the cap of does nothing (bombs stop at 9,
+// fire at 10): not wanted. 4-2: back over the platform for a fire
 // up at fire 10.
 TEST("goap: items: a bomb up or fire up at its cap is not wanted") {
   Player p;

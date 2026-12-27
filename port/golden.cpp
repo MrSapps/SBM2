@@ -4,12 +4,10 @@
 #include <cstdio>
 #include <initializer_list>
 
-#include "wram_names.hpp"
 
 namespace golden {
 namespace {
 
-namespace addr = wram::addr;
 
 class Hash {
 public:

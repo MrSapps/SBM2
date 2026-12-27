@@ -1,7 +1,7 @@
-// The widgets the menu and scene screens share (docs/restructure-plan.md): the pointers and
+// The widgets the menu and scene screens share: the pointers and
 // counts they draw beside their rows, the blocks of tiles that make up a picture, and the pads they read.
 //
-// Everything here draws straight into tile memory (core::Vram), the way the
+// Everything here draws straight into tile memory (core::TileMemory), the way the
 // screens do while they are being built or between frames. The screens (*_screen.cpp) call the classes;
 // the adapters at the bottom are for the table of the screens' routines.
 #pragma once

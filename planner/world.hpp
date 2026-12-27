@@ -13,9 +13,9 @@ namespace sbm2 {
 struct Player {
   int x = 0, y = 0;  // map pixels
   char dir = '-';    // u d l r -
-  int hearts = 0, flash = 0, bombs = 0, maxbombs = 0, e0 = 0, fire = 1;  // bombs: left to place ($F1); maxbombs: $E1
+  int hearts = 0, flash = 0, bombs = 0, maxbombs = 0, e0 = 0, fire = 1;  // bombs: left to place (0xF1); maxbombs: 0xE1
   bool pierce = false, remote = false, ride = false;
-  int glove = 0, softpass = 0, kick = 0;  // (kick: +$FA, walking into a bomb slides it)
+  int glove = 0, softpass = 0, kick = 0;  // (kick: walking into a bomb slides it)
   uint16_t lock = 0, f4 = 0, f60 = 0;
   int col() const { return x / 16; }
   int row() const { return y / 16; }
@@ -29,7 +29,7 @@ struct Bomb {
 struct Enemy {
   int slot = 0, type = 0, x = 0, y = 0;
   double vx = 0, vy = 0;
-  double spd = 0;  // its walking speed, px/f (+$46 + $48's high byte / 256; 0: unknown)
+  double spd = 0;  // its walking speed, px/f (0: unknown)
   char step = '-';
   int tc = 0, tr = 0, wait = 0, hp = 0;
   uint16_t f4 = 0, c0 = 0, d0 = 0, be = 0, bc = 0, ba = 0;
@@ -44,21 +44,21 @@ struct Enemy {
 struct Panel { int c = 0, r = 0, mode = 0; bool done = false; };
 // A ride seen (the agent learns them): P1 boarding the object on (c,r)
 // was carried to (tc,tr), and the object then sat on (dc,dr) (-1: not
-// seen), where it can be boarded back. Not in WRAM: the agent adds them.
+// seen), where it can be boarded back. Not in the game's state: the agent adds them.
 struct Ride { int c = 0, r = 0, tc = 0, tr = 0, dc = -1, dr = -1; };
-// kind: the item list's kind ($7E3C48, docs/mechanics.md "Items and
-// hearts"): 0 bomb up (+$E1), 2 fire up (+$E2), 11 heart; -1 not known.
+// kind: the item list's kind (docs/mechanics.md "Items and
+// hearts"): 0 bomb up, 2 fire up, 11 heart; -1 not known.
 struct Item { int c = 0, r = 0; bool heart = false; int kind = -1; };
-// (handlers via C5:F145 by the art byte of C5:F205: 0 +$E1, 2 +$E2, 3 fire
-// to 9, 4 +$E0 speed (cap 5), 1/5/9/10 set +$F3 = 4/1/2/8)
+// (what they do: 0 bombs, 2 fire, 3 fire
+// to 9, 4 speed (cap 5), 1/5/9/10 set the bomb kind to 4/1/2/8)
 enum : int {
   kItemBomb = 0, kItemPierce = 1, kItemFire = 2, kItemFullFire = 3, kItemSpeed = 4, kItemRemote = 5,
   kItemGlove = 7, kItemBomb9 = 9, kItemBomb10 = 10, kItemHeart = 11,
-  kItemSoftPass = 12, kItemKick = 13  // (+$FB, +$FA: docs/mechanics.md, Items)
+  kItemSoftPass = 12, kItemKick = 13  // (docs/mechanics.md, Items)
 };
 struct Magnet { int c = 0, r = 0; char dir = 'u'; };
 
-// A boss-engine object ($1000-$17FF, docs/enemies.md 8) as the boss code
+// A boss, or a part of one (docs/enemies.md 8) as the boss code
 // itself checked it last frame: the contact box it tested P1 against
 // and the points it looked for flames under (game/boss_watch.hpp).
 struct BossObj {
@@ -76,8 +76,8 @@ struct World {
   int version = 0, stage = 0, frame = 0, time = 0;
   int ox = 0, oy = 0, cols = 0, rows = 0;
   std::string light = "none";
-  // A mini-boss intro is on ($7E5E48, set when a $A4-$A8 spawns): those
-  // enemies skip their flame check (C1:67FD) until it ends.
+  // A mini-boss intro is on (set when a 0xA4-0xA8 spawns): those
+  // enemies skip their flame check until it ends.
   bool intro = false;
   bool hasGate = false, gateOpen = false;
   int gateC = 0, gateR = 0;
@@ -91,9 +91,9 @@ struct World {
   std::vector<Magnet> magnets;
   std::vector<BossObj> bosses;
   std::optional<std::pair<int, int>> lightSwitch;
-  // Soft blocks that grow back (C0:D8E8; worlds 2 and 5-1..5-6): the
-  // stage's first soft cells with no item ($7F0300), the countdown to the
-  // next pick ($5D0A, logic frames; <= 1: armed, it picks the first empty
+  // Soft blocks that grow back (worlds 2 and 5-1..5-6): the
+  // stage's first soft cells with no item, the countdown to the
+  // next pick (logic frames; <= 1: armed, it picks the first empty
   // listed cell with no object on or next to it, every frame till one
   // does) and a block growing now (solid from its first step). Empty list:
   // nothing grows back.
@@ -110,7 +110,7 @@ struct World {
   std::vector<uint8_t> rawUnder; // CellItems codes (empty if none)
   // Traps the agent shows as soft blocks (agent.cpp): a blast clears one,
   // but P1 never walks one, softpass or not (empty: none marked). 1: a
-  // $63, the flame goes on past it; 2: a $4B, the flame stops there
+  // 0x63, the flame goes on past it; 2: a 0x4B, the flame stops there
   // (docs/mechanics.md 3).
   std::vector<uint8_t> traps;
   bool trapAt(int c, int r) const { return !traps.empty() && inside(c, r) && traps[size_t(r * cols + c)]; }

@@ -1,6 +1,6 @@
-// The heads-up display: what the status bar at the top of the screen shows (docs/restructure-plan.md).
+// The heads-up display: what the status bar at the top of the screen shows.
 //
-// The status bar is the third layer's map at tile memory word 0x5C00, three rows of 32 cells (core::Vram
+// The status bar is the third layer's map at tile memory word 0x5C00, three rows of 32 cells (core::TileMemory
 // puts the frame of the mode in at the start of a stage). Every frame the pieces below write their
 // cells over it, straight into tile memory: the score, the three counters (lives, bombs, range) and
 // the clock of a stage; in a battle the four players' panels (picture, wins) and the clock.

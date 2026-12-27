@@ -64,16 +64,14 @@ struct Piece {
 // The pieces of an object's picture.
 class Picture {
 public:
-    explicit Picture(const Object &o) : object_(o), at_(o->picture), count_(data::byte(at_)) {
-        at_ = next(at_, 1);
-    }
+    explicit Picture(const Object &o) : object_(o), at_(o->picture + 1), count_(data::byte(o->picture)) {}
     template <class Draw>
     void for_each(Draw draw) const {
         uint32_t at = at_;
         int left = count_;
         do {                               // (there is always one)
             draw(Piece(at));
-            at = next(at, Piece::kBytes);
+            at += Piece::kBytes;
         } while (--left);
     }
 
@@ -81,7 +79,7 @@ public:
     void list_tiles() const {
         uint32_t at = at_;
         uint16_t *entry = object_->picture_tiles;
-        for (int n = count_; n > 0; n--, at = next(at, Piece::kBytes)) {
+        for (int n = count_; n > 0; n--, at += Piece::kBytes) {
             const Piece piece(at);
             *entry++ = uint16_t((piece.flags & 0x7F) << 8 | piece.tile);
         }
@@ -89,8 +87,6 @@ public:
     }
 
 private:
-    static uint32_t next(uint32_t at, uint16_t bytes) { return (at & 0xFF0000) | uint16_t(at + bytes); }
-
     const Object &object_;
     uint32_t at_;
     int count_;

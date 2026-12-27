@@ -20,7 +20,7 @@ constexpr uint8_t kFullBrightness = 0x0F, kDarkBrightness = 0x08;
 
 constexpr uint16_t kFadeStepFrames = 3;
 
-constexpr uint16_t kModeHoldsMap = 0x0800;             // GameModeFlags (core.cpp)
+constexpr uint16_t kModeHoldsMap = 0x0800;             // GameModeFlags
 
 // Scroll positions: layer 1's own, layer 3's; layer 2 is the stage's map (StageOriginX / Y).
 

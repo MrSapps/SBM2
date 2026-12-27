@@ -45,7 +45,7 @@ TEST("blast: pierce goes through soft blocks to full range") {
   CHECK(!has(cells, 7, 1));  // range 5
 }
 
-TEST("blast: stairs and $4B traps stop it after the cell, $63 traps don't") {
+TEST("blast: stairs and 0x4B traps stop it after the cell, 0x63 traps don't") {
   World w = mk({"#########",
                 "#b.^..t.#",
                 "#.#######",

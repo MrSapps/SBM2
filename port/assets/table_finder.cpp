@@ -199,10 +199,10 @@ void TableFinder::follow(std::map<uint32_t, Start> &starts, uint32_t from, uint3
 }
 
 void TableFinder::split(std::vector<Row> &out, uint32_t at, uint32_t to, const Start &start) const {
-    const uint32_t row = row_unit(start.kind) * uint32_t(start.in_row), unit = row_unit(start.kind);
+    const uint32_t unit = row_unit(start.kind), row = unit * uint32_t(start.in_row) + row_end(start.kind);
     std::string note = start.note;
     while (at < to) {
-        const uint32_t left = to - at, size = left >= unit ? std::min(row, left / unit * unit) : left;
+        const uint32_t left = to - at, size = left >= row ? row : left >= unit ? left / unit * unit : left;
         out.push_back({at, size, left >= unit ? start.kind : left % 2 ? "bytes" : "hex", note});
         note.clear();
         at += size;

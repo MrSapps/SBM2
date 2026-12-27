@@ -1,6 +1,5 @@
 // Bomb blasts: which cells a blast reaches, chain reactions, and the frames
-// each cell is deadly (docs/mechanics.md; ported from bot.lua blastCells /
-// blastWindows, with the cell classes of docs/worldview.md).
+// each cell is deadly (docs/mechanics.md, with the cell classes of docs/worldview.md).
 #pragma once
 #include <vector>
 
@@ -8,8 +7,8 @@
 
 namespace sbm2 {
 
-// Timing (frames). FLAME is an estimate carried over from bot.lua: TODO pin
-// it from the asm (FlameCleanup C0:E14F) and a probe.
+// Timing (frames). FLAME is an estimate: TODO pin
+// it down with a probe.
 constexpr int kFlameFrames = 40;
 constexpr int kBlastLead = 4;      // a cell is deadly from (explode - 4)
 constexpr int kNever = 1000000;    // remote / frozen bombs: until set off
@@ -21,8 +20,8 @@ struct Cell {
 
 // Cells a blast from (c,r) of the given range reaches. Walls stop it before
 // the cell; soft blocks, closed gates, push blocks, items ('i'), stairs and
-// '$4B' traps are reached and stop it (pierce goes on through soft blocks,
-// items and '$4B' traps). through: items don't stop it (P1 picks them up on
+// '0x4B' traps are reached and stop it (pierce goes on through soft blocks,
+// items and '0x4B' traps). through: items don't stop it (P1 picks them up on
 // the way out, then the blast goes on). A barrel sets off 5 range-2 pierce
 // bursts (the barrel cell and the cells 2 away).
 std::vector<Cell> blastCells(const World& w, int c, int r, int range, bool pierce, bool through = true);

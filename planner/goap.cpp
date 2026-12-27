@@ -15,7 +15,7 @@
 namespace sbm2 {
 
 namespace {
-constexpr int kFPT = 20;          // frames per cell walked (bot.lua FPT)
+constexpr int kFPT = 20;          // frames per cell walked
 constexpr int kBombCost = 40;     // place a bomb and step out of its line
 constexpr int kEnemyCost = 120;   // line up on a moving enemy
 constexpr int kSoftCross = 190;   // bomb a soft block in the way: fuse 150 + flames
@@ -41,7 +41,7 @@ int baseCost(TaskKind k) {
 
 bool isBombTask(TaskKind k) { return k != TaskKind::PickItem && k != TaskKind::EnterGate; }
 
-// Cells a blast passes on through (it stops at stairs, $4B traps, items).
+// Cells a blast passes on through (it stops at stairs, 0x4B traps, items).
 bool blastPasses(char c) { return walkableClass(c) && std::string("^Ti").find(c) == std::string::npos; }
 
 struct Node {
@@ -145,8 +145,8 @@ class Search {
     return true;
   }
 
-  // The exit opens when nothing blocks it (UpdateExitBlocked C1:531D) and
-  // every gold panel is lit (CheckGoldPanels C1:2335 sets Exit_PanelState
+  // The exit opens when nothing blocks it (UpdateExitBlocked) and
+  // every gold panel is lit (CheckGoldPanels sets Exit_PanelState
   // bit 15; sub_C194F6 needs both).
   bool gateOpen(const Node& n) const {
     if (!w_.hasGate) return false;
@@ -206,11 +206,11 @@ class Search {
       case TaskKind::PushBlock:
       case TaskKind::PressButton:
       case TaskKind::SpawnPlatform: return false;  // (enablers: done when they open the way)
-      // (5-1, seed 2: three $8A, fast chasers with the light off, 2 HP each,
+      // (5-1, seed 2: three 0x8A, fast chasers with the light off, 2 HP each,
       // boxed P1 into column 14 till the timer; flipped, they wander at 0.5)
       case TaskKind::FlipSwitch: return goal_.powerups && t.powerup;
       case TaskKind::LightCrystal:
-        // KillAllType8F: crystals are the only way to kill $8F enemies.
+        // KillAllType8F: crystals are the only way to kill 0x8F enemies.
         for (size_t i = 0; i < tasks_.size(); i++)
           if (tasks_[i].needsCrystals && !n.done[i] && required(n, tasks_[i])) return true;
         return false;
@@ -255,7 +255,7 @@ class Search {
       if (n.done[size_t(i)]) return true;
     return false;
   }
-  // Can a blast push block b: not sunk, and a dormant $F5 woken by the
+  // Can a blast push block b: not sunk, and a dormant 0xF5 woken by the
   // button.
   bool canPush(const Node& n, size_t b) const {
     if (n.blk[b] & kSunk) return false;
@@ -270,8 +270,8 @@ class Search {
     if (w_.at(c, r) == 'O' && !filled(n, c, r)) return cellIdx(c, r) | kSunk;
     return -1;
   }
-  // Floor a block can be pushed over (PushBlockTargetOk C1:27D5: $00 with
-  // no bomb or enemy, or $D3).
+  // Floor a block can be pushed over (PushBlockTargetOk: 0x00 with
+  // no bomb or enemy, or 0xD3).
   bool floorFor(const Node& n, int c, int r) const {
     return solidCls(n, c, r) == '.' && blockOn(n, cellIdx(c, r)) < 0 && !w_.bombAt(c, r) && !(w_.hasGate && c == w_.gateC && r == w_.gateR);
   }
@@ -598,7 +598,7 @@ class Search {
     };
     for (size_t i = 0; i < tasks_.size(); i++) {
       const Task& t = tasks_[i];
-      if (n.done[i] || t.needsCrystals) continue;  // $8F: immune to bombs
+      if (n.done[i] || t.needsCrystals) continue;  // 0x8F: immune to bombs
       // Only what the goal needs (soft blocks in the way are bombed by the
       // route itself). The gate ends the stage, so it comes last.
       if (t.kind == TaskKind::PushBlock) continue;  // (below: per block, by where it is now)
@@ -789,23 +789,23 @@ bool blocksExit(const Enemy& e) {
 // switches, bombs (docs/mechanics.md, "button places nothing").
 bool breakable(char c) { return c == '%' || c == 'B'; }
 bool wantedItem(int kind, const Player& p) {
-  // (a bomb up stops at +$E1 = 9, a fire up or full fire at +$E2 = 9, fire
-  // 10 here: C0:98CF, C0:992B. 4-2: back over the platform for a fire up
+  // (a bomb up stops at 9 bombs, a fire up or full fire at 9, fire
+  // 10 here:. 4-2: back over the platform for a fire up
   // at fire 10, a long trip that did nothing.)
   if ((kind == kItemFire || kind == kItemFullFire) && p.fire >= 10) return false;
   if (kind == kItemBomb && p.maxbombs >= 9) return false;
-  // Soft pass (+$FB, user: 3-6's was left lying) is not fetched for now:
+  // Soft pass (user: 3-6's was left lying) is not fetched for now:
   // held, every whole-game run since met a new stall (4-1 enemies sealed
   // in soft blocks, 5-4's switch, 3-5's panel (3,12): every move died on
   // the way). The agent copes with it when picked up on the way.
   if (kind == kItemSoftPass) return false;
-  // Kick (+$FA): bombs kicked to their spot from nearer (agent.cpp).
+  // Kick: bombs kicked to their spot from nearer (agent.cpp).
   if (kind == kItemKick) return !p.kick;
-  // Glove (+$FE): bombs thrown over walls, holes and water (goap standCell).
+  // Glove: bombs thrown over walls, holes and water (goap standCell).
   if (kind == kItemGlove) return !p.glove;
   return kind == kItemBomb || kind == kItemFire || kind == kItemFullFire || kind == kItemHeart || kind == kItemRemote;
 }
-// The glove, in 5-7 ($56) with none yet: 5-8's form 2 is hurt only by
+// The glove, in 5-7 (0x56) with none yet: 5-8's form 2 is hurt only by
 // thrown bombs and its arena has no blocks, so it must be carried in (5-7
 // hides one at (13,10), docs/mechanics.md 10b). Elsewhere a detour for one
 // only cost time (5-6's at (5,18): a stall, the timer ran out).
@@ -945,9 +945,9 @@ bool jumpHeld(const World& w, int c, int r, int lc, int lr) {
   return !(springLanding(w, c, r, dc, dr, x, y) && x == lc && y == lr);
 }
 
-// (C0:30C8 refuses a bomb on a tile with bit 6: the track $4D 'k' and the
-// cracked floor $65 'C' too. 4-6: bombs on the (5,23) track for the panel
-// at (7,23) never went down, and the $DD moving on it changed the map, so
+// (refuses a bomb on a tile with bit 6: the track 0x4D 'k' and the
+// cracked floor 0x65 'C' too. 4-6: bombs on the (5,23) track for the panel
+// at (7,23) never went down, and the 0xDD moving on it changed the map, so
 // each looked done: 18000 frames.)
 bool throwOnly(const BossObj& b) { return b.does == BossDoes::FinalFlies || b.does == BossDoes::FinalIsHurt; }
 
@@ -1056,9 +1056,9 @@ std::vector<Task> worldTasks(const World& w) {
   for (size_t i = 0; i < w.panels.size(); i++)
     if (!pd[i]) out.push_back({TaskKind::TogglePanel, w.panels[i].c, w.panels[i].r, int(i), false, false});
   // (a speed item lying out within a few cells, P1 at the slowest speed:
-  // world 5 starts so, slower than its 1.25 px/f $8A; 5-1 boxed in beside
+  // world 5 starts so, slower than its 1.25 px/f 0x8A; 5-1 boxed in beside
   // one. Not hidden ones nor far ones: a detour for one in 2-7 lost to its
-  // $A6, which takes speed off again.)
+  // 0xA6, which takes speed off again.)
   const int kSpeedNear = 3;
   for (size_t i = 0; i < w.items.size(); i++) {
     const Item& it = w.items[i];
@@ -1250,7 +1250,7 @@ std::vector<int> openWay(const World& w0, const std::vector<std::vector<int>>& g
       bool back = false;
       for (int k = 0; k < N && !back; k++) back = st[size_t(i)].region[size_t(k)] && reach0[size_t(k)];
       {
-        // (5-5, bot.lua: pushes that shut P1 in the lower left, the last
+        // (5-5: pushes that shut P1 in the lower left, the last
         // panel beyond: kept only as a fallback)
         if (back) return plansOf(i);
         if (sealed < 0) sealed = i;

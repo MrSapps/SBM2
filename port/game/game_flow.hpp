@@ -12,7 +12,7 @@ class GameFlow {
 public:
     // The reset: all memory cleared.
     static void power_on();
-    // The low memory cleared and the sound chip loaded: also between two demos.
+    // The state cleared and the sounds loaded: also between two demos.
     static void start_over();
     // The hardware set up, then the title.
     static void show_title();

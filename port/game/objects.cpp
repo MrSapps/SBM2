@@ -76,8 +76,7 @@ void Object::start_animation() const {
     uint16_t at = r_->animation_set;
     uint16_t step = data::word(sets + at);
     if (r_->pad & kDirectionBits) step = data::word(sets + uint16_t(at + kNextSetStep));
-    uint32_t code = (frames & 0xFF0000u) | uint16_t(uint16_t(frames) + step);
-    r_->script = (sets & 0xFF0000u) | data::word(code);
+    r_->script = data::beside(sets, data::word(frames + step));
     r_->timer = 0;
     // The original works the frame out in the word where the enemies keep the cell they looked at last,
     // and an enemy that picks a new direction reads it from there.

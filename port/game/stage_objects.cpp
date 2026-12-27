@@ -9,7 +9,6 @@
 #include "tile_runs.hpp"
 #include "palette.hpp"
 #include "state.hpp"
-#include "wram_names.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
 

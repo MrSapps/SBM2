@@ -45,7 +45,7 @@ bool burnsWanted(const World& w, int bc, int br, int range, bool pierce) {
 }
 
 constexpr int kWalkFPT = 22;     // frames per cell budgeted for a walk (P1 ~16-20)
-constexpr int kNewFuse = 150;    // a fresh bomb's fuse (bot.lua NEW_FUSE)
+constexpr int kNewFuse = 150;    // a fresh bomb's fuse
 constexpr int kTail = 60;        // frames past the commit the oracle must also live
 // A boss fight: moves must live this long past their end (5-8: a trap's
 // cover at (2,5) lived its 60 frames; the body's sweep, which spans the
@@ -53,17 +53,16 @@ constexpr int kTail = 60;        // frames past the commit the oracle must also 
 // within reach was too late).
 constexpr int kBossTail = 180;
 // A chaser near: the same. 4-2, seed 0: trap covers at the end of a dead
-// end lived their 60 frames, then the $93 walked up the one way out and
+// end lived their 60 frames, then the 0x93 walked up the one way out and
 // every move died (P1 lost a heart; before pass-throughs counted as
-// deaths, it walked through the $93).
+// deaths, it walked through the 0x93).
 constexpr int kChaseNear = 12;   // cells (Manhattan) from P1
 constexpr int kStuckFrames = 480;
 // A throw (5-8 form 2): frames from the bomb's placing A to the release
 // (A, 2 off, A held for the lift, A + the way to face), and the flight.
 constexpr int kLiftFrames = 20, kThrowFrames = 13;
 // The thrown bomb's offset from P1 (world px, P1 at its cell's centre) on
-// frame j (1-based) after the release, measured in 5-8 (bot.lua
-// THROW_PATH): down / left; up mirrors down about 16 px above P1, right
+// frame j (1-based) after the release, measured in 5-8: down / left; up mirrors down about 16 px above P1, right
 // mirrors left. di: 0 up, 1 down, 2 left, 3 right.
 void throwOffset(int di, int j, int& dx, int& dy) {
   static const int down[12] = {-16, -16, -4, 6, 15, 23, 30, 36, 41, 44, 46, 48};
@@ -90,7 +89,7 @@ const int kDirs[4][2] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
 
 // Walking steps along waypoints (cell centres): a step to a cell further
 // than the next one is a jump or a ride (kSpringFrames, ~4 steps; 3-1:
-// a 40-frame walk over a pad ended in the air, by the $98 it landed on).
+// a 40-frame walk over a pad ended in the air, by the 0x98 it landed on).
 bool hasJump(const std::vector<int16_t>& wp);
 int wpSteps(const std::vector<int16_t>& wp) {
   int n = 0;
@@ -325,7 +324,7 @@ bool remoteTrigger(const World& w, const std::vector<int>& order, std::vector<ui
   // of for the press; 5-6, seed 1: out of the oldest's alone, P1 sat in the
   // (9,10) bomb's row, B never went, 20000 frames behind its own traps)
   if (blast) *blast = any;
-  // (the flame kills by the cell under P1's point, C0:A5F1; P1 stands
+  // (the flame kills by the cell under P1's point; P1 stands
   // still for the press, so a few px of margin: with 7, 1 px off centre
   // beside the blast never counted as clear, 3-6 sat 40000 frames boxed in
   // by its own trap)
@@ -711,7 +710,7 @@ bool Agent::tryCands(std::vector<Cand>& cs, const Live& live, Oracle& o, size_t 
       // lives kTail past its end is kept as a last resort, taken when no
       // option (nor its waits) lives the long tail. Standing still for 180
       // frames in a pocket with a charger always dies, so every attack
-      // failed it (5-1, fire 1: three $8A, two with 2 HP; P1 only dodged
+      // failed it (5-1, fire 1: three 0x8A, two with 2 HP; P1 only dodged
       // until cornered). Not before the others: whole game, 4-6, a trap
       // that hit one lived 90 past its end, then every way died (a heart).
       bool lives = r.dead == -1, hitOnly = false;
@@ -735,8 +734,8 @@ bool Agent::tryCands(std::vector<Cand>& cs, const Live& live, Oracle& o, size_t 
         case Cand::Live: ok = r.dead == -1 && at; break;
         case Cand::Change: ok = lives && at && (r.mapSig != live.mapSig || r.mapChanged); break;
         case Cand::Kill: {
-          // (or the target's own slot no longer an enemy: a $98 hit is a
-          // mount plus a new $99 rider, the count stays)
+          // (or the target's own slot no longer an enemy: a 0x98 hit is a
+          // mount plus a new 0x99 rider, the count stays)
           bool gone = killSlot_ >= 0 && (live.enemyMask >> killSlot_ & 1) && !(r.enemyMask >> killSlot_ & 1);
           ok = lives && at && (r.enemies < live.enemies || r.hp < live.hp || gone);
           break;
@@ -751,7 +750,7 @@ bool Agent::tryCands(std::vector<Cand>& cs, const Live& live, Oracle& o, size_t 
     }
   }
   // Every option ran into something: the best few again after standing
-  // still a while (3-2, fire 1: the way along row 11 met the immune $8F
+  // still a while (3-2, fire 1: the way along row 11 met the immune 0x8F
   // patrolling it every time; P1 survived on the spot for 15000 frames).
   if (waits && died && !cs.empty()) {
     std::vector<Cand> ws;
@@ -843,7 +842,7 @@ void Agent::survive(const World& w, const Live& live, Oracle& o, const char* why
   // (a cell next to the blast: P1 a pixel off its centre is still in it,
   // to remoteTrigger's box)
   auto inTrap = [&](int c, int r) { return !trap.empty() && w.inside(c, r) && trap[size_t(r * w.cols + c)]; };
-  // (last among equals: a cell a $91 sees; it stands still at hp $FF
+  // (last among equals: a cell a 0x91 sees; it stands still at hp 0xFF
   // while P1 is there, 5-3)
   auto seen91 = [&](int c, int r) {
     for (const Enemy& e : w.enemies)
@@ -860,7 +859,7 @@ void Agent::survive(const World& w, const Live& live, Oracle& o, const char* why
     return std::make_pair(far(a), rank(a.second)) < std::make_pair(far(b), rank(b.second));
   });
   // Survive has kept P1 on one cell kStuckFrames: that cell goes last (5-3:
-  // a $91 two cells up stops while P1 is in its line, to flame P1 once next
+  // a 0x91 two cells up stops while P1 is in its line, to flame P1 once next
   // to it; staying lived, each move toward it died: 9000 frames on (10,23)
   // till the timer ran out, never a step out of its line).
   int here = g.idx(g.pc, g.pr);
@@ -954,25 +953,25 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
                                  return true;
                                }),
                 w.items.end());
-  // Riding a mount ($90/$98, P1 +$60 bit 15) no spring pad launches P1:
-  // a pad is floor (3-1: riding a $98, the route over the pad at (4,6)
+  // Riding a mount (0x90/0x98, P1's mount bit 15) no spring pad launches P1:
+  // a pad is floor (3-1: riding a 0x98, the route over the pad at (4,6)
   // to the east half never went).
   const bool riding = w.p.f60 & 0x8000;
   if (riding)
     for (char& ch : w.map)
       if (ch == 'S') ch = '.';
-  // A trap ($4B 'T', $63 't', world 5) costs a heart, or the life with
-  // none (PlayerOnTrap C1:40B9; free while P1 flashes): to P1 it is a soft
+  // A trap (0x4B 'T', 0x63 't', world 5) costs a heart, or the life with
+  // none (PlayerOnTrap; free while P1 flashes): to P1 it is a soft
   // block, a blast clears it (docs/mechanics.md 3). (5-1: every move to
-  // the panel at (4,11) walked over the $4B at (2,11) and died there.)
+  // the panel at (4,11) walked over the 0x4B at (2,11) and died there.)
   // With softpass a soft block is floor: a trap shown as one stays off the
-  // routes (5-6, whole game: P1 at (12,22) between the $63s (11,22) and
+  // routes (5-6, whole game: P1 at (12,22) between the 0x63s (11,22) and
   // (13,22); every move walked onto one and died, 21000 frames, the timer).
   if (w.p.flash == 0)
     for (size_t i = 0; i < w.map.size(); i++)
       if (w.map[i] == 'T' || w.map[i] == 't') {
         if (w.traps.empty()) w.traps.assign(w.map.size(), 0);
-        w.traps[i] = w.map[i] == 't' ? 1 : 2;  // (blastCells: a $63 lets the flame on)
+        w.traps[i] = w.map[i] == 't' ? 1 : 2;  // (blastCells: a 0x63 lets the flame on)
         w.map[i] = '%';
       }
   decisions_++;
@@ -993,8 +992,8 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
   // A dormant enemy has no update, and the scroll moves only the objects
   // that update: its x/y (screen pixels) stay put while the view scrolls,
   // so screen + origin drifts. It is where it was first seen dormant, and
-  // a flame there wakes it (4-6: the $93 in the (3,7) block read as inside
-  // the wall over the gate once the view had scrolled; the $93 in the
+  // a flame there wakes it (4-6: the 0x93 in the (3,7) block read as inside
+  // the wall over the gate once the view had scrolled; the 0x93 in the
   // (11,15) block woke when (11,15) was bombed, with the view at y 88).
   for (Enemy& e : w.enemies) {
     auto it = dormantAt_.find(e.slot);
@@ -1079,7 +1078,7 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
   for (Item& it : pw.items)
     if (given(it)) it.kind = -1;
   // Get off the mount: a bomb on P1's own cell, P1 staying in the flame
-  // (C0:A630 -> C1:29E0: the mount is lost, not a heart; P1 flashes $C0
+  // (the mount is lost, not a heart; P1 flashes 0xC0
   // frames and the mount stays there, idle). Once per kBadSoftTTL.
   auto getOff = [&]() {
     if (!riding || frame_ - dismountAt_ < kBadSoftTTL || !canPlaceOn(w0.at(g.pc, g.pr)) || w.bombAt(g.pc, g.pr) ||
@@ -1235,13 +1234,13 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
         pads_.clear();
         rideFails_[k]++;
       }
-      // Riding a mount, every idle one is a wall (C1:C75A writes $C9 into
-      // its cell while P1 +$60 bit 15); off the mount they are floor
+      // Riding a mount, every idle one is a wall (writes 0xC9 into
+      // its cell while P1's mount bit 15 is set); off the mount they are floor
       // again, and walking onto one boards it. A flame on P1 costs the
-      // mount, not a heart (C0:A630 -> C1:29E0: P1 flashes $C0 frames, the
+      // mount, not a heart (P1 flashes 0xC0 frames, the
       // mount stays, idle): if a plan needs an idle mount's cell, P1 bombs
-      // itself off (3-3: a $90 parked at (6,4) shut the corridor to the
-      // last $99 for 12000 frames).
+      // itself off (3-3: a 0x90 parked at (6,4) shut the corridor to the
+      // last 0x99 for 12000 frames).
       // The same for a plan that needs the spring pads back.
       if (riding && pending.empty()) {
         World mw = pw;
@@ -1277,9 +1276,9 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
   }
   // One plan step: its moves, else survive. A first step with no move that
   // lives gives way to the next two P1 can walk to (5-1: P1 boxed in the top-left corner
-  // by a regrown gap, with a $8A coming up column 2: step 1 "kill 12,4"
+  // by a regrown gap, with a 0x8A coming up column 2: step 1 "kill 12,4"
   // needs (4,4) broken and every cover is down that column, so P1 waited
-  // 600 frames in survive and never tried the $8A itself, or the item at
+  // 600 frames in survive and never tried the 0x8A itself, or the item at
   // (2,8), both a walk away).
   auto doStep = [&](const Step& st) {
     const Task& task = gp.tasks[size_t(st.task)];
@@ -1304,7 +1303,7 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
     std::vector<uint8_t> panelsNow = panelsDone(w);
     bool undoPanels = false;  // (no other way out: undo one, the plan redoes it)
     bool gateHit = gp.gateHits;  // (no other way to the gate: bring enemies back, kill them again)
-    const bool switchRight = switchFlip(w) == 0;  // (a flame on it would make the $8A/$97 fast again)
+    const bool switchRight = switchFlip(w) == 0;  // (a flame on it would make the 0x8A/0x97 fast again)
     auto spoils = [&](int xc, int xr) {
       for (const Cell& x : blastCells(w, xc, xr, w.p.fire, w.p.pierce)) {
         if (switchRight && !undoPanels && x.c == w.lightSwitch->first && x.r == w.lightSwitch->second) return true;
@@ -1318,7 +1317,7 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
       }
       return false;
     };
-    // A gap that grows back (World::regrowCells, C0:D8E8) cuts a walk when
+    // A gap that grows back (World::regrowCells) cuts a walk when
     // the countdown runs out before P1 gets there and P1 is not on or next to
     // it all that while (an object there holds it open: the pick waits).
     // 5-1: P1 beside (4,4) held it open; it walked off to push (8,6) and
@@ -1354,11 +1353,11 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
       dm.addBomb(xc, xr, w.p.fire, w.p.pierce, t1 + kNewFuse);
       for (const Bomb& b : w.bombs)  // (P1's remote bombs out: set off first, by the same B presses)
         if (b.remote && !b.enemyOwned) dm.addBomb(b.c, b.r, b.range, b.pierce, t1 + kNewFuse);
-      // A bomb under a furnace (2-5: the $DF takes it in) sets the fuse
+      // A bomb under a furnace (2-5: the 0xDF takes it in) sets the fuse
       // lines alight: every 'f' cell burns a while later (World2FuseIgnite
-      // C1:4922), so no cover on one (2-5: all four covers died at A+88).
+      //), so no cover on one (2-5: all four covers died at A+88).
       bool underFurnace = w.inside(xc, xr - 1) && w.at(xc, xr - 1) == 'F';
-      // Cracked floor ('C', $65) the way there crosses is a hole once P1 is
+      // Cracked floor ('C', 0x65) the way there crosses is a hole once P1 is
       // off it: no cover back over it (5-3: the way to (8,5) crossed (9,7),
       // every cover was back over it; P1 stood at (8,7) by its own bomb,
       // each move died, 7000 frames of survive).
@@ -1469,7 +1468,7 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
         out.push_back(c);
       }
     };
-    // Kick (+$FA): walking into a bomb slides it until the next cell
+    // Kick: walking into a bomb slides it until the next cell
     // stops it. A spot (yc,yr) with a stop just past it in direction d is
     // reached by a bomb laid at x back up the line (empty floor between)
     // and kicked from x - d, when x is well nearer than the spot itself
@@ -1623,7 +1622,7 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
     };
     // Covers enemies are likely to come by go last for every bomb move, not
     // just kills: the enemy model rolled once with no bomb, P1 where it is
-    // (2-2: a cover at the end of a dead end, a $86 walked in after P1).
+    // (2-2: a cover at the end of a dead end, a 0x86 walked in after P1).
     std::vector<EnemyRun> amb;
     bool ambRolled = false;
     auto ambient = [&]() -> Risk {
@@ -1851,14 +1850,14 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
     switch (task.kind) {
       case TaskKind::EnterGate:
         // Riding and the gate still shut (the plan has nothing left to
-        // kill): the mount's own $99 rider is parked dormant while P1 rides
-        // (3-1: 10000 frames by the shut gate on a $98).
+        // kill): the mount's own 0x99 rider is parked dormant while P1 rides
+        // (3-1: 10000 frames by the shut gate on a 0x98).
         if (riding && !w.gateOpen && getOff()) return;
         cs.push_back(walkCand(task.c, task.r, Cand::Exit, tname));
         {
           // The way in crosses an idle mount (or P1 rides one): boarding it
           // wakes its parked rider, which keeps the exit blocked (3-1: a
-          // $98 idle on (14,4), the only cell into the gate's corridor;
+          // 0x98 idle on (14,4), the only cell into the gate's corridor;
           // 12000 frames by the open gate until it wandered off). Ride it
           // up to the cell before the gate, bomb P1 off it there (a flame
           // on P1 riding costs the mount, not a heart), then step in.
@@ -1935,7 +1934,7 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
         // position per frame. A bomb at x (reached in d cells after `wait`)
         // hurts it if, while the flames are out, one of its sense points is
         // in the blast, and none was on x from the drop to the blast (a bomb
-        // on a sense point is eaten, BossEatBomb CC:A2C4). Earliest first;
+        // on a sense point is eaten, BossEatBomb). Earliest first;
         // the oracle checks each (a boss reacts to P1, e.g. 1-8's strikes).
         const int kMaxD = 12, kMaxWait = 120;
         const int fuse = int(kNewFuse * eScale_ + 0.5), flame = int(kFlameFrames * eScale_ + 0.5);
@@ -1954,8 +1953,8 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
         for (const BossObj& b : w.bosses) form2 |= throwOnly(b), form2Hurt |= b.does == BossDoes::FinalIsHurt;
         if (form2) {
           // With the glove: from a cell within reach, place a bomb, lift it
-          // (A again, held: +$52 3 then 6, ~14 frames, C0:2F6E), face a way
-          // and let go (C0:2CAF). The bomb flies ~12 frames (kThrowPath,
+          // (A again, held: status 3 then 6, ~14 frames), face a way
+          // and let go. The bomb flies ~12 frames (kThrowPath,
           // measured in 5-8) and blows up where it meets the body. A cell
           // and way whose flight meets the body's probed path, out of P1's
           // own blast cross, go to the oracle; a hit lowers its HP.
@@ -2174,7 +2173,7 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
             }
             // No blast reaches its block: soft blocks round it stop every
             // one. Break a neighbouring soft block first (4-1, whole game,
-            // softpass: the $93 in (10,8) behind (10,7) and (10,9); closing
+            // softpass: the 0x93 in (10,8) behind (10,7) and (10,9); closing
             // in on it looped 15000 frames, the timer).
             if (cs.empty()) {
               std::vector<std::pair<int, int>> ys;
@@ -2204,7 +2203,7 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
         const int kMaxTraps = 3, kTrapH = 600;
         const double kGapBonus = 0.25;
         // Traps for this enemy that went off stale twice lately: it doesn't
-        // come this way (2-6, world 2 run: the last $82 up past the fuse
+        // come this way (2-6, world 2 run: the last 0x82 up past the fuse
         // line, traps by P1 at the bottom went off stale for 20000 frames,
         // the timer). Go after it instead, for a while.
         auto stale = trapStale_.find(killSlot_);
@@ -2388,8 +2387,8 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
         }
         if (tryCands(cs, live, o, 14)) return;
         // No bomb gets it yet: close in a few cells, then look again. Not
-        // where a $91 sees P1 (5-3: P1 waited 2 cells below one for 9000
-        // frames; it stood still at hp $FF the whole time, then got P1).
+        // where a 0x91 sees P1 (5-3: P1 waited 2 cells below one for 9000
+        // frames; it stood still at hp 0xFF the whole time, then got P1).
         cs.clear();
         // With traps out, a cell clear of (and not next to) every one of
         // their blasts first: the stale rule sets them off only with P1 out

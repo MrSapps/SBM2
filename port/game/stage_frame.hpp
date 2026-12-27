@@ -1,4 +1,4 @@
-// A frame of a stage (docs/restructure-plan.md): so far the part of the player.
+// The player's part of a stage's frame.
 #pragma once
 
 namespace stage_frame {

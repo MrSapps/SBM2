@@ -1,4 +1,4 @@
-// Thrown bombs (docs/restructure-plan.md): the bomb that flies through the air when a player
+// Thrown bombs: the bomb that flies through the air when a player
 // throws it, when a hurt player dies and drops it, and when a belt carries it away.
 //
 // A thrown bomb is an object of the 28 effect slots that starts from a record of the data,

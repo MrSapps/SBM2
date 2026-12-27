@@ -13,8 +13,8 @@ namespace sbm2 {
 namespace {
 constexpr int kStopWait = 32;  // generic: frames stopped before a new direction
 constexpr int kDetour = 3;     // chaser: cells of a detour
-constexpr int kHunterRun = 4, kHunterRest = 128, kHunterSight = 8;  // $86 (C1:664B)
-const int kDir[4][2] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};  // up down left right ($000400 & 3)
+constexpr int kHunterRun = 4, kHunterRest = 128, kHunterSight = 8;  // 0x86
+const int kDir[4][2] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};  // up down left right
 
 int dirOf(char step) { return step == 'u' ? 0 : step == 'd' ? 1 : step == 'l' ? 2 : step == 'r' ? 3 : -1; }
 }  // namespace
@@ -45,7 +45,7 @@ bool EnemyModel::x91Sees(const World& w, const Enemy& e, int c, int r) {
 }
 bool EnemyModel::modelled(const Enemy& e) {
   if (!e.type || (e.type & 0x40) || e.type >= 0xC0 || isThrower(e.type)) return false;
-  // ($90/$98 walk as generic ones; +$BE bit 15: a mount, or hidden)
+  // (0x90/0x98 walk as generic ones; its mount state bit 15: a mount, or hidden)
   if ((e.type == 0x90 || e.type == 0x98) && (e.be & 0x8000)) return false;
   return e.hp > 0 && e.hp < 0x7F && !e.dormant() && !e.hidden();
 }
@@ -63,7 +63,7 @@ uint32_t EnemyModel::rnd() {
 }
 
 // Blocked for an enemy: solid tiles (bit 7: walls, soft blocks, ...) and
-// bombs ($43); flames and P1 are not.
+// bombs (0x43); flames and P1 are not.
 bool EnemyModel::freeAt(int c, int r, int t, const ModelBomb* b) const {
   if (!w_.inside(c, r)) return false;
   char k = w_.at(c, r);
@@ -80,7 +80,7 @@ P1At EnemyModel::p1At(int t) const {
   return at;
 }
 
-// $86: P1 in a straight line within 8 cells, nothing solid between: the
+// 0x86: P1 in a straight line within 8 cells, nothing solid between: the
 // way to it, else -1.
 int EnemyModel::sightDir(int c, int r, int t, const ModelBomb* b) const {
   P1At p = p1At(t);
@@ -108,7 +108,7 @@ void EnemyModel::rollOne(const Enemy& e, int hold, const ModelBomb* b, EnemyRun&
   const int T = std::max(4, int(16.0 / speed * scale_ + 0.5));  // frames per cell
   const int kStop = int(stopWait(e) * scale_ + 0.5);
   const bool chaser = isChaser(e), halts = e.type == 0x8C;
-  // $86: at most 4 cells a go, then a 128-frame rest; then toward P1 if it
+  // 0x86: at most 4 cells a go, then a 128-frame rest; then toward P1 if it
   // sees P1, else a random way.
   const bool hunter = e.type == 0x86;
   int run = 0;
@@ -116,12 +116,12 @@ void EnemyModel::rollOne(const Enemy& e, int hold, const ModelBomb* b, EnemyRun&
   int c = e.col(), r = e.row();
   int t = 0, died = -1;
   // Unhurt until its measured rest ends: in a mini-boss intro, or not
-  // started yet (no step, no target: 1-7's $A5 runs no code, so no flame
+  // started yet (no step, no target: 1-7's 0xA5 runs no code, so no flame
   // check, for its first ~206 frames).
   const int t3 = e.type & 0x3F;
   const bool asleep = (w_.intro && t3 >= 0x24 && t3 <= 0x28) || (e.c0 == 0 && e.step == '-' && e.tc == 0 && e.tr == 0);
   const int safeTo = asleep ? std::max(0, hold) : -1;
-  // $98 (docs/enemies.md): at +$BC = $1C0 it stops (hp $FF), vanishes and
+  // 0x98 (docs/enemies.md): when its count of steps is 0x1C0 it stops (hp 0xFF), vanishes and
   // comes back on a random cell: no hit, no known track after that (3-1:
   // bombs timed past it, 14000 frames of misses).
   const int vanish = e.type == 0x98 ? int(std::max(0, 0x1C0 - int(e.bc)) * scale_) : INT_MAX;

@@ -6,14 +6,13 @@
 #include "sprites.hpp"
 #include "state.hpp"
 #include "data.hpp"
-#include "wram_names.hpp"
 
 namespace boss_sprites {
 namespace {
 
 constexpr uint16_t kBelowScreen = 225;
 
-uint32_t entry(const BossRecord &r, uint8_t picture) { return (r.script & 0xFF0000) | uint16_t(r.script + 1 + uint8_t(4 * picture)); }
+uint32_t entry(const BossRecord &r, uint8_t picture) { return r.script + 1 + 4 * picture; }
 
 struct Piece {
     int8_t x, y;
@@ -69,7 +68,7 @@ bool draw(BossRecord &r) {
     const uint32_t pieces = data::place(entry(r, r.picture));
     const int count = data::byte(pieces);
     for (int n = 0; n < count; n++)
-        if (find_free_sprite()) put(Piece((pieces & 0xFF0000) | uint16_t(pieces + 1 + 4 * n)), r);
+        if (find_free_sprite()) put(Piece(pieces + 1 + 4 * n), r);
     return step(r);
 }
 

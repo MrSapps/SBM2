@@ -12,8 +12,7 @@ void add_score(uint16_t hundreds) { g_state->player.score_hundreds += hundreds; 
 void expand_scene_map(uint32_t map, uint32_t words) {
     for (uint16_t row = 0; row < kSceneRows; ++row)
         for (uint16_t column = 0; column < kSceneColumns; ++column) {
-            uint8_t index = data::byte(map);
-            map = (map & 0xFF0000) | uint16_t(map + 1);   // (the high byte of the pointer stays)
+            const uint8_t index = data::byte(map++);
             g_state->graphics.boss_map[row * kSceneRowStride + column] = data::word(words + 2 * index);
         }
 }

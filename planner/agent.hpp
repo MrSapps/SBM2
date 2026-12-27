@@ -129,7 +129,7 @@ class Agent {
   bool trapStuck() const { return trapStuck_; }
   // A trap's B in the middle of a move: the move's run had no B there, and
   // P1's presses stir the enemies' RNG (world 3, 3-7: B on the (4,11) trap
-  // mid-move, then the $B0 came on where the run had it turn; P1 died). The
+  // mid-move, then the 0xB0 came on where the run had it turn; P1 died). The
   // oracle plays B, then the rest of the move: true (P1 plays that run on)
   // if P1 lives, else false (the trap waits).
   bool trapMidMove(Oracle& o);
@@ -167,7 +167,7 @@ class Agent {
   Goal goal_;
   std::map<int, std::vector<std::pair<int, int>>> senseMem_;  // boss base -> its last sense points
   // Bomb cells whose runs never changed the map (the game refused the bomb:
-  // ObjectOnPlayerCell C0:31A0 blocks a cell some object, even a dormant
+  // ObjectOnPlayerCell blocks a cell some object, even a dormant
   // enemy, has as its cell or target), and soft blocks no usable cell
   // reaches. Per stage; the marks wear off (kBadSoftTTL: what kept a cell
   // out may pass: a blast, a bomb in the way, an enemy on it or nearby).
@@ -200,7 +200,7 @@ class Agent {
   // Frames per cell P1 walks, measured from the oracle's runs (the bomb
   // press frame over the cells walked to it); P1's speed changes with items.
   double fpc_ = 16;
-  // The game lags: on a busy frame its logic doesn't run ($7E0032 counts
+  // The game lags: on a busy frame its logic doesn't run (a counter counts
   // logic frames). Real frames per logic frame, measured live over the
   // last ~256 frames; the enemy model's clock (fuses too) runs by it.
   int lastTick_ = -1;
@@ -217,7 +217,7 @@ class Agent {
   int lastBossHp_ = -1;  // (logged when it changes)
   int tail_ = 60;  // frames past a move's end its run must live (kTail; kBossTail with a boss)
   bool trapStuck_ = false;
-  int killSlot_ = -1;  // the kill task's enemy slot (0 = $8400), else -1  // the last decision was a survive with traps out
+  int killSlot_ = -1;  // the kill task's enemy slot (from 0), else -1  // the last decision was a survive with traps out
 };
 
 }  // namespace sbm2

@@ -41,7 +41,7 @@ Progress &own(Task t) { return t.own<Progress>(); }
 
 // A column of the banner is eight tiles; the first five columns are blank, then come 17 of letters.
 constexpr data::Ref kBlank = data::Name::ChampionBlank, kLetters = data::Name::ChampionLetters, kLetterTiles = data::Name::ChampionLetterTiles;
-constexpr uint16_t kBlankColumns = 5, kColumns = 17, kBannerVram = 0x4000, kRowStep = 0x10, kRows = 0x80;
+constexpr uint16_t kBlankColumns = 5, kColumns = 17, kBannerPlace = 0x4000, kRowStep = 0x10, kRows = 0x80;
 constexpr uint16_t kPaletteBits = 0x1C00, kPaletteShift = 10;
 constexpr uint16_t kBannerDone = 0xFFFF;               // as its wait: longer than the screen is there
 
@@ -61,7 +61,7 @@ void banner_step(Task t) {
     const bool blank = p.blank_columns < kBlankColumns;
     for (uint16_t row = 0; row < kRows; row += kRowStep) {
         const uint8_t letter = data::byte(blank ? kBlank + p.blank_columns : kLetters + uint16_t(row + p.column));
-        core::TileMemory::seek(uint16_t((row << 1) + p.column + kBannerVram));
+        core::TileMemory::seek(uint16_t((row << 1) + p.column + kBannerPlace));
         core::TileMemory::put(letter_tile(letter));
     }
     if (blank) ++p.blank_columns;

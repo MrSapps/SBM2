@@ -1,5 +1,5 @@
-// The frame's uploads: see nmi.hpp.
-#include "nmi.hpp"
+// The end of a frame: see frame_output.hpp.
+#include "frame_output.hpp"
 
 #include "boss_engine.hpp"
 #include "tile_memory.hpp"
@@ -15,14 +15,12 @@
 namespace core {
 namespace {
 
-// Direct page.
-
 // A scene of the demo mode uploads by itself.
 bool scene_uploads() { return g_state->mode.flags == game_mode::Demo && g_state->frame.scene_shown; }
 
 }  // namespace
 
-void VerticalBlank::upload_stage() {
+void FrameOutput::upload_stage() {
     if (scene_uploads()) return;
     TileMemory::send_player_tiles();
     TileMemory::send_visible_map_rows();
@@ -34,7 +32,7 @@ void VerticalBlank::upload_stage() {
     Screen::place_layers();
 }
 
-void VerticalBlank::upload_battle() {
+void FrameOutput::upload_battle() {
     if (scene_uploads()) return;
     TileMemory::send_sprite_tiles();
     TileMemory::send_map_rows();
@@ -45,7 +43,7 @@ void VerticalBlank::upload_battle() {
     Screen::place_layers();
 }
 
-void VerticalBlank::send_frame() {
+void FrameOutput::send_frame() {
     if (++g_state->frame.shown == 0) ++g_state->frame.shown_high;
     sprites::send();
     Palette::send();
@@ -53,11 +51,11 @@ void VerticalBlank::send_frame() {
     else upload_stage();
 }
 
-void VerticalBlank::repeat_frame() {
+void FrameOutput::repeat_frame() {
     if (g_state->frame.scene_shown) Palette::send();
 }
 
-void VerticalBlank::run() {
+void FrameOutput::run() {
     Screen::show(Screen::kOff);
     if (!g_state->frame.loading) {
         if (g_state->frame.logic_done) send_frame();

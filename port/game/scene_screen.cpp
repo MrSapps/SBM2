@@ -1,4 +1,4 @@
-// What a scene sends to the picture chip each frame: see scene_screen.hpp.
+// What a scene puts into the picture each frame: see scene_screen.hpp.
 #include "scene_screen.hpp"
 
 #include <cstring>

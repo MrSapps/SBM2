@@ -106,7 +106,7 @@ TEST("world: committed snapshots load") {
 }
 
 // The list of hidden items ({cell, kind}; kind bit 14: its block broke): a hidden item sits in an unbroken soft block, a visible one is a
-// $44 tile; both carry their kind.
+// 0x44 tile; both carry their kind.
 TEST("capture: items keep their kind; ones still in a block are hidden") {
   TestState t;
   t.walls(1, 2, 6, 2);
@@ -136,9 +136,9 @@ TEST("capture: items keep their kind; ones still in a block are hidden") {
   CHECK_EQ(x.p.maxbombs, 3);
 }
 
-// $C9 is the closed gate's tile, but an idle mount writes it to its own
+// 0xC9 is the closed gate's tile, but an idle mount writes it to its own
 // cell while P1 rides another (solid): only the gate's cell reads 'g'.
-TEST("capture: a $C9 off the gate's cell is a wall (an idle mount)") {
+TEST("capture: a 0xC9 off the gate's cell is a wall (an idle mount)") {
   TestState t;
   t.walls(1, 2, 6, 2);
   t.tile(2, 1) = 0xC9;  // the gate
@@ -150,8 +150,8 @@ TEST("capture: a $C9 off the gate's cell is a wall (an idle mount)") {
   CHECK_EQ(w.at(4, 2), '#');
 }
 
-// The game refuses a bomb on a tile with bit 6 or low bits $01/$11: the
-// done panel $70 is floor P1 can't bomb from (2-5: (3,5), behind a push
+// The game refuses a bomb on a tile with bit 6 or low bits 0x01/0x11: the
+// done panel 0x70 is floor P1 can't bomb from (2-5: (3,5), behind a push
 // block, made the agent retry the push for 8000 frames).
 TEST("capture: a done panel is floor that takes no bomb") {
   TestState t;

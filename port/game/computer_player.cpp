@@ -28,7 +28,6 @@ inline uint16_t ai_short_walk(uint16_t random) { return data::word(data::Name::C
 namespace player {
 namespace {
 
-
 constexpr uint16_t kColumn = 2, kRow = 0x80, kMapEnd = 0x2000;
 // The original keeps the tolerance for a cell's centre and other things here; the step of the last kick lies in
 // the same place, which bombs on the move read.

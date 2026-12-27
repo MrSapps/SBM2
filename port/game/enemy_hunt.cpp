@@ -3,11 +3,11 @@
 #include "bombs.hpp"
 #include "enemy_fields.hpp"
 #include "object_list.hpp"
-#include "rom.hpp"
+#include "tables.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 
 namespace enemy {
 namespace {
@@ -33,9 +33,10 @@ constexpr uint16_t kWallTile = 0x0E, kBarsBombs = 0x0040;
 constexpr HeadingAnims kStandAnims{0x02, 0x06, 0x04, 0x00};
 constexpr uint16_t kOccupyingKind = 0x0100, kOccupyingType = 0x29;
 constexpr uint16_t kFirstObject = 0x8400;       // objects from here on can occupy a cell
-// A bomb a mini-boss lays (C1:81BB).
+// A bomb a mini-boss lays.
 constexpr uint16_t kLaidState = 0x8800, kLaidFuse = 0x48, kLaidOwner = 1, kLaidTimer = 1, kLaidAttr = 0x10;
-// +$4A-$4E, +$6C/$6E, +$AC/$AE, +$BA-$BE and +$C0..$DF: what a reset clears.
+// What a reset clears, as byte offsets in the record: 0x4A-0x4E, 0x6C / 0x6E, 0xAC / 0xAE, 0xBA-0xBE (and the
+// range 0xC0-0xDF).
 constexpr uint16_t kHuntFields[] = {0x4A, 0x4C, 0x4E, 0x6C, 0x6E, 0xAC, 0xAE, 0xBA, 0xBC, 0xBE};
 
 bool free_cell(uint16_t cell) {
@@ -86,7 +87,7 @@ void Hunt::step() const {
         r_->target = r_->cell;
     } else {
         if (r_->cell != r_->target) return;           // not on its target cell yet
-        if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return;
+        if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return;
     }
     decide();
     count_to_bomb();
@@ -265,7 +266,7 @@ void Hunt::lay_bomb() const {
     if (!r_->kit.bombs_left) return;
     const uint16_t cell = r_->cell;
     if (cells::tile(cell) & kBarsBombs) return;
-    // An item or a type $29 object on the cell bars the bomb.
+    // An item or an object of kind kOccupyingType on the cell bars the bomb.
     for (const Object &o : object_list::all()) {
         if (o.ptr() < kFirstObject) continue;
         uint16_t kind = o->kind;

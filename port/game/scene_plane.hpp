@@ -11,7 +11,7 @@ void blend_nothing();
 // Sprites of 8 and 16 pixels, or big ones of 16 and 32.
 void set_sprites(bool big);
 
-// The matrix as a pure zoom (nothing turned) of `scale` ($100 = as it is) about the point (x, y) of the plane.
+// The matrix as a pure zoom (nothing turned) of `scale` (0x100 = as it is) about the point (x, y) of the plane.
 void zoom_about(uint16_t scale, uint16_t x, uint16_t y);
 // Only the zoom: both diagonal words.
 void set_zoom(uint16_t scale);

@@ -9,7 +9,8 @@
 #include "blast.hpp"
 #include "capture.hpp"
 #include "enemies.hpp"
-#include "readings.h"
+#include "readings.hpp"
+#include "state.hpp"
 #include "test.hpp"
 
 using namespace sbm2;
@@ -211,11 +212,11 @@ TEST("agent: 1-8 boss: bomb next to the sense points, not on them") {
     r.dead = -1;
     r.bossHp = q.wantBoss ? 11 : 10;  // (every option hits: the agent's pick is checked below)
     if (q.wantBoss) {  // the body stays put
-      r.btrace.assign(size_t(2 * q.bossBase.size() * size_t(q.frames + 1)), 0);
+      r.btrace.assign(size_t(2 * q.bossRecords.size() * size_t(q.frames + 1)), 0);
       for (size_t f = 0; f <= size_t(q.frames); f++)
-        for (size_t b = 0; b < q.bossBase.size(); b++) {
-          r.btrace[2 * (f * q.bossBase.size() + b)] = int16_t(w.bosses[b].x);
-          r.btrace[2 * (f * q.bossBase.size() + b) + 1] = int16_t(w.bosses[b].y);
+        for (size_t b = 0; b < q.bossRecords.size(); b++) {
+          r.btrace[2 * (f * q.bossRecords.size() + b)] = int16_t(w.bosses[b].x);
+          r.btrace[2 * (f * q.bossRecords.size() + b) + 1] = int16_t(w.bosses[b].y);
         }
     }
   };
@@ -268,28 +269,28 @@ void bossAnswers(FakeOracle& o, const World& w, int hpNow, int hpAfter) {
     r.dead = -1;
     r.bossHp = q.wantBoss ? hpNow : hpAfter;
     if (q.wantBoss) {
-      r.btrace.assign(size_t(2 * q.bossBase.size() * size_t(q.frames + 1)), 0);
+      r.btrace.assign(size_t(2 * q.bossRecords.size() * size_t(q.frames + 1)), 0);
       for (size_t f = 0; f <= size_t(q.frames); f++)
-        for (size_t b = 0; b < q.bossBase.size(); b++) {
-          r.btrace[2 * (f * q.bossBase.size() + b)] = int16_t(w.bosses[b].x);
-          r.btrace[2 * (f * q.bossBase.size() + b) + 1] = int16_t(w.bosses[b].y);
+        for (size_t b = 0; b < q.bossRecords.size(); b++) {
+          r.btrace[2 * (f * q.bossRecords.size() + b)] = int16_t(w.bosses[b].x);
+          r.btrace[2 * (f * q.bossRecords.size() + b) + 1] = int16_t(w.bosses[b].y);
         }
     }
   };
 }
 }  // namespace
 
-// 1-7: P1 is frozen ($7E5E38 PlayerCutsceneLock) for ~200 frames while the
+// 1-7: P1 is frozen (the cutscene lock) for ~200 frames while the
 // $A5 walks in. Plans made then were all mistimed (the A press came 200
 // frames late); the agent now sits the lock out.
-TEST("agent: the cutscene lock ($5E38) counts as locked") {
-  std::vector<uint8_t> wram(0x20000, 0);
-  wram[0x1C000] = 0xC3;                     // a stage tile set
-  wram[0x8000] = 0x00, wram[0x8001] = 0x90;  // P1 live
-  CHECK(readLive(wram.data()).inStage);
-  CHECK(!readLive(wram.data()).locked);
-  wram[0x5E38] = 1;
-  CHECK(readLive(wram.data()).locked);
+TEST("agent: the cutscene lock counts as locked") {
+  TestState t;
+  t.tile(0, 0) = 0xC3;     // a stage tile set
+  t.p1().state = 0x9000;  // P1 live
+  CHECK(readLive(t.g).inStage);
+  CHECK(!readLive(t.g).locked);
+  t.g.player.held = 1;
+  CHECK(readLive(t.g).locked);
 }
 
 // 1-8: while the body leaps it senses nothing and its boss line has no
@@ -1095,18 +1096,18 @@ TEST("agent: spring pads: a walk jumps; held by a pad is no lock") {
   CHECK(!o.seen.empty());
   for (const SimReq& q : o.seen)
     CHECK(!(q.path.size() >= 2 && q.path[q.path.size() - 2] == 4 * 16 + 8 && q.path.back() == 1 * 16 + 8));
-  std::vector<uint8_t> wram(size_t(kWramSize), 0);
-  wram[0x1C000] = 0xC3;  // (a stage: hard wall at (0,0), P1 object live)
-  wram[0x8001] = 0x90;
-  wram[0x8010] = 4 * 16 + 8, wram[0x8018] = 1 * 16 + 8;
-  wram[0x8052] = 0x01, wram[0x8053] = 0x08;
-  wram[0x1C000 + 1 * 0x80 + 4 * 2] = 0x4C;
-  CHECK(readLive(wram.data()).inStage);
-  CHECK(!readLive(wram.data()).locked);
-  wram[0x1C000 + 1 * 0x80 + 4 * 2] = 0x00;
-  CHECK(readLive(wram.data()).locked);
-  wram[0x1C000 + 1 * 0x80 + 4 * 2] = 0x4C, wram[0x8053] = 0x18;  // (in the air)
-  CHECK(readLive(wram.data()).locked);
+  TestState t;
+  t.tile(0, 0) = 0xC3;  // (a stage: hard wall at (0,0), P1 object live)
+  t.p1().state = 0x9000;
+  t.p1At(4 * 16 + 8, 1 * 16 + 8);
+  t.p1().status = 0x0801;
+  t.tile(4, 1) = 0x4C;
+  CHECK(readLive(t.g).inStage);
+  CHECK(!readLive(t.g).locked);
+  t.tile(4, 1) = 0x00;
+  CHECK(readLive(t.g).locked);
+  t.tile(4, 1) = 0x4C, t.p1().status = 0x1801;  // (in the air)
+  CHECK(readLive(t.g).locked);
 }
 
 // A trap on a gap a soft block left (it may grow back; the bomb keeps it
@@ -1182,14 +1183,13 @@ TEST("agent: a cut walk never ends on a pad") {
   }
 }
 
-// The oracle's enemy count (agent_enemies): a $90/$98 counts until a blast
-// makes it a mount (+$BE bit 15, bit 14 clear; 3-1 never saw a $98 hit).
+// The oracle's enemy count: a $90/$98 counts until a blast
+// makes it a mount (bit 15 of its mount state, bit 14 clear; 3-1 never saw a $98 hit).
 TEST("agent: enemy count: $90/$98 until they are mounts") {
-  std::vector<uint8_t> w(size_t(kWramSize), 0);
-  auto put = [&](int slot, int ty, int be) {
-    int b = 0x8400 + slot * 0x100;
-    w[size_t(b + 1)] = 0x90, w[size_t(b + 0x7E)] = uint8_t(ty), w[size_t(b + 0x43)] = 1;
-    w[size_t(b + 0xBE)] = uint8_t(be), w[size_t(b + 0xBF)] = uint8_t(be >> 8);
+  TestState t;
+  auto put = [&](int slot, int kind, int mount) {
+    ObjectRecord& o = t.enemy(slot, kind);
+    o.hit_points = 1, o.mount_state = uint16_t(mount);
   };
   put(0, 0x98, 0);
   put(1, 0x98, 0x8000);  // (mounts)
@@ -1197,9 +1197,7 @@ TEST("agent: enemy count: $90/$98 until they are mounts") {
   put(3, 0x90, 0x8000);
   put(4, 0x81, 0);
   put(5, 0x98, 0xC000);  // (bit 14 too: not a mount)
-  int en, hp;
-  agent_enemies(w.data(), &en, &hp);
-  CHECK_EQ(en, 4);
+  CHECK_EQ(countEnemies(t.g).enemies, 4);
 }
 
 // No plan, a rideable object not tried: board it and see; the ride is kept
@@ -1868,7 +1866,7 @@ TEST("agent: final boss form 2: throw a bomb at it") {
                 "#.........#",
                 "###########"}, 2, 3, "");
   BossObj b;
-  b.base = 0x1000, b.state = 0xCCD139, b.hp = 6;
+  b.record = 0, b.does = BossDoes::FinalFlies, b.hp = 6;
   b.x = 7 * 16 + 8, b.y = 3 * 16 + 8;
   b.hasBox = true;
   b.box[0] = -24, b.box[1] = 24, b.box[2] = -24, b.box[3] = 24;
@@ -2477,37 +2475,31 @@ TEST("agent: way to a stand: the one bomb spot lights the gate: bomb anyway") {
 
 // A $93 and P1 walking head-on swap cells on one frame (4-2, frame 119361):
 // the game sees no shared cell and nobody dies. The sims must count it.
-static void putEnemy(std::vector<uint8_t>& w, int slot, int type, int x, int y) {
-  int b = 0x8400 + 0x100 * slot;
-  w[b + 1] = 0x90; w[b + 5] = 0; w[b + 0x7E] = uint8_t(type);
-  w[b + 0x10] = uint8_t(x); w[b + 0x11] = uint8_t(x >> 8);
-  w[b + 0x18] = uint8_t(y); w[b + 0x19] = uint8_t(y >> 8);
-}
-static void putP1(std::vector<uint8_t>& w, int x, int y) {
-  w[0x8010] = uint8_t(x); w[0x8011] = uint8_t(x >> 8);
-  w[0x8018] = uint8_t(y); w[0x8019] = uint8_t(y >> 8);
+static void putEnemy(TestState& t, int slot, int kind, int x, int y) {
+  ObjectRecord& o = t.enemy(slot, kind);
+  o.x = uint16_t(x), o.y = uint16_t(y);
 }
 TEST("readings: P1 and an enemy swapping cells is a pass-through") {
-  std::vector<uint8_t> a(0x20000), b(0x20000);
-  int16_t pa, pb, ea[AG_ESLOTS], eb[AG_ESLOTS];
+  TestState a, b;
   // P1 at (22,5) going down, the $93 in (22,6) going up; one frame on
   // both are past the half-way line: P1 in (22,6), the $93 in (22,5)
-  putP1(a, 22 * 16 + 8, 5 * 16 + 15); putEnemy(a, 2, 0x93, 22 * 16 + 8, 6 * 16 + 1);
-  putP1(b, 22 * 16 + 8, 6 * 16 + 0);  putEnemy(b, 2, 0x93, 22 * 16 + 8, 5 * 16 + 15);
-  pa = agent_p1_cell(a.data()); pb = agent_p1_cell(b.data());
+  a.p1At(22 * 16 + 8, 5 * 16 + 15); putEnemy(a, 2, 0x93, 22 * 16 + 8, 6 * 16 + 1);
+  b.p1At(22 * 16 + 8, 6 * 16 + 0);  putEnemy(b, 2, 0x93, 22 * 16 + 8, 5 * 16 + 15);
+  const int16_t pa = playerCell(a.g), pb = playerCell(b.g);
+  EnemyCells ea, eb;
   CHECK_EQ(pa, int16_t(22 | 5 << 8));
-  agent_contact_cells(a.data(), ea); agent_contact_cells(b.data(), eb);
-  CHECK_EQ(agent_passed_through(pa, pb, ea, eb), 3);
-  // a type that never hurts on contact ($24, C5:D850) may be walked through
+  ea = contactCells(a.g), eb = contactCells(b.g);
+  CHECK_EQ(passedThrough(pa, pb, ea, eb), 2);
+  // a type that never hurts on contact ($24) may be walked through
   putEnemy(a, 2, 0x24, 22 * 16 + 8, 6 * 16 + 1); putEnemy(b, 2, 0x24, 22 * 16 + 8, 5 * 16 + 15);
-  agent_contact_cells(a.data(), ea); agent_contact_cells(b.data(), eb);
-  CHECK_EQ(agent_passed_through(pa, pb, ea, eb), 0);
+  ea = contactCells(a.g), eb = contactCells(b.g);
+  CHECK_EQ(passedThrough(pa, pb, ea, eb), -1);
   // following an enemy into the cell it leaves is no pass-through
   putEnemy(a, 2, 0x93, 22 * 16 + 8, 6 * 16 + 15); putEnemy(b, 2, 0x93, 22 * 16 + 8, 7 * 16 + 0);
-  agent_contact_cells(a.data(), ea); agent_contact_cells(b.data(), eb);
-  CHECK_EQ(agent_passed_through(pa, pb, ea, eb), 0);
+  ea = contactCells(a.g), eb = contactCells(b.g);
+  CHECK_EQ(passedThrough(pa, pb, ea, eb), -1);
   // standing still: nothing to swap
-  CHECK_EQ(agent_passed_through(pa, pa, ea, ea), 0);
+  CHECK_EQ(passedThrough(pa, pa, ea, ea), -1);
 }
 
 // A chaser near P1: a move must live 180 frames past its end, not 60 (4-2,

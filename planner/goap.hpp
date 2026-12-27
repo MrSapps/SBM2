@@ -178,9 +178,9 @@ int jumps(const World& w, int c, int r, int out[kMaxJumps][2]);
 bool jumpHeld(const World& w, int c, int r, int lc, int lr);
 // Waypoint flag (on x): hold the way to this waypoint through a jump's flight.
 constexpr int16_t kJumpHold = 0x4000;
-// Waypoint flag (on x): a ride lets P1 off here (port/path_pad.h PP_RIDE).
+// Waypoint flag (on x): a ride lets P1 off here (path_pad.hpp PP_RIDE).
 constexpr int16_t kRideEnd = 0x2000;
-// Waypoint flag (on x): a platform lane ride ends here (port/path_pad.h
+// Waypoint flag (on x): a platform lane ride ends here (path_pad.hpp
 // PP_LANE): held toward it, waiting by the lane and riding.
 constexpr int16_t kLaneEnd = 0x1000;
 constexpr int16_t kWpFlags = kJumpHold | kRideEnd | kLaneEnd;

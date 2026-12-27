@@ -1,5 +1,5 @@
-// The entry points of the rest of the game: the frame of every live object (C1:52C5), the dispatch to
-// the routine of a type (C1:61E8), and the contact between enemies and players (C1:5518, 558E).
+// The entry points of the rest of the game: the frame of every live object, the dispatch to
+// the routine of a type, and the contact between enemies and players.
 #include "enemies.hpp"
 #include "player.hpp"
 
@@ -21,10 +21,10 @@
 #include "enemy_puller.hpp"
 #include "object_kinds.hpp"
 #include "object_list.hpp"
-#include "rom.hpp"
+#include "tables.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace enemy {
@@ -36,7 +36,7 @@ constexpr uint16_t kDormantFlag = 0x8000;     // Flags: off screen, asleep
 constexpr uint16_t kIsEnemy = 0x0080;         // Kind: bit 7 set = an enemy type
 constexpr uint16_t kIsGadget = 0x0040;        // Kind: ... and bit 6 set = a gadget that never hurts
 constexpr uint8_t kHarmlessBit = 0x80;
-constexpr uint16_t kRiderArmed = 0x0100;      // the Rider's +$D0 bit 8: it can hurt
+constexpr uint16_t kRiderArmed = 0x0100;      // bit 8 of the Rider's `rider_state`: it can hurt
 constexpr uint16_t kHeartsEndless = 0x80;
 constexpr uint8_t kPlayerFlashTime = 0xC0;
 constexpr uint16_t kDyingAnim = 0x0002;       // AnimFlags: dying
@@ -58,8 +58,8 @@ constexpr Routine kRoutines[] = {
     R::Juggler, R::PulledBomb, R::SunSpawner, R::DropperSpawner, R::BouncerSpawner, R::RobotSpawner,
     R::FinalSpawner, R::KickedBomb, R::WalkingBomb, R::ThrownBomb, R::Shot,
 };
-// The list of the types that never hurt on contact ($FFFF-ended, C5:D850).
-uint16_t never_hurts_type(uint16_t position) { return wram::rom16(data::at(data::Name::EnemyNeverHurts) + position); }
+// The list of the types that never hurt on contact (ended by 0xFFFF).
+uint16_t never_hurts_type(uint16_t position) { return data::word(data::Name::EnemyNeverHurts, position); }
 
 }  // namespace
 

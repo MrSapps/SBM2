@@ -8,7 +8,8 @@
 #include "scene_screen.hpp"
 #include "stage.hpp"
 #include "palette.hpp"
-#include "wram.hpp"
+#include "state.hpp"
+#include "data.hpp"
 
 namespace scene_graphics {
 namespace {
@@ -23,12 +24,12 @@ constexpr uint16_t kNibbleSourceBytes = 0x2000;
 constexpr unsigned kRows = 32, kRowBytes = 32;
 constexpr uint16_t kRowStep = 0x80;
 
-// A list of 24-bit pointers, read one after the other (inside the list's bank).
+// A list of 24-bit pointers, read one after the other (inside the list's 64 KB segment).
 class Pointers {
 public:
     explicit Pointers(uint32_t list) : bank_(list & 0xFF0000), at_(uint16_t(list)) {}
     uint32_t next() {
-        const uint32_t p = peek24(bank_ + at_);
+        const uint32_t p = data::place(bank_ + at_);
         at_ = uint16_t(at_ + 3);
         return p;
     }
@@ -76,7 +77,7 @@ void Loader::clear_scroll() {
 void Loader::unpack_nibbles(uint32_t source) {
     TileMemory::seek(0);
     for (uint16_t i = 0; i != kNibbleSourceBytes; i++) {
-        const uint8_t v = peek8(source + i);
+        const uint8_t v = data::byte(source + i);
         TileMemory::put(0, v >> 4);
         TileMemory::put(0, v & 0x0F);
     }
@@ -86,7 +87,7 @@ void Loader::copy_rows(uint32_t source) {
     uint16_t word = 0;
     for (unsigned row = 0; row < kRows; row++) {
         TileMemory::seek(word);
-        for (unsigned i = 0; i < kRowBytes; i++) TileMemory::put_low(peek8(source + row * kRowBytes + i));
+        for (unsigned i = 0; i < kRowBytes; i++) TileMemory::put_low(data::byte(source + row * kRowBytes + i));
         word = uint16_t(word + kRowStep);
     }
 }

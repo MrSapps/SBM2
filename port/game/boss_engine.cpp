@@ -13,7 +13,7 @@
 #include "palette_fades.hpp"
 #include "player.hpp"
 #include "tile_runs.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 
 namespace {
 

@@ -6,17 +6,17 @@
 #include "objects.hpp"
 #include "stage.hpp"
 #include "sound.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
+// The tables that only this file reads.
+namespace tables {
 // What a player does with a bomb it throws: its pose by facing, and the one for picking it up.
-inline uint16_t throw_pose(uint16_t facing) { return wram::rom16(data::at(data::Name::PlayerThrowPose) + facing); }
-inline uint16_t lift_pose(uint16_t facing) { return wram::rom16(data::at(data::Name::PlayerLiftPose) + facing); }
-}  // namespace rom
+inline uint16_t throw_pose(uint16_t facing) { return data::word(data::Name::PlayerThrowPose, facing); }
+inline uint16_t lift_pose(uint16_t facing) { return data::word(data::Name::PlayerLiftPose, facing); }
+}  // namespace tables
 
 namespace player {
 namespace {
@@ -34,7 +34,7 @@ constexpr uint16_t kDeadRange = 0x1E;
 constexpr uint16_t kBombSerialStep = 1;
 constexpr uint16_t kAnimHazard = 7;
 constexpr uint16_t kAnimLifting = 8;
-constexpr uint16_t kModeHazard1 = 0xC8, kModeHazard2 = 0xD0;   // $B9 values of the stage hazards
+constexpr uint16_t kModeHazard1 = 0xC8, kModeHazard2 = 0xD0;   // 0xB9 values of the stage hazards
 constexpr uint16_t kHurtFrames = 4;               // animation / frame numbers of a mount lost
 constexpr uint16_t kSpriteHurt = 0x10;
 constexpr uint16_t kLouieFreed = 0x0FFF;
@@ -71,7 +71,7 @@ void Player::bomb_buttons() const {
     stop_button();
 }
 
-// C0:2975  On a shuttle platform the player counts as absent, but may still use its bombs.
+// On a shuttle platform the player counts as absent, but may still use its bombs.
 bool Bomber::rides_a_shuttle() const {
     constexpr uint16_t kShuttle = 0x00DC, kCarrying = 0x0800;
     const Object platform(r_->louie | 0x8000);
@@ -134,7 +134,7 @@ void Player::bomb_went_off() const {
     r_->kit.bombs_left = left;
 }
 
-// C0:31EB  A bomb already lies under the player (or the tile there does not take one).
+// A bomb already lies under the player (or the tile there does not take one).
 bool Bomber::bomb_in_the_way() const {
     uint16_t t = r_->tile & tile::TypeMask;
     if (t == tile_type::NoBombs) return true;
@@ -144,7 +144,7 @@ bool Bomber::bomb_in_the_way() const {
     return false;
 }
 
-// C0:319A  An object that can sit on a bomb stands on the player's cell.
+// An object that can sit on a bomb stands on the player's cell.
 bool Bomber::object_in_the_way() const {
     for (const object_list::Listed &o : object_list::all()) {
         if (o.ptr() < kFirstObject) continue;
@@ -165,7 +165,7 @@ uint8_t Bomber::blast_range() const {
     return r_->kit.range;
 }
 
-// C0:34C0  Put a bomb of the player's in the first free slot.
+// Put a bomb of the player's in the first free slot.
 std::optional<bombs::Bomb> Bomber::place_bomb() const {
     auto slot = bombs::Bomb::allocate();
     if (!slot) return std::nullopt;
@@ -190,16 +190,16 @@ std::optional<bombs::Bomb> Bomber::place_bomb() const {
     return b;
 }
 
-// C0:2CAF  The bomb button of a player in a special move: it throws its bomb.
+// The bomb button of a player in a special move: it throws its bomb.
 void Player::special_move() const {
     r_->status = status::Stunned;
-    r_->animation_set = rom::throw_pose(r_->facing);
+    r_->animation_set = tables::throw_pose(r_->facing);
     r_->animation_frame = r_->animation - 1;
     r_->control = (r_->control | ctrl::NewAnimation) & ctrl::Mask;
     thrown::Thrown::throw_from(Object(ptr()));
 }
 
-// C0:3055  A thrower places a bomb on every second press.
+// A thrower places a bomb on every second press.
 bool Player::thrower_places() const {
     r_->control = r_->control ^ ctrl::Alternate;
     if (!(r_->control & ctrl::Alternate)) return false;
@@ -207,7 +207,7 @@ bool Player::thrower_places() const {
     return !(r_->tile & tile::Occupied);
 }
 
-// C0:2F6E  Pick up the bomb on the player's cell: only its own, and not one about to go off.
+// Pick up the bomb on the player's cell: only its own, and not one about to go off.
 void Player::pick_up_bomb() const {
     if (r_->status & (status::OutOfReach | status::Stunned | status::CarriesBomb)) return;
     for (int i = 0; i < bombs::kSlots; i++) {
@@ -219,7 +219,7 @@ void Player::pick_up_bomb() const {
         r_->bomb = b.ptr();
         r_->bomb_kind = uint8_t(b.state() & bombs::state::AnimSet);
         r_->status = r_->status | status::Stunned | status::CarriesBomb;
-        r_->animation_set = rom::lift_pose(r_->facing);
+        r_->animation_set = tables::lift_pose(r_->facing);
         r_->animation = r_->animation + 1;
         r_->animation_frame = r_->animation;
         r_->control = (r_->control | ctrl::NewAnimation) & ctrl::Mask;
@@ -318,7 +318,7 @@ void Player::stop_in_cell() const {
     o.update_tile();
 }
 
-// C1:29E0, C1:2A3F  The Louie takes the hit for its rider: the player is flashing and standing
+// The Louie takes the hit for its rider: the player is flashing and standing
 // free, the Louie runs off.
 void Player::lose_mount() const {
     r_->flags = r_->flags | flag::Flashing;

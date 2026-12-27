@@ -11,7 +11,7 @@
 #include "sound.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "data.hpp"
 
 namespace {
@@ -25,7 +25,7 @@ constexpr DeathFlashLook kDropperFlashLook = {0x0A, 0x1E, data::Name::BossDroppe
 constexpr uint16_t kDropperHitPoints = 0x0A, kDropperIntroFrames = 0x0100;
 constexpr uint16_t kDropperDeathBlinkBelow = 0x80, kDropperFadeFrames = 0x220;
 constexpr uint16_t kDropperTravelFrames = 0x80;
-// Where the head may settle: 16 pairs of x, y (the original picks one with a random number & $3C).
+// Where the head may settle: 16 pairs of x, y (the original picks one with a random number & 0x3C).
 constexpr data::Ref kDropperSpots = data::Name::BossDropperSpots;
 constexpr uint16_t kDropperSpotMask = 0x3C;
 // The picture animation of its mouth: records of 6 bytes (a map in a 24-bit pointer, the frames
@@ -97,8 +97,8 @@ void BombDropper::intro() const {
 void BombDropper::pick_spot() const {
     for (;;) {
         uint32_t spot = kDropperSpots + (scene_random::next() & kDropperSpotMask);
-        r_->speed_x = uint16_t((wram::rom16(spot) - r_->x) * 2);
-        r_->speed_y = uint16_t((wram::rom16(spot + 2) - r_->y) * 2);
+        r_->speed_x = uint16_t((data::word(spot) - r_->x) * 2);
+        r_->speed_y = uint16_t((data::word(spot + 2) - r_->y) * 2);
         if (r_->speed_x | r_->speed_y) break;
     }
     r_->travel_timer = kDropperTravelFrames;
@@ -222,8 +222,8 @@ void DroppedBomb::pick_cell() const {
     uint16_t pick = r_->offset_pick ? r_->offset_pick : uint16_t(scene_random::next() & kLandingRandomMask);
     for (;;) {
         uint32_t offsets = kLandingOffsets + pick;
-        r_->x = uint16_t(wram::rom16(offsets) + g_state->objects.records[0].x) & kLandingCellMask;
-        r_->y = uint16_t(wram::rom16(offsets + 2) + g_state->objects.records[0].y) & kLandingCellMask;
+        r_->x = uint16_t(data::word(offsets) + g_state->objects.records[0].x) & kLandingCellMask;
+        r_->y = uint16_t(data::word(offsets + 2) + g_state->objects.records[0].y) & kLandingCellMask;
         uint16_t tile = cells::tile(stage::Map::cell_at(r_->x, r_->y));
         if (tile == tile::Flame || tile == 0) break;
         pick = r_->tries;

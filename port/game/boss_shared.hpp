@@ -2,7 +2,6 @@
 #pragma once
 #include <cstdint>
 
-#include "wram.hpp"
 #include "data.hpp"
 
 namespace bombs { class Bomb; }
@@ -16,10 +15,10 @@ inline constexpr uint16_t kOffScreenX = 0x180;
 inline constexpr data::Ref kFlameSenseList = data::Name::BossFlameSenseList;   // 5x5 grid of sense points
 inline constexpr uint16_t kBossController = 0;   // the place of the boss itself (or what controls it)
 inline constexpr uint16_t kSplitFrames = 0x40;
-void add_score(uint16_t hundreds);   // C:96AF
-// The setup of the fight (C:97F0). Colours go to $7E:to (sixteen of them), the picture of the
+void add_score(uint16_t hundreds);
+// The setup of the fight. Colours go to the palette buffer (sixteen of them), the picture of the
 // parts is a map of 8 x 16 tiles looked up in a table of words and written to the scene buffer,
-// the tile blocks are uploaded to video memory.
+// the tile blocks are uploaded to tile memory.
 struct Colours { data::Ref from; int row; };
 inline constexpr data::Ref kSceneMap = data::Name::BossSharedSceneMap, kSceneMapWords = data::Name::BossSharedSceneMapWords;
 inline constexpr uint16_t kSceneRows = 8, kSceneColumns = 16, kSceneRowStride = 32, kSceneRecord = 6;

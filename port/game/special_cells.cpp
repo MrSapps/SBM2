@@ -3,7 +3,7 @@
 #include <cstdint>
 
 #include "stage.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "wram_names.hpp"
 
 namespace stage {
@@ -16,7 +16,7 @@ enum class Tile : uint16_t {
     Button = 0x6B, ButtonBlock = 0xF5, World4Switch = 0x6A,
 };
 
-// C1:2675  The cells with that tile; whether there are any.
+// The cells with that tile; whether there are any.
 template <int N>
 bool list(SpecialCell (&cells)[N], Tile tile) {
     CellPlaces found;
@@ -28,7 +28,6 @@ bool list(SpecialCell (&cells)[N], Tile tile) {
     return n != 0;
 }
 
-// C1:2558
 void find_gold_panels() {
     auto &panels = g_state->field.gold_panels;
     g_state->exit.panels = list(panels, Tile::GoldPanel) ? 0 : list(panels, Tile::DarkGoldPanel) ? 1 : kNone;

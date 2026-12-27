@@ -2,7 +2,7 @@
 #include "menu_input.hpp"
 
 #include "sound.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "shared_constants.hpp"
 
 namespace scenes {
@@ -12,8 +12,8 @@ constexpr uint16_t kFirstRepeat = 0x24, kNextRepeat = 0x20;
 constexpr uint16_t kPointerPeriod = 8;
 constexpr uint16_t kCharacters = 15;
 
-namespace rom {
-}  // namespace rom
+namespace tables {
+}  // namespace tables
 
 bool pad_plugged_in(uint16_t row) {
     return g_state->pads.plugged[row & 3];

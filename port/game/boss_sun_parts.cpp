@@ -9,7 +9,7 @@
 namespace {
 using namespace boss_shared;
 
-// The parts of the sun (animation scripts are in bank $CA, the box in $CC).
+// The parts of the sun.
 constexpr data::Ref kGlowPalette = data::Name::BossSunPartsGlowPalette;   // what the glow's end restores
 constexpr int kSceneRow = 12;
 constexpr data::Ref kGlowScript = data::Name::BossSunGlowScript;
@@ -28,7 +28,7 @@ constexpr uint16_t kSwingHoldBelow = 0x26, kSwingStartBelow = 0x10, kSwingHold =
 constexpr data::Ref kArmScripts[2][3] = {{data::Name::BossSunArmScript1, data::Name::BossSunArmScript2, data::Name::BossSunArmScript3}, {data::Name::BossSunArmScript4, data::Name::BossSunArmScript5, data::Name::BossSunArmScript6}};   // right, left
 }  // namespace
 
-// --- the glow (C:9F51)
+// --- the glow
 void SunGlow::appear() const {
     set_sprites(kGlowLayer, kGlowSprites);
     start_animation(kGlowScript);
@@ -46,7 +46,7 @@ void SunGlow::fade() const {
     remove();
 }
 
-// --- the flare (C:9FC0)
+// --- the flare
 void SunFlare::appear() const {
     set_sprites(kFlareLayer, kFlareSheet);
     start_animation(kFlareScripts[0]);
@@ -74,7 +74,7 @@ void SunFlare::hold() const {
     draw();
 }
 
-// --- limbs (C:A118)
+// --- limbs
 // While the sun strikes, a limb on the side it saw the player on moves down: faster as the strike
 // goes on, held, then released; a limb further out (a larger reach) moves more.
 void SunLimb::swing() const {

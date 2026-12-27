@@ -2,7 +2,8 @@
 #include "objects.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "state.hpp"
+#include "data.hpp"
 #include "shared_constants.hpp"
 
 namespace {
@@ -154,7 +155,7 @@ void Object::run_script() const {
     uint32_t at = r_->script;
     auto next = [&at](uint16_t bytes) { at = (at & 0xFF0000) | uint16_t(at + bytes); };
     for (;;) {
-        const uint16_t step = wram::rom16(at);
+        const uint16_t step = data::word(at);
         switch (Step(step >> 12)) {
         case Step::Wait:
             r_->timer = step & kStepValue;
@@ -162,11 +163,11 @@ void Object::run_script() const {
             r_->script = at;
             return;
         case Step::Picture:
-            r_->picture = (at & 0xFF0000) | wram::rom16(at + 2);
+            r_->picture = (at & 0xFF0000) | data::word(at + 2);
             next(4);
             break;
         case Step::Jump:                              // (its other uses, and the other commands, are in no script)
-            at = wram::rom24(at + 2);
+            at = data::place(at + 2);
             break;
         case Step::Skip:
             next(2);
@@ -189,7 +190,7 @@ void Object::restart_own_animation() const {
     uint16_t &flags = r_->animation_flags;
     if (flags & 0x8000) return;
     const uint32_t list = r_->animations[r_->animation];
-    r_->script = (list & 0xFF0000) | wram::rom16(list + r_->animation_number);
+    r_->script = (list & 0xFF0000) | data::word(list + r_->animation_number);
     r_->timer = 0;
     flags |= 0x8000;
 }

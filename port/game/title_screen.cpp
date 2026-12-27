@@ -16,7 +16,7 @@
 #include "scene_tasks.hpp"
 #include "sound.hpp"
 #include "shared_constants.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace {
@@ -66,7 +66,7 @@ void draw_credits() {
     for (unsigned row = 0; row < kCreditRows; row++) {
         core::TileMemory::seek(uint16_t(kCreditsAt + row * kMapRow));
         for (unsigned i = 0; i < kCreditColumns; i++)
-            core::TileMemory::put(wram::rom16(kCreditMap + 2u * wram::rom8(kCreditTiles + kTileRow * row + i)));
+            core::TileMemory::put(data::word(kCreditMap + 2u * data::byte(kCreditTiles + kTileRow * row + i)));
     }
 }
 

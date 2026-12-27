@@ -1,13 +1,13 @@
 // The stage the game goes on to: see next_stage.hpp.
 #include "next_stage.hpp"
 
-#include "wram.hpp"
+#include "state.hpp"
 
 namespace stage {
 namespace {
 
 constexpr uint16_t kStagesAWorld = 8, kStageBits = 0x000F, kWorldBits = 0x00F0, kOneWorld = 0x10;
-constexpr uint16_t kFirstWorldPast = 0x58, kEnd = 0x60;   // (stage numbers from $58 on are past the fifth world)
+constexpr uint16_t kFirstWorldPast = 0x58, kEnd = 0x60;   // (stage numbers from 0x58 on are past the fifth world)
 
 }  // namespace
 

@@ -31,9 +31,8 @@ uint8_t repeated(uint8_t code, uint8_t &last) {
 }
 
 // What the rules of the game have decided: by name, in an order of their own.
-uint64_t state(const Machine &m) {
+uint64_t state(const GameState &g) {
     Hash h;
-    const GameState &g = m.state;
     for (uint16_t v : {g.random.seed, g.mode.flags, g.stage.number, g.player.score_hundreds, g.clock.minutes, g.clock.seconds,
                        g.clock.frames, g.battle.winner})
         h.add(v);
@@ -93,7 +92,7 @@ void Sounds::play_effect(int effect) { play(0x41 + effect); }
 void Sounds::fade_out_music(uint8_t speed) { command(0x18, speed); }
 void Sounds::stop_effects() { command(0x12, 0); }
 
-void print_frame(long frame, const Machine &machine, const uint32_t *pixels) {
+void print_frame(long frame, const GameState &game, const uint32_t *pixels) {
     char picture[17] = "-";
     if (pixels) {
         Hash h;
@@ -101,7 +100,7 @@ void print_frame(long frame, const Machine &machine, const uint32_t *pixels) {
         std::snprintf(picture, sizeof picture, "%016llx", static_cast<unsigned long long>(h.value()));
     }
     std::printf("%ld %s %016llx %016llx\n", frame, picture, static_cast<unsigned long long>(sounds.value()),
-                static_cast<unsigned long long>(state(machine)));
+                static_cast<unsigned long long>(state(game)));
 }
 
 }  // namespace golden

@@ -1,8 +1,9 @@
 // The chase every chaser type shares: legs towards the player from cell centre to cell centre, and a
-// detour round what blocks one (C1:8843-9010).
+// detour round what blocks one.
 #include "enemies.hpp"
 #include "enemy_fields.hpp"
 #include "tiles.hpp"
+#include "cells.hpp"
 
 namespace enemy {
 namespace {
@@ -11,7 +12,7 @@ constexpr uint16_t kAimMask = 0x000F;
 constexpr uint16_t kHorizontalAim = 0x0003;       // the Right and Left bits
 constexpr uint16_t kVerticalAim = 0x000C;         // the Down and Up bits
 constexpr uint16_t kDefaultAim = 0x000A;          // up and left
-// The chaser's state word (+$D0): the aim in the low nibble and the progress of its leg.
+// The chaser's state word (`chase`): the aim in the low nibble and the progress of its leg.
 constexpr uint16_t kLegStarted = 0x0020;
 constexpr uint16_t kStepDone = 0x0040;            // the step towards the target cell is finished
 constexpr uint16_t kDetouring = 0x4000;           // a detour has been started
@@ -110,7 +111,7 @@ void Enemy::choose_detour_sides() const {
 }
 
 namespace {
-// The side step of a detour on an axis: +-2 along the row, +-$80 along the column.
+// The side step of a detour on an axis: +-2 along the row, +-0x80 along the column.
 uint16_t side_step(const Enemy &e, Axis axis) {
     return axis == Axis::Row ? (e->row_side ? uint16_t(-kRowStep) : kRowStep)
                              : (e->column_side ? uint16_t(-kColumnStep) : kColumnStep);

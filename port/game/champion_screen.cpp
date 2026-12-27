@@ -12,7 +12,7 @@
 #include "screen.hpp"
 #include "scene_screen.hpp"
 #include "sound.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "scene_tasks.hpp"
 #include "data.hpp"
 
@@ -46,7 +46,7 @@ constexpr uint16_t kPaletteBits = 0x1C00, kPaletteShift = 10;
 constexpr uint16_t kBannerDone = 0xFFFF;               // as its wait: longer than the screen is there
 
 uint16_t letter_tile(uint8_t letter) {
-    const uint16_t tile = wram::rom16(kLetterTiles + 2u * letter) & ~kPaletteBits;
+    const uint16_t tile = data::word(kLetterTiles + 2u * letter) & ~kPaletteBits;
     return uint16_t(tile | (((g_state->battle.winner & 3) + 1) << kPaletteShift));
 }
 
@@ -60,7 +60,7 @@ void banner_step(Task t) {
     p.banner_wait = 1;
     const bool blank = p.blank_columns < kBlankColumns;
     for (uint16_t row = 0; row < kRows; row += kRowStep) {
-        const uint8_t letter = wram::rom8(blank ? kBlank + p.blank_columns : kLetters + uint16_t(row + p.column));
+        const uint8_t letter = data::byte(blank ? kBlank + p.blank_columns : kLetters + uint16_t(row + p.column));
         core::TileMemory::seek(uint16_t((row << 1) + p.column + kBannerVram));
         core::TileMemory::put(letter_tile(letter));
     }
@@ -82,7 +82,7 @@ void copy_picture(int tile, uint16_t to) {
 }
 
 // The script's entries are three bytes: a word and a kind. Kind 0 waits that many frames, kind 1 starts it again,
-// any other is the bank of a copy's entry (where the original had the tiles, and where they go).
+// any other is the high byte of the source address of a copy's entry (where the original had the tiles, and where they go).
 constexpr uint8_t kWaitKind = 0, kRestartKind = 1;
 constexpr uint16_t kFirstTile = 0x2000, kTileBytes = 0x20;
 constexpr uint16_t kEntrySize = 3;
@@ -92,8 +92,8 @@ void script_step(Task t) {
     Progress &p = own(t);
     while (!p.script_wait) {
         const uint32_t at = kScript + p.script_at;
-        const uint16_t word = wram::rom16(at);
-        const uint8_t kind = wram::rom8(at + 2);
+        const uint16_t word = data::word(at);
+        const uint8_t kind = data::byte(at + 2);
         if (kind == kWaitKind) {
             p.script_wait = word;
             break;
@@ -103,7 +103,7 @@ void script_step(Task t) {
             continue;
         }
         const uint32_t entry = uint32_t(kind) << 16 | word;
-        copy_picture((wram::rom16(entry) - kFirstTile) / kTileBytes, wram::rom16(entry + 3));
+        copy_picture((data::word(entry) - kFirstTile) / kTileBytes, data::word(entry + 3));
         break;
     }
     if (p.script_wait && --p.script_wait) return;

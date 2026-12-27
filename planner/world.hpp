@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "boss_state.hpp"
+
 namespace sbm2 {
 
 struct Player {
@@ -58,15 +60,13 @@ struct Magnet { int c = 0, r = 0; char dir = 'u'; };
 
 // A boss-engine object ($1000-$17FF, docs/enemies.md 8) as the boss code
 // itself checked it last frame: the contact box it tested P1 against
-// (BossContactP1 CC:A538) and the points it looked for flames under
-// (BossFlameSense CC:A266). The host's exec hooks see these; WRAM alone
-// doesn't hold them.
+// and the points it looked for flames under (game/boss_watch.hpp).
 struct BossObj {
-  int base = 0;
-  uint32_t state = 0;  // +$00..+$02: the routine it runs
-  int x = 0, y = 0;    // world pixels (+$11/+$14 + origin, a blink's +$100 taken off)
-  int hp = 0;          // +$20
-  bool hurt = false;   // +$26 running: no flame is sensed
+  int record = 0;  // which of the game's boss records
+  BossDoes does = BossDoes::Nothing;
+  int x = 0, y = 0;    // world pixels
+  int hp = 0;
+  bool hurt = false;   // no flame is sensed
   bool hasBox = false;
   int box[4] = {0, 0, 0, 0};  // dx0, dx1, dy0, dy1: P1 caught when x+dx0 < p1x <= x+dx1-1, same for y
   std::vector<std::pair<int, int>> sense;  // (dx, dy)

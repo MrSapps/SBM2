@@ -8,7 +8,7 @@
 #include "boss_blast.hpp"
 #include "boss_shared.hpp"
 #include "scene_random.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace {
@@ -27,17 +27,17 @@ constexpr uint16_t kFadeFrames = 0x2C0;
 constexpr uint16_t kSparkHitPoints = 5;        // below this many hit points it throws sparks
 constexpr uint16_t kFastSparkHitPoints = 3;    // ... every 8 frames below this, else every 32
 constexpr uint16_t kSparkPriority = 0x60;
-constexpr uint16_t kSparkSpread = 0x40;        // a spark lands within +-$20 of the body
+constexpr uint16_t kSparkSpread = 0x40;        // a spark lands within +-0x20 of the body
 constexpr uint8_t kSparkAnimSet = 0x1A, kSparkAnimLayer = 0x08;
-// Boxes and lists in the ROM, as the checks below take them (all relative to the body; box words
-// are offsets + $1000: x1, x2, y1, y2).
+// Boxes and lists in the data, as the checks below take them (all relative to the body; box words
+// are offsets + 0x1000: x1, x2, y1, y2).
 constexpr data::Ref kBombBox = data::Name::BossSunBombBox;          // thrown bombs that hit the body
 constexpr data::Ref kBodyBox = data::Name::BossSunBodyBox;          // contact with the player
 constexpr data::Ref kHurtFlashTable = data::Name::BossSunHurtFlashTable;   // the hurt flash: palette scripts by hit points ...
 constexpr data::Ref kHurtFlashRepeat = data::Name::BossSunHurtFlashRepeat;  // ... and the one played on the frames between
 constexpr data::Ref kSightBoxLeft = data::Name::BossSunSightBoxLeft, kSightBoxRight = data::Name::BossSunSightBoxRight;   // where the player is "beside" it
 constexpr data::Ref kSunExplosionArea = data::Name::BossSunExplosionArea;
-constexpr data::Ref kSparkScript = data::Name::BossSunSparkScript;      // animation script (bank $CA)
+constexpr data::Ref kSparkScript = data::Name::BossSunSparkScript;      // animation script
 constexpr DeathFlashLook kSunFlashLook = {0x0A, 0x16, data::Name::BossSunFlashScript1, data::Name::BossSunFlashScript2, true};
 constexpr Colours kSetupColours[] = {{data::Name::BossSunSetupColours, 2}};
 constexpr Colours kSceneColours[] = {{data::Name::BossSunColours1, 10}, {data::Name::BossSunColours2, 11}, {data::Name::BossSunColours3, 12},
@@ -180,7 +180,7 @@ void SunBoss::spawn_sparks() const {
     insert_child(state<&SunSpark::appear>, kSparkPriority);
 }
 
-// Somewhere within +-$20 of the boss controller's position (the sun's), a short animation.
+// Somewhere within +-0x20 of the boss controller's position (the sun's), a short animation.
 void SunSpark::appear() const {
     uint16_t jitter_x = scene_random::next() & (kSparkSpread - 1);
     r_->x = Boss(kBossController)->x + jitter_x - kSparkSpread / 2;

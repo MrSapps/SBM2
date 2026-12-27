@@ -3,17 +3,18 @@
 
 #include "bombs.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
+#include "data.hpp"
 
 namespace boss_shared {
-void add_score(uint16_t hundreds) { g_state->player.score_hundreds += hundreds; }   // C:96AF
+void add_score(uint16_t hundreds) { g_state->player.score_hundreds += hundreds; }
 
 void expand_scene_map(uint32_t map, uint32_t words) {
     for (uint16_t row = 0; row < kSceneRows; ++row)
         for (uint16_t column = 0; column < kSceneColumns; ++column) {
-            uint8_t index = wram::rom8(map);
-            map = (map & 0xFF0000) | uint16_t(map + 1);   // (the pointer's bank stays)
-            g_state->graphics.boss_map[row * kSceneRowStride + column] = wram::rom16(words + 2 * index);
+            uint8_t index = data::byte(map);
+            map = (map & 0xFF0000) | uint16_t(map + 1);   // (the high byte of the pointer stays)
+            g_state->graphics.boss_map[row * kSceneRowStride + column] = data::word(words + 2 * index);
         }
 }
 

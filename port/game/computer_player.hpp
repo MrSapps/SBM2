@@ -3,8 +3,6 @@
 // Such a player follows a route: a list of steps, each a direction and a number of cells. A new one is made
 // when it has none: to a soft block, to an item, towards a rival, or anywhere; and in the reach of a bomb the
 // way out comes before everything. Its level says how fast it thinks and how far it sees.
-//
-// Replaces C0:C54B-D51F, C1:06D8 and C1:7CA9-7F62 (the ways out).
 #pragma once
 #include "player.hpp"
 
@@ -14,7 +12,7 @@ class ComputerPlayer : public Player {
 public:
     explicit ComputerPlayer(Player p) : Player(p) {}
 
-    // C0:C54B  A frame of thought: the pad for this frame. (Nothing for a player somebody holds a pad for.)
+    // A frame of thought: the pad for this frame. (Nothing for a player somebody holds a pad for.)
     void think() const;
 
 private:

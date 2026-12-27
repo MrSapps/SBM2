@@ -2,18 +2,18 @@
 #include "stage_start.hpp"
 
 #include "sound.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "wram_names.hpp"
 #include "data.hpp"
 
-namespace rom {
+namespace tables {
 namespace {
 // The tables count from the title's.
 inline sound::Music music(uint16_t n) { return sound::Music(int(sound::Music::Title) + n); }
-inline sound::Music battle_music(uint16_t arena) { return music(wram::rom16(data::at(data::Name::BattleMusic) + 2u * arena)); }
-inline sound::Music world_music(uint16_t world) { return music(wram::rom16(data::at(data::Name::WorldMusic) + 2u * world)); }
+inline sound::Music battle_music(uint16_t arena) { return music(data::word(data::Name::BattleMusic, 2u * arena)); }
+inline sound::Music world_music(uint16_t world) { return music(data::word(data::Name::WorldMusic, 2u * world)); }
 }  // namespace
-}  // namespace rom
+}  // namespace tables
 
 namespace stage {
 namespace {
@@ -35,9 +35,9 @@ void play(sound::Music music, int tune) {
 void play_stage_music() {
     if (level() == kMiniBossLevel) play(sound::Music::MiniBoss, kFirstTune);
     else if (level() == kBossLevel) play(sound::Music::Boss, kFirstTune);
-    else play(rom::world_music(world()), kStageTune);
+    else play(tables::world_music(world()), kStageTune);
 }
-void play_intro_music() { play(rom::world_music(world()), kFirstTune); }
-void play_battle_music() { play(rom::battle_music(level()), kFirstTune); }
+void play_intro_music() { play(tables::world_music(world()), kFirstTune); }
+void play_battle_music() { play(tables::battle_music(level()), kFirstTune); }
 
 }  // namespace stage

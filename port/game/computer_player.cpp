@@ -4,26 +4,26 @@
 #include "objects.hpp"
 #include "random.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
+// The tables that only this file reads.
+namespace tables {
 // The players the game plays itself (computer_player.cpp), by their level: frames on one cell before the route
 // is given up, frames a bomb is held up, how near a rival it walks to, how near one may be for a bomb.
-inline uint16_t ai_patience(uint16_t level) { return wram::rom16(data::at(data::Name::ComputerPatience) + uint16_t(level * 2u)); }
-inline uint16_t ai_holds_bomb(uint16_t level) { return wram::rom16(data::at(data::Name::ComputerHoldsBomb) + uint16_t(level * 2u)); }
-inline uint16_t ai_closes_in_to(uint16_t level) { return wram::rom16(data::at(data::Name::ComputerClosesInTo) + uint16_t(level * 2u)); }
-inline uint16_t ai_bombs_within(uint16_t level) { return wram::rom16(data::at(data::Name::ComputerBombsWithin) + uint16_t(level * 2u)); }
+inline uint16_t ai_patience(uint16_t level) { return data::word(data::Name::ComputerPatience, uint16_t(level * 2u)); }
+inline uint16_t ai_holds_bomb(uint16_t level) { return data::word(data::Name::ComputerHoldsBomb, uint16_t(level * 2u)); }
+inline uint16_t ai_closes_in_to(uint16_t level) { return data::word(data::Name::ComputerClosesInTo, uint16_t(level * 2u)); }
+inline uint16_t ai_bombs_within(uint16_t level) { return data::word(data::Name::ComputerBombsWithin, uint16_t(level * 2u)); }
 // ... by its speed: how near the middle of a cell it turns.
-inline uint16_t ai_turns_within(uint16_t speed) { return wram::rom16(data::at(data::Name::CentreTolerances) + speed * 2u); }
+inline uint16_t ai_turns_within(uint16_t speed) { return data::word(data::Name::CentreTolerances, speed * 2u); }
 // ... by an even random number below 32: a way, the step to the cell there, and how many cells to go.
-inline uint16_t ai_random_way(uint16_t random) { return wram::rom16(data::at(data::Name::ComputerRandomWay) + random); }
-inline uint16_t ai_random_step(uint16_t random) { return wram::rom16(data::at(data::Name::ComputerRandomStep) + random); }
-inline uint16_t ai_walk(uint16_t random) { return wram::rom16(data::at(data::Name::ComputerWalk) + random); }
-inline uint16_t ai_short_walk(uint16_t random) { return wram::rom16(data::at(data::Name::ComputerShortWalk) + random); }
-}  // namespace rom
+inline uint16_t ai_random_way(uint16_t random) { return data::word(data::Name::ComputerRandomWay, random); }
+inline uint16_t ai_random_step(uint16_t random) { return data::word(data::Name::ComputerRandomStep, random); }
+inline uint16_t ai_walk(uint16_t random) { return data::word(data::Name::ComputerWalk, random); }
+inline uint16_t ai_short_walk(uint16_t random) { return data::word(data::Name::ComputerShortWalk, random); }
+}  // namespace tables
 
 namespace player {
 namespace {
@@ -94,13 +94,13 @@ void ComputerPlayer::drop_plan() const {
     route().end_at(0);
 }
 
-// C0:C628  (Pressed anew, whether it was held or not.)
+// (Pressed anew, whether it was held or not.)
 void ComputerPlayer::press_jump() const {
     r_->pad |= kJumpButton;
     r_->control &= uint16_t(~ctrl::JumpHeld);
 }
 
-// C0:CCE6  With a bomb in its hands, or on a cell that takes none, it does not.
+// With a bomb in its hands, or on a cell that takes none, it does not.
 void ComputerPlayer::press_bomb() const {
     if (r_->status & status::CarriesBomb) return;
     if (cells::tile(r_->cell) == cell_item::Special) return;
@@ -109,7 +109,7 @@ void ComputerPlayer::press_bomb() const {
     if (!r_->kit.gloves) r_->since_bomb = 0;
 }
 
-// C0:CD2C  The cell before it, the way it presses.
+// The cell before it, the way it presses.
 uint16_t ComputerPlayer::cell_ahead() const {
     const uint16_t held = r_->pad;
     uint16_t step = kRow;
@@ -136,21 +136,21 @@ void ComputerPlayer::think() const {
     jump_at_walls();
 }
 
-// C1:06D8  Too long on one cell: the route leads nowhere.
+// Too long on one cell: the route leads nowhere.
 void ComputerPlayer::give_up_if_stuck() const {
     if (r_->cell != r_->stuck_cell) {
         r_->stuck_cell = r_->cell;
         r_->stuck_frames = 0;
         return;
     }
-    if (++r_->stuck_frames <= rom::ai_patience(r_->computer_level)) return;
+    if (++r_->stuck_frames <= tables::ai_patience(r_->computer_level)) return;
     r_->stuck_frames = 0;
     drop_plan();
 }
 
 // ---- where to go ----
 
-// C0:CE32  One look a frame: for soft blocks, items, a rival; if there is nothing it goes anywhere.
+// One look a frame: for soft blocks, items, a rival; if there is nothing it goes anywhere.
 void ComputerPlayer::make_plan() const {
     if (r_->plan & kHasRoute) return;
     Object(ptr()).update_tile();
@@ -169,7 +169,7 @@ void ComputerPlayer::make_plan() const {
     if (!(r_->plan & kHasRoute)) wander();
 }
 
-// C0:D112, D0E7  The first way, straight from its cell, on which there is such a tile and nothing in between.
+// The first way, straight from its cell, on which there is such a tile and nothing in between.
 void ComputerPlayer::go_for(uint16_t wanted) const {
     for (uint16_t way : {heading::Down, heading::Up, heading::Left, heading::Right}) {
         uint16_t cell = r_->cell, between = 0;
@@ -192,7 +192,7 @@ void ComputerPlayer::go_for(uint16_t wanted) const {
     }
 }
 
-// C0:CF7C-D093  Everybody has an order of its own.
+// Everybody has an order of its own.
 void ComputerPlayer::choose_rival() const {
     static constexpr uint8_t kOrder[kPlayers][kPlayers - 1] = {{2, 1, 3}, {3, 0, 2}, {0, 3, 1}, {1, 2, 0}};
     r_->rival = 0;
@@ -203,12 +203,12 @@ void ComputerPlayer::choose_rival() const {
         }
 }
 
-// C0:CE91  It closes in until it is near enough, more or less.
+// It closes in until it is near enough, more or less.
 void ComputerPlayer::go_for_rival() const {
     constexpr uint16_t kCells = 4;
     if (!r_->rival) return;
     const Player rival(r_->rival);
-    const uint16_t near = rom::ai_closes_in_to(r_->computer_level);
+    const uint16_t near = tables::ai_closes_in_to(r_->computer_level);
     struct Axis { ObjectRecord::Word position; uint16_t back, ahead; };
     for (const Axis &axis : {Axis{&ObjectRecord::x, heading::Left, heading::Right}, Axis{&ObjectRecord::y, heading::Up, heading::Down}}) {
         const uint16_t from = r_->*axis.position, to = rival->*axis.position;
@@ -225,19 +225,18 @@ void ComputerPlayer::go_for_rival() const {
     }
 }
 
-// C0:D441
 void ComputerPlayer::wander() const {
     constexpr uint16_t kRandomMask = 0x1E, kPause = 0x10;
     core::Random::next_frame();
     const uint16_t by_chance = g_state->random.numbers[0] & kRandomMask;
-    if (cells::tile(uint16_t(r_->cell + rom::ai_random_step(by_chance))) & tile::Solid) {   // C0:D4BB
+    if (cells::tile(uint16_t(r_->cell + tables::ai_random_step(by_chance))) & tile::Solid) {
         r_->pad &= uint16_t(~heading::Any);
         r_->plan &= kNoPlan;
         route().set(0, 0, kPause);
     } else {
         const uint16_t length = g_state->random.numbers[1] & kRandomMask;
         const bool short_walks = g_state->stage.number == kStageWithShortWalks;
-        route().set(0, rom::ai_random_way(by_chance), short_walks ? rom::ai_short_walk(length) : rom::ai_walk(length));
+        route().set(0, tables::ai_random_way(by_chance), short_walks ? tables::ai_short_walk(length) : tables::ai_walk(length));
     }
     route().end_at(1);
     begin(r_->plan | kHasRoute);
@@ -252,7 +251,6 @@ struct ComputerPlayer::WayOut {
     uint16_t then = 0;                            // round the corner, 0: straight on
 };
 
-// C1:7CA9, 7D5B, 7E08, 7EB5
 ComputerPlayer::WayOut ComputerPlayer::way_out(uint16_t direction) const {
     const bool along_x = direction == heading::Right || direction == heading::Left;
     const uint16_t corners[2] = {along_x ? heading::Up : heading::Left, along_x ? heading::Down : heading::Right};
@@ -276,12 +274,11 @@ ComputerPlayer::WayOut ComputerPlayer::way_out(uint16_t direction) const {
     }
 }
 
-// C0:C990
 void ComputerPlayer::look_out() const {
     if (!(r_->plan & kFlees) && in_danger()) flee();
 }
 
-// C0:C9A8  Of right and left, and of down and up, the original takes the longer way out (it compares the wrong
+// Of right and left, and of down and up, the original takes the longer way out (it compares the wrong
 // way round); of these two the shorter one, and up or down only when that is really shorter.
 void ComputerPlayer::flee() const {
     const auto longer = [](const WayOut &a, const WayOut &b) { return !b.found || (a.found && a.cells >= b.cells) ? a : b; };
@@ -292,7 +289,7 @@ void ComputerPlayer::flee() const {
         return;
     }
     begin(r_->plan | kHasRoute | kFlees);
-    // C0:CA26 leaves the choice between up and down where the last kick's step lies.
+    // The original leaves the choice between up and down where the last kick's step lies.
     constexpr uint16_t kChoseDown = 4, kChoseUp = 8;
     g_state->objects.last_step = !along.found ? uint16_t(0) : along.direction == heading::Down ? kChoseDown : kChoseUp;
 
@@ -302,7 +299,7 @@ void ComputerPlayer::flee() const {
     route().end_at(way.then ? 2 : 1);
 }
 
-// C0:CBCC, CBF2  No way out: into a hole, a pipe or a teleport beside it, or it jumps and waits.
+// No way out: into a hole, a pipe or a teleport beside it, or it jumps and waits.
 void ComputerPlayer::wait_or_jump() const {
     constexpr uint16_t kHole = 0x55, kPipeMouth = 0x49, kTeleport = 0x50, kLongWait = 0x0FFF;
     for (uint16_t way : {heading::Right, heading::Left, heading::Up, heading::Down}) {
@@ -321,7 +318,7 @@ void ComputerPlayer::wait_or_jump() const {
 
 // ---- along the route ----
 
-// C0:CC97  When it stands about it looks out for bombs again; when a step takes too long it thinks of another.
+// When it stands about it looks out for bombs again; when a step takes too long it thinks of another.
 void ComputerPlayer::doubt_route() const {
     constexpr uint16_t kTooLong = 0x10;
     if (!(r_->pad & heading::Any)) {
@@ -334,12 +331,10 @@ void ComputerPlayer::doubt_route() const {
     if (g_state->frame.shown & 3) wander();
 }
 
-// C0:CCCC
 void ComputerPlayer::bomb_block_ahead() const {
     if (cells::tile(cell_ahead()) == tile::SoftBlock) press_bomb();
 }
 
-// C0:CD53
 void ComputerPlayer::follow_route() const {
     const Route route = this->route();
     int step = 0;
@@ -353,7 +348,7 @@ void ComputerPlayer::follow_route() const {
     if (!(r_->plan & kFlees)) stop_before_danger(step);
 
     if (r_->cell == r_->counted_cell) return;
-    const uint16_t tolerance = rom::ai_turns_within(r_->kit.level & 7);
+    const uint16_t tolerance = tables::ai_turns_within(r_->kit.level & 7);
     g_state->objects.last_step = tolerance;
     if (!Object(ptr()).near_cell_centre(tolerance)) return;
     r_->counted_cell = r_->cell;
@@ -361,7 +356,7 @@ void ComputerPlayer::follow_route() const {
     if (route.cells(step)) --route.cells(step);
 }
 
-// C0:CDF1  It does not walk into a flame, a bomb or the reach of one.
+// It does not walk into a flame, a bomb or the reach of one.
 void ComputerPlayer::stop_before_danger(int step) const {
     constexpr uint16_t kTolerance = 4;
     const uint16_t ahead = cell_ahead(), tile = cells::tile(ahead);
@@ -375,7 +370,7 @@ void ComputerPlayer::stop_before_danger(int step) const {
 
 // ---- the buttons ----
 
-// C0:C843, C86D  Now and then it puts a bomb down when somebody is near.
+// Now and then it puts a bomb down when somebody is near.
 void ComputerPlayer::use_bombs() const {
     if (r_->status & status::CarriesBomb) {
         throw_bomb();
@@ -386,7 +381,7 @@ void ComputerPlayer::use_bombs() const {
         ++r_->since_bomb;
         return;
     }
-    const uint16_t reach = rom::ai_bombs_within(r_->computer_level);
+    const uint16_t reach = tables::ai_bombs_within(r_->computer_level);
     for (int n = 0; n < kPlayers; n++) {
         const Player other = numbered(uint8_t(n));
         if (n == number() || is_out(other)) continue;
@@ -394,15 +389,15 @@ void ComputerPlayer::use_bombs() const {
     }
 }
 
-// C0:C63D  After a while it turns to somebody and lets go of the buttons.
+// After a while it turns to somebody and lets go of the buttons.
 void ComputerPlayer::throw_bomb() const {
-    if (++r_->holds_bomb <= rom::ai_holds_bomb(r_->computer_level)) return;
+    if (++r_->holds_bomb <= tables::ai_holds_bomb(r_->computer_level)) return;
     aim_at_rivals();
     r_->pad &= heading::Any;
     r_->holds_bomb = 0;
 }
 
-// C0:C66E  The last one in line with it that somebody plays.
+// The last one in line with it that somebody plays.
 void ComputerPlayer::aim_at_rivals() const {
     constexpr uint16_t kHalfCell = 0x00F8;
     for (int n = 0; n < kPlayers; n++) {
@@ -414,7 +409,7 @@ void ComputerPlayer::aim_at_rivals() const {
     }
 }
 
-// C0:C5DB  Every so often it tries to jump over the wall before it.
+// Every so often it tries to jump over the wall before it.
 void ComputerPlayer::jump_at_walls() const {
     constexpr uint8_t kFrames = 0x40;
     if (++r_->kit.jump_pause < kFrames) {

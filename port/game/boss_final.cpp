@@ -16,7 +16,7 @@
 #include "sound.hpp"
 #include "stage_start.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "data.hpp"
 
 namespace {
@@ -25,9 +25,9 @@ using namespace boss_shared;
 constexpr uint16_t kFinalFirstPosition[2] = {0x0180, 0x0050};
 constexpr uint8_t kFinalFacingLeft = 0x80;
 constexpr uint16_t kFinalHitPoints = 0x1C, kFinalAppearFrames = 0x100, kFinalSlamCooldown = 0x20;
-// Form 1's picture: the map the setup draws (bank $CA) and the table of words every map of it uses.
+// Form 1's picture: the map the setup draws and the table of words every map of it uses.
 constexpr data::Ref kFinalSceneMap = data::Name::BossFinalSceneMap, kFinalSceneWords = data::Name::BossFinalSceneWords;
-constexpr uint16_t kFinalAnchor[2] = {0x48, 0x30};   // where its sprites are drawn from (C:E37F)
+constexpr uint16_t kFinalAnchor[2] = {0x48, 0x30};   // where its sprites are drawn from
 // The colour mixing of the fight (the screen layers and the colour maths, written to the video chip).
 constexpr Colours kFinalSetupColours[] = {{data::Name::BossFinalColours1, 2}, {data::Name::BossFinalColours2, 3}, {data::Name::BossFinalColours3, 4}};
 constexpr Colours kFinalSceneColours[] = {{data::Name::BossFinalColours4, 10}, {data::Name::BossFinalColours5, 11}, {data::Name::BossFinalColours6, 12},
@@ -35,7 +35,7 @@ constexpr Colours kFinalSceneColours[] = {{data::Name::BossFinalColours4, 10}, {
 constexpr TileBlock kFinalTileUploads[FinalBoss::kTileBlocks] = {
     {data::Name::BossFinalTiles1, 0x7000}, {data::Name::BossFinalTiles2, 0x7200}, {data::Name::BossFinalTiles3, 0x7400}, {data::Name::BossBlastTilesUpper, 0x6C00},
     {data::Name::BossBlastTilesLower, 0x6E00}, {data::Name::BossFinalTiles4, 0x7A00}, {data::Name::BossFinalTiles5, 0x7C00}, {data::Name::BossFinalTiles6, 0x7E00}};
-// Form 1's picture animations (bank $CC): from the start, below 21 and below 13 hit points, and at 0.
+// Form 1's picture animations: from the start, below 21 and below 13 hit points, and at 0.
 constexpr data::Ref kForm1Scenes[] = {data::Name::BossFinalForm1Scene1, data::Name::BossFinalForm1Scene2, data::Name::BossFinalForm1Scene3, data::Name::BossFinalForm1Scene4};
 constexpr uint16_t kForm1HitPointSteps[] = {0x15, 0x0D};
 constexpr data::Ref kForm1BrokenMap = data::Name::BossFinalForm1BrokenMap;   // the picture when it is beaten
@@ -69,8 +69,8 @@ constexpr sound::Music kForm2MusicPack = sound::Music::Boss;
 constexpr int kForm2Tune = 0;
 constexpr uint16_t kForm2HitPoints = 6;
 constexpr Colours kForm2Colours = {data::Name::BossFinalForm2Colours, 3};
-// The palette fades (C:E998 slots): the scene's colours are kept first; then each palette
-// fades towards the dark set (C:CCBE) at speed 5, and later back to its own colours at speed 4.
+// The palette fades: the scene's colours are kept first; then each palette
+// fades towards the dark set at speed 5, and later back to its own colours at speed 4.
 constexpr uint8_t kSceneRow = 1;
 constexpr data::Ref kDarkColours = data::Name::DarkColours;
 constexpr uint8_t kFadeOutSpeed = 5, kFadeInSpeed = 4;
@@ -79,10 +79,10 @@ struct PaletteFade { uint8_t palette; data::Ref to; };
 constexpr PaletteFade kFadeInPalettes[] = {
     {2, data::Name::BossFinalColours1}, {3, data::Name::BossFinalColours2}, {4, data::Name::BossFinalColours3}, {6, data::Name::BossFinalColours8},
     {7, data::Name::BossFinalColours9}, {0x0A, data::Name::BossFinalColours4}, {0x0B, data::Name::BossFinalColours5}, {0x0E, data::Name::BossBlastColours}, {8, data::Name::BossFinalColours10}};
-// The map's bombs ($43) all turn to flames ($01) while the body breaks down.
+// The map's bombs (0x43) all turn to flames (0x01) while the body breaks down.
 // Form 2.
-constexpr data::Ref kForm2Scene = data::Name::BossFinalForm2Scene;          // its picture animation (bank $CC)
-constexpr uint16_t kForm2Anchor = 0x20;           // its sprites are drawn from (C:E390)
+constexpr data::Ref kForm2Scene = data::Name::BossFinalForm2Scene;          // its picture animation
+constexpr uint16_t kForm2Anchor = 0x20;           // its sprites are drawn from
 constexpr data::Ref kForm2SenseList = data::Name::BossFinalForm2SenseList;      // the sense points (flames do not hurt it: the hit is cleared)
 constexpr data::Ref kForm2Box = data::Name::BossFinalForm2Box;            // contact with the player
 constexpr data::Ref kForm2ThrownBombBox = data::Name::BossFinalForm2ThrownBombBox;
@@ -95,7 +95,7 @@ constexpr data::Ref kForm2Speeds[] = {data::Name::BossFinalForm2Speed1, data::Na
 constexpr uint16_t kForm2FastBelow = 5, kForm2FasterBelow = 3;
 constexpr data::Ref kForm2ExplosionArea = data::Name::BossFinalForm2ExplosionArea;
 constexpr uint16_t kForm2DeathFrames = 0x140, kForm2BlinkBelow = 0x40;
-constexpr uint16_t kFinalDeathScore = 800;        // in hundreds, as C:96AF counts
+constexpr uint16_t kFinalDeathScore = 800;        // in hundreds
 constexpr uint16_t kSilenceFrames = 0x80, kEscapeFrames = 0x280, kEscapeFadeAt = 0x40;
 constexpr data::Ref kRunDirections = data::Name::BossFinalRunDirections;       // 8 words of pad bits
 constexpr uint16_t kRunFramesMin = 8, kRunFramesMask = 0x0F, kBlastsMin = 2, kBlastsMask = 7;
@@ -104,7 +104,6 @@ constexpr uint16_t kRunRight = 0x0100, kRunLeft = 0x0200, kRunDown = 0x0400, kRu
 constexpr uint16_t kArenaNear = 0x40, kArenaFar = 0xC0;   // the player near an edge does not run into it
 constexpr uint8_t kEscapeSparkPriority = 0x40, kEscapeSparkLayer = 0x0C;
 void stop_player_in_pose() { stage::face_the_boss(player::Player::numbered(0)); }
-// C:CEC0
 void set_off_bombs_on_map() {
     for (uint16_t &tile : cells::maps().tiles)
         if (tile == tile::BombTicking) tile = tile::Flame;
@@ -139,7 +138,6 @@ void FinalBoss::begin() const {
     enter(state<&FinalBoss::appear>);
 }
 
-// C:C9C2
 void FinalBoss::animate_by_hit_points() const {
     data::Ref scene = kForm1Scenes[3];
     if (r_->hit_points) {
@@ -170,7 +168,7 @@ void FinalBoss::appear() const {
     enter(state<&FinalBoss::patrol>);
 }
 
-// It moves along its facing while the sweep has $50 frames or more left, and stands for the rest;
+// It moves along its facing while the sweep has 0x50 frames or more left, and stands for the rest;
 // then it turns. While it moves the volley comes nearer; when it is due (and the body is on a
 // column) the volley starts, else a slam once the cooldown is over and the player is below it.
 void FinalBoss::patrol() const {
@@ -265,14 +263,13 @@ void FinalBoss::collapse() const {
     enter(state<&FinalBoss::collapse_scene>);
 }
 
-// C:CCDE  (The copy leaves the first colour where it was.)
+// (The copy leaves the first colour where it was.)
 void FinalBoss::fade_out_colours() const {
     GraphicsState &graphics = g_state->graphics;
     std::copy_n(graphics.colours + 16 * kSceneRow + 1, 15, graphics.kept_colours + 1);
     for (uint8_t palette : kFadeOutPalettes) palette_fades::start(palette, kDarkColours, kFadeOutSpeed);
 }
 
-// C:CDE3
 void FinalBoss::fade_in_colours() const {
     for (const PaletteFade &f : kFadeInPalettes) palette_fades::start(f.palette, f.to, kFadeInSpeed);
     palette_fades::start(kSceneRow, g_state->graphics.kept_colours, kFadeInSpeed);
@@ -394,8 +391,8 @@ void FinalBoss::reform() const {
 void FinalBoss::aim() const {
     uint32_t point = kWaypoints + uint16_t((r_->waypoint & 0xF) * 4);
     uint16_t player_x = player_one().x, player_y = player_one().y;
-    player_one().x = wram::rom16(point);
-    player_one().y = wram::rom16(point + 2);
+    player_one().x = data::word(point);
+    player_one().y = data::word(point + 2);
     if (box_has_player(kWaypointBox)) r_->waypoint = scene_random::next() & 0xF;
     r_->heading = uint8_t(direction_to_player());
     player_one().y = player_y;
@@ -409,8 +406,8 @@ void FinalBoss::fly() const {
     data::Ref speeds = r_->hit_points < kForm2FasterBelow ? kForm2Speeds[2]
                       : r_->hit_points < kForm2FastBelow ? kForm2Speeds[1] : kForm2Speeds[0];
     uint32_t speed = speeds + uint16_t((r_->heading & 0xF) * 4);
-    move_horizontally(wram::rom16(speed));
-    move_vertically(wram::rom16(speed + 2));
+    move_horizontally(data::word(speed));
+    move_vertically(data::word(speed + 2));
     animate_scene(kForm2Scene, kFinalSceneWords);
     anchor_form2();
     sense_flames(kForm2SenseList);
@@ -464,7 +461,7 @@ void FinalBoss::silence() const {
 void FinalBoss::pick_run_direction() const {
     uint16_t pick = scene_random::next();
     for (;;) {
-        r_->run_direction = wram::rom16(kRunDirections + uint16_t((pick & 7) * 2));
+        r_->run_direction = data::word(kRunDirections + uint16_t((pick & 7) * 2));
         uint16_t px = player_one().x, py = player_one().y;
         uint16_t refused;
         if (px < kArenaNear) refused = kRunLeft;

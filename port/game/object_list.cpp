@@ -7,7 +7,7 @@
 #include "objects.hpp"
 #include "sprites.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
 
@@ -67,11 +67,11 @@ void reset() {
 void create_stage_objects() {
     const bool battle = g_state->mode.flags & game_mode::Battle;
     const uint32_t lists = battle ? kBattleStageLists : kStageLists;
-    uint32_t at = data::beside(lists, wram::rom16(lists + 2 * g_state->stage.number));
+    uint32_t at = data::beside(lists, data::word(lists + 2 * g_state->stage.number));
     for (int n = 0;; n++, at++) {
-        const uint8_t number = wram::rom8(at);
+        const uint8_t number = data::byte(at);
         if (number & kEndOfStageList) return;
-        slot(n).start_from(data::beside(kRecords, wram::rom16(kRecords + 2 * number)));
+        slot(n).start_from(data::beside(kRecords, data::word(kRecords + 2 * number)));
     }
 }
 

@@ -5,7 +5,7 @@
 #include "object_list.hpp"
 #include "objects.hpp"
 #include "player.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
 #include "thrown.hpp"
@@ -13,35 +13,35 @@
 #include "shared_constants.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
+// The tables that only this file reads.
+namespace tables {
 // Dissolving blocks: the pictures of a type, by byte offset; kDissolved ends them.
 constexpr uint16_t kDissolved = 0xFFFF;
 inline uint16_t dissolving_block_gfx(uint8_t type, uint8_t offset) {
     const uint32_t types = data::at(data::Name::DissolvingBlockPictures);
-    return wram::rom16(data::beside(types, wram::rom16(types + uint8_t(type << 1))) + offset);
+    return data::word(data::beside(types, data::word(types + uint8_t(type << 1))) + offset);
 }
 // The picture of an item lying on the floor.
-inline uint16_t item_gfx(uint16_t item) { return wram::rom16(data::at(data::Name::ItemPictures) + uint16_t(item << 1)); }
+inline uint16_t item_gfx(uint16_t item) { return data::word(data::Name::ItemPictures, uint16_t(item << 1)); }
 // Soft blocks that grow back: whether a stage has them, the pictures by byte offset (kGrown: the last
 // one was shown), and the frames to the next block by a random even number.
 constexpr uint16_t kGrown = 0x8000;
-inline bool blocks_grow_back(uint16_t stage) { return wram::rom16(data::at(data::Name::BlocksGrowBack) + uint16_t(stage << 1)); }
-inline uint16_t growing_block_gfx(uint16_t offset) { return wram::rom16(data::at(data::Name::BlocksGrowingBlockGfx) + offset); }
-inline uint16_t regrowth_delay(uint16_t random) { return wram::rom16(data::at(data::Name::BlocksRegrowthDelay) + random); }
+inline bool blocks_grow_back(uint16_t stage) { return data::word(data::Name::BlocksGrowBack, uint16_t(stage << 1)); }
+inline uint16_t growing_block_gfx(uint16_t offset) { return data::word(data::Name::BlocksGrowingBlockGfx, offset); }
+inline uint16_t regrowth_delay(uint16_t random) { return data::word(data::Name::BlocksRegrowthDelay, random); }
 // The closing arena: the order its places are filled in, the pictures of a falling block (kLanded: the
 // last one was shown), and the floor cells of arena 3 that change.
 constexpr uint8_t kLastPlace = 0xFF, kSecretOnly = 0xFE;
 constexpr uint16_t kLanded = 0x8000;
-inline uint8_t closing_place(uint16_t i) { return wram::rom8(data::at(data::Name::BlocksClosingPlace) + i); }
-inline uint16_t falling_block_gfx(uint16_t i) { return wram::rom16(data::at(data::Name::BlocksFallingBlockGfx) + uint16_t(i << 1)); }
+inline uint8_t closing_place(uint16_t i) { return data::byte(data::Name::BlocksClosingPlace, i); }
+inline uint16_t falling_block_gfx(uint16_t i) { return data::word(data::Name::BlocksFallingBlockGfx, uint16_t(i << 1)); }
 // Every cell of the arena, by byte offset (bit 15 ends the list).
-inline uint16_t arena_cell(uint16_t offset) { return wram::rom16(data::at(data::Name::BlocksArenaCell) + offset); }
+inline uint16_t arena_cell(uint16_t offset) { return data::word(data::Name::BlocksArenaCell, offset); }
 // Arena 2: which players belong together, by the pairs that touch: four bits a player, 0 alone, 1 or 2 its crowd.
 constexpr data::Ref kClosingFloorFrames = data::Name::BlocksClosingFloorFrames;
-inline uint16_t closing_floor_cell(uint16_t i) { return wram::rom16(data::at(data::Name::BlocksClosingFloorCell) + i * 2u); }
-inline uint16_t closing_floor_gfx(uint16_t i) { return wram::rom16(data::at(data::Name::BlocksClosingFloorGfx) + i * 2u); }
-}  // namespace rom
+inline uint16_t closing_floor_cell(uint16_t i) { return data::word(data::Name::BlocksClosingFloorCell, i * 2u); }
+inline uint16_t closing_floor_gfx(uint16_t i) { return data::word(data::Name::BlocksClosingFloorGfx, i * 2u); }
+}  // namespace tables
 
 namespace blocks {
 namespace {
@@ -68,7 +68,7 @@ void centre_on(const Object &o, uint16_t cell) {
     o->y = at.y;
 }
 
-// C0:D7F3, C1:03D2  A bomb that lies on `cell` disappears without going off, and its owner may place
+// A bomb that lies on `cell` disappears without going off, and its owner may place
 // another one.
 void swallow_bomb(uint16_t cell) {
     if (cells::tile(cell) != tile::BombTicking) return;
@@ -167,9 +167,9 @@ void DissolvingBlock::update() const {
     if (cells::under(r_.cell) == kSolidBlock) { gone(); return; }
     if (r_.wait > 1) { --r_.wait; return; }
     r_.wait = r_.delay;
-    const uint16_t picture = rom::dissolving_block_gfx(r_.type, r_.frame);
+    const uint16_t picture = tables::dissolving_block_gfx(r_.type, r_.frame);
     r_.frame += 2;
-    if (picture == rom::kDissolved) { gone(); return; }
+    if (picture == tables::kDissolved) { gone(); return; }
     const uint16_t attr = r_.attributes;
     cells::picture(r_.picture) = uint16_t(picture | attr << 8 | attr >> 8);
 }
@@ -211,7 +211,7 @@ void DissolvingBlock::show_hidden_item() const {
     entry[1] = item | kItemTaken;
     cells::tile(r_.cell) = tile::Item;
     const stage::CellCentre at = stage::Map::centre(r_.cell);
-    cells::picture(stage::Map::gfx_index_at(at.x, at.y)) = rom::item_gfx(item);
+    cells::picture(stage::Map::gfx_index_at(at.x, at.y)) = tables::item_gfx(item);
 }
 
 void DissolvingBlock::let_hidden_object_out() const {
@@ -287,8 +287,8 @@ std::optional<AnimatedCell::Frame> AnimatedCell::next_frame() const {
     constexpr int kFrameSize = 8;
     for (;;) {
         const uint32_t at = r_.frames + uint16_t(r_.frame * kFrameSize);
-        const uint16_t picture = wram::rom16(at);
-        if (picture != kListEnd) return Frame{picture, wram::rom16(at + 2), wram::rom16(at + 4)};
+        const uint16_t picture = data::word(at);
+        if (picture != kListEnd) return Frame{picture, data::word(at + 2), data::word(at + 4)};
         if (!(r_.state & kLoops)) return std::nullopt;
         r_.wait = 0;
         r_.frame = 0;
@@ -324,10 +324,10 @@ constexpr uint16_t kRushPause = 0x140;          // frames between two rushes
 
 constexpr uint16_t kRandomMask = 0x1E;
 
-bool grows_here() { return rom::blocks_grow_back(stage_number()); }
+bool grows_here() { return tables::blocks_grow_back(stage_number()); }
 bool grows_in_rushes() { return (stage_number() & 0xF0) == 0x20; }   // world 3
 
-// C0:D9F0  Whether something stands on `cell` or right beside it.
+// Whether something stands on `cell` or right beside it.
 bool occupied(uint16_t cell) {
     return find_object([cell](Object o) {
         const uint16_t at = o->cell;
@@ -347,20 +347,19 @@ void start_growing() {
     g_state->field.growing = {place.picture, place.cell, 0, kPictureFrames, 0};
 }
 
-// C0:D88F
 void grow() {
     auto &growing = g_state->field.growing;
     if (growing.wait > 1) { --growing.wait; return; }
     growing.wait = growing.delay;
-    const uint16_t picture = rom::growing_block_gfx(growing.frame);
+    const uint16_t picture = tables::growing_block_gfx(growing.frame);
     growing.frame += 2;
-    if (picture & rom::kGrown) { growing.picture = 0; return; }
+    if (picture & tables::kGrown) { growing.picture = 0; return; }
     cells::picture(growing.picture) = picture;
     cells::tile(growing.cell) = tile::SoftBlock;
     cells::blast(growing.cell) = 0;
 }
 
-// C0:D98D  A rush: the first place that is free grows, the next one right after it, until none is left.
+// A rush: the first place that is free grows, the next one right after it, until none is left.
 void rush() {
     g_state->blocks.frames_to_next = kRushPause;
     for (uint16_t place = 0;; place = uint16_t(place + 2)) {
@@ -384,7 +383,7 @@ void grow_at_random() {
         return;
     }
     if (!can_grow_on(cell)) return;
-    g_state->blocks.frames_to_next = rom::regrowth_delay(g_state->random.numbers[0] & kRandomMask);
+    g_state->blocks.frames_to_next = tables::regrowth_delay(g_state->random.numbers[0] & kRandomMask);
     start_growing();
 }
 }  // namespace
@@ -442,30 +441,29 @@ constexpr uint16_t kDust = 0xF100;              // the object that shows the dus
 constexpr uint16_t kNewObject = 0x9000, kDustFlags = 0x0C00, kDustPalette = 6, kDustAnim = 2;
 constexpr data::Ref kDustAnimations = data::Name::EffectAnimations;
 
-// C0:D52B
 void change_floor() {
     if (stage_number() != kFloorStage || (g_state->blocks.floor_state & kFloorChanged)) return;
     g_state->blocks.floor_state |= kFloorChanged;
     for (int i = 0; i < kFloorCells; i++) {
         const auto record = AnimatedCell::allocate();
         if (!record) return;
-        record->start(rom::closing_floor_cell(i), rom::closing_floor_gfx(i), rom::kClosingFloorFrames);
+        record->start(tables::closing_floor_cell(i), tables::closing_floor_gfx(i), tables::kClosingFloorFrames);
     }
 }
 
-// C0:D6A8  At the corners of the two outer rings the whole side ahead counts as burning, which drives
+// At the corners of the two outer rings the whole side ahead counts as burning, which drives
 // the computer's players off it.
 void light_side(uint16_t corner) {
     struct Side { uint16_t corner; int cells; uint16_t step; };
     static constexpr Side kSides[] = {
         {0x0204, 13, kRight}, {0x021C, 11, kDown}, {0x071C, 13, kLeft}, {0x0704, 10, kUp},
         {0x0286, 11, kRight}, {0x029A, 9, kDown},  {0x069A, 11, kLeft},
-        {0x1E06, 8, kUp},     // (never lit: the corner is $0686)
+        {0x1E06, 8, kUp},     // (never lit: the corner is 0x0686)
     };
     for (const Side &side : kSides) {
         if (side.corner != corner) continue;
         cells::blast(corner) = kLit;
-        // (The original loads the mark once and then works the next cell out in the same register, so
+        // (The original works the next cell out in the mark itself, so
         // the others are marked with their own offset. Any mark but 0 counts as lit.)
         for (int i = 1; i < side.cells; i++) {
             const uint16_t cell = uint16_t(corner + i * side.step);
@@ -475,7 +473,6 @@ void light_side(uint16_t corner) {
     }
 }
 
-// C1:0761
 void raise_dust(uint16_t cell) {
     const Object dust(kDust);
     dust.clear();
@@ -492,10 +489,10 @@ void raise_dust(uint16_t cell) {
 // Picks the next place; false when there is none left.
 bool pick_place() {
     for (;;) {
-        const uint8_t place = rom::closing_place(g_state->blocks.next_place);
+        const uint8_t place = tables::closing_place(g_state->blocks.next_place);
         ++g_state->blocks.next_place;
-        if (place == rom::kLastPlace) return false;
-        if (place == rom::kSecretOnly) {       // the arena closes further only with the secret password
+        if (place == tables::kLastPlace) return false;
+        if (place == tables::kSecretOnly) {       // the arena closes further only with the secret password
             if (!g_state->password.secret_found) return false;
             continue;
         }
@@ -506,7 +503,6 @@ bool pick_place() {
     }
 }
 
-// C0:D5BB
 void drop_blocks() {
     change_floor();
     if (g_state->blocks.fall_wait > 1) { --g_state->blocks.fall_wait; return; }
@@ -516,8 +512,8 @@ void drop_blocks() {
         g_state->blocks.state |= kBlockFalls;
         if (!pick_place()) { g_state->blocks.state |= kFinished; return; }
     }
-    const uint16_t picture = rom::falling_block_gfx(g_state->blocks.picture);
-    if (picture & rom::kLanded) {
+    const uint16_t picture = tables::falling_block_gfx(g_state->blocks.picture);
+    if (picture & tables::kLanded) {
         g_state->blocks.picture = 0;
         g_state->blocks.state &= uint16_t(~kBlockFalls);
         return;
@@ -557,7 +553,7 @@ void list_places() {
 
 void sweep_blast_marks() {
     if (bombs::listed(0)) return;
-    const uint16_t cell = rom::arena_cell(g_state->blocks.sweep_offset);
+    const uint16_t cell = tables::arena_cell(g_state->blocks.sweep_offset);
     if (cell & 0x8000) { g_state->blocks.sweep_offset = 0; return; }
     cells::blast(cell) = 0;
     g_state->blocks.sweep_offset += 2;

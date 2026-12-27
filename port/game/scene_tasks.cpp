@@ -3,7 +3,8 @@
 
 #include "sprites.hpp"
 #include "shared_constants.hpp"
-#include "wram.hpp"
+#include "state.hpp"
+#include "data.hpp"
 
 namespace scene_task {
 
@@ -43,11 +44,11 @@ constexpr uint8_t kLowByteMask = 0xFF;
 // A sign-extended byte (the original tests bit 7 and fills the high byte).
 uint16_t extend(uint8_t v) { return (v & 0x80) ? uint16_t(0xFF00 | v) : uint16_t(v); }
 
-// A 24-bit pointer the way the original keeps one: a word that wraps, and its bank.
+// A 24-bit pointer the way the original keeps one: a word that wraps, and its high byte.
 class Far {
 public:
     Far(uint32_t bank, uint16_t word) : bank_(uint8_t(bank)), word_(word) {}
-    uint8_t at(uint32_t offset) const { return peek8((uint32_t(bank_) << 16) + word_ + offset); }
+    uint8_t at(uint32_t offset) const { return data::byte((uint32_t(bank_) << 16) + word_ + offset); }
     void advance(uint16_t by) { word_ = uint16_t(word_ + by); }
 
 private:
@@ -119,10 +120,10 @@ void TaskList::clear() {
 
 void Animation::start(uint32_t script) const {
     const uint32_t frames = (script & 0xFF0000) | uint16_t(script + 1);   // (the table starts after the count)
-    task_->pictures = peek8(script);
+    task_->pictures = data::byte(script);
     task_->picture = 0;
     task_->script = frames;
-    task_->picture_frames = peek8(frames + kFrameDelay);
+    task_->picture_frames = data::byte(frames + kFrameDelay);
 }
 
 namespace {
@@ -202,7 +203,7 @@ bool Animation::draw_frame() const {
     const uint8_t next = uint8_t(task_->picture + 1);
     const bool wrapped = next >= task_->pictures;
     task_->picture = wrapped ? 0 : next;
-    task_->picture_frames = peek8((wrapped ? script : frame_entry(next)) + kFrameDelay);
+    task_->picture_frames = data::byte((wrapped ? script : frame_entry(next)) + kFrameDelay);
     return wrapped;
 }
 

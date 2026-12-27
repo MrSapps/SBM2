@@ -9,7 +9,7 @@
 #include "screens.hpp"
 #include "scene_screen.hpp"
 #include "sound.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace {
@@ -44,7 +44,7 @@ void show_password() {
     const uint16_t world = uint16_t(g_state->stage.number - kFirstWorld);
     const uint16_t first = uint16_t((world & kWorldMask) >> 2);
     for (unsigned k = 0; k < password_screen::kDigits; k++)
-        g_state->password.last_entered[k] = wram::rom8(password_screen::kPasswords + first + k);
+        g_state->password.last_entered[k] = data::byte(password_screen::kPasswords + first + k);
     password_screen::draw_digits(g_state->password.last_entered, kRowCells, kRowTiles);
 }
 

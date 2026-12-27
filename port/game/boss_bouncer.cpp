@@ -8,7 +8,7 @@
 #include "boss_shared.hpp"
 #include "scene_random.hpp"
 #include "sound.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace {
@@ -24,12 +24,12 @@ constexpr data::Ref kBouncerWords = data::Name::BossBouncerWords;
 constexpr data::Ref kBouncerPlain = data::Name::BossBouncerPlain, kBouncerLowered = data::Name::BossBouncerLowered, kBouncerRingMouth = data::Name::BossBouncerRingMouth,
                    kBouncerSeekerMouth = data::Name::BossBouncerSeekerMouth, kBouncerHurtFace = data::Name::BossBouncerHurtFace;
 constexpr data::Ref kBouncerChaseScene = data::Name::BossBouncerChaseScene;
-// The descent: it moves down at 0.5 px/frame while its timer is at $80 or more, lowers its face 7
+// The descent: it moves down at 0.5 px/frame while its timer is at 0x80 or more, lowers its face 7
 // frames before the end.
 constexpr uint16_t kBouncerDescentFrames = 0x180, kBouncerDescentMoveFrom = 0x80, kBouncerLowerAt = 7;
 constexpr uint16_t kBouncerSpeed = 0x0080;     // 0.5 px/frame on each axis
 constexpr uint16_t kBouncerBounceFrames = 0xC0, kBouncerHoldFrames = 0x80;
-// The arena: it turns back when x is below $30 or from $D1 on, y below $30 or from $C1 on.
+// The arena: it turns back when x is below 0x30 or from 0xD1 on, y below 0x30 or from 0xC1 on.
 constexpr uint16_t kArenaLeft = 0x30, kArenaRight = 0xD1, kArenaTop = 0x30, kArenaBottom = 0xC1;
 constexpr uint8_t kFacingLeft = 0x80, kFacingUp = 0x40;
 // What it does when a bounce ends: one of these, picked by a random number.
@@ -38,17 +38,17 @@ constexpr BossRecord::State kStops[8] = {kSeeker, kRing, kRing, kSeeker, kRing, 
 // The ring: 8 shots, each with its speed (x, y words) from this table of 8-byte entries.
 constexpr data::Ref kRingSpeeds = data::Name::BossBouncerRingSpeeds;
 constexpr uint16_t kRingShots = 8, kRingSpeedStride = 8;
-// The chase (a seeker sets its timer to $180): it shows its chase animation from $20 on, moves
-// while the timer is between $40 and $FF, turning one step towards the player every 16 frames, at
+// The chase (a seeker sets its timer to 0x180): it shows its chase animation from 0x20 on, moves
+// while the timer is between 0x40 and 0xFF, turning one step towards the player every 16 frames, at
 // the speed of its heading (16 headings, x and y words).
 constexpr uint16_t kChaseShowFrom = 0x20, kChaseMoveFrom = 0x40, kChaseMoveBelow = 0x100;
 // Contact and senses: the body's box, the box thrown bombs hit it in, the flame points (the sun's).
 constexpr data::Ref kBouncerBox = data::Name::BossBouncerBox, kBouncerThrownBombBox = data::Name::BossBouncerThrownBombBox, kBouncerSensePoints = data::Name::BossBouncerSensePoints;
 constexpr data::Ref kBouncerHurtFlashTable = data::Name::BossBouncerHurtFlashTable, kBouncerHurtFlashRepeat = data::Name::BossBouncerHurtFlashRepeat;
-// After a hurt flash the bounce lasts $C0 frames plus what is left of the stop.
+// After a hurt flash the bounce lasts 0xC0 frames plus what is left of the stop.
 constexpr data::Ref kBouncerExplosionArea = data::Name::BossBouncerExplosionArea;
 constexpr uint16_t kBouncerBlastFrames = 0x140, kBouncerBlinkBelow = 0x40, kBouncerFadeFrames = 0x140;
-constexpr uint16_t kBouncerDeathScore = 400;     // in hundreds, as C:96AF counts
+constexpr uint16_t kBouncerDeathScore = 400;     // in hundreds
 // The setup: its colours, the picture, five palettes and six tile blocks.
 constexpr Colours kBouncerSetupColours[] = {{data::Name::BossBouncerSetupColours, 2}};
 constexpr Colours kBouncerSceneColours[] = {{data::Name::BossBouncerColours1, 10}, {data::Name::BossBouncerColours2, 11}, {data::Name::BossBouncerColours3, 12},
@@ -150,8 +150,8 @@ void Bouncer::let_out_ring() const {
     do {
         BossRecord &shot = insert_child(state<&BouncerShot::appear>, kBouncerChildPriority);
         uint32_t speed = kRingSpeeds + uint16_t((r_->hold_timer & (kRingShots - 1)) * kRingSpeedStride);
-        shot.speed_x = wram::rom16(speed);
-        shot.speed_y = wram::rom16(speed + 2);
+        shot.speed_x = data::word(speed);
+        shot.speed_y = data::word(speed + 2);
         ++r_->hold_timer;
     } while (r_->hold_timer < kRingShots);
     r_->hold_timer = kBouncerHoldFrames;
@@ -188,8 +188,8 @@ void Bouncer::chase() const {
                 head_for_player();
             }
             uint32_t speed = kHeadingSpeeds + uint16_t((r_->heading & 0xF) * 4);
-            move_horizontally(wram::rom16(speed));
-            move_vertically(wram::rom16(speed + 2));
+            move_horizontally(data::word(speed));
+            move_vertically(data::word(speed + 2));
         }
     }
     if (r_->hit) return take_hit();

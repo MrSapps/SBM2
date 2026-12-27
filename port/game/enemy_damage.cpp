@@ -1,34 +1,34 @@
-// What flames and blasts do to an enemy: hurt, stun, dying and death (C1:4ED5 - 5177), and what a
+// What flames and blasts do to an enemy: hurt, stun, dying and death, and what a
 // carrier does with what it carries when it is hurt.
 #include "enemies.hpp"
 #include "enemy_fields.hpp"
-#include "rom.hpp"
+#include "tables.hpp"
 #include "sound.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "data.hpp"
 
 namespace enemy {
 namespace {
 
-// The score an enemy is worth (C5:D412, in hundreds), the animation of its death (C5:D422) and the
-// sound it makes when it falls apart (C5:D54E), each by the kind index in +$44 (or +$41).
-uint16_t death_score(uint16_t kind) { return wram::rom16(data::at(data::Name::EnemyDamageDeathScore) + uint16_t(kind)); }
-uint16_t death_anim(uint16_t kind) { return wram::rom16(data::at(data::Name::EnemyDamageDeathAnim) + uint16_t(kind)); }
-uint16_t death_sound(uint16_t index) { return wram::rom16(data::at(data::Name::EnemyDamageDeathSound) + uint16_t(index)); }
-// What a carrier carries is dropped with the graphics rows of its heading: C5:C0BA holds the
-// pointer to a table of 4 bytes a heading (the first 3 are used).
-uint32_t carried_tile_table() { return wram::rom24(data::at(data::Name::EnemyDamageCarriedTileTable)); }
+// The score an enemy is worth (in hundreds), the animation of its death and the
+// sound it makes when it falls apart, each by `kind_index` (or `burst_sound`).
+uint16_t death_score(uint16_t kind) { return data::word(data::Name::EnemyDamageDeathScore, uint16_t(kind)); }
+uint16_t death_anim(uint16_t kind) { return data::word(data::Name::EnemyDamageDeathAnim, uint16_t(kind)); }
+uint16_t death_sound(uint16_t index) { return data::word(data::Name::EnemyDamageDeathSound, uint16_t(index)); }
+// What a carrier carries is dropped with the graphics rows of its heading: a pointer
+// names a table of 4 bytes a heading (the first 3 are used).
+uint32_t carried_tile_table() { return data::place(data::Name::EnemyDamageCarriedTileTable); }
 
 constexpr uint16_t kContactless = 0xA000;     // Flags: set when it dies (bit 15 and bit 13)
 constexpr uint16_t kBlastSignal = 0x2000;     // Flags: a blast-type effect has finished
-constexpr uint8_t kHitPointsMask = 0x7F;      // +$43: the low 7 bits are the hit points, $7F = immune
+constexpr uint8_t kHitPointsMask = 0x7F;      // `hit_points`: the low 7 bits are the hit points, 0x7F = immune
 constexpr uint16_t kFlameTile = 0x01;         // Tile: a flame is on the cell
 constexpr uint16_t kHurtAnim = 0x10;
 constexpr uint16_t kDeadAnim = 0x0C;
 constexpr uint16_t kBurstPalette = 0x06;
-constexpr uint16_t kMountTurned = 0x8000;     // +$BE bit 15: a Shooter that has become a mount
-constexpr uint16_t kStunned = 0x0001;         // +$BE bit 0: a Shooter or Teleporter is stunned
+constexpr uint16_t kMountTurned = 0x8000;     // `mount_state` bit 15: a Shooter that has become a mount
+constexpr uint16_t kStunned = 0x0001;         // `mount_state` bit 0: a Shooter or Teleporter is stunned
 constexpr uint16_t kStunGuardCount = 0x000F;
 constexpr uint16_t kStunAnim = 0x04;
 constexpr uint16_t kLetGoKeep = 0xFFF0;       // Move: what stays when a carrier lets go
@@ -37,10 +37,10 @@ constexpr uint16_t kDroppedFlags = 0x0C00;
 constexpr uint16_t kRowHeight = 0x10;         // what is carried drops one cell row (16 px) up
 constexpr uint16_t kDroppedKind = 0xF1;       // the type of a dropped carried object
 constexpr uint16_t kDroppedAnim = 0x14;
-constexpr uint16_t kCarrierAnimBase = 0x08;   // the animations of a carrier that has let go: $08-$0E
+constexpr uint16_t kCarrierAnimBase = 0x08;   // the animations of a carrier that has let go: 0x08-0x0E
 constexpr uint16_t kLastAction = 7;           // action while the death animation runs
 constexpr uint16_t kHurtKeep = 0x7FF0;        // AnimFlags kept when the hurt animation ends
-constexpr uint16_t kEffectFirst = 0x24;       // types $24-$28 of the Kind's low 6 bits are blast effects
+constexpr uint16_t kEffectFirst = 0x24;       // kinds whose low 6 bits are 0x24-0x28 are blast effects
 constexpr uint16_t kEffectEnd = 0x29;
 // The stage's "an effect has finished" signal: two words the player code looks at, and the first
 // player's object (its bit 11 = absent, bit 10 = the signal).
@@ -129,7 +129,7 @@ void Enemy::let_go() const {
     if (!r_->action) return;                           // it carries nothing
     if (!has(Move::Dropped)) drop_carried();
     r_->move = uint16_t(r_->move & kLetGoKeep);
-    // Face the way it was walking: +$08 up .. +$0E right, by the direction bits of the animation.
+    // Face the way it was walking: animation 0x08 up .. 0x0E right, by the direction bits of the animation.
     r_->animation_number = uint16_t(kCarrierAnimBase + (r_->animation_number & 0x0006));
 }
 
@@ -148,7 +148,7 @@ void Enemy::release_carried(uint16_t heading, uint32_t tiles) const {
     (*dropped)->heading = heading;
     (*dropped)->carried = r_->carried;
     uint16_t row = uint16_t(heading << 2);
-    (*dropped)->flight = wram::rom24(tiles + row);
+    (*dropped)->flight = data::place(tiles + row);
     (*dropped)->own_palette = r_->own_palette;
     (*dropped)->palette = r_->own_palette;
     (*dropped)->kind = kDroppedKind;
@@ -240,11 +240,11 @@ void Enemy::end_dying() const {
 }
 
 void Enemy::copy_carried_tiles(const Object &dropped) const {
-    // (C1:525E for a hook: the heading and tiles of an object a carrier has just let go.)
+    // (The heading and tiles of an object a carrier has just let go.)
     dropped->heading = r_->heading;
     dropped->carried = r_->carried;
     uint16_t row = uint16_t(r_->heading << 2);
-    dropped->flight = wram::rom24(carried_tile_table() + row);
+    dropped->flight = data::place(carried_tile_table() + row);
 }
 
 }  // namespace enemy

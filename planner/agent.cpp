@@ -9,7 +9,7 @@
 #include <functional>
 #include <queue>
 
-#include "readings.h"
+#include "readings.hpp"
 #include "blast.hpp"
 #include "capture.hpp"
 #include "enemies.hpp"
@@ -88,8 +88,6 @@ constexpr int kAfterB = 6;
 constexpr int kRideProbe = 360;  // frames a ride may take (3-5's subs: ~170-250)
 const int kDirs[4][2] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
 
-int rd16(const uint8_t* w, int a) { return w[a] | w[a + 1] << 8; }
-
 // Walking steps along waypoints (cell centres): a step to a cell further
 // than the next one is a jump or a ride (kSpringFrames, ~4 steps; 3-1:
 // a 40-frame walk over a pad ended in the air, by the $98 it landed on).
@@ -103,7 +101,6 @@ int wpSteps(const std::vector<int16_t>& wp) {
   return n;
 }
 bool hasJump(const std::vector<int16_t>& wp) { return wpSteps(wp) > int(wp.size() / 2) - 1; }
-int sx16(int v) { return v >= 0x8000 ? v - 0x10000 : v; }
 
 // Cells P1 can walk now: soft blocks, bombs (but its own cell) and flames
 // are not.
@@ -266,22 +263,24 @@ bool covers(const World& w, int bc, int br, int c, int r) {
 
 }  // namespace
 
-Live readLive(const uint8_t* w) {
+Live readLive(const GameState& g) {
   Live l;
-  int t0 = w[0x1C000];
+  const ObjectRecord& p1 = playerOne(g);
+  int t0 = tileAt(g, 0, 0);
   bool hard = (t0 >= 0xC3 && t0 <= 0xCF) || (t0 >= 0xD0 && t0 <= 0xEF);
-  l.inStage = hard && !(rd16(w, 0xB9) & 0x8000) && (rd16(w, 0x8000) & 0xF000) == 0x9000;
-  l.locked = (rd16(w, 0x8052) & 1) || rd16(w, 0x5E38) != 0;  // (+ PlayerCutsceneLock: intros)
-  l.px = uint16_t(sx16(rd16(w, 0x8010)) + sx16(rd16(w, 0x5F01)));
-  l.py = uint16_t(sx16(rd16(w, 0x8018)) + sx16(rd16(w, 0x5EFB)));
-  // Held by a spring pad ($0801 on a $4C, docs/mechanics.md 5): the way
-  // held when it lets go is the jump, so decide (nothing held bounces in
-  // place, forever).
+  l.inStage = hard && !(g.mode.flags & 0x8000) && (p1.state & 0xF000) == 0x9000;
+  l.locked = (p1.status & 1) || g.player.held != 0;  // (intros)
+  l.px = uint16_t(playerAt(g).x);
+  l.py = uint16_t(playerAt(g).y);
+  // Held by a spring pad (docs/mechanics.md 5): the way held when it lets go
+  // is the jump, so decide (nothing held bounces in place, forever).
   int c = (l.px & 0x1FF) / 16, r = (l.py & 0x1FF) / 16;
-  if (rd16(w, 0x8052) == 0x0801 && c < 32 && r < 32 && w[0x1C000 + r * 0x80 + c * 2] == 0x4C) l.locked = false;
-  agent_enemies(w, &l.enemies, &l.hp);
-  l.enemyMask = agent_enemy_mask(w);
-  l.mapSig = agent_map_sig(w);
+  if (p1.status == 0x0801 && tileAt(g, c, r) == 0x4C) l.locked = false;
+  const EnemyCount count = countEnemies(g);
+  l.enemies = count.enemies;
+  l.hp = count.hitPoints;
+  l.enemyMask = enemyMask(g);
+  l.mapSig = mapSignature(g);
   return l;
 }
 
@@ -418,8 +417,8 @@ std::string Agent::takeLog() {
   return s;
 }
 
-void Agent::watchLag(const uint8_t* w) {
-  int t = rd16(w, 0x32);
+void Agent::watchLag(const GameState& g) {
+  int t = g.frame.shown;
   if (lastTick_ >= 0) {
     int d = (t - lastTick_) & 0xFFFF;
     if (d <= 2) {
@@ -446,16 +445,16 @@ void Agent::noteBosses(World& w) {
   senseStale_ = false;
   bool sensing = false;
   for (BossObj& b : w.bosses) {
-    if (!b.sense.empty()) senseMem_[b.base] = b.sense, sensing = true;
-    else if (b.hp > 0 && senseMem_.count(b.base)) b.sense = senseMem_[b.base], senseStale_ = true;
+    if (!b.sense.empty()) senseMem_[b.record] = b.sense, sensing = true;
+    else if (b.hp > 0 && senseMem_.count(b.record)) b.sense = senseMem_[b.record], senseStale_ = true;
   }
   senseStale_ &= !sensing;
 }
 
-uint16_t Agent::frame(const uint8_t* wram, int frame, Oracle& o, const char* extra) {
+uint16_t Agent::frame(const GameState& g, int frame, Oracle& o, const char* extra) {
   frame_ = frame;
-  watchLag(wram);
-  Live live = readLive(wram);
+  watchLag(g);
+  Live live = readLive(g);
   if (!live.inStage || live.locked) {
     if (committed() && !live.inStage) pads_.clear();
     if (committed() && live.locked) {  // (a lock the oracle saw coming: play on)
@@ -472,7 +471,7 @@ uint16_t Agent::frame(const uint8_t* wram, int frame, Oracle& o, const char* ext
   }
   if (trapCool_ > 0) trapCool_--;
   if (holdsRemote_ && trapCool_ == 0) {
-    World tw = captureWorld(wram, frame);
+    World tw = captureWorld(g, frame);
     if (extra && *extra) {  // (bosses: a trap goes off on a sense point too)
       World x;
       if (parseWorld("worldview 1\nsize 1 1\n" + std::string(extra) + "\nmap\n.\n", x)) tw.bosses = x.bosses;
@@ -516,7 +515,7 @@ uint16_t Agent::frame(const uint8_t* wram, int frame, Oracle& o, const char* ext
       return kPadB;
     }
   }
-  if (committed() && (pads_[size_t(at_)] & (kPadA | kPadB)) && moveBurns(captureWorld(wram, frame), pads_[size_t(at_)])) {
+  if (committed() && (pads_[size_t(at_)] & (kPadA | kPadB)) && moveBurns(captureWorld(g, frame), pads_[size_t(at_)])) {
     log("a bomb now would burn a wanted item: the move stops");
     pads_.clear();
     at_ = 0;
@@ -531,7 +530,7 @@ uint16_t Agent::frame(const uint8_t* wram, int frame, Oracle& o, const char* ext
     log(b);
     pads_.clear();
   }
-  World w = captureWorld(wram, frame);
+  World w = captureWorld(g, frame);
   if (extra && *extra) {  // (boss lines: parsed by the one snapshot parser)
     World x;
     if (parseWorld("worldview 1\nsize 1 1\n" + std::string(extra) + "\nmap\n.\n", x)) w.bosses = x.bosses;
@@ -541,7 +540,7 @@ uint16_t Agent::frame(const uint8_t* wram, int frame, Oracle& o, const char* ext
   if (!w.bosses.empty() && live.bossHp != lastBossHp_) {
     lastBossHp_ = live.bossHp;
     char b[96];
-    std::snprintf(b, sizeof b, "boss hp %d (state %06X)", live.bossHp, unsigned(w.bosses[0].state));
+    std::snprintf(b, sizeof b, "boss hp %d (it %s)", live.bossHp, nameOf(w.bosses[0].does));
     log(b);
   }
   if (const char* e = std::getenv("SBM2_AGWORLDF"); e && frame >= std::atoi(e) && frame <= std::atoi(e) + 400) log(encodeWorld(w));
@@ -642,8 +641,8 @@ bool Agent::tryCands(std::vector<Cand>& cs, const Live& live, Oracle& o, size_t 
     std::vector<SimReq> reqs;
     for (size_t i = b; i < std::min(cs.size(), b + batchSize(bn)); i++) {
       reqs.push_back(cs[i].req);
-      reqs.back().bossBase = bossBase_;
-      if (verbose && !bossBase_.empty()) reqs.back().wantBoss = true;  // (logged: boss/24)
+      reqs.back().bossRecords = bossRecords_;
+      if (verbose && !bossRecords_.empty()) reqs.back().wantBoss = true;  // (logged: boss/24)
     }
     std::vector<SimOut> out;
     o.run(reqs, out);
@@ -673,8 +672,8 @@ bool Agent::tryCands(std::vector<Cand>& cs, const Live& live, Oracle& o, size_t 
           std::string tr;
           for (size_t k = 0; k < nf; k += 24) tr += " " + std::to_string(r.trace[2 * k]) + "," + std::to_string(r.trace[2 * k + 1]);
           log("    trace/24:" + tr);
-          if (!r.btrace.empty() && !bossBase_.empty()) {  // (the first boss object, every 24 frames and at the end/death)
-            size_t nb = bossBase_.size(), bf = r.btrace.size() / (2 * nb);
+          if (!r.btrace.empty() && !bossRecords_.empty()) {  // (the first boss object, every 24 frames and at the end/death)
+            size_t nb = bossRecords_.size(), bf = r.btrace.size() / (2 * nb);
             size_t endF = r.dead >= 0 && size_t(r.dead) < bf ? size_t(r.dead) : bf - 1;
             std::string bt;
             for (size_t k = 0; k <= endF; k += 24) bt += " " + std::to_string(r.btrace[2 * k * nb]) + "," + std::to_string(r.btrace[2 * k * nb + 1]);
@@ -716,7 +715,7 @@ bool Agent::tryCands(std::vector<Cand>& cs, const Live& live, Oracle& o, size_t 
       // until cornered). Not before the others: whole game, 4-6, a trap
       // that hit one lived 90 past its end, then every way died (a heart).
       bool lives = r.dead == -1, hitOnly = false;
-      if (!lives && !fallback && r.dead >= c.commit + kTail && tail_ > kTail && bossBase_.empty() &&
+      if (!lives && !fallback && r.dead >= c.commit + kTail && tail_ > kTail && bossRecords_.empty() &&
           (c.want == Cand::Kill || c.want == Cand::Change) && (r.enemies < live.enemies || r.hp < live.hp) &&
           size_t(2 * c.commit + 1) < r.trace.size()) {
         int ex = r.trace[2 * size_t(c.commit)], ey = r.trace[2 * size_t(c.commit) + 1];
@@ -1021,8 +1020,8 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
   // (debug: SBM2_AGWORLD=n logs the world view of the n-th decision;
   // SBM2_AGWORLDF=f: Agent::frame, every decision from frame f to f + 400)
   if (const char* e = std::getenv("SBM2_AGWORLD"); e && decisions_ == std::atoi(e)) log(worldText_);
-  bossBase_.clear();
-  for (const BossObj& b : w.bosses) bossBase_.push_back(uint16_t(b.base));
+  bossRecords_.clear();
+  for (const BossObj& b : w.bosses) bossRecords_.push_back(b.record);
   pads_.clear();
   at_ = 0;
   Grid g(w);
@@ -1943,16 +1942,16 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
         SimReq probe;
         probe.path = g.waypoints({g.idx(g.pc, g.pr)});
         probe.frames = int(fpc_ * kMaxD) + kMaxWait + 4 + fuse + flame;
-        probe.bossBase = bossBase_;
+        probe.bossRecords = bossRecords_;
         probe.wantBoss = true;
         std::vector<SimOut> pout;
         o.run({probe}, pout);
         sims_++;
         if (pout.empty() || pout[0].btrace.empty()) return survive(w, live, o, tname.c_str());
         const std::vector<int16_t>& bt = pout[0].btrace;
-        const int nb = int(bossBase_.size()), pf = int(bt.size()) / (2 * nb);
+        const int nb = int(bossRecords_.size()), pf = int(bt.size()) / (2 * nb);
         bool form2 = false, form2Hurt = false;
-        for (const BossObj& b : w.bosses) form2 |= throwOnly(b), form2Hurt |= b.state == 0xCCD2E7;
+        for (const BossObj& b : w.bosses) form2 |= throwOnly(b), form2Hurt |= b.does == BossDoes::FinalIsHurt;
         if (form2) {
           // With the glove: from a cell within reach, place a bomb, lift it
           // (A again, held: +$52 3 then 6, ~14 frames, C0:2F6E), face a way
@@ -2453,7 +2452,5 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
   }
   survive(w, live, o, why0.c_str());
 }
-
-static_assert(kEnemySlots == AG_ESLOTS, "enemy slots");
 
 }  // namespace sbm2

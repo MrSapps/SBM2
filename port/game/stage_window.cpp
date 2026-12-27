@@ -3,16 +3,16 @@
 
 #include <algorithm>
 
-#include "wram.hpp"
+#include "state.hpp"
 #include "wram_names.hpp"
 #include "data.hpp"
 
-namespace rom {
+namespace tables {
 namespace {
 constexpr data::Ref kFixedWindow = data::Name::StageWindowFixed;           // of a stage that is just one screen
-inline uint32_t window_record(uint16_t stage) { return wram::rom24(data::at(data::Name::StageWindows) + 3u * stage); }
+inline uint32_t window_record(uint16_t stage) { return data::place(data::Name::StageWindows, 3u * stage); }
 }  // namespace
-}  // namespace rom
+}  // namespace tables
 
 namespace stage {
 namespace {
@@ -23,7 +23,7 @@ uint16_t last_origin(uint16_t size) {
 }
 
 void take_window(uint32_t record) {
-    const auto word = [record](unsigned n) { return wram::rom16(record + 2 * n); };   // (0 and 1: the player's start)
+    const auto word = [record](unsigned n) { return data::word(record + 2 * n); };   // (0 and 1: the player's start)
     g_state->scroll.stage_x = word(2);
     g_state->scroll.layer1_x = word(2);
     g_state->scroll.stage_y = word(3);
@@ -38,14 +38,14 @@ void take_window(uint32_t record) {
 
 }  // namespace
 
-uint32_t window_record() { return rom::window_record(g_state->stage.number); }
+uint32_t window_record() { return tables::window_record(g_state->stage.number); }
 
 void load_window() {
     constexpr uint16_t kScrollsFromWidth = 0x108, kScrollsFromHeight = 0xE8;
     take_window(window_record());
     const bool still = g_state->window.width < kScrollsFromWidth && g_state->window.height < kScrollsFromHeight;
     g_state->scroll.frozen = still ? 0xFFFF : 0;
-    if (still) take_window(rom::kFixedWindow);
+    if (still) take_window(tables::kFixedWindow);
 }
 
 }  // namespace stage

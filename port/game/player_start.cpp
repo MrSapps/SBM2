@@ -3,23 +3,23 @@
 
 #include "player.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "wram_names.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
 
 using player::Player;
 
-namespace rom {
+namespace tables {
 namespace {
 // Of a battle: four players' x and y.
 inline uint32_t start_places(bool teams, bool small_arena) {
     return teams ? (small_arena ? data::at(data::Name::StartPlacesTeamsSmallArena) : data::at(data::Name::StartPlacesTeams)) : (small_arena ? data::at(data::Name::StartPlacesSmallArena) : data::at(data::Name::StartPlaces));
 }
 // Which of the player's fields a prize of the lottery changes.
-inline uint8_t prize_field(uint16_t prize, int n) { return wram::rom8(data::at(data::Name::PlayerStartPrizeField) + 4u * prize + 2u * n); }
+inline uint8_t prize_field(uint16_t prize, int n) { return data::byte(data::Name::PlayerStartPrizeField, 4u * prize + 2u * n); }
 }  // namespace
-}  // namespace rom
+}  // namespace tables
 
 namespace stage {
 namespace {
@@ -33,14 +33,13 @@ void give(const Player &p, uint8_t level, uint8_t bombs, uint8_t flames) {
     p->kit.flames = p->kit.range = flames;
 }
 
-// C0:1D7A, C0:1D63
 void clear_field() {
     for (BombRecord &bomb : g_state->bombs.records) bomb = {};
     for (DissolvingCell &cell : g_state->field.dissolving) cell = {};
     for (AnimatedFloor &cell : g_state->field.animated) cell = {};
 }
 
-// C1:0245  The demo is a battle of four computer players.
+// The demo is a battle of four computer players.
 void set_up_demo() {
     constexpr uint16_t kDemoLength = 0x0F00;
     g_state->demo.frames = kDemoLength;
@@ -57,7 +56,7 @@ void set_up_demo() {
 
 constexpr uint16_t kHasKeptKit = 0x8000;
 
-// C1:3B9B  A game that starts from a password late in it gives more.
+// A game that starts from a password late in it gives more.
 void take_kit(const Player &p) {
     constexpr uint16_t kLateStart = 5;
     if (g_state->player.continues & kHasKeptKit) {
@@ -85,12 +84,12 @@ void face_the_boss(const Player &p) {
 
 namespace {
 
-// C1:3A7C  To the middle of the cell it starts in.
+// To the middle of the cell it starts in.
 void place_at_start(const Player &p) {
     constexpr uint16_t kHalfCell = 8;
     const uint32_t record = window_record();
-    const uint16_t x = uint16_t(wram::rom16(record) + kHalfCell - g_state->scroll.stage_x);
-    const uint16_t y = uint16_t(wram::rom16(record + 2) + kHalfCell - g_state->scroll.stage_y);
+    const uint16_t x = uint16_t(data::word(record) + kHalfCell - g_state->scroll.stage_x);
+    const uint16_t y = uint16_t(data::word(record + 2) + kHalfCell - g_state->scroll.stage_y);
     p->x = x;
     g_state->scroll.seen_x = x;
     p->y = y;
@@ -110,7 +109,6 @@ void put_away(const Player &p) {
 constexpr uint16_t kSlotKind = player::flag::Computer | 0x0002;     // of ObjectRecord::flags
 constexpr uint16_t kNobody = 0x0002;                                // ... an empty slot
 
-// C0:190D
 void give_battle_kit(const Player &p) {
     constexpr uint16_t kPowerArena = 4;               // everybody has nearly everything
     const bool power = current_stage() == kPowerArena;
@@ -126,7 +124,7 @@ void give_battle_kit(const Player &p) {
     }
 }
 
-// C0:19CB  The golden bomber starts with what it won.
+// The golden bomber starts with what it won.
 void award_prize() {
     constexpr uint16_t kNoWinner = 0xFFFF, kDoublePrizes = 2, kSetback = 5;   // (a setback takes two away)
     if (!g_state->battle.options.golden_bomber || g_state->battle.options.champion == kNoWinner) return;
@@ -134,19 +132,18 @@ void award_prize() {
     const uint16_t prize = g_state->battle.options.prize;
     const int fields = prize < kDoublePrizes || prize == kSetback ? 2 : 1;
     for (int n = 0; n < fields; n++) {
-        uint8_t &count = winner->kit.numbered(rom::prize_field(prize, n));
+        uint8_t &count = winner->kit.numbered(tables::prize_field(prize, n));
         if (prize == kSetback) --count;
         else ++count;
     }
 }
 
-// C0:1A38, C0:1AF3
 void place_at_corners() {
     constexpr uint16_t kSmallArena = 5;
-    uint32_t place = rom::start_places(mode() & game_mode::TeamBattle, current_stage() == kSmallArena);
+    uint32_t place = tables::start_places(mode() & game_mode::TeamBattle, current_stage() == kSmallArena);
     for (uint8_t n = 0; n < kPlayers; n++, place += 4) {
-        Player::numbered(n)->x = wram::rom16(place);
-        Player::numbered(n)->y = wram::rom16(place + 2);
+        Player::numbered(n)->x = data::word(place);
+        Player::numbered(n)->y = data::word(place + 2);
     }
 }
 

@@ -6,7 +6,7 @@ namespace boss_watch {
 
 class Watcher {
 public:
-    // The boss record tests whether the player touches it: its box (4 words from its place, + $1000).
+    // The boss record tests whether the player touches it: its box (4 words from its place, + 0x1000).
     virtual void tests_contact(uint16_t place, uint32_t box) = 0;
     // It looks for flames and bombs; then each point it looks at, from its own position, and whether it is hurt already.
     virtual void looks_for_flames(uint16_t place) = 0;

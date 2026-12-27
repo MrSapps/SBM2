@@ -7,7 +7,6 @@
 #include "sound.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
 
 namespace {
 using namespace boss_shared;
@@ -16,7 +15,7 @@ using namespace boss_shared;
 constexpr uint8_t kArmLayer = 0x04, kArmSheet = 0x10;
 constexpr data::Ref kArmScripts[] = {data::Name::BossFinalArmScript1, data::Name::BossFinalArmScript2, data::Name::BossFinalArmScript3, data::Name::BossFinalArmScript4, data::Name::BossFinalArmScript5, data::Name::BossFinalArmScript6, data::Name::BossFinalArmScript7};   // hang, drop, swing, lift, sink, fall, gone
 constexpr uint16_t kArmDropSteps = 0x10, kArmHoldDrop = 0x10, kArmLiftBelow = 0x11;
-constexpr uint16_t kBallEvery = 0x3F, kBallAt = 0x20;   // a ball when (volley - $20) & $3F is 0
+constexpr uint16_t kBallEvery = 0x3F, kBallAt = 0x20;   // a ball when (volley - 0x20) & 0x3F is 0
 constexpr uint8_t kBallPriority = 0x60;
 // The head and its beam.
 constexpr uint8_t kHeadLayer = 0x06, kHeadSheet = 0x14, kFallenHeadSheet = 0x1C;
@@ -29,11 +28,11 @@ constexpr data::Ref kBeamScript = data::Name::BossFinalBeamScript;
 constexpr uint16_t kBeamAbove = 0x48, kBeamFrames = 0x0C, kBeamFall = 6;
 // The balls.
 constexpr uint8_t kBallLayer = 0x08, kBallSheet = 0x1A;
-constexpr data::Ref kBallScript = data::Name::BossFinalBallScript;          // (bank $CA)
+constexpr data::Ref kBallScript = data::Name::BossFinalBallScript;
 constexpr uint16_t kBallLife = 0x200, kBallFirstDirection = 2, kBallBlinkFrames = 0x10, kBallY = 0x78;
 constexpr uint16_t kBallColumn = 0xFFE0;
 constexpr uint8_t kBallTakeOverPriority = 0xA0;
-constexpr uint8_t kBallBlinkOrigin[] = {0x10, 0x30};   // +$0E on even / odd frames of the blink
+constexpr uint8_t kBallBlinkOrigin[] = {0x10, 0x30};   // the origin on even / odd frames of the blink
 constexpr uint16_t kBallFieldsFrom = 0x20, kBallFieldWords = 0x10;
 constexpr data::Ref kBallSpeeds = data::Name::BossFinalBallSpeeds;          // (x, y) by direction
 constexpr data::Ref kBallAhead = data::Name::BossFinalBallAhead;           // the point looked at ahead, by direction
@@ -47,7 +46,7 @@ constexpr uint16_t kBallStuck = 0xFFFF;
 constexpr uint16_t kHardBlockTiles[] = {0xC6, 0xC5};
 bool final_boss_does(BossRecord::State what) { return Boss(kBossController).does(what); }
 uint16_t volley_left() { return Boss(kBossController)->volley_timer; }
-uint32_t ball_script(uint16_t direction) { return wram::rom24(kBallScripts + uint16_t((direction & 3) * 3)); }
+uint32_t ball_script(uint16_t direction) { return data::place(kBallScripts + uint16_t((direction & 3) * 3)); }
 }  // namespace
 
 void FinalBossArm::appear() const {
@@ -256,25 +255,25 @@ void FinalBall::take_over() const {
 
 void FinalBall::move() const {
     uint32_t speed = kBallSpeeds + uint16_t((r_->direction & 3) * 4);
-    move_horizontally(wram::rom16(speed));
-    move_vertically(wram::rom16(speed + 2));
+    move_horizontally(data::word(speed));
+    move_vertically(data::word(speed + 2));
 }
 
-// C:D9C7  The tile under the point is a lit bomb or a hard block.
+// The tile under the point is a lit bomb or a hard block.
 bool FinalBall::blocked_ahead() const {
     uint16_t tile = stage::Map::tile_under(r_->x, r_->y).tile;
     return tile == tile::BombTicking || tile == kHardBlockTiles[0] || tile == kHardBlockTiles[1];
 }
 
-// C:D9F0  The point 16 px ahead is blocked: it turns clockwise, up to four times; blocked all
+// The point 16 px ahead is blocked: it turns clockwise, up to four times; blocked all
 // round, it stops and hurries its end.
 void FinalBall::avoid_obstacles() const {
     r_->turns_left = kBallTurns;
     for (;;) {
         uint16_t keep_x = r_->x, keep_y = r_->y;
         uint32_t ahead = kBallAhead + uint16_t((r_->direction & 3) * 4);
-        r_->x += wram::rom16(ahead);
-        r_->y += wram::rom16(ahead + 2);
+        r_->x += data::word(ahead);
+        r_->y += data::word(ahead + 2);
         bool blocked = blocked_ahead();
         r_->y = keep_y;
         r_->x = keep_x;

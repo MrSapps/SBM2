@@ -1,8 +1,9 @@
-// The lunger $92.
+// The lunger 0x92.
 #include "enemy_lunger.hpp"
 #include "enemy_fields.hpp"
-#include "rom.hpp"
+#include "tables.hpp"
 #include "tiles.hpp"
+#include "cells.hpp"
 
 namespace enemy {
 namespace {
@@ -93,7 +94,7 @@ bool Lunger::lunge_tick() const {
         r_->lunge_count = uint16_t(count + 1);
         return false;
     }
-    if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return false;
+    if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return false;
     start_lunge();
     r_->lunge_state = uint16_t(r_->lunge_state | kLunging);
     return true;

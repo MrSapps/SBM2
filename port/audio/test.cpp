@@ -22,9 +22,8 @@ void hear(audio::Engine &engine, int set, const char *what, int number, int seco
 }  // namespace
 
 int main(int argc, char **argv) {
-    static Machine machine;
     static audio::Library library;
-    if (argc < 2 || !game_data::load(machine, argv[1], &library)) return 2;
+    if (argc < 2 || !game_data::load(argv[1], &library)) return 2;
     const int tune_seconds = argc > 2 ? std::atoi(argv[2]) : 10, effect_seconds = 2;
     for (int set = 0; set < int(library.sets.size()); set++) {
         const audio::SoundSet &sounds = library.sets[size_t(set)];

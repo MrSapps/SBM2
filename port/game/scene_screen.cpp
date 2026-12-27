@@ -6,7 +6,7 @@
 #include "picture.hpp"
 #include "screen.hpp"
 #include "sprites.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace scene_screen {
@@ -19,11 +19,11 @@ void set_brightness(uint8_t level) {
 
 // 8.8 fixed point.
 int32_t sine(uint16_t degrees) {
-    constexpr data::Ref kSines = data::Name::Sines;              // (ROM) a byte a degree, below 90
+    constexpr data::Ref kSines = data::Name::Sines;              // (data) a byte a degree, below 90
     constexpr int32_t kOne = 0x100;
     if (degrees >= 180) return -sine(uint16_t(degrees - 180));
     if (degrees > 90) degrees = uint16_t(180 - degrees);
-    return degrees == 90 ? kOne : wram::rom8(kSines + degrees);
+    return degrees == 90 ? kOne : data::byte(kSines + degrees);
 }
 
 }  // namespace

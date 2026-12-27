@@ -6,15 +6,15 @@
 #include "player.hpp"
 #include "sprites.hpp"
 #include "stage_world.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
+// The tables that only this file reads.
+namespace tables {
 // Stages: the frames the player waits before stage x-7 lets it go, by world; the cell of world 4 where the
 // second shuttle appears.
-inline uint16_t entrance_frames(uint16_t world) { return wram::rom16(data::at(data::Name::StageFrameEntranceFrames) + world * 2u); }
-}  // namespace rom
+inline uint16_t entrance_frames(uint16_t world) { return data::word(data::Name::StageFrameEntranceFrames, world * 2u); }
+}  // namespace tables
 
 namespace stage_frame {
 namespace {
@@ -25,14 +25,14 @@ constexpr uint16_t kLocked = 0xFFFF;              // PlayerCutsceneLock
 
 uint16_t number_in_world() { return g_state->stage.number & 0x0F; }
 
-// C1:3C7F  In the last two stages of a world the player stands still for a while, then walks in.
+// In the last two stages of a world the player stands still for a while, then walks in.
 bool waits_at_entrance() {
     constexpr uint16_t kIsOver = 0x8000, kMiniBossFrames = 0xC0;
     if (g_state->stage.progress & kIsOver) return false;
     if (number_in_world() >= kFirstBossStage) {
         const uint16_t frames = ++g_state->stage.wait;
         const uint16_t world = (g_state->stage.number & 0xF0) >> 4;
-        const bool over = number_in_world() == kLastStage ? frames > rom::entrance_frames(world) : frames >= kMiniBossFrames;
+        const bool over = number_in_world() == kLastStage ? frames > tables::entrance_frames(world) : frames >= kMiniBossFrames;
         if (!over) {
             g_state->player.held = kLocked;
             return true;
@@ -44,7 +44,7 @@ bool waits_at_entrance() {
     return false;
 }
 
-// C1:3D54  ... and in the first of the two until the mini-boss has walked in.
+// ... and in the first of the two until the mini-boss has walked in.
 bool waits_for_boss() {
     if (number_in_world() != kFirstBossStage) return false;
     const bool waits = g_state->stage.intro_runs;

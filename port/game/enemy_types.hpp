@@ -1,4 +1,4 @@
-// The words of the enemies' records and routines: the type codes, the routines of the table C1:623E, the
+// The words of the enemies' records and routines: the type codes, the routines, the
 // heading and the flag words, and the small enums the walkers share.
 #pragma once
 #include <cstdint>
@@ -24,19 +24,19 @@ enum class EnemyType : uint8_t {
     XRayChaser = 0x85,      // walks until it sees the player through walls, then chases for good
     QuickBlaster = 0x88,    // a chaser that sets off a blast on its own cell every 320 frames
     Blaster = 0x89,         // ... every 448 frames, a blast that goes through items
-    QuickeningChaser = 0x93,    // as $85, and each of its first three hits makes it faster
+    QuickeningChaser = 0x93,    // as 0x85, and each of its first three hits makes it faster
     Puller = 0x8C,          // chases; a player it sees within 4 cells is pulled towards it
     EvenSwitchChaser = 0x8A,    // the switch panel even: a fast x-ray chaser; odd: a slow walker
     OddSwitchChaser = 0x97,     // ... the other way round
     Dasher = 0x86,          // after 64 frames: dashes up to 4 cells (towards the player in sight), rests
     JumpPadRight = 0xE0,    // world 3: catches the player on its centre, throws it 8 cells right
     JumpPadLeft = 0xA0,     // ... left (the two share the routine: the table is indexed by 6 bits)
-    BlockPasser = 0x8E,     // walks through soft blocks and walls but $C5 / $C6; heads for a player in sight
+    BlockPasser = 0x8E,     // walks through soft blocks and walls but 0xC5 / 0xC6; heads for a player in sight
     BlockLayer = 0x87,      // the generic walker; every third move it starts leaves a soft block behind
-    Lurker = 0x8B,          // a walker that rests $500 frames wherever it stops, crouching at the end
+    Lurker = 0x8B,          // a walker that rests 0x500 frames wherever it stops, crouching at the end
     Charger = 0x81,         // a walker that charges (1.5 px a frame) at a player it sees in line within 6 cells
     Lunger = 0x92,          // a walker that lunges every 192 frames: a player 1-3 cells ahead gets a flame
-    Shot = 0xB2,            // a Shooter's shot: flies until a wall, tile $43 or an object stops it
+    Shot = 0xB2,            // a Shooter's shot: flies until a wall, tile 0x43 or an object stops it
     Exit = 0x80,            // the exit: opens once the panels are done and no enemy that counts is left
 };
 
@@ -86,10 +86,10 @@ enum class Routine : uint8_t {
     FinalSpawner,
 };
 
-// The direction an enemy moves in (+$6C, bits): Left and Right are the horizontal ones.
+// The direction an enemy moves in (`heading`, bits): Left and Right are the horizontal ones.
 enum class Heading : uint16_t { Right = 1, Left = 2, Down = 4, Up = 8 };
 
-// The move flags (+$C0). The low bits mean something else to each family; the names say which.
+// The move flags (`move`). The low bits mean something else to each family; the names say which.
 enum class Move : uint16_t {
     None = 0,
     Moving = 0x8000,        // on its way to the target cell
@@ -114,7 +114,7 @@ constexpr Move operator|(Move a, Move b) { return Move(uint16_t(a) | uint16_t(b)
 constexpr Move operator&(Move a, Move b) { return Move(uint16_t(a) & uint16_t(b)); }
 constexpr Move operator~(Move a) { return Move(~uint16_t(a)); }
 
-// The animation flags (+$68).
+// The animation flags (`animation_flags`).
 enum class AnimFlag : uint16_t {
     None = 0,
     Hurt = 0x0001,          // frozen and immune while the hurt animation plays
@@ -127,7 +127,7 @@ constexpr AnimFlag operator|(AnimFlag a, AnimFlag b) { return AnimFlag(uint16_t(
 constexpr AnimFlag operator&(AnimFlag a, AnimFlag b) { return AnimFlag(uint16_t(a) & uint16_t(b)); }
 constexpr AnimFlag operator~(AnimFlag a) { return AnimFlag(~uint16_t(a)); }
 
-// How far a step towards the target cell has got (the head of C1:6315, 6366, 8BC1 and 8EA9).
+// How far a step towards the target cell has got (the head of the walkers' steps).
 enum class Reach {
     Blocked,                // the target cell holds a wall or a bomb
     NotThere,               // the enemy has not got to the target cell yet
@@ -142,14 +142,14 @@ enum class Walked {
     Stepped,                // it was on its way: one step
     Started,                // it picked a direction and set off
 };
-// The hurt check at the head of the walker types (C1:62E3 and its copies).
+// The hurt check at the head of the walker types.
 enum class Resume {
     NotHurt,                // it was not hurt
     Frozen,                 // hurt, the hurt animation still runs: nothing more this frame
     Resumed,                // the hurt animation is over: the move starts again
 };
 
-// Looking at the player along a row or a column of cells (C1:9325-942A, 8AF9).
+// Looking at the player along a row or a column of cells.
 enum class Axis { Row, Column };
 // What a scan notes when it sees the player.
 enum class Note { Nothing, Heading, Target };
@@ -167,7 +167,7 @@ struct HeadingAnims {
         return h == Heading::Right ? right : h == Heading::Left ? left : h == Heading::Down ? down : up;
     }
 };
-constexpr HeadingAnims kHurtChaseAnims{0x16, 0x1A, 0x18, 0x14};   // C1:8F11
-constexpr HeadingAnims kChaseAnims{0x0A, 0x0E, 0x0C, 0x08};       // C1:8A48
+constexpr HeadingAnims kHurtChaseAnims{0x16, 0x1A, 0x18, 0x14};
+constexpr HeadingAnims kChaseAnims{0x0A, 0x0E, 0x0C, 0x08};
 
 }  // namespace enemy

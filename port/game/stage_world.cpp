@@ -10,15 +10,15 @@
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "palette.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
+// The tables that only this file reads.
+namespace tables {
 // The cell of world 4 where the second shuttle appears.
-inline uint16_t second_shuttle_cell(uint16_t number) { return wram::rom16(data::at(data::Name::StageWorldSecondShuttleCell) + number * 2u); }
-}  // namespace rom
+inline uint16_t second_shuttle_cell(uint16_t number) { return data::word(data::Name::StageWorldSecondShuttleCell, number * 2u); }
+}  // namespace tables
 
 namespace stage_world {
 namespace {
@@ -36,13 +36,12 @@ bool first_frame() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The colours of the background: a row of the palette goes through a few versions in the ROM.
+// The colours of the background: a row of the palette goes through a few versions in the data.
 
 struct ColourCycle { uint16_t frames, versions; data::Ref colours; uint16_t row; };
 constexpr ColourCycle kFurnaceGlow{0x10, 4, data::Name::FurnaceGlowColours, 2}, kBeltLights{0x0C, 2, data::Name::BeltLightColours, 3}, kWaterGlitter{0x10, 2, data::Name::WaterGlitterColours, 2},
                       kLightsOff{0x10, 4, data::Name::LightsOffColours, 2}, kLightsOn{0x10, 4, data::Name::LightsOnColours, 2};
 
-// C1:42A5, 42FD, 4355, 43AD, 4410
 void cycle(const ColourCycle &c) {
     constexpr uint16_t kBossStage = 7;            // (the boss has the colours)
     constexpr uint32_t kRowBytes = 0x20;
@@ -92,14 +91,12 @@ void update_world1() {
 
 constexpr uint16_t kMachineRuns = 0x0001;
 
-// C1:49D2
 bool in_furnace(uint16_t cell) {
     for (const CellPlace &place : g_state->field.special)
         if (place.cell == cell) return true;
     return false;
 }
 
-// C1:499B
 void start_machine() {
     constexpr uint16_t kGoesOff = 0x4000, kFirstWait = 0x40;   // of a bomb's state
     if (g_state->stage.furnace & kMachineRuns) return;
@@ -111,7 +108,6 @@ void start_machine() {
     }
 }
 
-// C1:4922
 void light_fuses() {
     constexpr uint16_t kFramesBetween = 0x0280;
     constexpr int kFuseAnimations = 3;
@@ -142,7 +138,7 @@ void update_world2() {
     player::Player(kFirstPlayer).fly_off_spring();
     start_machine();
     light_fuses();
-    if (goes_down(kFurnaceButton)) {              // C1:4897  the hidden block comes up
+    if (goes_down(kFurnaceButton)) {              // the hidden block comes up
         cells::tile(g_state->field.button_block[0].cell) = kPushBlock;
         cells::picture(g_state->field.button_block[0].picture) = kHiddenPicture;
     }
@@ -162,7 +158,7 @@ void update_world3() {
 // ---------------------------------------------------------------------------------------------
 // World 4
 
-// C1:4AD7  A second shuttle, made after the first.
+// A second shuttle, made after the first.
 void add_shuttle() {
     constexpr uint16_t kShuttle = 0xDC, kFirstOther = 5;
     constexpr uint16_t kState = 0x9002, kFlags = 0x0C00;
@@ -179,7 +175,7 @@ void add_shuttle() {
         (*shuttle)->speed_fraction = first->speed_fraction;
         (*shuttle)->state = kState;
         (*shuttle)->flags = kFlags;
-        const stage::CellCentre at = stage::Map::centre(rom::second_shuttle_cell(number_in_world()));
+        const stage::CellCentre at = stage::Map::centre(tables::second_shuttle_cell(number_in_world()));
         (*shuttle)->x = at.x;
         (*shuttle)->y = at.y;
         (*shuttle)->kind = kShuttle;
@@ -195,7 +191,7 @@ void update_world4() {
 // ---------------------------------------------------------------------------------------------
 // World 5: lists of cells that wait for the player.
 
-// C1:4BED, 4D5E  Every cell of the map with `code`.
+// Every cell of the map with `code`.
 template <int N>
 void list(SpecialCell (&cells)[N], uint16_t code) {
     CellPlaces found;
@@ -219,7 +215,7 @@ void put(uint16_t cell, uint16_t code) {
     cells::under(cell) = code;
 }
 
-// C1:4CAB  Which traps are next to the player.
+// Which traps are next to the player.
 void look_for_player() {
     for (SpecialCell *t = g_state->field.traps; !t->is_end(); t++) t->state &= uint16_t(~kPlayerNear);
     const Object player(kFirstPlayer);
@@ -237,7 +233,7 @@ void look_for_player() {
     }
 }
 
-// C1:4C4A  A trap looks like plain floor, and blinks when the player is next to it.
+// A trap looks like plain floor, and blinks when the player is next to it.
 void update_traps() {
     constexpr uint16_t kHidden = 0x1808, kBlinkA = 0x1B8E, kBlinkB = 0x1BA0, kBlinkFrames = 0x02;
     look_for_player();
@@ -248,7 +244,7 @@ void update_traps() {
     }
 }
 
-// C1:4B43  Floor the player has stepped off cracks, and the second time it is a hole.
+// Floor the player has stepped off cracks, and the second time it is a hole.
 void update_crumbling_floor() {
     constexpr uint16_t kCrackedPicture = 0x1828, kHolePicture = 0x1826;
     const uint16_t player_cell = g_state->objects.records[0].cell;
@@ -273,7 +269,7 @@ void update_world5() {
         list(g_state->field.traps, kTrapCell);
         list(g_state->field.crumbling, kCrumblingCell);
     }
-    cycle(g_state->field.light_switch[0].state & 1 ? kLightsOff : kLightsOn);   // (no switch at all: $FFFF)
+    cycle(g_state->field.light_switch[0].state & 1 ? kLightsOff : kLightsOn);   // (no switch at all: 0xFFFF)
     update_traps();
     update_crumbling_floor();
 }

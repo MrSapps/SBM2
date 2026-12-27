@@ -1,12 +1,9 @@
 // What the floor of a stage does to the player on it (player.hpp).
-//
-// Replaces C1:4031 with the routines of its table (C1:408C, 40B9, 4153, 41A8), C0:53DD-55E0 (belts) and
-// C0:6376-654A (the belts of world 3).
 #include "blocks.hpp"
 #include "object_list.hpp"
 #include "objects.hpp"
 #include "player.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "sound.hpp"
 #include "stage_world.hpp"
 #include "thrown.hpp"
@@ -90,14 +87,12 @@ void Player::feel_floor() const {
     }
 }
 
-// C0:654A
 void OnStageFloor::stand_still_on_belt() const {
     r_->x_pull = r_->x_pull_fraction = 0;
     r_->y_pull = r_->y_pull_fraction = 0;
     r_->pulled_to = 0;
 }
 
-// C0:53DD, 545F, 54DF, 555F
 void Player::be_pulled(uint16_t to) const {
     const OnStageFloor self(*this);
     if (r_->state & state::Dying) return;
@@ -109,7 +104,7 @@ void Player::be_pulled(uint16_t to) const {
     r_->pulled_to = belts & kBeltReversed ? opposite(to) : to;
 }
 
-// C1:40B9  The trap opens under it, and it is hurt.
+// The trap opens under it, and it is hurt.
 void OnStageFloor::spring_trap() const {
     if (r_->status & kStunned) return;
     const uint16_t cell = r_->cell, gfx = r_->place;
@@ -123,7 +118,6 @@ void OnStageFloor::spring_trap() const {
     die();
 }
 
-// C1:4153
 bool OnStageFloor::survives_trap() const {
     if ((r_->mode & mode::Absent) || (r_->state & state::Offstage)) return true;
     if (r_->flags & flag::Flashing) return true;
@@ -135,7 +129,7 @@ bool OnStageFloor::survives_trap() const {
     return true;
 }
 
-// C1:41A8  Once the exit is open and it stands in the middle of it, the stage is over.
+// Once the exit is open and it stands in the middle of it, the stage is over.
 void OnStageFloor::enter_exit() const {
     if (r_->mode & (mode::Absent | kLeaving)) return;
     if (r_->status & kStunned) return;
@@ -167,7 +161,7 @@ void OnStageFloor::enter_exit() const {
 // ---------------------------------------------------------------------------------------------
 // World 3
 
-// C0:6398  A bomb on the belt right ahead rolls off that way, if the cell behind it is free.
+// A bomb on the belt right ahead rolls off that way, if the cell behind it is free.
 void OnStageFloor::kick_belt_riders() const {
     constexpr uint8_t kKickCount = 0x0F;
     if (ptr() >= kFirstNonPlayer || (r_->state & state::Dying)) return;
@@ -201,5 +195,3 @@ void Player::mind_the_belts() const {
 }
 
 }  // namespace player
-
-// C0:6376 with the player in [$6A] (the battle stages reach it through a table)

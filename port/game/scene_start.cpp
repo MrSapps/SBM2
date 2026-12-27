@@ -15,7 +15,7 @@
 #include "scene_tasks.hpp"
 #include "screens.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
 
@@ -27,11 +27,11 @@ constexpr uint16_t kStageLeft = 0x4000;               // the player went through
 // Parts of CurrentStage.
 constexpr uint16_t kWorld = 0x00F0, kLevel = 0x000F, kBossLevel = 7, kLevelBeforeBoss = 6, kLastStage = 0x60;
 
-namespace rom {
+namespace tables {
 constexpr data::Ref kDemoArenas = data::Name::SceneStartDemoArenas;            // words
 constexpr data::Ref kArenas = data::Name::SceneStartArenas;                // a byte an entry of the menu
 constexpr uint16_t kDemos = 3;
-}  // namespace rom
+}  // namespace tables
 
 // Nobody is the champion, nothing was won.
 void forget_champion() {
@@ -165,9 +165,9 @@ void start_demo() {
     g_state->battle.options.prize = BattleOptions::kNone;
     g_state->battle.options.champion = BattleOptions::kNone;
     const uint16_t next = uint16_t(g_state->title.demo_on + 1);
-    const uint16_t demo = next < rom::kDemos ? next : 0;
+    const uint16_t demo = next < tables::kDemos ? next : 0;
     g_state->title.demo_on = demo;
-    g_state->stage.number = wram::rom16(rom::kDemoArenas + 2u * (demo & 3));
+    g_state->stage.number = data::word(tables::kDemoArenas + 2u * (demo & 3));
     start_play(game_mode::Battle | game_mode::Demo);
 }
 
@@ -202,7 +202,7 @@ void start_battle() {
     } else {
         forget_champion();
     }
-    g_state->stage.number = wram::rom8(rom::kArenas + (g_state->menu.arena & 0x0F)) & 0x0F;
+    g_state->stage.number = data::byte(tables::kArenas + (g_state->menu.arena & 0x0F)) & 0x0F;
     start_play(teams ? game_mode::Battle | game_mode::TeamBattle : uint16_t(game_mode::Battle));
 }
 

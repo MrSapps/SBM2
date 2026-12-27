@@ -1,4 +1,4 @@
-// The mini-bosses $A4-$A8: the walk out of the gate while the intro runs, and the frame round the hunt.
+// The mini-bosses 0xA4-0xA8: the walk out of the gate while the intro runs, and the frame round the hunt.
 #include <algorithm>
 
 #include "bombs.hpp"
@@ -15,6 +15,7 @@
 
 #include "bombs.hpp"
 #include "stage.hpp"
+#include "cells.hpp"
 
 namespace enemy {
 namespace {

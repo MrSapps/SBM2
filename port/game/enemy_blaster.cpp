@@ -1,7 +1,8 @@
-// The blasters $88 and $89.
+// The blasters 0x88 and 0x89.
 #include "enemy_blaster.hpp"
 #include "bombs.hpp"
 #include "enemy_fields.hpp"
+#include "cells.hpp"
 
 namespace enemy {
 namespace {
@@ -9,8 +10,8 @@ namespace {
 constexpr uint16_t kCrouchAnim = 0x12;
 constexpr uint16_t kRestAnim = 0x16;
 constexpr uint16_t kNoBlastTile = 0x0040;         // standing on such a tile, a blaster does not attack
-constexpr uint16_t kQuickPeriod = 0x0140;         // $88: 320 frames between attacks
-constexpr uint16_t kPeriod = 0x01C0;              // $89: 448 frames
+constexpr uint16_t kQuickPeriod = 0x0140;         // 0x88: 320 frames between attacks
+constexpr uint16_t kPeriod = 0x01C0;              // 0x89: 448 frames
 constexpr uint16_t kBlastFuse = 1;                // the blast goes off at once
 constexpr uint16_t kBlastOwner = 1;
 constexpr uint16_t kShortRange = 3, kFullRange = 9;   // flame reach before world 4 / from world 4 on
@@ -42,9 +43,9 @@ void Blaster::attack() const {
     drift();
     update_tile();
     flash();
-    r_->attack_count = 0;          // ($88 clears it only when it attacks: reset_ai clears it too)
+    r_->attack_count = 0;          // (0x88 clears it only when it attacks: reset_ai clears it too)
     if (cells::tile(r_->cell) & kNoBlastTile) {
-        reset_ai();                 // (the original then keeps the high byte of +$C0: it is clear)
+        reset_ai();                 // (the original then keeps the high byte of `move`: it is clear)
         return;
     }
     start_attack();

@@ -1,20 +1,20 @@
-// The player's motion: what the pad and the floor do to its speed each frame (C0:C01C and below).
+// The player's motion: what the pad and the floor do to its speed each frame.
 // The speeds only; moving by them is the generic object move. Also used by the pad-driven objects
 // that share the layout (a thawed enemy, the demo players).
 #include "objects.hpp"
 #include "player.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
+// The tables that only this file reads.
+namespace tables {
 // Player speeds per speed level: whole pixels and fraction (the pad speeds), and for the eased
 // stage the drive and the step it uses.
-inline uint16_t player_speed(uint16_t level) { return wram::rom16(data::at(data::Name::PlayerSpeed) + level * 4u); }
-inline uint16_t player_speed_frac(uint16_t level) { return wram::rom16(data::at(data::Name::PlayerSpeedFrac) + level * 4u); }
-inline uint16_t eased_drive(uint16_t level) { return wram::rom16(data::at(data::Name::PlayerMotionEasedDrive) + level * 4u); }
-inline uint16_t eased_step(uint16_t level) { return wram::rom16(data::at(data::Name::PlayerMotionEasedStep) + level * 4u); }
-}  // namespace rom
+inline uint16_t player_speed(uint16_t level) { return data::word(data::Name::PlayerSpeed, level * 4u); }
+inline uint16_t player_speed_frac(uint16_t level) { return data::word(data::Name::PlayerSpeedFrac, level * 4u); }
+inline uint16_t eased_drive(uint16_t level) { return data::word(data::Name::PlayerMotionEasedDrive, level * 4u); }
+inline uint16_t eased_step(uint16_t level) { return data::word(data::Name::PlayerMotionEasedStep, level * 4u); }
+}  // namespace tables
 
 namespace player {
 namespace {
@@ -57,7 +57,7 @@ constexpr SlideAxis kSlideX{&ObjectRecord::x_speed, &ObjectRecord::x_speed_fract
 constexpr SlideAxis kSlideY{&ObjectRecord::y_speed, &ObjectRecord::y_speed_fraction, &ObjectRecord::y_pull, &ObjectRecord::y_pull_fraction,
                              0x0002, 0x0400, 0x0800};
 
-// One axis of C0:C34D: the speed grows by the step while the slide pushes the way it goes, and
+// One axis: the speed grows by the step while the slide pushes the way it goes, and
 // wears off against it; going through zero turns it round.
 void slide_axis(const Player &p, const SlideAxis &a) {
     bool far_way = p->state & a.dir_bit;
@@ -81,7 +81,7 @@ void slide_axis(const Player &p, const SlideAxis &a) {
     p->*a.speed_frac = uint16_t(speed);
 }
 
-// One axis of the eased motion (C0:C139, C0:C1E3): the pad pushes, and a push the other way
+// One axis of the eased motion: the pad pushes, and a push the other way
 // brakes first.
 void ease_axis(const Player &p, const EasedAxis &a) {
     uint16_t pushed = p->pad & a.pad_mask;
@@ -111,7 +111,7 @@ void ease_axis(const Player &p, const EasedAxis &a) {
     p->state = p->state & ~kAxisX.brake_bit;
 }
 
-// C0:C0E8  Unless it is braking, an eased speed stops at the cap.
+// Unless it is braking, an eased speed stops at the cap.
 void cap_axis(const Player &p, const EasedAxis &a) {
     if (p->state & a.brake_bit) return;
     if (p->*a.speed < kSpeedCap) return;
@@ -122,29 +122,29 @@ void cap_axis(const Player &p, const EasedAxis &a) {
 
 }  // namespace
 
-// C0:C055  Remember where the player is.
+// Remember where the player is.
 void Player::save_motion() const {
     g_state->player.before = {r_->x, r_->x_fraction, r_->y, r_->y_fraction};
 }
 
-// C0:C290  The speeds the player moves at: from the table, by its level (a rider moves at level 1).
+// The speeds the player moves at: from the table, by its level (a rider moves at level 1).
 bool Player::rides() const { return !(g_state->mode.flags & 0x8000) && (r_->mount & 0x8000); }
 
 uint16_t Player::speed_level() const { return rides() ? 1 : r_->kit.level; }
 
 void Player::pick_speed() const {
     uint16_t level = speed_level();
-    r_->y_fast = r_->x_fast = rom::player_speed(level);
-    r_->y_fast_fraction = r_->x_fast_fraction = rom::player_speed_frac(level);
+    r_->y_fast = r_->x_fast = tables::player_speed(level);
+    r_->y_fast_fraction = r_->x_fast_fraction = tables::player_speed_frac(level);
 }
 
-// C0:C34D  The slide works on the speeds the pad asked for.
+// The slide works on the speeds the pad asked for.
 void Player::slide() const {
     if (r_->x_pull | r_->x_pull_fraction) slide_axis(*this, kSlideX);
     if (r_->y_pull | r_->y_pull_fraction) slide_axis(*this, kSlideY);
 }
 
-// C0:C2CE  The pad sets the speed along each axis (or stops it); then the slide works on it.
+// The pad sets the speed along each axis (or stops it); then the slide works on it.
 void Player::apply_input() const {
     if (g_state->stage.number == kStageEased) return;   // (that stage has its own motion)
     pick_speed();
@@ -162,19 +162,18 @@ void Player::steer() const {
     r_->x_speed_fraction = horizontal ? r_->x_fast_fraction : 0;
 }
 
-// C0:C09E  The eased stage: the speed builds up under the pad and wears off.
+// The eased stage: the speed builds up under the pad and wears off.
 void Player::eased_motion() const {
     r_->kit.level = uint8_t(kLevelEased);
     pick_speed();
-    r_->y_drive = r_->x_drive = rom::eased_drive(kLevelEased);
-    r_->ease_step = r_->y_pull_fraction = rom::eased_step(kLevelEased);
+    r_->y_drive = r_->x_drive = tables::eased_drive(kLevelEased);
+    r_->ease_step = r_->y_pull_fraction = tables::eased_step(kLevelEased);
     ease_axis(*this, kAxisX);
     ease_axis(*this, kAxisY);
     cap_axis(*this, kAxisX);
     cap_axis(*this, kAxisY);
 }
 
-// C0:C01C
 void Player::update_motion() const {
     if ((r_->kind & kKindLatched) && !(r_->mode & mode::Untouchable)) return;
     if (r_->mode & mode::Absent) return;

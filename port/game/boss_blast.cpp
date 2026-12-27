@@ -4,7 +4,6 @@
 #include "boss_shared.hpp"
 #include "scene_random.hpp"
 #include "sound.hpp"
-#include "wram.hpp"
 #include "data.hpp"
 
 namespace {
@@ -36,10 +35,10 @@ void Explosion::burst() const {
     if (!(left & kBlastSoundMask)) sound::play(sound::Effect::BlastCrackle);
     BossRecord &spark = insert_child(state<&ExplosionSpark::appear>, kBlastSparkPriority);
     const uint32_t area = r_->blast_area;
-    uint16_t at_x = scene_random::below(wram::rom16(area + kBlastAreaOffsets[0]));
-    spark.x = uint16_t(at_x - wram::rom16(area + kBlastAreaOffsets[1]) + r_->x);
-    uint16_t at_y = scene_random::below(wram::rom16(area + kBlastAreaOffsets[2]));
-    spark.y = uint16_t(at_y - wram::rom16(area + kBlastAreaOffsets[3]) + r_->y);
+    uint16_t at_x = scene_random::below(data::word(area + kBlastAreaOffsets[0]));
+    spark.x = uint16_t(at_x - data::word(area + kBlastAreaOffsets[1]) + r_->x);
+    uint16_t at_y = scene_random::below(data::word(area + kBlastAreaOffsets[2]));
+    spark.y = uint16_t(at_y - data::word(area + kBlastAreaOffsets[3]) + r_->y);
     spark.layer = kBlastSparkLayer;
 }
 

@@ -1,39 +1,39 @@
-// The machines of the stages, which the enemy update runs too: the track carts ($9A / $9B), the
-// shuttle platform ($9C / $DC), the track block ($9D / $DD), the lift-off ($9E / $DE), the furnace
-// ($9F / $DF), a sliding push block ($A2 / $E2) and the bomb a furnace spits out ($A3 / $E3).
+// The machines of the stages, which the enemy update runs too: the track carts (0x9A / 0x9B), the
+// shuttle platform (0x9C / 0xDC), the track block (0x9D / 0xDD), the lift-off (0x9E / 0xDE), the furnace
+// (0x9F / 0xDF), a sliding push block (0xA2 / 0xE2) and the bomb a furnace spits out (0xA3 / 0xE3).
 #include "bombs.hpp"
 #include "enemies_carried.hpp"
 #include "enemies_gadgets.hpp"
 #include "enemy_fields.hpp"
-#include "rom.hpp"
+#include "tables.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
-// A track cart, by the side it came from: its picture in the open (C5:D8F0) and on tile $66
-// (C5:D8E8), and the player's on it (C5:D8F8).
-inline uint16_t cart_tunnel_anim(uint16_t side) { return wram::rom16(data::at(data::Name::EnemiesGadgetsCartTunnelAnim) + uint16_t(side * 2)); }
-inline uint16_t cart_anim(uint16_t side) { return wram::rom16(data::at(data::Name::EnemiesGadgetsCartAnim) + uint16_t(side * 2)); }
-inline uint16_t cart_player_sprite(uint16_t side) { return wram::rom16(data::at(data::Name::EnemiesGadgetsCartPlayerSprite) + uint16_t(side * 2)); }
+// The tables that only this file reads.
+namespace tables {
+// A track cart, by the side it came from: its picture in the open and on tile 0x66
+//, and the player's on it.
+inline uint16_t cart_tunnel_anim(uint16_t side) { return data::word(data::Name::EnemiesGadgetsCartTunnelAnim, uint16_t(side * 2)); }
+inline uint16_t cart_anim(uint16_t side) { return data::word(data::Name::EnemiesGadgetsCartAnim, uint16_t(side * 2)); }
+inline uint16_t cart_player_sprite(uint16_t side) { return data::word(data::Name::EnemiesGadgetsCartPlayerSprite, uint16_t(side * 2)); }
 // The shuttle platform, by the heading (bits) it came with: the pad direction that boards it (the
-// way back; C5:E41E), the player's State bits on the way aboard (C5:E3B6) and ashore (C5:E3C8).
-inline uint16_t boarding_direction(uint16_t heading) { return wram::rom16(data::at(data::Name::FlungOutPads) + uint16_t(heading * 2)); }
-inline uint16_t boarding_state(uint16_t heading) { return wram::rom16(data::at(data::Name::EnemiesGadgetsBoardingState) + uint16_t(heading * 2)); }
-inline uint16_t leaving_state(uint16_t heading) { return wram::rom16(data::at(data::Name::EnemiesGadgetsLeavingState) + uint16_t(heading * 2)); }
+// way back), the player's `state` bits on the way aboard and ashore.
+inline uint16_t boarding_direction(uint16_t heading) { return data::word(data::Name::FlungOutPads, uint16_t(heading * 2)); }
+inline uint16_t boarding_state(uint16_t heading) { return data::word(data::Name::EnemiesGadgetsBoardingState, uint16_t(heading * 2)); }
+inline uint16_t leaving_state(uint16_t heading) { return data::word(data::Name::EnemiesGadgetsLeavingState, uint16_t(heading * 2)); }
 // A pushed block, by the side it goes to (0 right, 1 left, 2 down, 3 up): State bits, speeds.
-inline uint16_t push_state(uint16_t side) { return wram::rom16(data::at(data::Name::EnemiesGadgetsPushState) + uint16_t(side * 2)); }
-inline uint16_t push_speed_x(uint16_t side) { return wram::rom16(data::at(data::Name::EnemiesGadgetsPushSpeedX) + uint16_t(side * 4)); }
-inline uint16_t push_speed_y(uint16_t side) { return wram::rom16(data::at(data::Name::EnemiesGadgetsPushSpeedY) + uint16_t(side * 4)); }
-}  // namespace rom
+inline uint16_t push_state(uint16_t side) { return data::word(data::Name::EnemiesGadgetsPushState, uint16_t(side * 2)); }
+inline uint16_t push_speed_x(uint16_t side) { return data::word(data::Name::EnemiesGadgetsPushSpeedX, uint16_t(side * 4)); }
+inline uint16_t push_speed_y(uint16_t side) { return data::word(data::Name::EnemiesGadgetsPushSpeedY, uint16_t(side * 4)); }
+}  // namespace tables
 
 namespace enemy {
 namespace {
 
-// The word +$C0 holds each machine's state; bit 15: it has been set up.
+// The `move` word holds each machine's state; bit 15: it has been set up.
 constexpr uint16_t kSetUp = 0x8000;
 constexpr uint16_t kMoves = 2;                  // ... it moves
 
@@ -113,7 +113,7 @@ bool still_counting(uint16_t &frames) {
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------
-// $9A / $9B: the track carts
+// 0x9A / 0x9B: the track carts
 
 void Machine::reset_cart() const {
     stop_speeds(*this);
@@ -166,11 +166,11 @@ void Machine::follow_track() const {
 
 void Machine::face_cart() const {
     uint16_t side = r_->way_back;
-    uint16_t anim = cells::tile(r_->cell) == kTunnel ? rom::cart_tunnel_anim(side) : rom::cart_anim(side);
+    uint16_t anim = cells::tile(r_->cell) == kTunnel ? tables::cart_tunnel_anim(side) : tables::cart_anim(side);
     if (r_->animation_number == anim) return;
     r_->animation_number = anim;
     restart_animation();
-    hold_player_in_pose(&ObjectRecord::animation_set, rom::cart_player_sprite(side));
+    hold_player_in_pose(&ObjectRecord::animation_set, tables::cart_player_sprite(side));
 }
 
 void Machine::cart_ride() const {
@@ -222,7 +222,7 @@ void Machine::update_cart() const {
 }
 
 // ---------------------------------------------------------------------------------------------
-// $9C / $DC: the shuttle platform; what the track block shares with it
+// 0x9C / 0xDC: the shuttle platform; what the track block shares with it
 
 void Machine::set_course(Heading heading) const {
     bool along_x = heading == Heading::Right || heading == Heading::Left;
@@ -274,7 +274,7 @@ void Machine::arrive() const {
 
 void Machine::walk_aboard() const {
     Object p = first_player();
-    uint16_t way = rom::boarding_direction(r_->heading);
+    uint16_t way = tables::boarding_direction(r_->heading);
     bool there = way & 0x100   ? p->x >= r_->x
                  : way & 0x200 ? r_->x >= p->x
                  : way & 0x400 ? p->y >= r_->y
@@ -316,19 +316,19 @@ void Machine::passenger_tick() const {
         if (!(uint16_t(pad >> 8 | pad << 8) & heading)) return;
         r_->move = uint16_t((r_->move & ~kCarrying) | kLeaving);
         r_->count = kForever;
-        player_walks(heading, rom::leaving_state(heading));
+        player_walks(heading, tables::leaving_state(heading));
         return;
     }
     if (r_->move & kBoarding) walk_aboard();
     if (p->mount & kRides) return;
     if (p->status & 1) return;
     if (uint16_t(r_->cell + r_->step) != p->cell) return;
-    if (!(rom::boarding_direction(heading) & p->pad)) return;
+    if (!(tables::boarding_direction(heading) & p->pad)) return;
     p->pad &= uint16_t(~kPadDirections);
     r_->move |= kBoarding;
     r_->count = kForever;
     p->mode |= player::mode::Absent;
-    player_walks(heading, rom::boarding_state(heading));
+    player_walks(heading, tables::boarding_state(heading));
     if (horizontal(heading)) p->y = r_->y;
     else p->x = r_->x;
 }
@@ -352,7 +352,7 @@ void Machine::update_shuttle() const {
 }
 
 // ---------------------------------------------------------------------------------------------
-// $9D / $DD: the track block
+// 0x9D / 0xDD: the track block
 
 void Machine::pick_track() const {
     update_tile();
@@ -422,7 +422,7 @@ void Machine::update_track_block() const {
 }
 
 // ---------------------------------------------------------------------------------------------
-// $9E / $DE: the lift-off
+// 0x9E / 0xDE: the lift-off
 
 void Machine::update_lift_off() const {
     move_and_tile();
@@ -430,7 +430,7 @@ void Machine::update_lift_off() const {
     if (state & kArrived) {
         if (r_->timer == kAnimationOver) r_->state = 0;
     } else if (state & kRising) {
-        if (r_->count != r_->cell) return;               // (+$C2: here the cell it rises to)
+        if (r_->count != r_->cell) return;               // (`count` is here the cell it rises to)
         r_->y_speed = 0;
         r_->animation_number = kArriveAnim;
         r_->animation_flags &= uint16_t(~uint16_t(AnimFlag::Restart));
@@ -447,7 +447,7 @@ void Machine::update_lift_off() const {
 }
 
 // ---------------------------------------------------------------------------------------------
-// $9F / $DF: the furnace, and $A3 / $E3: the bomb it spits out
+// 0x9F / 0xDF: the furnace, and 0xA3 / 0xE3: the bomb it spits out
 
 void Machine::spit_out(bombs::Bomb bomb) const {
     uint16_t animations = bomb.state() & bombs::state::AnimSet;
@@ -466,7 +466,7 @@ void Machine::spit_out(bombs::Bomb bomb) const {
         spit->use_default_animation();
         (*spit)->pulled_bomb = bomb.ptr();
         (*spit)->carried_set = animations;
-        (*spit)->animation_number = rom::carried_bomb_sprite(animations);
+        (*spit)->animation_number = tables::carried_bomb_sprite(animations);
         (*spit)->spit_count = kSpitFrames;
     }
     uint16_t cell = bomb.cell();
@@ -489,7 +489,7 @@ void Machine::update_furnace() const {
     }
     if ((machine & kFurnaceDone) || !bombs::listed(0)) return;
     uint16_t below = uint16_t(r_->cell + kBelow);
-    r_->count = below;                                    // (+$C2: here the cell it feeds from)
+    r_->count = below;                                    // (`count` is here the cell it feeds from)
     if (cells::tile(below) != tile::BombTicking) return;
     for (int i = 0; auto bomb = bombs::listed(i); i++)
         if (bomb->cell() == below && !(bomb->state() & (bombs::state::Exploding | bombs::state::Frozen))) {
@@ -512,7 +512,7 @@ void Machine::update_spat_bomb() const {
 }
 
 // ---------------------------------------------------------------------------------------------
-// $A2 / $E2: a push block on its way to the next cell
+// 0xA2 / 0xE2: a push block on its way to the next cell
 
 void Machine::start_pushing() const {
     r_->move |= kSetUp;
@@ -528,9 +528,9 @@ void Machine::start_pushing() const {
     cells::picture(gfx) = kFloorGfx;
     cells::first_picture(gfx) = kFloorGfx;
     uint16_t side = r_->push_side;
-    r_->state = uint16_t((r_->state & 0xFFF0) | rom::push_state(side));
-    r_->x_speed_fraction = rom::push_speed_x(side);
-    r_->y_speed_fraction = rom::push_speed_y(side);
+    r_->state = uint16_t((r_->state & 0xFFF0) | tables::push_state(side));
+    r_->x_speed_fraction = tables::push_speed_x(side);
+    r_->y_speed_fraction = tables::push_speed_y(side);
 }
 
 void Machine::settle_block() const {

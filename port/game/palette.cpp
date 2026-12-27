@@ -8,7 +8,7 @@
 #include "player.hpp"
 #include "tiles.hpp"
 #include "special_cells.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
 
@@ -51,11 +51,11 @@ constexpr uint16_t kExitBlinkFrames = 1, kSickBlinkFrames = 3;
 uint16_t &colour(int index) { return g_state->graphics.colours[index]; }
 
 void copy_rows(int row, uint32_t source, int rows = 1) {
-    for (int i = 0; i < rows * kColoursPerRow; i++) colour(row * kColoursPerRow + i) = wram::rom16(source + i * 2u);
+    for (int i = 0; i < rows * kColoursPerRow; i++) colour(row * kColoursPerRow + i) = data::word(source + i * 2u);
 }
 
 // What entry `index` of a list is.
-uint32_t entry(uint32_t table, uint16_t index) { return data::beside(table, wram::rom16(table + index * 2u)); }
+uint32_t entry(uint32_t table, uint16_t index) { return data::beside(table, data::word(table + index * 2u)); }
 
 bool in_battle() { return g_state->mode.flags & game_mode::Battle; }
 bool in_team_battle() { return g_state->mode.flags & kTeamBattle; }
@@ -67,7 +67,7 @@ player::Player player_at(int n) { return player::Player::numbered(uint8_t(n)); }
 uint16_t character_of(int n) { return g_state->battle.options.characters[n]; }
 bool is_golden(int n) { return player_at(n)->flags & kGoldenBomber; }
 
-// C0:0FB0  The shadow colours of the stage are the players' panels' too.
+// The shadow colours of the stage are the players' panels' too.
 void share_shadow_colours() {
     constexpr int kStageShadows = 0x6B, kPanelShadows = 0x1B, kShadows = 3;
     const int panels = in_battle() ? kPlayers : 1;
@@ -76,38 +76,36 @@ void share_shadow_colours() {
             colour(kPanelShadows + n * kColoursPerRow + i) = colour(kStageShadows + i);
 }
 
-// C0:101C / 1037 (and the same for the other players)  The colours a player normally has.
+// The colours a player normally has.
 void load_player(int n) {
     copy_rows(kPlayerRow + n, is_golden(n)       ? kGoldenPlayer
                               : in_team_battle() ? entry(kTeamPlayers, n)
                                                  : entry(kCharacters, character_of(n)));
 }
 
-// C0:0676 / 0691  ... and those it blinks to while it has a disease.
+// ... and those it blinks to while it has a disease.
 void load_sick_player(int n) {
     copy_rows(kPlayerRow + n, is_golden(n) ? kGoldenSick : entry(kSickCharacters, character_of(n)));
 }
 
-// C0:107E / 113E / 11FE / 12BE  A player and its status panel (in a team battle: the team's).
+// A player and its status panel (in a team battle: the team's).
 void load_player_and_panel(int n) {
     copy_rows(kPanelRow + n, is_golden(n) ? kGoldenPanel
                                           : entry(kCharacterPanels, in_team_battle() ? n / 2 : character_of(n)));
     load_player(n);
 }
 
-// C0:13D8
 void load_text() {
     copy_rows(kTextRow, kTextColours);
     copy_rows(kStatusRow, kStatusColours);
 }
 
-// C0:140D  The colour of each player's mark in the status bar: its character's.
+// The colour of each player's mark in the status bar: its character's.
 void load_player_marks() {
     constexpr int kMarks[kPlayers] = {1, 2, 5, 6};
-    for (int n = 0; n < kPlayers; n++) colour(kMarks[n]) = wram::rom16(kCharacterMarks + character_of(n) * 2u);
+    for (int n = 0; n < kPlayers; n++) colour(kMarks[n]) = data::word(kCharacterMarks + character_of(n) * 2u);
 }
 
-// C0:0F5E
 void load_battle_stage() {
     copy_rows(kBattleStageRow, entry(kBattleStages, stage()), 2);
     copy_rows(kStageSpriteRow, entry(kBattleSprites, stage()), 4);
@@ -115,7 +113,7 @@ void load_battle_stage() {
     share_shadow_colours();
 }
 
-// C0:131C (with C0:139E, the sprites)
+// The stage's colours (with the sprites')
 void load_world_stage() {
     copy_rows(kStageRow, entry(entry(kWorlds, world()), level()), 6);
     load_player_and_panel(0);
@@ -124,14 +122,14 @@ void load_world_stage() {
     copy_rows(kWorldSpriteRow, kWorldSpriteRows + world() * kRowBytes);
 }
 
-// C0:1467-1497  An unused stage with a light switch like world 5's: it starts dark.
+// An unused stage with a light switch like world 5's: it starts dark.
 void load_light_switch() {
     if (stage() != kLightSwitchStage) return;
     stage::find_light_switch();
     if (!(g_state->field.light_switch[0].state & 0x8000)) copy_rows(kLightRow, kLightsOutColours, kLightRows);
 }
 
-// C0:062C  The exit's colour changes every other time.
+// The exit's colour changes every other time.
 void blink_exit() {
     if (g_state->colours.exit_blink_wait) {
         --g_state->colours.exit_blink_wait;
@@ -142,7 +140,7 @@ void blink_exit() {
     colour(kExitColour) = g_state->colours.blink & kExitLit ? kExitBright : kExitDark;
 }
 
-// C0:06B7 / 076B / 081D / 08CF  A player with a disease blinks; a healthy one gets its own colours back once.
+// A player with a disease blinks; a healthy one gets its own colours back once.
 void animate_player(int n) {
     auto &state = g_state->colours.blink;
     auto &wait = g_state->colours.sick_wait[n];
@@ -185,7 +183,7 @@ void Palette::load_stage() {
     }
     load_world_stage();
     load_text();
-    if (level() == kLevel7) copy_rows(kLevel7Row, wram::rom24(kLevel7Rows + world() * 4u));
+    if (level() == kLevel7) copy_rows(kLevel7Row, data::place(kLevel7Rows + world() * 4u));
     load_light_switch();
 }
 

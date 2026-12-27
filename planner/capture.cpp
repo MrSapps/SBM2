@@ -1,18 +1,27 @@
-#include <cstring>
 #include "capture.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+
+#include "boss_state.hpp"
+#include "readings.hpp"
 
 namespace sbm2 {
 
 namespace {
 
-constexpr int kMap = 0x1C000, kUnder = 0x1D000, kRow = 0x80, kMapW = 32, kMapH = 32;
-constexpr int kP1 = 0x8000, kBombs = 0x12000, kBombSlots = 40, kBombStride = 0x100;
+constexpr int kMapW = kFieldSize, kMapH = kFieldSize;
 
-// Tile code -> cell class (docs/worldview.md; the same table as worldview.lua).
+// The number of a cell of the field: row << 7 | column << 1.
+struct CellAt {
+  explicit CellAt(uint16_t cell) : c((cell & 0x7F) / 2), r(cell >> 7) {}
+  int c, r;
+  operator std::pair<int, int>() const { return {c, r}; }
+};
+
+// Tile code -> cell class (docs/worldview.md).
 struct ClassTable {
   char t[256];
   ClassTable() {
@@ -59,16 +68,6 @@ struct ClassTable {
 };
 const ClassTable kClass;
 
-struct Rd {
-  const uint8_t* w;
-  int b(int a) const { return w[a & (kWramSize - 1)]; }
-  int h(int a) const { return b(a) | b(a + 1) << 8; }
-  int s(int a) const {
-    int v = h(a);
-    return v >= 0x8000 ? v - 0x10000 : v;
-  }
-};
-
 char stepName(int v) {
   if (v >= 0x8000) v -= 0x10000;
   if (v == -0x80) return 'u';
@@ -80,21 +79,20 @@ char stepName(int v) {
 
 }  // namespace
 
-World captureWorld(const uint8_t* wram, int frame) {
-  Rd rd{wram};
+World captureWorld(const GameState& g, int frame) {
   World w;
   w.version = 1;
   w.frame = frame;
-  w.stage = rd.b(0x1A);
-  w.time = rd.h(0x5E10) * 60 + rd.h(0x5E12);
-  w.ox = rd.s(0x5F01);
-  w.oy = rd.s(0x5EFB);
-  int light = rd.h(0x5AAC);
-  w.light = light == 0xFFFF ? "none" : ((light & 1) ? "on" : "off");
-  w.intro = rd.h(0x5E48) != 0;
+  w.stage = uint8_t(g.stage.number);
+  w.time = g.clock.minutes * 60 + g.clock.seconds;
+  w.ox = int16_t(g.scroll.stage_x);
+  w.oy = int16_t(g.scroll.stage_y);
+  const SpecialCell& light = g.field.light_switch[0];
+  w.light = light.is_end() ? "none" : ((light.state & 1) ? "on" : "off");
+  w.intro = g.stage.intro_runs != 0;
 
-  auto raw = [&](int c, int r) { return rd.b(kMap + r * kRow + c * 2); };
-  auto under = [&](int c, int r) { return rd.b(kUnder + r * kRow + c * 2); };
+  auto raw = [&](int c, int r) { return int(tileAt(g, c, r)); };
+  auto under = [&](int c, int r) { return int(tileUnder(g, c, r)); };
   int fill = raw(kMapW - 1, kMapH - 1), maxC = 0, maxR = 0;
   for (int r = 0; r < kMapH; r++)
     for (int c = 0; c < kMapW; c++)
@@ -112,11 +110,11 @@ World captureWorld(const uint8_t* wram, int frame) {
       w.under.push_back(kClass.t[under(c, r)]);
     }
 
-  int gate = rd.h(0x5D72);
+  const uint16_t gate = g.exit.gate_cell;
   if (gate != 0 && gate != 0xFFFF) {
     w.hasGate = true;
-    w.gateC = (gate & 0x7F) / 2;
-    w.gateR = gate >> 7;
+    w.gateC = CellAt(gate).c;
+    w.gateR = CellAt(gate).r;
     w.gateOpen = w.gateR < kMapH && raw(w.gateC, w.gateR) == 0x49;
   }
   // $C9 off the gate's cell: a mount standing idle while P1 rides one
@@ -127,55 +125,58 @@ World captureWorld(const uint8_t* wram, int frame) {
       if (raw(c, r) == 0xC9 && !(w.hasGate && c == w.gateC && r == w.gateR)) w.map[size_t(r * w.cols + c)] = '#';
 
   Player& p = w.p;
-  int f4 = rd.h(kP1 + 4), d = rd.h(kP1 + 0x6C), stats = rd.b(kP1 + 0xF3);
-  p.x = rd.s(kP1 + 0x10) + w.ox;
-  p.y = rd.s(kP1 + 0x18) + w.oy;
+  const ObjectRecord& one = playerOne(g);
+  const int d = one.heading;
+  p.x = playerAt(g).x;
+  p.y = playerAt(g).y;
   p.dir = (d & 8) ? 'u' : (d & 4) ? 'd' : (d & 2) ? 'l' : (d & 1) ? 'r' : '-';
-  p.hearts = rd.b(kP1 + 0xEF);
-  p.flash = (f4 & 0x20) ? rd.b(kP1 + 0xB9) : 0;
-  p.bombs = rd.b(kP1 + 0xF1);
-  p.maxbombs = rd.b(kP1 + 0xE1);
-  p.e0 = rd.b(kP1 + 0xE0);
-  p.fire = rd.b(kP1 + 0xE2) + 1;
-  p.pierce = stats & 4;
-  p.remote = stats & 1;
-  p.glove = rd.b(kP1 + 0xFE);
-  p.softpass = rd.b(kP1 + 0xFB);
-  p.kick = rd.b(kP1 + 0xFA);
-  p.lock = uint16_t(rd.h(kP1 + 0x52));
-  p.ride = rd.h(kP1 + 2) & 0x8000;
-  p.f4 = uint16_t(f4);
-  p.f60 = uint16_t(rd.h(kP1 + 0x60));
+  p.hearts = one.kit.hearts;
+  p.flash = (one.flags & 0x20) ? one.flash_time : 0;
+  p.bombs = one.kit.bombs_left;
+  p.maxbombs = one.kit.bombs;
+  p.e0 = one.kit.speeds;
+  p.fire = one.kit.flames + 1;
+  p.pierce = one.kit.bomb_kind & 4;
+  p.remote = one.kit.bomb_kind & 1;
+  p.glove = one.kit.gloves;
+  p.softpass = one.kit.block_pass;
+  p.kick = one.kit.bomb_pass;
+  p.lock = one.status;
+  p.ride = one.mode & 0x8000;
+  p.f4 = one.flags;
+  p.f60 = one.mount;
 
-  for (int i = 0; i < kBombSlots; i++) {
-    int base = kBombs + i * kBombStride, flags = rd.b(base + 1);
+  for (int i = 0; i < BombsState::kMost; i++) {
+    const BombRecord& bomb = g.bombs.records[i];
+    const int flags = bomb.state >> 8, kind = bomb.state & 0xFF;
     if (!(flags & 0x80)) continue;
-    int cell = rd.h(base + 2);
     Bomb b;
     b.slot = i;
-    b.c = (cell & 0x3F) / 2;
-    b.r = cell >> 6;
-    b.fuse = (flags & 0x40) ? 0 : rd.b(base + 4) * 2;
-    b.range = rd.b(base + 7) + 1;
+    b.c = (bomb.picture & 0x3F) / 2;
+    b.r = bomb.picture >> 6;
+    b.fuse = (flags & 0x40) ? 0 : bomb.fuse * 2;
+    b.range = bomb.range + 1;
     b.enemyOwned = flags & 0x08;
-    b.remote = rd.b(base) & 1;
-    b.pierce = rd.b(base) & 4;
+    b.remote = kind & 1;
+    b.pierce = kind & 4;
     b.magnet = flags & 0x10;
     b.flags = flags;
     w.bombs.push_back(b);
   }
-  // 2-8 boss drops (docs/enemies.md 6b): a bomb falls at 2 px/f (state
-  // CC:B189) onto the marker under it (CC:B2F1, same x) and goes off on
-  // landing, range 10. Each marker is a bomb due when the faller lands
-  // (none seen yet: 60 frames). slot -1: not in the bomb table.
+  // 2-8 boss drops (docs/enemies.md 6b): a bomb falls at 2 px/f onto the
+  // marker under it (same x) and goes off on landing, range 10. Each marker
+  // is a bomb due when the faller lands (none seen yet: 60 frames).
+  // slot -1: not in the bomb table.
   if (w.stage == 0x27) {
-    auto st = [&](int base) { return rd.h(base) | rd.b(base + 2) << 16; };
     std::vector<std::pair<int, int>> falls;
-    for (int base = 0x1040; base <= 0x17C0; base += 0x40)
-      if (st(base) == 0xCCB189) falls.push_back({rd.h(base + 0x11), rd.s(base + 0x14)});
-    for (int base = 0x1040; base <= 0x17C0; base += 0x40) {
-      if (st(base) != 0xCCB2F1) continue;
-      int mx = rd.h(base + 0x11), my = rd.h(base + 0x14), t = 60;
+    for (int i = 1; i < kMostBossRecords; i++) {
+      const BossRecord& part = g.boss.records[i];
+      if (whatBossDoes(part) == BossDoes::BombFalls) falls.push_back({part.x, int16_t(part.y)});
+    }
+    for (int i = 1; i < kMostBossRecords; i++) {
+      const BossRecord& part = g.boss.records[i];
+      if (whatBossDoes(part) != BossDoes::MarksDrop) continue;
+      int mx = part.x, my = part.y, t = 60;
       for (auto& f : falls)
         if (std::abs(f.first - mx) <= 2) t = std::max(0, (my - f.second) / 2 - 3);
       Bomb b;
@@ -191,91 +192,83 @@ World captureWorld(const uint8_t* wram, int frame) {
     }
   }
 
-  for (int base = 0x8400; base <= 0x8F00; base += 0x100) {
-    int s0 = rd.h(base), h = s0 & 0xF000;
-    if (h != 0x9000 && h != 0xA000) continue;
-    auto vel = [&](int a, int negBit) {
-      double v = rd.h(a) + rd.h(a + 2) / 65536.0;
-      return (s0 & negBit) ? -v : v;
+  for (int slot = 0; slot < kEnemySlots; slot++) {
+    const ObjectRecord& o = enemy(g, slot);
+    const int in = o.state & 0xF000;
+    if (in != 0x9000 && in != 0xA000) continue;
+    auto speed = [&](uint16_t whole, uint16_t fraction, int negative) {
+      const double v = whole + fraction / 65536.0;
+      return (o.state & negative) ? -v : v;
     };
     Enemy e;
-    e.slot = (base >> 8) - 0x80;
-    e.type = rd.b(base + 0x7E);
-    // (positions wrap at 512 px like the 32x32 TileMap, C0:BFE2: 2-3's
-    // off-screen enemies in the top rooms read 32 rows too far down)
-    e.x = (rd.s(base + 0x10) + w.ox) & 511;
-    e.y = (rd.s(base + 0x18) + w.oy) & 511;
-    e.vx = vel(base + 0x14, 1);
-    e.vy = vel(base + 0x1C, 2);
-    e.spd = rd.h(base + 0x46) + rd.b(base + 0x49) / 256.0;
-    e.step = stepName(rd.h(base + 0x4A));
-    int tgt = rd.h(base + 0x4C);
-    e.tc = (tgt & 0x7F) / 2;
-    e.tr = (tgt >> 7) & 0x1F;
-    e.wait = rd.h(base + 0x4E);
-    e.hp = rd.b(base + 0x43);
-    e.f4 = uint16_t(rd.h(base + 4));
-    e.c0 = uint16_t(rd.h(base + 0xC0));
-    e.d0 = uint16_t(rd.h(base + 0xD0));
-    e.be = uint16_t(rd.h(base + 0xBE));
-    e.bc = uint16_t(rd.h(base + 0xBC));
-    e.ba = uint16_t(rd.h(base + 0xBA));
-    e.offscreen = h == 0xA000;
+    e.slot = kFirstEnemySlot + slot;
+    e.type = uint8_t(o.kind);
+    // (positions wrap at 512 px like the field: 2-3's off-screen enemies in
+    // the top rooms read 32 rows too far down)
+    e.x = inWorld(g, o.x, o.y).x & 511;
+    e.y = inWorld(g, o.x, o.y).y & 511;
+    e.vx = speed(o.x_speed, o.x_speed_fraction, 1);
+    e.vy = speed(o.y_speed, o.y_speed_fraction, 2);
+    e.spd = o.speed + (o.speed_fraction >> 8) / 256.0;
+    e.step = stepName(o.step);
+    e.tc = CellAt(o.target).c;
+    e.tr = CellAt(o.target).r & 0x1F;
+    e.wait = o.wait;
+    e.hp = e.type ? o.hit_points : 0;
+    e.f4 = o.flags;
+    e.c0 = o.move;
+    e.d0 = o.chase;
+    e.be = o.mount_state;
+    e.bc = o.carried;
+    e.ba = o.random_number;
+    e.offscreen = in == 0xA000;
     w.enemies.push_back(e);
   }
 
-  int pstate = rd.h(0x5D94);
-  if (pstate != 0xFFFF) {
-    for (int a = 0x5B56; rd.h(a) != 0xFFFF && a < 0x5B56 + 8 * 32; a += 8) {
-      int cell = rd.h(a + 2), c = (cell & 0x7F) / 2, r = cell >> 7;
-      bool done = (pstate & 1) == 0 ? raw(c, r) != 0x69 : (rd.h(a) & 1) != 0;
-      w.panels.push_back({c, r, pstate & 1, done});
+  const uint16_t panels = g.exit.panels;
+  if (panels != 0xFFFF) {
+    for (const SpecialCell& panel : g.field.gold_panels) {
+      if (panel.is_end()) break;
+      const CellAt at(panel.cell);
+      bool done = (panels & 1) == 0 ? raw(at.c, at.r) != 0x69 : (panel.state & 1) != 0;
+      w.panels.push_back({at.c, at.r, panels & 1, done});
     }
   }
-  // (C0:F428 fills $7F0300 = WRAM $10300 on regrow stages only, 0-ended)
-  for (int i = 0; i < 0x800; i += 2) {
-    int cell = rd.h(0x10300 + i);
-    if (!cell) break;
-    w.regrowCells.push_back({(cell & 0x7F) / 2, cell >> 7});
-  }
+  // (only where blocks grow back)
+  constexpr int kMostGrowing = 0x400;
+  for (int i = 0; i < kMostGrowing && g.field.grow_places[i].cell; i++) w.regrowCells.push_back(CellAt(g.field.grow_places[i].cell));
   if (!w.regrowCells.empty()) {
-    w.regrowIn = rd.h(0x5D0A);
-    if (rd.h(0x10B00)) {
-      int cell = rd.h(0x10B02);
-      w.regrowing = std::make_pair((cell & 0x7F) / 2, cell >> 7);
-    }
+    w.regrowIn = g.blocks.frames_to_next;
+    if (g.field.growing.picture) w.regrowing = CellAt(g.field.growing.cell);
   }
-  if (light != 0xFFFF) {
-    int cell = rd.h(0x5AAE);
-    w.lightSwitch = std::make_pair((cell & 0x7F) / 2, cell >> 7);
-  }
+  if (!light.is_end()) w.lightSwitch = CellAt(light.cell);
 
   // The item list: {cell, kind}; kind bit 14 is set once its block broke.
-  int kindAt[kMapH * kRow];
-  std::fill(kindAt, kindAt + kMapH * kRow, -1);
+  int kindAt[kMapH][64];
+  std::fill(&kindAt[0][0], &kindAt[0][0] + kMapH * 64, -1);
   for (int i = 0; i < 64; i++) {
-    int cell = rd.h(0x3C48 + 4 * i), kind = rd.h(0x3C48 + 4 * i + 2);
-    if (cell >= 0x8000) break;
-    int c = (cell & 0x7F) / 2, r = cell >> 7;
+    const uint16_t cell = g.field.hidden[2 * i], kind = g.field.hidden[2 * i + 1];
+    if (cell & 0x8000) break;
+    const auto [c, r] = CellAt(cell);
     if (r >= kMapH) continue;
-    kindAt[cell] = kind & 0x3FFF;
+    kindAt[r][c] = kind & 0x3FFF;
     if (!(kind & 0x4000) && kClass.t[raw(c, r)] == '%') w.hidden.push_back({c, r, (kind & 0x3FFF) == kItemHeart, kind & 0x3FFF});
   }
   for (int r = 0; r < kMapH; r++)
     for (int c = 0; c < kMapW; c++)
-      if (raw(c, r) == 0x44) w.items.push_back({c, r, kindAt[r * kRow + c * 2] == kItemHeart, kindAt[r * kRow + c * 2]});
+      if (raw(c, r) == 0x44) w.items.push_back({c, r, kindAt[r][c] == kItemHeart, kindAt[r][c]});
 
   static const char kMd[8] = {'u', 0, 'r', 0, 'd', 0, 'l', 0};
-  for (int i = 0; i < 4; i++) {
-    int m = 0x5828 + i * 0x40, cell = rd.h(m + 2), dir = rd.h(m + 8);
-    int c = (cell & 0x7F) / 2, r = cell >> 7;
+  for (const MagnetRecord& magnet : g.field.magnets) {
+    const auto [c, r] = CellAt(magnet.cell);
+    const int dir = magnet.facing;
     if (dir < 8 && kMd[dir] && r < kMapH && kClass.t[raw(c, r)] == 'm') w.magnets.push_back({c, r, kMd[dir]});
   }
   return w;
 }
 
 namespace {
-// worldview.lua's num(): integers plain, else up to 4 decimals, trailing 0s cut.
+// Integers plain, else up to 4 decimals, trailing 0s cut.
 std::string num(double v) {
   if (v == 0) return "0";
   if (v == std::floor(v) && std::fabs(v) < 1e9) return std::to_string(long(v));
@@ -364,7 +357,7 @@ std::string encodeWorld(const World& w) {
   }
   for (const BossObj& m : w.bosses) {
     std::string s;
-    std::snprintf(b, sizeof b, "boss base=%04X state=%06X x=%d y=%d hp=%d hurt=%d", m.base, unsigned(m.state), m.x, m.y, m.hp,
+    std::snprintf(b, sizeof b, "boss record=%d does=%s x=%d y=%d hp=%d hurt=%d", m.record, nameOf(m.does), m.x, m.y, m.hp,
                   int(m.hurt));
     s = b;
     if (m.hasBox) {

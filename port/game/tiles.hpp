@@ -9,7 +9,7 @@ namespace tile {
 // blast stops on (bombs, items); `code & TypeMask` is the "type" most of the game switches on.
 constexpr uint16_t Empty = 0x00;           // bare floor
 constexpr uint16_t Flame = 0x01;           // a flame is on the cell
-constexpr uint16_t BombTicking = 0x43;     // a lit bomb ($40-$43 are its animation frames)
+constexpr uint16_t BombTicking = 0x43;     // a lit bomb (0x40-0x43 are its animation frames)
 constexpr uint16_t Item = 0x44;            // a pick-up on the floor
 constexpr uint16_t GoldPanel = 0x73;       // gold panels while stepped on
 constexpr uint16_t GoldPanelUp = 0x74;
@@ -25,17 +25,17 @@ constexpr uint16_t TypeMask = 0x3F;
 
 // `tile & TypeMask`: what a blast checks while it runs along its cells.
 namespace tile_type {
-constexpr uint16_t BombFrame = 0x02;       // $42
-constexpr uint16_t Bomb = 0x03;            // $43: the flame sets the bomb off
-constexpr uint16_t Item = 0x04;            // $44: the blast burns it
+constexpr uint16_t BombFrame = 0x02;       // 0x42
+constexpr uint16_t Bomb = 0x03;            // 0x43: the flame sets the bomb off
+constexpr uint16_t Item = 0x04;            // 0x44: the blast burns it
 constexpr uint16_t ExitOpen = 0x09;        // the open exit: flames pass
 constexpr uint16_t Trap = 0x0B;            // turns into an item when burnt
 constexpr uint16_t FlamePasses = 0x0F;     // flames pass over it
 constexpr uint16_t NoBombs = 0x11;         // no bomb can be placed on it
 constexpr uint16_t Stairs = 0x26;          // a blast stops here
-constexpr uint16_t Barrel = 0x16;          // $D6
-constexpr uint16_t PushBlock = 0x22;       // $E2
-// The four magnet tiles $D2, $D5, $E0, $E1
+constexpr uint16_t Barrel = 0x16;          // 0xD6
+constexpr uint16_t PushBlock = 0x22;       // 0xE2
+// The four magnet tiles 0xD2, 0xD5, 0xE0, 0xE1
 constexpr uint16_t MagnetA = 0x12;
 constexpr uint16_t MagnetB = 0x15;
 constexpr uint16_t MagnetC = 0x20;
@@ -46,7 +46,7 @@ constexpr uint16_t MagnetD = 0x21;
 namespace cell_item {
 constexpr uint16_t Fire = 0x01;            // set the bomb on it off (outside battle)
 constexpr uint16_t Special = 0x0E;         // special cell: a blast over it lights the cell list
-constexpr uint16_t BeltFirst = 0x17;       // conveyor belts: $17-$1E
+constexpr uint16_t BeltFirst = 0x17;       // conveyor belts: 0x17-0x1E
 constexpr uint16_t BeltRight = 0x17, BeltLeft = 0x18, BeltUp = 0x19, BeltDown = 0x1A;   // then the corners
 constexpr uint16_t BeltEnd = 0x1F;
 }  // namespace cell_item
@@ -60,7 +60,7 @@ constexpr uint16_t Heart = 0x1640, BonusA = 0x1644, BonusB = 0x1646, BonusC = 0x
 constexpr uint16_t BigBonus = 0x164C, BonusE = 0x164E;   // (points)
 }  // namespace item_picture
 
-// GameModeFlags ($B9).
+// GameModeFlags (0xB9).
 namespace game_mode {
 constexpr uint16_t Battle = 0x8000;
 constexpr uint16_t TeamBattle = 0x2000;    // (a battle of two teams)

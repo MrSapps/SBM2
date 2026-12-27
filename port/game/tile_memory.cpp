@@ -6,7 +6,7 @@
 
 #include "picture.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "data.hpp"
 
 namespace core {
@@ -32,8 +32,8 @@ bool map_is_held() { return g_state->mode.flags & kModeHoldsMap; }
 }  // namespace
 
 void TileMemory::copy(const TileCopy &c) {
-    // (a source stays in its bank)
-    const auto byte = [&c](uint32_t i) { return peek8((c.source & 0xFF0000) | uint16_t(c.source + i)); };
+    // (a source stays in its 64 KB segment)
+    const auto byte = [&c](uint32_t i) { return data::byte((c.source & 0xFF0000) | uint16_t(c.source + i)); };
     for (uint32_t i = 0; i < c.bytes; i += 2) word(uint16_t(c.to + i / 2)) = uint16_t(byte(i) | byte(i + 1) << 8);
 }
 

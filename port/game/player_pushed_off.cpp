@@ -2,25 +2,25 @@
 // down on one it can stand on (player.hpp).
 #include "objects.hpp"
 #include "player.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "sound.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
-// A player thrown off its cell: the animation set of a direction (2 right, 4 left, 8 down, $10 up), the
+// The tables that only this file reads.
+namespace tables {
+// A player thrown off its cell: the animation set of a direction (2 right, 4 left, 8 down, 0x10 up), the
 // speeds and their signs, and where a corner turns it.
 struct FlyingOff { uint16_t signs; uint8_t speed_x, speed_y; };
-inline uint16_t facing_sprite(uint16_t direction) { return wram::rom16(data::at(data::Name::PlayerPushedOffFacingSprite) + direction); }
-inline uint16_t turned_in_flight(uint16_t direction) { return wram::rom16(data::at(data::Name::OppositeDirections) + direction); }
+inline uint16_t facing_sprite(uint16_t direction) { return data::word(data::Name::PlayerPushedOffFacingSprite, direction); }
+inline uint16_t turned_in_flight(uint16_t direction) { return data::word(data::Name::OppositeDirections, direction); }
 inline FlyingOff flying_off(uint16_t direction) {
     const uint32_t entry = data::at(data::Name::PushedOffSpeeds) + uint16_t(direction * 4u);
-    const uint16_t first = wram::rom16(entry);
-    return {uint16_t(first >> 8 & 3), uint8_t(first), wram::rom8(entry + 2)};
+    const uint16_t first = data::word(entry);
+    return {uint16_t(first >> 8 & 3), uint8_t(first), data::byte(entry + 2)};
 }
-}  // namespace rom
+}  // namespace tables
 
 namespace player {
 namespace {
@@ -47,7 +47,7 @@ public:
     explicit InFlight(const Player &p) : Player(p) {}
     uint16_t way_off(Arena arena) const;
     void face(uint16_t direction) const;
-    void fly_off(uint16_t direction) const;       // C0:83C2
+    void fly_off(uint16_t direction) const;
     void burn_in_flight() const;
     void turn_in_flight() const;
     void fly_into_hazard() const;
@@ -55,7 +55,6 @@ public:
 };
 }  // namespace
 
-// C0:843E, C1:3322
 uint16_t InFlight::way_off(Arena arena) const {
     const uint16_t sent_to = uint8_t(r_->sent_to);
     uint16_t way = sent_to ? sent_to : r_->facing;
@@ -72,11 +71,11 @@ uint16_t InFlight::way_off(Arena arena) const {
 
 void InFlight::face(uint16_t direction) const {
     r_->facing = direction;
-    r_->animation_set = rom::facing_sprite(direction);
+    r_->animation_set = tables::facing_sprite(direction);
 }
 
 void InFlight::fly_off(uint16_t direction) const {
-    const rom::FlyingOff flight = rom::flying_off(direction);
+    const tables::FlyingOff flight = tables::flying_off(direction);
     r_->state = uint16_t((r_->state & ~kSignBits) | flight.signs);
     r_->x_speed = flight.speed_x;
     r_->y_speed = flight.speed_y;
@@ -99,7 +98,7 @@ void Player::push_off() const {
     self.fly_off(way);
 }
 
-// C0:8302  Fire on the cell it flies over.
+// Fire on the cell it flies over.
 void InFlight::burn_in_flight() const {
     if (r_->tile != kBurning) return;
     if ((r_->flags & flag::Flashing) && r_->flash_time != 1) return;
@@ -112,16 +111,16 @@ void InFlight::burn_in_flight() const {
     r_->flags |= flag::Flashing;
 }
 
-// C1:3F4F  A corner turns it, once.
+// A corner turns it, once.
 void InFlight::turn_in_flight() const {
     if ((r_->mode & kTurnedAtCorner) || r_->tile != kTurnsRound) return;
     r_->mode |= kTurnedAtCorner;
-    const uint16_t direction = rom::turned_in_flight(r_->facing);
+    const uint16_t direction = tables::turned_in_flight(r_->facing);
     face(direction);
     fly_off(direction);
 }
 
-// C1:3F07  Some cells are the end of it.
+// Some cells are the end of it.
 void InFlight::fly_into_hazard() const {
     if (r_->kit.hearts & kEndlessHearts) return;
     const uint8_t tile = r_->tile;
@@ -132,7 +131,7 @@ void InFlight::fly_into_hazard() const {
     die();
 }
 
-// C0:82D0, C1:3DDD  Down on its feet, unless there is a bomb or something solid.
+// Down on its feet, unless there is a bomb or something solid.
 void InFlight::come_down() const {
     const uint8_t tile = r_->tile;
     if ((tile & tile::Solid) || tile == tile::BombTicking) return;
@@ -150,7 +149,7 @@ void Player::leave_solid_cell(Arena arena) const {
     bool flies = here && (r_->status & kPushedOff);
     if (here && !flies) {
         const uint8_t tile = r_->tile;
-        if (!stage && tile == kNudges) {          // C1:043F
+        if (!stage && tile == kNudges) {
             const uint16_t y = r_->y;
             r_->y = uint16_t(y < kScreenMiddle ? y + kNudge : y - kNudge);
             return;

@@ -1,7 +1,6 @@
 // The way of the game outside its scenes: see game_flow.hpp.
 #include "game_flow.hpp"
 
-#include <cstring>
 
 #include "battle_arena.hpp"
 #include "battle_frame.hpp"
@@ -35,7 +34,7 @@
 #include "switch_panels.hpp"
 #include "tile_animation.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 
 namespace core {
 namespace {
@@ -45,8 +44,7 @@ namespace {
 constexpr uint16_t kDemoStages = 4;
 constexpr uint16_t kPlayerStageLeft = 0x4000;
 
-constexpr uint16_t kLoading = 0xFFFF;                  // NmiOff
-constexpr uint32_t kLowMemory = 0x2000, kAllMemory = 0x20000;
+constexpr uint16_t kLoading = 0xFFFF;                  // the frame sends nothing
 
 void clear_screen() {
     Screen::show(Screen::kOff);
@@ -97,13 +95,11 @@ void show_scene_colours() {
 // ---- power on and title ----
 
 void GameFlow::power_on() {
-    std::memset(g_ram, 0, kAllMemory);
     *g_state = {};
     start_over();
 }
 
 void GameFlow::start_over() {
-    std::memset(g_ram, 0, kLowMemory);
     // What the title and its menus start from; a battle's or stage's own is set up as it starts.
     GameState &s = *g_state;
     s.frame = {};

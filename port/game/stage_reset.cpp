@@ -4,15 +4,15 @@
 #include "screen.hpp"
 #include "hud.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
-namespace rom {
+namespace tables {
 namespace {
-inline uint16_t stage_minutes(uint16_t stage) { return wram::rom16(data::at(data::Name::StageMinutes) + 2u * stage); }
-inline uint16_t battle_minutes(uint16_t option) { return wram::rom16(data::at(data::Name::BattleMinutes) + 2u * option); }
+inline uint16_t stage_minutes(uint16_t stage) { return data::word(data::Name::StageMinutes, 2u * stage); }
+inline uint16_t battle_minutes(uint16_t option) { return data::word(data::Name::BattleMinutes, 2u * option); }
 }  // namespace
-}  // namespace rom
+}  // namespace tables
 
 namespace stage {
 namespace {
@@ -80,7 +80,7 @@ void darken_screen() {
 }
 
 void start_stage_clock() {
-    const uint16_t minutes = rom::stage_minutes(g_state->stage.number);
+    const uint16_t minutes = tables::stage_minutes(g_state->stage.number);
     g_state->clock.minutes = minutes;
     g_state->battle.options.time_limit = minutes;
     g_state->clock.seconds = 0;
@@ -89,7 +89,7 @@ void start_stage_clock() {
 }
 
 void start_battle_clock() {
-    const uint16_t minutes = rom::battle_minutes(g_state->battle.options.time_limit);
+    const uint16_t minutes = tables::battle_minutes(g_state->battle.options.time_limit);
     g_state->clock.minutes = minutes;
     g_state->clock.minute_digit = minutes;
     g_state->clock.ten_digit = 0;

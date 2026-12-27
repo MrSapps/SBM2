@@ -1,8 +1,9 @@
-// Looking for the player: along a row or a column of cells (C1:9325-942A), the test that the two are in
-// line (C1:8AF9), and the aim a chaser takes from the two positions (C1:906D).
+// Looking for the player: along a row or a column of cells, the test that the two are in
+// line, and the aim a chaser takes from the two positions.
 #include "enemies.hpp"
 #include "enemy_fields.hpp"
 #include "tiles.hpp"
+#include "cells.hpp"
 
 namespace enemy {
 namespace {

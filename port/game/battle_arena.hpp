@@ -1,7 +1,5 @@
 // The battle arenas' own machinery, once a frame: tunnels, doors in the walls, the fire that comes out of the
 // floor, conveyor belts and their levers. What an arena does to a player is in player_arena.cpp.
-//
-// Replaces C0:36E6 with its table: C0:3748, 384C-3E8A, 3EB6, 406E-41A0, 4206, 426E, 42D9.
 #pragma once
 #include <cstdint>
 
@@ -17,7 +15,7 @@ Id current();
 // The four doors, in the order of their counters.
 enum class Door { Top, Bottom, Right, Left };
 
-// C0:36E6  Each frame of a battle: the arena's machinery.
+// Each frame of a battle: the arena's machinery.
 void update();
 // A player goes through: the door's animation starts.
 void open(Door door);
@@ -37,7 +35,7 @@ public:
     static void enter(const End &end, uint16_t traveller);
 };
 
-// C1:1080  The power spots' glow changes after a number of calls (it is called for each object).
+// The power spots' glow changes after a number of calls (it is called for each object).
 void change_glow();
 
 }  // namespace battle_arena

@@ -12,7 +12,7 @@
 #include "sound.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace {
@@ -55,8 +55,8 @@ unsigned winner() { return g_state->battle.winner & 3; }
 
 void draw_tally_pair(uint16_t vram, uint8_t tile) {
     core::TileMemory::seek(vram);
-    core::TileMemory::put(wram::rom16(kTallyTiles + 2u * tile));
-    core::TileMemory::put(wram::rom16(kTallyTiles + 2u * uint8_t(tile + 1)));
+    core::TileMemory::put(data::word(kTallyTiles + 2u * tile));
+    core::TileMemory::put(data::word(kTallyTiles + 2u * uint8_t(tile + 1)));
 }
 
 // All four players hold a trophy.
@@ -128,7 +128,7 @@ uint16_t winner_entry() {
     return uint16_t((team_battle() ? (g_state->battle.winner & 1) + 1 : winner()) << 1);
 }
 
-uint16_t from_table(uint32_t table) { return wram::rom16(table + winner_entry()); }
+uint16_t from_table(uint32_t table) { return data::word(table + winner_entry()); }
 
 void winner_open(Task t) {
     const uint16_t trophies = g_state->battle.wins[winner()];

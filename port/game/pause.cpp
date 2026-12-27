@@ -7,7 +7,7 @@
 #include "pads.hpp"
 #include "sound.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "wram_names.hpp"
 
 namespace pause {

@@ -1,6 +1,6 @@
 #include "scene_random.hpp"
 
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace scene_random {
@@ -14,7 +14,7 @@ uint16_t next() {
     const uint16_t at = g_state->scene.random_place;
     g_state->scene.random_behind = at >= kLag ? at - kLag : uint16_t(at - kLag + kPeriod);
     g_state->scene.random_place = at + 1 >= kPeriod ? 0 : at + 1;
-    return at ^ wram::rom16(kTable + at);
+    return at ^ data::word(kTable + at);
 }
 
 uint16_t below(uint16_t range) { return uint16_t(uint32_t(next()) * range >> 16); }

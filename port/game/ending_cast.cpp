@@ -4,7 +4,6 @@
 #include "menu.hpp"
 #include "scene.hpp"
 #include "scene_random.hpp"
-#include "wram.hpp"
 #include "data.hpp"
 
 namespace {
@@ -24,7 +23,7 @@ constexpr uint16_t kSpeedPick = 0x3C, kSpreadMask = 0x7F, kSpreadCentre = 0x40;
 constexpr uint16_t kWaitFrames = 0x20;       // (frames it is still hidden)
 struct Flight { uint16_t speed_x, speed_y; };
 Flight &own(Task t) { return t.own<Flight>(); }
-// A coordinate is on screen while it is between -$10 and $110 (as the original adds $1000 and compares).
+// A coordinate is on screen while it is between -0x10 and 0x110 (as the original adds 0x1000 and compares).
 constexpr uint16_t kBias = 0x1000, kOffLow = 0x0FF0, kOffHigh = 0x1110;
 
 // Every frame a new sprite; after 48 frames the task is over.
@@ -38,11 +37,11 @@ void run(Task t) {
 void launch(Task t) {
     t.place(kStartX, kStartY);
     const uint32_t entry = kCast + kEntryBytes * (scene_random::next() & (kEntries - 1));
-    t.show(wram::rom24(entry));
-    const uint32_t speeds = wram::rom24(entry + 3);
+    t.show(data::place(entry));
+    const uint32_t speeds = data::place(entry + 3);
     const uint16_t pick = scene_random::next() & kSpeedPick;
-    own(t).speed_x = wram::rom16(speeds + pick);
-    own(t).speed_y = wram::rom16(speeds + pick + 2);
+    own(t).speed_x = data::word(speeds + pick);
+    own(t).speed_y = data::word(speeds + pick + 2);
     const uint16_t spread = uint16_t((scene_random::next() & kSpreadMask) - kSpreadCentre);
     own(t).speed_y = uint16_t(spread + own(t).speed_y);
     t->wait = kWaitFrames;

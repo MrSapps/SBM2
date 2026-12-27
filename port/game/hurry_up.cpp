@@ -2,13 +2,13 @@
 #include "hurry_up.hpp"
 
 #include "sound.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace stage {
 namespace {
 
-// The warning's state word ($7E5E34): bit 15 begun, bit 0 ended.
+// The warning's state word: bit 15 begun, bit 0 ended.
 constexpr uint16_t kBegun = 0x8000, kEnded = 0x0001;
 
 // The clock: minutes, tens of seconds and seconds, as words from TimerDigitVals.

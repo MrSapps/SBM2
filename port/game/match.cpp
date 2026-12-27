@@ -7,7 +7,7 @@
 #include "player.hpp"
 #include "sound.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "shared_constants.hpp"
 
 namespace match {
@@ -52,7 +52,7 @@ void meet(int n, int other, uint16_t pair) {
     b.apply_disease();
 }
 
-// C0:0A27  The bell after the last second.
+// The bell after the last second.
 void count_down_bell() {
     const uint16_t left = g_state->clock.runs;
     if (left != 0 && left != 0xFFFF) --g_state->clock.runs;

@@ -3,7 +3,7 @@
 #pragma once
 #include <cstdint>
 
-#include "game/machine.hpp"
+#include "game/state.hpp"
 #include "audio/player.hpp"
 
 namespace golden {
@@ -28,6 +28,6 @@ private:
 };
 
 // "<frame> <picture> <sounds> <state>"; a "-" where there is no picture. `pixels`: 256 x 224.
-void print_frame(long frame, const Machine &machine, const uint32_t *pixels);
+void print_frame(long frame, const GameState &game, const uint32_t *pixels);
 
 }  // namespace golden

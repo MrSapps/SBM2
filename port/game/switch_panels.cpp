@@ -4,7 +4,7 @@
 #include "enemies.hpp"
 #include "object_list.hpp"
 #include "stage.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 
 namespace stage {
 namespace {
@@ -12,7 +12,7 @@ namespace {
 // Bit 15 of a panel's state: it is lit. The first one's also holds bit 14: every panel was lit.
 constexpr uint16_t kLit = 0x8000, kAllLit = 0x4000, kLitTile = 0x6F;
 
-// The objects' list ($7E2620, word pointers into bank $7E, ended by $FFFF); the first five are the players.
+// The objects' list (word pointers to the objects, ended by 0xFFFF); the first five are the players.
 constexpr uint16_t kFirstEnemy = 5;
 constexpr uint16_t kPanelKind = 0x8F;
 

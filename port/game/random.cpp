@@ -1,7 +1,7 @@
 // Random numbers: see random.hpp.
 #include "random.hpp"
 
-#include "wram.hpp"
+#include "state.hpp"
 
 namespace core {
 namespace {

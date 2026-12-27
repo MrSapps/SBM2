@@ -159,8 +159,8 @@ bool parseWorld(const std::string& text, World& w, std::string* err) {
       w.magnets.push_back({std::atoi(arg(1).c_str()), std::atoi(arg(2).c_str()), ch(f, "dir", 'u')});
     } else if (k == "boss") {
       BossObj b;
-      b.base = hex(f, "base");
-      b.state = uint32_t(hex(f, "state"));
+      b.record = dec(f, "record");
+      if (!parseBossDoes(f["does"].c_str(), b.does)) return fail("a boss that does " + f["does"]);
       b.x = dec(f, "x"); b.y = dec(f, "y"); b.hp = dec(f, "hp"); b.hurt = dec(f, "hurt");
       auto box = f["box"];
       if (!box.empty()) {

@@ -1,32 +1,32 @@
-// World 3: the shooter ($90) and the teleporter ($98), which a blast turns into mounts the player can
-// ride, and the rider ($99) such a blast throws off.
+// World 3: the shooter (0x90) and the teleporter (0x98), which a blast turns into mounts the player can
+// ride, and the rider (0x99) such a blast throws off.
 #include "enemies_world3.hpp"
 #include "enemy_fields.hpp"
 #include "object_list.hpp"
-#include "rom.hpp"
+#include "tables.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
-// A mount's walking animation by the way its rider faces (C5:D952).
-inline uint16_t mount_anim(uint16_t facing) { return wram::rom16(data::at(data::Name::EnemiesWorld3MountAnim) + facing); }
+// The tables that only this file reads.
+namespace tables {
+// A mount's walking animation by the way its rider faces.
+inline uint16_t mount_anim(uint16_t facing) { return data::word(data::Name::EnemiesWorld3MountAnim, facing); }
 // The rider thrown off a mount, by the side it lands on (0 right, 1 left, 2 down, 3 up, 4 where it
-// is): C5:D964 its x speed and fraction, y speed, and the fraction added to the y speed each frame;
-// C5:D98C its State bits.
-inline uint16_t rider_flight(uint16_t side, uint16_t i) { return wram::rom16(data::at(data::Name::EnemiesWorld3RiderFlight) + uint16_t(side * 8 + i * 2)); }
-inline uint16_t rider_flight_state(uint16_t side) { return wram::rom16(data::at(data::Name::EnemiesWorld3RiderFlightState) + uint16_t(side * 2)); }
-}  // namespace rom
+// is): its x speed and fraction, y speed, and the fraction added to the y speed each frame;
+// and its `state` bits.
+inline uint16_t rider_flight(uint16_t side, uint16_t i) { return data::word(data::Name::EnemiesWorld3RiderFlight, uint16_t(side * 8 + i * 2)); }
+inline uint16_t rider_flight_state(uint16_t side) { return data::word(data::Name::EnemiesWorld3RiderFlightState, uint16_t(side * 2)); }
+}  // namespace tables
 
 namespace enemy {
 namespace {
 
-// The word +$D0 of the three types.
+// The `chase` word of the three types.
 constexpr uint16_t kBusyBits = 0x000F;          // a mount-to-be is busy: a flame does not stun it
 
-// $90: shooting.
+// 0x90: shooting.
 constexpr uint16_t kShooting = 0x0001;
 constexpr uint16_t kReloadFrames = 0x40;
 constexpr int kShotReach = 10;                  // cells
@@ -34,7 +34,7 @@ constexpr HeadingAnims kShootAnims{0x14, 0x18, 0x16, 0x12};
 constexpr uint16_t kMuzzle = 0x10;              // pixels from the shooter to the new shot
 constexpr Heading kLookOrder[] = {Heading::Right, Heading::Left, Heading::Down, Heading::Up};
 
-// $98: vanishing.
+// 0x98: vanishing.
 constexpr uint16_t kVanishing = 0x0001, kVanished = 0x0002, kReturning = 0x0004, kReturned = 0x0008;
 constexpr uint16_t kWalkFor = 0x1C0, kStayAwayFor = 0xC0;
 constexpr uint16_t kVanishAnim = 0x18, kReturnAnim = 0x1A;
@@ -49,7 +49,7 @@ constexpr uint16_t kMountReach = 8;             // pixels
 constexpr uint16_t kRidingPose = 8, kJumpingPose = 4;   // the player's animations
 constexpr uint16_t kMountStarted = 2;
 
-// $99.
+// 0x99.
 constexpr uint16_t kLaunchedBit = 0x0080, kFalling = 0x0040, kLanded = 0x0100;
 constexpr int16_t kLandings[] = {4, -4, 0x100, -0x100};  // two cells right, left, down, up
 constexpr uint16_t kRiseFrom = 0x10;            // pixels above the mount
@@ -73,13 +73,13 @@ void World3Enemy::throw_rider() const {
     (*rider)->base_tile = g_state->enemies.rider_frames;
     (*rider)->animations[7] = kRiderPictures;
     rider->set_animation(kRiderAnimation);
-    (*rider)->tile_set = wram::rom8(kRiderRecord);
-    (*rider)->burst_sound = wram::rom8(kRiderRecord + 1);
-    (*rider)->palette_id = wram::rom8(kRiderRecord + 2);
-    (*rider)->hit_points = wram::rom8(kRiderRecord + 3);
-    (*rider)->kind_index = wram::rom16(kRiderRecord + 4);
-    (*rider)->speed = wram::rom8(kRiderRecord + 6);
-    (*rider)->speed_fraction = wram::rom16(kRiderRecord + 6) & 0xFF00;
+    (*rider)->tile_set = data::byte(kRiderRecord);
+    (*rider)->burst_sound = data::byte(kRiderRecord + 1);
+    (*rider)->palette_id = data::byte(kRiderRecord + 2);
+    (*rider)->hit_points = data::byte(kRiderRecord + 3);
+    (*rider)->kind_index = data::word(kRiderRecord + 4);
+    (*rider)->speed = data::byte(kRiderRecord + 6);
+    (*rider)->speed_fraction = data::word(kRiderRecord + 6) & 0xFF00;
 }
 
 void World3Enemy::become_mount() const {
@@ -145,7 +145,7 @@ void World3Enemy::follow_player() const {
     uint16_t facing = p->facing;
     if (facing == r_->facing_seen) return;
     r_->facing_seen = facing;
-    r_->animation_number = rom::mount_anim(facing);
+    r_->animation_number = tables::mount_anim(facing);
     r_->timer = 0;
     r_->animation_flags &= uint16_t(~uint16_t(AnimFlag::Restart));
 }
@@ -166,7 +166,7 @@ void World3Enemy::update_mount() const {
 }
 
 // ---------------------------------------------------------------------------------------------
-// $90: the shooter
+// 0x90: the shooter
 
 void World3Enemy::shoot(Heading heading) const {
     auto shot = launch(uint16_t(EnemyType::Shot));
@@ -198,7 +198,7 @@ bool World3Enemy::look_to_shoot() const {
         r_->reload = uint16_t(reload + 1);
         return false;
     }
-    if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return false;
+    if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return false;
     for (Heading heading : kLookOrder)
         if (player_ahead(heading, kShotReach)) {
             shoot(heading);
@@ -232,7 +232,7 @@ void World3Enemy::update_shooter() const {
 }
 
 // ---------------------------------------------------------------------------------------------
-// $98: the teleporter
+// 0x98: the teleporter
 
 namespace {
 // What was on a cell as the stage began: bits 6 and 7 bar it. (The original wrote its lists of soft blocks and of empty
@@ -311,7 +311,7 @@ void World3Enemy::update_teleporter() const {
 }
 
 // ---------------------------------------------------------------------------------------------
-// $99: the rider
+// 0x99: the rider
 
 void World3Enemy::pick_landing() const {
     update_tile();
@@ -334,11 +334,11 @@ void World3Enemy::fly_off() const {
     r_->busy |= kLaunchedBit;
     pick_landing();
     uint16_t side = r_->landing_side;
-    r_->x_speed = rom::rider_flight(side, 0);
-    r_->x_speed_fraction = rom::rider_flight(side, 1);
-    r_->y_speed = rom::rider_flight(side, 2);
-    r_->y_acceleration_fraction = rom::rider_flight(side, 3);
-    r_->state = uint16_t((r_->state & 0xFF00) | rom::rider_flight_state(side));
+    r_->x_speed = tables::rider_flight(side, 0);
+    r_->x_speed_fraction = tables::rider_flight(side, 1);
+    r_->y_speed = tables::rider_flight(side, 2);
+    r_->y_acceleration_fraction = tables::rider_flight(side, 3);
+    r_->state = uint16_t((r_->state & 0xFF00) | tables::rider_flight_state(side));
     r_->y -= kRiseFrom;
 }
 

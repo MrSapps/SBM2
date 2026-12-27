@@ -2,7 +2,8 @@
 #include "stage.hpp"
 
 #include "shared_constants.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
+#include "data.hpp"
 
 #include <initializer_list>
 
@@ -100,10 +101,10 @@ public:
     explicit Runs(uint32_t at) : at_(at) {}
     uint32_t at() const { return at_; }
     uint16_t last_head() const { return head_; }     // the first word of the row read last
-    uint16_t word() { uint16_t w = peek16(at_); at_ += 2; return w; }
+    uint16_t word() { uint16_t w = data::word(at_); at_ += 2; return w; }
     // The next row to `put`.
     template <class Put> void row(uint16_t marker, Put put) {
-        uint16_t w = peek16(at_);
+        uint16_t w = data::word(at_);
         head_ = w;
         if (w == marker) {
             at_ += 2;

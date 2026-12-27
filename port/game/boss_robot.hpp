@@ -7,12 +7,12 @@
 #include "boss_shared.hpp"
 #include "boss_blast.hpp"
 
-// The 4-8 arena: the setup of the fight (C:BE05) and the record that stays behind, doing nothing,
+// The 4-8 arena: the setup of the fight and the record that stays behind, doing nothing,
 // while the robot (its child) fights.
 class RobotArena : public Boss {
 public:
     using Boss::Boss;
-    // The setup spans frames like the sun's: the colours and the tile blocks go to the video memory.
+    // The setup spans frames like the sun's: the colours and the tile blocks go to tile memory.
     static constexpr unsigned kTileBlocks = 11;
     void prepare() const;
     static boss_shared::TileBlock tile_block(unsigned i);

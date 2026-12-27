@@ -2,7 +2,9 @@
 #include <dirent.h>
 
 #include "capture.hpp"
+#include "game/boss_dropper.hpp"
 #include "goap.hpp"
+#include "state.hpp"
 #include "test.hpp"
 #include "world.hpp"
 
@@ -103,30 +105,24 @@ TEST("world: committed snapshots load") {
   CHECK(n > 0);
 }
 
-// The item list $7E3C48 ({cell, kind}, $FFFF ends; kind bit 14: its block
-// broke): a hidden item sits in an unbroken soft block, a visible one is a
-// $44 tile; both carry their kind. maxbombs is +$E1.
+// The list of hidden items ({cell, kind}; kind bit 14: its block broke): a hidden item sits in an unbroken soft block, a visible one is a
+// $44 tile; both carry their kind.
 TEST("capture: items keep their kind; ones still in a block are hidden") {
-  std::vector<uint8_t> wram(0x20000, 0);
-  auto tile = [&](int c, int r, uint8_t t) { wram[size_t(0x1C000 + r * 0x80 + c * 2)] = t; };
-  for (int r = 0; r < 32; r++)
-    for (int c = 0; c < 32; c++) tile(c, r, 0xC3);
-  for (int c = 1; c <= 6; c++) tile(c, 2, 0x00);
-  tile(3, 2, 0xC2);  // soft block, bomb up inside
-  tile(5, 2, 0x44);  // fire up, out
-  tile(6, 2, 0xC2);  // soft block, nothing listed
+  TestState t;
+  t.walls(1, 2, 6, 2);
+  t.tile(3, 2) = 0xC2;  // soft block, bomb up inside
+  t.tile(5, 2) = 0x44;  // fire up, out
+  t.tile(6, 2) = 0xC2;  // soft block, nothing listed
   auto entry = [&](int i, int c, int r, int kind) {
-    int a = 0x3C48 + 4 * i, cell = r * 0x80 + c * 2;
-    wram[size_t(a)] = uint8_t(cell), wram[size_t(a + 1)] = uint8_t(cell >> 8);
-    wram[size_t(a + 2)] = uint8_t(kind), wram[size_t(a + 3)] = uint8_t(kind >> 8);
+    t.g.field.hidden[2 * i] = cellNumber(c, r), t.g.field.hidden[2 * i + 1] = uint16_t(kind);
   };
   entry(0, 3, 2, 0);
   entry(1, 5, 2, 2 | 0x4000);
   entry(2, 4, 9, 11 | 0x4000);  // (broke, picked up: no tile there now)
-  wram[0x3C48 + 12] = wram[0x3C48 + 13] = 0xFF;
-  wram[0x8000 + 0xE1] = 3;
-  wram[0x8000 + 0xF1] = 2;
-  World w = captureWorld(wram.data(), 0);
+  t.g.field.hidden[6] = 0xFFFF;
+  t.p1().kit.bombs = 3;
+  t.p1().kit.bombs_left = 2;
+  World w = captureWorld(t.g, 0);
   CHECK_EQ(w.p.maxbombs, 3);
   CHECK_EQ(w.p.bombs, 2);
   CHECK_EQ(w.hidden.size(), size_t(1));
@@ -143,80 +139,67 @@ TEST("capture: items keep their kind; ones still in a block are hidden") {
 // $C9 is the closed gate's tile, but an idle mount writes it to its own
 // cell while P1 rides another (solid): only the gate's cell reads 'g'.
 TEST("capture: a $C9 off the gate's cell is a wall (an idle mount)") {
-  std::vector<uint8_t> wram(0x20000, 0);
-  auto tile = [&](int c, int r, uint8_t t) { wram[size_t(0x1C000 + r * 0x80 + c * 2)] = t; };
-  for (int r = 0; r < 32; r++)
-    for (int c = 0; c < 32; c++) tile(c, r, 0xC3);
-  for (int c = 1; c <= 6; c++) tile(c, 2, 0x00);
-  tile(2, 1, 0xC9);  // the gate
-  tile(4, 2, 0xC9);  // a mount
-  int gate = 1 * 0x80 + 2 * 2;
-  wram[0x5D72] = uint8_t(gate), wram[0x5D73] = uint8_t(gate >> 8);
-  World w = captureWorld(wram.data(), 0);
+  TestState t;
+  t.walls(1, 2, 6, 2);
+  t.tile(2, 1) = 0xC9;  // the gate
+  t.tile(4, 2) = 0xC9;  // a mount
+  t.g.exit.gate_cell = cellNumber(2, 1);
+  World w = captureWorld(t.g, 0);
   CHECK(w.hasGate && w.gateC == 2 && w.gateR == 1 && !w.gateOpen);
   CHECK_EQ(w.at(2, 1), 'g');
   CHECK_EQ(w.at(4, 2), '#');
 }
 
-// C0:30C8 refuses a bomb on a tile with bit 6 or low bits $01/$11: the
+// The game refuses a bomb on a tile with bit 6 or low bits $01/$11: the
 // done panel $70 is floor P1 can't bomb from (2-5: (3,5), behind a push
 // block, made the agent retry the push for 8000 frames).
 TEST("capture: a done panel is floor that takes no bomb") {
-  std::vector<uint8_t> wram(0x20000, 0);
-  auto tile = [&](int c, int r, uint8_t t) { wram[size_t(0x1C000 + r * 0x80 + c * 2)] = t; };
-  for (int r = 0; r < 32; r++)
-    for (int c = 0; c < 32; c++) tile(c, r, 0xC3);
-  for (int c = 1; c <= 6; c++) tile(c, 2, 0x00);
-  tile(2, 2, 0x70);
-  tile(3, 2, 0x11);
-  World w = captureWorld(wram.data(), 0);
+  TestState t;
+  t.walls(1, 2, 6, 2);
+  t.tile(2, 2) = 0x70;
+  t.tile(3, 2) = 0x11;
+  World w = captureWorld(t.g, 0);
   CHECK_EQ(w.at(1, 2), '.');
   CHECK_EQ(w.at(2, 2), 'n');
   CHECK_EQ(w.at(3, 2), 'n');
   CHECK(walkableClass('n') && !canPlaceOn('n') && canPlaceOn('.'));
 }
 
-// 2-8 (stage $27): a falling bomb (CC:B189) and its marker (CC:B2F1, same
-// x) are a range-10 bomb due when the faller lands; a marker with no faller
+// 2-8: a falling bomb and its marker (same x) are a range-10 bomb due when the faller lands; a marker with no faller
 // yet is due in 60.
 TEST("capture: 2-8 boss drops are bombs due when they land") {
-  std::vector<uint8_t> wram(0x20000, 0);
-  for (int r = 0; r < 32; r++)
-    for (int c = 0; c < 32; c++) wram[size_t(0x1C000 + r * 0x80 + c * 2)] = r >= 1 && r <= 12 && c >= 1 && c <= 14 ? 0 : 0xC3;
-  wram[0x1A] = 0x27;
-  auto obj = [&](int base, uint32_t st, int x, int y) {
-    wram[size_t(base)] = uint8_t(st), wram[size_t(base + 1)] = uint8_t(st >> 8), wram[size_t(base + 2)] = uint8_t(st >> 16);
-    wram[size_t(base + 0x11)] = uint8_t(x), wram[size_t(base + 0x12)] = uint8_t(x >> 8);
-    wram[size_t(base + 0x14)] = uint8_t(y), wram[size_t(base + 0x15)] = uint8_t(y >> 8);
+  TestState t;
+  t.walls(1, 1, 14, 12);
+  t.g.stage.number = 0x27;
+  auto part = [&](int record, BossRecord::State does, int x, int y) {
+    BossRecord& b = t.g.boss.records[record];
+    b.state = does, b.x = uint16_t(x), b.y = uint16_t(y);
   };
-  obj(0x1080, 0xCCB189, 128, uint16_t(-3));  // falling over (8,7)
-  obj(0x10C0, 0xCCB2F1, 128, 120);
-  obj(0x1100, 0xCCB2F1, 80, 168);             // (5,10): nothing falling yet
-  World w = captureWorld(wram.data(), 0);
+  part(2, Boss::state<&DroppedBomb::fall>, 128, -3);  // falling over (8,7)
+  part(3, Boss::state<&DropMarker::blink>, 128, 120);
+  part(4, Boss::state<&DropMarker::blink>, 80, 168);  // (5,10): nothing falling yet
+  World w = captureWorld(t.g, 0);
   CHECK_EQ(w.bombs.size(), size_t(2));
   for (const Bomb& b : w.bombs) {
     CHECK(b.range == 10 && b.enemyOwned && b.slot == -1);
     if (b.c == 8) CHECK(b.r == 7 && b.fuse == (120 + 3) / 2 - 3);
     else CHECK(b.c == 5 && b.r == 10 && b.fuse == 60);
   }
-  wram[0x1A] = 0x26;  // other stages: not read
-  CHECK(captureWorld(wram.data(), 0).bombs.empty());
+  t.g.stage.number = 0x26;  // other stages: not read
+  CHECK(captureWorld(t.g, 0).bombs.empty());
 }
 
-// The TileMap is a 32x32 ring (C0:BFE2 masks the index): 2-3's off-screen
+// The TileMap is a 32x32 ring (the game masks the index): 2-3's off-screen
 // enemies in the top rooms read y = 600 on a 29-row map; they are at row
 // 37 & 31 = 5.
 TEST("capture: enemy positions wrap like the 32x32 map") {
-  std::vector<uint8_t> wram(0x20000, 0);
-  for (int r = 0; r < 32; r++)
-    for (int c = 0; c < 32; c++) wram[size_t(0x1C000 + r * 0x80 + c * 2)] = r >= 1 && r <= 12 && c >= 1 && c <= 14 ? 0 : 0xC3;
-  int base = 0x8500;
-  wram[size_t(base + 1)] = 0xA0;  // live, off screen
-  wram[size_t(base + 0x7E)] = 0x92;
-  wram[size_t(base + 0x43)] = 1;
-  wram[size_t(base + 0x10)] = 136;
-  wram[size_t(base + 0x18)] = uint8_t(600 & 0xFF), wram[size_t(base + 0x19)] = uint8_t(600 >> 8);
-  World w = captureWorld(wram.data(), 0);
+  TestState t;
+  t.walls(1, 1, 14, 12);
+  ObjectRecord& o = t.enemy(1, 0x92);
+  o.state = 0xA000;  // live, off screen
+  o.hit_points = 1;
+  o.x = 136, o.y = 600;
+  World w = captureWorld(t.g, 0);
   CHECK_EQ(w.enemies.size(), size_t(1));
   CHECK(w.enemies.size() == 1 && w.enemies[0].col() == 8 && w.enemies[0].row() == 5);
 }

@@ -5,18 +5,18 @@
 #include "sound.hpp"
 
 #include "enemies_carried.hpp"
-#include "rom.hpp"
+#include "tables.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
+// The tables that only this file reads.
+namespace tables {
 // Thrown bombs: the record they start from, the object flags a flight direction (2 right, 4
-// left, 8 down, $10 up) sets, the direction a dying player's bomb flies off in (picked by the
+// left, 8 down, 0x10 up) sets, the direction a dying player's bomb flies off in (picked by the
 // frame's random number), and the path of a throw by direction and distance in cells.
 constexpr data::Ref kThrownRecord = data::Name::ThrownRecord;
-}  // namespace rom
+}  // namespace tables
 
 namespace thrown {
 namespace {
@@ -24,8 +24,8 @@ namespace {
 constexpr uint16_t kFirstObjectEntry = 5;         // the players and the first effect are not looked at
 
 constexpr uint16_t kLiftedY = 0x10;               // a thrown bomb starts this far above its thrower
-constexpr uint16_t kFlying = 0x10, kSliding = 0x20;   // its +$52
-// The conveyor arena ($7E5D60 bit 15): the cells of its two levers, and how far each has been pulled.
+constexpr uint16_t kFlying = 0x10, kSliding = 0x20;   // its `status`
+// The conveyor arena: the cells of its two levers, and how far each has been pulled.
 constexpr uint16_t kUpperLeverCell = 0x0410, kLowerLeverCell = 0x0510;
 constexpr uint16_t kLeverPulled = 0;
 constexpr uint16_t kSlidingState = 0x9400, kSlidingMode = 0x0200;
@@ -46,7 +46,7 @@ constexpr uint16_t kDebrisFacingRight = 0, kDebrisFacingLeft = 4, kDebrisFacingO
 uint16_t next_direction() {
     uint16_t roll = (g_state->bombs.random_step + 2) & kRandomMask;
     g_state->bombs.random_step = roll;
-    return rom::scatter_direction(g_state->random.numbers[roll / 2] & kRandomMask);
+    return tables::scatter_direction(g_state->random.numbers[roll / 2] & kRandomMask);
 }
 
 bool player_on(uint16_t cell) {
@@ -61,7 +61,7 @@ bool object_on(uint16_t cell) {
     return false;
 }
 
-// C0:2DCF (battle) / C1:2015 (stage)  How far the thrower's bomb flies: the number of cells to
+// How far the thrower's bomb flies: the number of cells to
 // the first player (battle) or object (stage) in its way, looking from the second (battle) or
 // third (stage) cell to the fifth; three if none is there or the thrower faces nowhere.
 uint16_t landing_distance(Object thrower, bool battle) {
@@ -99,19 +99,19 @@ void Thrown::start_over(Object thrower) {
 // The direction (it goes into the state too) and the path, which depends on it and the distance.
 void Thrown::aim(uint16_t direction, uint16_t distance) {
     r_->facing = direction;
-    r_->state = r_->state | rom::flight_flags(direction);
-    set_path(rom::throw_path(distance, direction));
+    r_->state = r_->state | tables::flight_flags(direction);
+    set_path(tables::throw_path(distance, direction));
 }
 
 // A thrown bomb: aimed, with the distance kept and the bomb's own sprite.
 void Thrown::fly(uint16_t direction, uint16_t distance) {
     aim(direction, distance);
     r_->distance = distance;
-    r_->animation_set = rom::bomb_sprite(r_->bomb_kind);
+    r_->animation_set = tables::bomb_sprite(r_->bomb_kind);
 }
 
 std::optional<Thrown> Thrown::throw_from(Object thrower) {
-    auto spawned = Object::spawn_from(rom::kThrownRecord);
+    auto spawned = Object::spawn_from(tables::kThrownRecord);
     if (!spawned) return std::nullopt;
     Thrown t(*spawned);
     t.start_over(thrower);
@@ -127,18 +127,18 @@ std::optional<Thrown> Thrown::throw_from(Object thrower) {
 }
 
 std::optional<Thrown> Thrown::scatter_from(Object dying) {
-    auto spawned = Object::spawn_from(rom::kThrownRecord);
+    auto spawned = Object::spawn_from(tables::kThrownRecord);
     if (!spawned) return std::nullopt;
     Thrown t(*spawned);
     t.start_over(dying);
     t->owner = dying->owner;
-    t.fly(rom::scatter_direction(g_state->random.numbers[0] & kRandomMask), kScatterDistance);
+    t.fly(tables::scatter_direction(g_state->random.numbers[0] & kRandomMask), kScatterDistance);
     return t;
 }
 
 bool Thrown::slides() const { return r_->status & kSliding; }
 
-// C0:8CC6  A bomb thrown onto one of the levers pulls it.
+// A bomb thrown onto one of the levers pulls it.
 void Thrown::pull_lever() const {
     if (!(r_->status & kFlying)) return;
     if (r_->cell == kUpperLeverCell) g_state->arena.belt_lever.step = kLeverPulled;
@@ -156,7 +156,7 @@ void Thrown::land() const {
 std::optional<Thrown> Thrown::slide_from(bombs::Bomb on_belt) {
     on_belt.state() = on_belt.state() | bombs::state::Frozen;
     g_state->player.hazard_cell = on_belt.cell();
-    auto spawned = Object::spawn_from(rom::kThrownRecord);
+    auto spawned = Object::spawn_from(tables::kThrownRecord);
     if (!spawned) return std::nullopt;
     Thrown t(*spawned);
     t->cell_step = g_state->objects.last_step;
@@ -174,7 +174,7 @@ std::optional<Thrown> Thrown::slide_from(bombs::Bomb on_belt) {
     t.stop_y();
     uint8_t set = on_belt.state() & bombs::state::AnimSet;
     t->bomb_kind = set;
-    t->animation_set = rom::bomb_sprite(set);
+    t->animation_set = tables::bomb_sprite(set);
     t->flight_time = 0;
     stage::Map::restore(on_belt.cell(), on_belt.gfx());
     return t;
@@ -182,7 +182,7 @@ std::optional<Thrown> Thrown::slide_from(bombs::Bomb on_belt) {
 
 std::optional<Thrown> Thrown::bounce_off(bombs::Bomb bomb) {
     bomb.state() = bomb.state() | bombs::state::Frozen;
-    auto spawned = Object::spawn_from(rom::kThrownRecord);
+    auto spawned = Object::spawn_from(tables::kThrownRecord);
     if (!spawned) return std::nullopt;
     Thrown t(*spawned);
     t->cell_step = g_state->objects.last_step;
@@ -198,7 +198,7 @@ std::optional<Thrown> Thrown::bounce_off(bombs::Bomb bomb) {
     t.aim(next_direction(), kScatterDistance);
     uint8_t set = bomb.state() & bombs::state::AnimSet;
     t->bomb_kind = set;
-    t->animation_set = rom::bomb_sprite(set);
+    t->animation_set = tables::bomb_sprite(set);
     t->flight_time = 0;
     stage::Map::restore(bomb.cell(), bomb.gfx());
     bomb.clear_blast_map();
@@ -214,7 +214,7 @@ void Thrown::roll_off(Object pusher, uint16_t cell, uint16_t direction, uint16_t
     stop_x();
     stop_y();
     r_->facing = direction;
-    r_->state = r_->state | rom::flight_flags(direction) | (pusher->state & kMotionFlags);
+    r_->state = r_->state | tables::flight_flags(direction) | (pusher->state & kMotionFlags);
     (direction == Right || direction == Left ? r_->x_speed : r_->y_speed) = kRollingSpeed;
     r_->flight_time = 0;
 }
@@ -222,7 +222,7 @@ void Thrown::roll_off(Object pusher, uint16_t cell, uint16_t direction, uint16_t
 std::optional<Thrown> Thrown::roll_from(bombs::Bomb bomb, Object kicker, uint16_t direction, uint16_t step) {
     bomb.state() = bomb.state() | bombs::state::Frozen;
     bomb.clear_blast_map();
-    auto spawned = Object::spawn_from(rom::kThrownRecord);
+    auto spawned = Object::spawn_from(tables::kThrownRecord);
     if (!spawned) return std::nullopt;
     const Thrown t(*spawned);
     t.roll_off(kicker, bomb.cell(), direction, step);
@@ -233,7 +233,7 @@ std::optional<Thrown> Thrown::roll_from(bombs::Bomb bomb, Object kicker, uint16_
     t->mode = 0;
     const uint8_t set = bomb.state() & bombs::state::AnimSet;
     t->bomb_kind = set;
-    t->animation_set = rom::bomb_sprite(set);
+    t->animation_set = tables::bomb_sprite(set);
     stage::Map::restore(bomb.cell(), bomb.gfx());
     sound::play(sound::Effect::BombKicked);
     return t;
@@ -251,7 +251,7 @@ void Thrown::stop_new() const {
 }
 
 std::optional<Thrown> Thrown::debris_of(uint16_t cell, uint16_t gfx) {
-    auto spawned = Object::spawn_from(rom::kDebrisRecord);
+    auto spawned = Object::spawn_from(tables::kDebrisRecord);
     if (!spawned) return std::nullopt;
     Thrown t(*spawned);
     stage::CellCentre c = stage::Map::centre(cell);

@@ -1,7 +1,7 @@
-// The puller $8C.
+// The puller 0x8C.
 #include "enemy_puller.hpp"
 #include "enemy_fields.hpp"
-#include "rom.hpp"
+#include "tables.hpp"
 
 namespace enemy {
 namespace {
@@ -12,7 +12,7 @@ constexpr uint16_t kPullLimit = 0x140;            // ... and at most
 constexpr uint16_t kPullRange = 4;
 constexpr uint16_t kPullAnim = 0x12;
 constexpr Move kHoldBits = Move(0x000F);          // what letting go clears of the move flags
-// The player's slide along x (+$20 / +$22) and y (+$30 / +$32): a pull holds the step word of
+// The player's slide along x (`x_pull` / `x_pull_fraction`) and y (`y_pull` / `y_pull_fraction`): a pull holds the step word of
 // its axis at kSlideHold; the pad direction it is pushed in goes to ObjectRecord::pulled_to.
 constexpr uint16_t kSlideHold = 0x8FFF;
 constexpr uint16_t kPadRight = 0x0100, kPadLeft = 0x0200, kPadDown = 0x0400, kPadUp = 0x0800;
@@ -64,7 +64,7 @@ bool Puller::pull_tick() const {
 
 bool Puller::look_to_pull() const {
     if (first_player()->state & player::state::Dying) return false;
-    if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return false;
+    if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return false;
     auto sight = look_around(kPullRange);
     if (!sight) return false;
     return claim_player(uint16_t(sight->way));

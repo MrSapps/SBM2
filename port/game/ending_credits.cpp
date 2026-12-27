@@ -11,7 +11,7 @@
 #include "scene_tasks.hpp"
 #include "menu.hpp"
 #include "sound.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace {
@@ -36,7 +36,7 @@ struct Credits {
 };
 Credits &own(Task t) { return t.own<Credits>(); }
 
-// The text: bytes are the characters (the font's tiles), $0A ends a line, $FF the text. The text layer's rows are
+// The text: bytes are the characters (the font's tiles), 0x0A ends a line, 0xFF the text. The text layer's rows are
 // 32 words apart; a line is cleared after it has gone by.
 constexpr uint8_t kNewline = 0x0A, kTextEnd = 0xFF, kSpace = 0x20;
 constexpr uint8_t kBlankTile = 0x8F, kFirstLetter = 0x40, kDigitShift = 0x50, kTileShift = 0x40;
@@ -105,7 +105,7 @@ void type(Task t) {
     g_state->scene.scroll1_y = uint16_t(step + 1);
     if (!((step ^ uint16_t(step + 1)) & kTypePeriod)) return;
     for (;;) {
-        const uint8_t c = wram::rom8(own(t).text);
+        const uint8_t c = data::byte(own(t).text);
         if (c == kNewline) return end_line(t);
         if (c == kTextEnd) return start_zoom(t);
         core::TileMemory::seek(uint16_t(own(t).cursor & kVramMask));
@@ -115,8 +115,8 @@ void type(Task t) {
     }
 }
 
-// The plane zooms in by a step that shrinks as it gets near: 5, 6 below $1E0, 8 below $240, 11 below $2A0, 23 below
-// $300... (the original's chain of subtractions).
+// The plane zooms in by a step that shrinks as it gets near: 5, 6 below 0x1E0, 8 below 0x240, 11 below 0x2A0, 23 below
+// 0x300... (the original's chain of subtractions).
 uint16_t zoomed_in(uint16_t zoom) {
     uint16_t z = uint16_t(zoom - 5);
     if (z < 0x1E0) return z;

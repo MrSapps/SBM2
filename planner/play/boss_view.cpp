@@ -3,20 +3,17 @@
 #include <algorithm>
 #include <cstdio>
 
-#include "wram.hpp"
+#include "boss_state.hpp"
+#include "game/data.hpp"
+#include "readings.hpp"
 
 namespace sbm2 {
 namespace {
 
 constexpr size_t kMostParts = 64, kMostPoints = 40;
-constexpr int kStage = 0x1A, kOriginX = 0x5F01, kOriginY = 0x5EFB;
-constexpr int kX = 0x11, kY = 0x14, kHp = 0x20;    // fields of a record
-constexpr int kFirstRecord = 0x1000, kRecordsEnd = 0x1800;
-uint16_t record_of(uint16_t place) { return uint16_t(kFirstRecord + 0x40 * place); }
-
 }  // namespace
 
-BossView::Part* BossView::part(uint16_t record) {
+BossView::Part* BossView::part(int record) {
   for (Part& p : now_)
     if (p.record == record) return &p;
   if (now_.size() == kMostParts) return nullptr;
@@ -25,17 +22,17 @@ BossView::Part* BossView::part(uint16_t record) {
 }
 
 void BossView::tests_contact(uint16_t place, uint32_t box) {
-  Part* p = part(record_of(place));
+  Part* p = part(place);
   if (!p) return;
-  for (unsigned k = 0; k < 4; k++) p->box[k] = int16_t(wram::rom16(box + 2 * k)) - 0x1000;
+  for (unsigned k = 0; k < 4; k++) p->box[k] = int16_t(data::word(box + 2 * k)) - 0x1000;
   p->hasBox = true;
 }
 
-void BossView::looks_for_flames(uint16_t place) { looking_ = record_of(place); }
+void BossView::looks_for_flames(uint16_t place) { looking_ = place; }
 
 void BossView::looks_at(int16_t dx, int16_t dy, bool hurt) {
-  if (looking_ < kFirstRecord || looking_ >= kRecordsEnd) return;
-  Part* p = part(uint16_t(looking_));
+  if (looking_ < 0 || looking_ >= kMostBossRecords) return;
+  Part* p = part(looking_);
   if (!p) return;
   if (p->points.size() < kMostPoints) p->points.push_back({dx, dy});
   p->hurt = hurt;
@@ -48,7 +45,7 @@ void BossView::nextFrame() {
 }
 
 std::string BossView::lines() const {
-  const int stage = w_[kStage];
+  const int stage = g_.stage.number;
   if ((stage & 0x0F) != 7) return "";
   // (some of 1-8's and 3-8's parts run their tests every other frame)
   Parts parts = last_;
@@ -60,11 +57,10 @@ std::string BossView::lines() const {
   std::string text;
   char b[160];
   for (const Part& p : parts) {
-    int x = number(p.record + kX);
-    if (x >= 0x100) x -= 0x100;  // (it blinks by going off the screen)
-    std::snprintf(b, sizeof b, "%sboss base=%04X state=%06X x=%d y=%d hp=%d hurt=%d", text.empty() ? "" : "\n", p.record,
-                  unsigned(word(p.record) | w_[p.record + 2] << 16), x + number(kOriginX), number(p.record + kY) + number(kOriginY),
-                  word(p.record + kHp), p.hurt);
+    const BossRecord& boss = g_.boss.records[p.record];
+    const Pixels at = bossAt(g_, p.record);
+    std::snprintf(b, sizeof b, "%sboss record=%d does=%s x=%d y=%d hp=%d hurt=%d", text.empty() ? "" : "\n", p.record,
+                  nameOf(whatBossDoes(boss)), at.x, at.y, boss.hit_points, p.hurt);
     text += b;
     if (p.hasBox) {
       std::snprintf(b, sizeof b, " box=%d,%d,%d,%d", p.box[0], p.box[1], p.box[2], p.box[3]);

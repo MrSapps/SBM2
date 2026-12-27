@@ -1,14 +1,9 @@
-// The widgets the menu and scene screens of the CC bank share (docs/restructure-plan.md): the pointers and
+// The widgets the menu and scene screens share (docs/restructure-plan.md): the pointers and
 // counts they draw beside their rows, the blocks of tiles that make up a picture, and the pads they read.
 //
-// Everything here draws straight into video memory through the VRAM port (core::Vram), the way the
+// Everything here draws straight into tile memory (core::Vram), the way the
 // screens do while they are being built or between frames. The screens (*_screen.cpp) call the classes;
-// the adapters at the bottom are for the hook table.
-//
-// Replaces CC:6B07 and 6C2B (the pointers), 6CC2 (the count's arrows), 661F and 69C1 (the option
-// rows) with 79CB, 79FE, 7A31 and 7982 (their set-ups), CC:44EE (the continue screen's choice), 43E2
-// (its countdown), CC:75EB (the pads), CC:7A9E, 7B24 and 7BC3 (the tile blocks) with CC:7A64, 7AEA and
-// 7B8B (their lists), and CC:7E75, 7E88, 7ED3 (a task's movement).
+// the adapters at the bottom are for the table of the screens' routines.
 #pragma once
 #include <cstdint>
 
@@ -20,16 +15,16 @@ namespace menu {
 class PointerColumn {
 public:
     static constexpr unsigned kRows = 4;
-    // Where the rows are: the menu of CC:6B07 (the option screens) or the list of CC:6C2B (the screens
+    // Where the rows are: the menu (the option screens) or the list (the screens
     // that scroll a list).
     enum class Where { Menu, List };
 
-    // CC:6B07 / CC:6C2B  `offset` moves the whole column (the screen keeps it in $46), `selected` is
+    // `offset` moves the whole column (the screen keeps it in 0x46), `selected` is
     // the row the cursor is on.
     static void draw(Where where, uint16_t offset, uint16_t selected);
 };
 
-// CC:6CC2  The count screen's column: the count as one picture, and two arrows beside it that
+// The count screen's column: the count as one picture, and two arrows beside it that
 // animate. `offset` as above, `count` is the number shown (its low four bits pick the picture).
 class CountColumn {
 public:
@@ -37,7 +32,7 @@ public:
     static void draw(uint16_t offset, uint16_t count);
 };
 
-// CC:661F / CC:69C1  The option screens' four rows: each shows its value as a picture of three tiles. A
+// The option screens' four rows: each shows its value as a picture of three tiles. A
 // row has a table that starts with its highest value, then the three tiles of every value from 0 up.
 class OptionPictures {
 public:
@@ -55,14 +50,14 @@ public:
     static Rows players(), rules();
 
     static void draw(Where where, const Rows &rows, uint16_t offset);
-    // CC:79CB / 79FE / 7A31  The pictures of the first screen's two lists (the second one's shifted
+    // The pictures of the first screen's two lists (the second one's shifted
     // down) and of the third's.
     static void draw_first(), draw_second(), draw_third();
-    // CC:7982  The pointer columns of the three lists, each beside its pictures.
+    // The pointer columns of the three lists, each beside its pictures.
     static void draw_pointers();
 };
 
-// CC:44EE  The continue screen's two choices (continue / end): the one the cursor is on has its pointer
+// The continue screen's two choices (continue / end): the one the cursor is on has its pointer
 // animated.
 class ChoiceColumn {
 public:
@@ -70,37 +65,37 @@ public:
     static void draw(uint16_t selected);
 };
 
-// CC:43E2  The continue screen's countdown: two digit tiles, picked by the count of frames left.
+// The continue screen's countdown: two digit tiles, picked by the count of frames left.
 void draw_countdown(uint16_t frames_left);
 
 // The blocks of tiles a picture is built from. A block's tile numbers are bytes, each picking a word of a
-// table the picture comes with; the rows of a block are written to the map at the VRAM word `at`, 32 words
+// table the picture comes with; the rows of a block are written to the map at the tile memory word `at`, 32 words
 // apart.
 class TileBlocks {
 public:
-    // A source: 24-bit address in the ROM (or WRAM) of the tile bytes, and the table they pick from.
+    // A source: 24-bit address in the data (or the work area) of the tile bytes, and the table they pick from.
     struct Block {
         uint32_t tiles;         // 256 bytes (16 by 16) or 8 rows of 8 in rows of 16 bytes
         uint32_t table;         // words
         uint16_t at;
     };
 
-    // CC:7A9E  16 by 16 tiles as the table has them.
+    // 16 by 16 tiles as the table has them.
     static void draw_plain(const Block &b);
-    // CC:7B24  16 by 16 tiles; those in the second palette take the winner's colour (palette 1 + winner).
+    // 16 by 16 tiles; those in the second palette take the winner's colour (palette 1 + winner).
     static void draw_coloured(const Block &b);
-    // CC:7BC3  8 by 8 tiles (the source has 16 to a row), the priority bit cleared.
+    // 8 by 8 tiles (the source has 16 to a row), the priority bit cleared.
     static void draw_small(const Block &b);
 
-    // The lists: CC:7A64 / 7AEA (a table, then {source, VRAM word} until a zero source: drawn plain /
-    // coloured), CC:7B8B ({table, source, VRAM word} until a zero table: small blocks). `list` is the
+    // The lists: (a table, then {source, tile memory word} until a zero source: drawn plain /
+    // coloured), ({table, source, tile memory word} until a zero table: small blocks). `list` is the
     // 24-bit address of the list; the first routine's block table is the list's first three bytes.
     static void draw_list_plain(uint32_t list);
     static void draw_list_coloured(uint32_t list);
     static void draw_list_small(uint32_t list);
 };
 
-// CC:75EB  The pads of the menus (five, as the game reads them in core::Pads): a pad that is plugged in
+// The pads of the menus (five, as the game reads them in core::Pads): a pad that is plugged in
 // as a standard one has its buttons as the current word, else 0; a button newly pressed is one that is
 // down and was not on the last frame.
 class Pads {

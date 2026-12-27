@@ -11,7 +11,7 @@
 #include "scene_random.hpp"
 #include "scene_screen.hpp"
 #include "sound.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace story_map {
@@ -48,7 +48,7 @@ constexpr uint8_t kInFront = 0x30;                    // its look
 constexpr uint16_t kBurnsAfter = 0x80, kStandsFor = 0xFFFF;
 constexpr uint16_t kFireAt = 0x60, kBlinksFrom = 0x20;
 
-// Where the blasts of a fire go (a ROM record: the range and the middle in x, then in y).
+// Where the blasts of a fire go (a record of the data: the range and the middle in x, then in y).
 constexpr data::Ref kCastleArea = data::Name::StoryMapCastleArea;
 constexpr uint16_t kFireLasts = 0x60;
 constexpr uint16_t kBlastEvery = 4, kCrackleEvery = 16;
@@ -75,7 +75,7 @@ void run_castle(Task t) {
 
 // ---- the fire ----
 
-// The blasts' tiles go to the video memory in two blocks, a frame each, and then it burns.
+// The blasts' tiles go to tile memory in two blocks, a frame each, and then it burns.
 constexpr boss_shared::TileBlock kBlastTiles[] = {{data::Name::BossBlastTilesUpper, 0x7000}, {data::Name::BossBlastTilesLower, 0x7200}};
 
 void load_blast_tiles(Task t) {
@@ -91,7 +91,7 @@ void run_fire(Task t) {
     const auto blast = t.start(start_blast, kBlastPriority);
     if (!blast) return;
     const auto somewhere = [](unsigned axis) {
-        return uint16_t(scene_random::below(wram::rom16(kCastleArea + 4 * axis)) - wram::rom16(kCastleArea + 4 * axis + 2));
+        return uint16_t(scene_random::below(data::word(kCastleArea + 4 * axis)) - data::word(kCastleArea + 4 * axis + 2));
     };
     const uint16_t x = uint16_t(t->x + somewhere(0));
     blast->place(x, uint16_t(t->y + somewhere(1)));

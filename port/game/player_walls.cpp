@@ -1,8 +1,5 @@
 // The player against the map (player.hpp): it walks until something solid is ahead, slips round the
 // corners of blocks, kicks the bombs it runs into and pushes blocks.
-//
-// Replaces C0:A92A-AC4A, AC4B-AE98, AE99-B154, B252-BE75 without the bomb kick (thrown.cpp), BEFE-BFE1,
-// and C1:0143-0244.
 #include <optional>
 
 #include "blocks.hpp"
@@ -10,18 +7,18 @@
 #include "object_list.hpp"
 #include "objects.hpp"
 #include "player.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
+// The tables that only this file reads.
+namespace tables {
 // The record a dissolving block's debris starts from, and the ember object's table.
 constexpr data::Ref kPushedBlockRecord = data::Name::PlayerWallsPushedBlockRecord;
-}  // namespace rom
+}  // namespace tables
 
 namespace player {
 namespace {
@@ -106,7 +103,7 @@ std::optional<Object> find_object(Matches matches) {
 // over something takes its kind from it (Thrown::hop_over).
 void note_kicked(const bombs::Bomb &bomb) { g_state->bombs.last_kicked = bomb.ptr(); }
 
-// C0:B1F8  The bomb on `cell`, if it lies still.
+// The bomb on `cell`, if it lies still.
 std::optional<bombs::Bomb> bomb_on(uint16_t cell) {
     note_kicked(bombs::Bomb::slot(bombs::kSlots));
     for (int i = 0; i < bombs::kSlots; i++) {
@@ -121,7 +118,7 @@ std::optional<bombs::Bomb> bomb_on(uint16_t cell) {
     return std::nullopt;
 }
 
-// C0:B155  Whether a kicked bomb gets onto `cell`. A power bomb knocks over the player who stands there.
+// Whether a kicked bomb gets onto `cell`. A power bomb knocks over the player who stands there.
 bool can_roll_onto(const bombs::Bomb &bomb, uint16_t cell) {
     const uint8_t tile = uint8_t(cells::tile(cell));
     if ((tile & tile::Occupied) && tile != tile::Item && tile != kLetsBombsPass) return false;
@@ -175,27 +172,24 @@ uint16_t Walk::tile_at(uint16_t x, uint16_t y) const {
     return tile == tile::SoftBlock && p_->kit.block_pass ? kOpenedBlock : tile;
 }
 
-// C0:AE99, B2A3, B3D1, B819
 void Walk::look_ahead(const Way &way) {
     const bool sideways = &way.along == &kX;
     ahead_ = tile_at(uint16_t(x_ + (sideways ? way.edge : 0)), uint16_t(y_ + (sideways ? 0 : way.edge)));
     p_->*way.seen = uint8_t(ahead_);
 }
 
-// C0:BEFE, BF37, BF70, BFA9
 uint16_t Walk::look_at(const Corner &corner) const {
     const uint16_t tile = tile_at(uint16_t(o_->x + corner.x), uint16_t(o_->y + corner.y));
     p_->*corner.seen = uint8_t(tile);
     return uint8_t(tile);
 }
 
-// C0:B951, B968
 void Walk::put_back(const Axis &axis) const {
     p_->*axis.fraction = g_state->player.before.*axis.was_fraction;
     p_->*axis.at = g_state->player.before.*axis.was;
 }
 
-// C0:AA13, AA93, AB0F, AB8B  A bomb that rolls or rides a belt right in front of it.
+// A bomb that rolls or rides a belt right in front of it.
 bool Walk::rolling_bomb_ahead(const Way &way) const {
     const uint16_t along = p_->*way.along.at, across = p_->*way.across.at;
     return find_object([&](Object bomb) {
@@ -212,7 +206,7 @@ bool Walk::rolling_bomb_ahead(const Way &way) const {
     }).has_value();
 }
 
-// C1:0169, 01A0, 01D7, 020E  It stands on a bomb. Unless it was on it before (or walks through bombs), it
+// It stands on a bomb. Unless it was on it before (or walks through bombs), it
 // is put on the middle of the cell it came from.
 void Walk::back_to_cell_before(const Axis &axis) const {
     if (p_->kit.bomb_pass) return;
@@ -237,7 +231,6 @@ bool Walk::bomb_ahead(const Way &way) const {
     return holds_bomb(cells::tile(uint16_t(p_->cell + way.cell_step)));
 }
 
-// C0:AED4, B2DE, B40C, B854
 void Walk::go(const Way &way) {
     stop(way.across);
     if (rolling_bomb_ahead(way)) {
@@ -262,7 +255,7 @@ void Walk::go(const Way &way) {
     }
 }
 
-// C0:B252, B380, B4B6, B8FE  Pixel by pixel out of the wall ahead.
+// Pixel by pixel out of the wall ahead.
 void Walk::back_out(const Way &way) {
     uint16_t &at = &way.along == &kX ? x_ : y_;
     const uint16_t back = way.forth ? uint16_t(-1) : 1;
@@ -272,7 +265,7 @@ void Walk::back_out(const Way &way) {
     p_->*way.along.at = at;
 }
 
-// C0:B97B, BAA4, BBCD, BCF6  With one corner at a wall it goes round the block, at the speed it walks at.
+// With one corner at a wall it goes round the block, at the speed it walks at.
 void Walk::slip_round(const Way &way) const {
     p_->pushed = way.facing;
     const bool far_blocked = saw_wall(way.far_corner);
@@ -306,7 +299,7 @@ void Walk::slip_round(const Way &way) const {
     }
 }
 
-// C0:B505, B54E, B597, B5E2  Both corners of that side are at a wall: no step that way.
+// Both corners of that side are at a wall: no step that way.
 bool Walk::walled_in(const Way &way) const {
     look_at(way.far_corner);
     look_at(way.near_corner);
@@ -315,7 +308,7 @@ bool Walk::walled_in(const Way &way) const {
     return true;
 }
 
-// C0:B62D, B6A8, B723, B79E  It walks one of the two ways: the one that is open, or else it goes on the way
+// It walks one of the two ways: the one that is open, or else it goes on the way
 // it faces unless a corner is in the way.
 void Walk::go_diagonally(const Way &sideways, const Way &upright) {
     look_ahead(sideways);
@@ -333,7 +326,7 @@ void Walk::go_diagonally(const Way &sideways, const Way &upright) {
     go(go_upright ? upright : sideways);
 }
 
-// C0:AC4B, AC8D  A soft block that is not dissolving, with room for it behind.
+// A soft block that is not dissolving, with room for it behind.
 bool Walk::block_can_move(const Way &way) const {
     const uint16_t cell = uint16_t(p_->cell + way.cell_step);
     if (uint8_t(cells::tile(cell)) != tile::SoftBlock || blocks::DissolvingBlock::on(cell)) return false;
@@ -343,7 +336,7 @@ bool Walk::block_can_move(const Way &way) const {
     return !find_object([&](Object o) { return o->cell == behind; });
 }
 
-// C0:ACD4  In stage 1-2 the soft block it walks against moves off.
+// In stage 1-2 the soft block it walks against moves off.
 void Walk::push_block() const {
     if (stage_number() != kStagePushes) return;
     const Way *way = way_of(o_.heading());
@@ -351,7 +344,7 @@ void Walk::push_block() const {
     g_state->objects.last_step = way->cell_step;
     if (!block_can_move(*way)) return;
     const uint16_t cell = uint16_t(p_->cell + way->cell_step), gfx = uint16_t(p_->place + way->gfx_step);
-    auto spawned = Object::spawn_from(rom::kPushedBlockRecord);
+    auto spawned = Object::spawn_from(tables::kPushedBlockRecord);
     if (!spawned) return;
     const thrown::Thrown block(*spawned);
     block->place = gfx;
@@ -370,13 +363,13 @@ public:
 };
 }  // namespace
 
-// C0:A92A  It moved in this frame (on rails that is not asked).
+// It moved in this frame (on rails that is not asked).
 bool AtWalls::moved() const {
     if (stage_number() == kStageOnRails) return true;
     return r_->x != (g_state->player.before.*kX.was) || r_->y != (g_state->player.before.*kY.was);
 }
 
-// C0:A94F  On a shuttle the pad only turns the player: one direction, and the bomb button.
+// On a shuttle the pad only turns the player: one direction, and the bomb button.
 void AtWalls::steer_shuttle() const {
     const uint16_t held = r_->pad, across = held & kAcross;
     const uint16_t direction = across ? across : uint16_t(held & kUpDown);
@@ -384,7 +377,6 @@ void AtWalls::steer_shuttle() const {
     r_->pushed = facing_code(direction);
 }
 
-// C0:A98E
 void Player::mind_the_walls() const {
     const AtWalls self(*this);
     const bool battle = g_state->mode.flags & game_mode::Battle;
@@ -416,7 +408,7 @@ void Player::mind_the_walls() const {
     self.turn();
 }
 
-// C0:AE25  It faces the way it is pushed, or the way the pad says.
+// It faces the way it is pushed, or the way the pad says.
 void AtWalls::turn() const {
     if (r_->mode & kFacingFixed) return;
     const uint16_t held = r_->pad & heading::Any, stage = stage_number();
@@ -429,7 +421,7 @@ void AtWalls::turn() const {
     r_->control = (r_->control | kTurnBits) & kTurnMask;
 }
 
-// C0:AFAF, B1F8, B155  It stops at the bomb it ran into and, if it can, kicks it: whether the bomb rolls off.
+// It stops at the bomb it ran into and, if it can, kicks it: whether the bomb rolls off.
 bool Player::kick() const {
     const Object o(ptr());
     o.stop_x();

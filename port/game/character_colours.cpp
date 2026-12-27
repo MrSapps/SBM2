@@ -3,14 +3,14 @@
 
 #include "scene.hpp"
 #include "shared_constants.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace character_colours {
 namespace {
 
 
-// Lists in the ROM, 3 bytes an entry: a character's colours.
+// Lists in the data, 3 bytes an entry: a character's colours.
 struct Set {
     data::Ref list;
     int first, step;           // the number of the first player's first colour, and from there to the next one's
@@ -32,7 +32,7 @@ uint16_t character(Of whose, unsigned place) {
 
 void set(const Set &s, Of whose) {
     for (unsigned place = 0; place < kPlayers; place++) {
-        const uint32_t colours = wram::rom24(s.list + 3u * (character(whose, place) & 0x0F));
+        const uint32_t colours = data::place(s.list + 3u * (character(whose, place) & 0x0F));
         scene::copy_colours(colours, s.first + int(place) * s.step, s.count);
     }
 }

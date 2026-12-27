@@ -1,7 +1,7 @@
 // The stage's camera: see scroll.hpp.
 #include "scroll.hpp"
 
-#include "wram.hpp"
+#include "state.hpp"
 
 namespace stage {
 namespace {

@@ -1,4 +1,4 @@
-// Enemies: the walkers of worlds 1-5. An enemy is an Object (a 256-byte record in WRAM) with a type, a
+// Enemies: the walkers of worlds 1-5. An enemy is an Object (a 256-byte record) with a type, a
 // cell it stands in (Cell), a cell it heads for (target_cell) and a heading; the per-type AI moves it
 // from cell centre to cell centre. Bosses are not here (boss.hpp).
 //
@@ -32,50 +32,50 @@ public:
     bool moving() const { return has(Move::Moving); }
 
     // enemies.cpp: the entry points of the rest of the game.
-    // C1:61E8  Whether the screen is bright enough for the enemies to act (they freeze in fades).
+    // Whether the screen is bright enough for the enemies to act (they freeze in fades).
     static bool awake_screen();
-    // C1:61E8  Run the type's routine (when the screen is bright enough).
+    // Run the type's routine (when the screen is bright enough).
     void dispatch() const;
     // What an enemy that behaves like `routine` does in a frame.
     void run(Routine routine) const;
     // How this type behaves.
     Routine routine() const;
-    // C1:5518  The player touches a harmful enemy: a rider dismounts, a player with hearts loses
+    // The player touches a harmful enemy: a rider dismounts, a player with hearts loses
     // one and flashes, one without dies.
     static void touch_player(const player::Player &p);
-    // C1:558E  The first harmful enemy whose cell is `cell` (the players are in the list too).
+    // The first harmful enemy whose cell is `cell` (the players are in the list too).
     static std::optional<Enemy> on_cell(uint16_t cell);
     // Whether this object is a harmful enemy standing on `cell`.
     bool hurts_on(uint16_t cell) const;
-    // C1:5624  Whether its type is one of those that never hurt (the list C5:D850).
+    // Whether its type is one of those that never hurt (a list of types).
     bool never_hurts() const;
 
-    // C1:9661  Catch the first player standing on its cell (8 pixels each way): it rides the
-    // object (+$C0 bit 14), stands still on its position, its pad cleared. True: it did. (The jump
+    // Catch the first player standing on its cell (8 pixels each way): it rides the
+    // object (`move` bit 14), stands still on its position, its pad cleared. True: it did. (The jump
     // pads and the carts, enemy_jump_pad.cpp.)
     bool catch_player() const;
 
     // enemy_walk.cpp: cells, neighbours and the walk from one cell to the next.
-    // C1:6554  Another enemy stands in `cell` or heads for it (the lists ObjectCells and
+    // Another enemy stands in `cell` or heads for it (the lists ObjectCells and
     // ObjectTargetCells, from the first enemy on).
     static bool cell_taken(uint16_t cell);
-    // C1:64FE  Write the cells it stands in and heads for in the lists (nothing when it is hidden).
+    // Write the cells it stands in and heads for in the lists (nothing when it is hidden).
     void note_cells() const;
-    // C1:6631  Note the graphics index of the cell it stands on (+$AA; the original leaves it in
-    // $46 too, where the next direction pick reads it).
+    // Note the graphics index of the cell it stands on (`place`; the original keeps it in
+    // a scratch word too, where the next direction pick reads it).
     uint16_t note_gfx_cell() const;
-    // C1:6571  Remember the four neighbour cells and their tiles (nothing at the top edge).
+    // Remember the four neighbour cells and their tiles (nothing at the top edge).
     void read_neighbours() const;
     // The tile of the neighbour in direction `h` (0-3: up, down, left, right), as read_neighbours() left it.
     uint16_t neighbour_tile(uint16_t h) const;
-    // The index (0-3: up, down, left, right) of a heading in the picks of C1:6466.
+    // The index (0-3: up, down, left, right) of a heading in the direction picks.
     static uint16_t heading_index(Heading h);
-    // C1:6466  Wait out the pause, then try a random direction. True: it set the target, heading and
+    // Wait out the pause, then try a random direction. True: it set the target, heading and
     // step; start_move() sets it off.
     bool try_pick_direction() const;
-    // The wait of C1:6466 / 6751: a pause that is not over counts down. True: still waiting.
+    // The wait of the direction picks: a pause that is not over counts down. True: still waiting.
     bool count_down_wait() const;
-    // C1:64D6  Free the object's own entry in ObjectCells / ObjectTargetCells (its old target
+    // Free the object's own entry in ObjectCells / ObjectTargetCells (its old target
     // must not block it), unless an earlier enemy heads for the cell that was tested last.
     void release_own_entry() const;
     // Try the heading with index `h` (0-3): false when its tile is a wall or bomb, or another enemy
@@ -83,25 +83,25 @@ public:
     bool pick_heading(uint16_t h) const;
     // ... the cell part, once the neighbour's `tile` let it.
     bool take_heading(uint16_t h) const;
-    // C1:63F6  Start the move: the speed in the direction of the heading.
+    // Start the move: the speed in the direction of the heading.
     void start_move() const;
-    // C1:640A  Set the speed along the heading, from Speed and SpeedFrac (the move flags stay).
+    // Set the speed along the heading, from Speed and SpeedFrac (the move flags stay).
     void set_velocity() const;
-    // C1:63BB  Aim at the next cell on, if it is free (true): that cell is the new target.
+    // Aim at the next cell on, if it is free (true): that cell is the new target.
     bool try_continue() const;
-    // C1:77AD  Put the coordinate across the direction of movement on the middle of the cell.
+    // Put the coordinate across the direction of movement on the middle of the cell.
     void keep_to_lane() const;
     // The head of the step routines: keeps to the lane, then looks at the target cell.
     Reach reach() const;
-    // C1:C6CE  Stop, and stand on the centre of its cell (the fractions stay).
+    // Stop, and stand on the centre of its cell (the fractions stay).
     void stop_on_cell_centre() const;
     // Stand on the centre of the cell and wait `rest` frames; `keep` is what stays of the move flags.
     void stop_for_a_while(Move keep, uint16_t rest) const;
-    // C1:6366 / 83E0  One step of a move: stays in its lane and stops (waiting `rest` frames) in
+    // One step of a move: stays in its lane and stops (waiting `rest` frames) in
     // front of a wall or bomb, or at the centre of a cell whose next cell is blocked.
     StepResult step_or_rest(uint16_t rest) const;
     StepResult move_step() const;
-    // C1:6315  The same up to the target cell, where the move simply ends.
+    // The same up to the target cell, where the move simply ends.
     StepResult finish_step() const;
     // The hurt check: a hurt enemy waits for its hurt animation to end (Frozen), then may start its
     // move again (Resumed).
@@ -110,129 +110,129 @@ public:
     void forget_hurt() const;
     // True: it is frozen by a hit; when the hurt animation is over it starts its move again.
     bool frozen_by_hurt() const;
-    // C1:62F7  Go on with the move, or look around and pick a direction.
+    // Go on with the move, or look around and pick a direction.
     Walked walk() const;
-    // C1:6571 / 6466 / 63F6  Read the neighbours, pick a random direction and start the move. True: it set off.
+    // Read the neighbours, pick a random direction and start the move. True: it set off.
     bool wander() const;
-    // C1:62D7  The generic walker: the flame check and the tick, then it goes on with a move or
+    // The generic walker: the flame check and the tick, then it goes on with a move or
     // waits and picks a new direction.
     Walked update_generic() const;
 
-    // enemy_damage.cpp: flames, blows, hurt, dying and death (C1:4ED5 - 5177).
-    // C1:50A4  A flame on the enemy's cell hurts it; a hurt enemy with no hit point left starts
+    // enemy_damage.cpp: flames, blows, hurt, dying and death.
+    // A flame on the enemy's cell hurts it; a hurt enemy with no hit point left starts
     // dying.
     void flame_check() const;
     // The flame check and the tick every walker type starts its frame with.
     void flame_and_tick() const;
-    // C1:65D2  What every enemy does each frame: the hurt timer, the movement, the platform drift,
+    // What every enemy does each frame: the hurt timer, the movement, the platform drift,
     // the flash, and the tile it stands on.
     void common_tick() const;
-    // C1:5110  Hurt: it stops and plays the hurt animation (a carrier lets go first).
+    // Hurt: it stops and plays the hurt animation (a carrier lets go first).
     void hurt() const;
-    // C1:1F41  ... the stop and the hurt animation alone.
+    // ... the stop and the hurt animation alone.
     void freeze_hurt() const;
-    // C1:1E54  A blast hits it: a Shooter or Teleporter is stunned, any other enemy is hurt.
+    // A blast hits it: a Shooter or Teleporter is stunned, any other enemy is hurt.
     void struck() const;
-    // C1:1E6F  Stunned (unless it is a mount, stunned already or busy): it stops, and flashes in
+    // Stunned (unless it is a mount, stunned already or busy): it stops, and flashes in
     // the stun animation until something lets it go.
     void stun() const;
-    // C1:1EE2  Hit (unless immune, or a carrier busy carrying): hurt, and one hit point fewer; the
+    // Hit (unless immune, or a carrier busy carrying): hurt, and one hit point fewer; the
     // last one starts its dying.
     void take_hit() const;
-    // C1:5177  A carrier lets go of what it carries and faces its way again.
+    // A carrier lets go of what it carries and faces its way again.
     void let_go() const;
-    // C1:51BE  A carrier drops what it carries: a free object (type $F1) appears at its position,
+    // A carrier drops what it carries: a free object (a thrown bomb) appears at its position,
     // one row up (nothing happens when no object slot is free).
     void drop_carried() const;
-    // C1:525E  The dropped object takes the carrier's heading and the graphics rows of that heading.
+    // The dropped object takes the carrier's heading and the graphics rows of that heading.
     void copy_carried_tiles(const Object &dropped) const;
-    // C1:51BE / 7011  What it carries becomes a free object (type $F1) one row up, heading
+    // What it carries becomes a free object (a thrown bomb) one row up, heading
     // `heading`, with the graphics rows of `tiles` for that heading.
     void release_carried(uint16_t heading, uint32_t tiles) const;
-    // C1:4F25  The hurt animation is over: the walking animation again.
+    // The hurt animation is over: the walking animation again.
     void recover() const;
-    // C1:50EE  The last hit point is gone: flashing, then the timer ends it.
+    // The last hit point is gone: flashing, then the timer ends it.
     void start_dying() const;
-    // C1:4ED5  The animation timer ran out: what happens next depends on the animation flags.
+    // The animation timer ran out: what happens next depends on the animation flags.
     void timer_done() const;
-    // C1:5028  The enemy falls apart: score, or (a shooter or teleporter) its cell goes back to
+    // The enemy falls apart: score, or (a shooter or teleporter) its cell goes back to
     // what it was.
     void die() const;
-    // C1:4FFB  The last animation of the death.
+    // The last animation of the death.
     void start_death_animation() const;
-    // C1:4F6A  The flashing is over: a blast-type effect hands the stage a signal; any other
+    // The flashing is over: a blast-type effect hands the stage a signal; any other
     // enemy bursts (sound, burst animation).
     void end_dying() const;
 
     // enemy_sight.cpp: looking for the player.
-    // C1:9325 / 937D / 93D2 / 942A  Walk cell by cell from the enemy towards the player's cell along
+    // Walk cell by cell from the enemy towards the player's cell along
     // a row or column, up to `range` steps; solid tiles and bombs stop it unless `through_walls`.
     // Note::Target: a sighting makes the next cell towards the player the target.
     std::optional<Sight> look_along(Axis axis, Note note, uint16_t range, bool through_walls) const;
-    // C1:8AF9  The player is in the same 8-pixel row or column band: look along it (C1:91D3 notes
+    // The player is in the same 8-pixel row or column band: look along it (it notes
     // the target).
     std::optional<Sight> look_for_player(uint16_t range, bool through_walls, Note note = Note::Heading) const;
     // The same for a look of `range` cells that walls and bombs stop; the stage's sight words (range,
     // through walls) are set first, and the looks that set them leave them there.
     std::optional<Sight> look_around(uint16_t range) const;
-    // C1:8AEB  Look 8 cells through walls and bombs (it sets the stage's sight words so first).
+    // Look 8 cells through walls and bombs (it sets the stage's sight words so first).
     bool look_through_walls() const;
-    // The aim of a chaser: the low nibble of +$D0 holds the directions the player is in, as Heading
+    // The aim of a chaser: the low nibble of `chase` holds the directions the player is in, as Heading
     // bits (both an x and a y bit when it is diagonal).
-    // C1:906D  Work out the aim from the positions (8-pixel resolution).
+    // Work out the aim from the positions (8-pixel resolution).
     void aim_at_player() const;
 
     // enemy_chase.cpp: the chase.
-    // C1:8F58  Start a leg towards the player along the axis it is further away on (ties:
+    // Start a leg towards the player along the axis it is further away on (ties:
     // horizontal); an aim with one axis starts along that one.
     void start_leg() const;
-    // C1:8FB3 / C1:9010  Start a leg to the right or left / down or up: stop, speed from the record,
+    // Start a leg to the right or left / down or up: stop, speed from the record,
     // one cell step, target and heading from the aim.
     void start_leg_horizontal() const;
     void start_leg_vertical() const;
-    // The detour of a chaser (C1:8BA2-8E05): +$DC / +$DE say which side it turns to on the row /
+    // The detour of a chaser: `row_side` / `column_side` say which side it turns to on the row /
     // column axis (0: right / down, 1: left / up); a chaser prefers to turn back on the axis it
-    // is moving on and picks a random side on the other. +$CC counts the legs it may still go.
-    // C1:8E05  Choose the sides from the heading and the random word.
+    // is moving on and picks a random side on the other. `detour_legs` counts the legs it may still go.
+    // Choose the sides from the heading and the random word.
     void choose_detour_sides() const;
-    // C1:8DCF / C1:8D99  Head along the row (right or left) / the column (down or up), one cell.
+    // Head along the row (right or left) / the column (down or up), one cell.
     void turn_to(Axis axis) const;
-    // C1:8C18  At a cell centre: turn to the side that is free (the first side the heading
+    // At a cell centre: turn to the side that is free (the first side the heading
     // prefers, then the other). False: both are blocked.
     bool turn_aside() const;
-    // C1:8D29  The first move of a detour: aside along the other axis when that is free.
+    // The first move of a detour: aside along the other axis when that is free.
     void first_detour_move() const;
-    // C1:8D0E  Start a detour.
+    // Start a detour.
     void start_detour() const;
-    // C1:8BC1  One step of the detour. True: it is over (it stopped).
+    // One step of the detour. True: it is over (it stopped).
     bool detour_step() const;
-    // C1:8BA2  The detour (started on the first call); when it is over the chase goes on.
+    // The detour (started on the first call); when it is over the chase goes on.
     void detour() const;
-    // C1:8EA9  One step of a chase leg: it stops (and detours) when blocked or when the player
+    // One step of a chase leg: it stops (and detours) when blocked or when the player
     // has moved to another side.
     void chase_leg() const;
-    // C1:8843  The chaser's frame: finish the step, then detour or start a leg and take a step.
+    // The chaser's frame: finish the step, then detour or start a leg and take a step.
     void chase_update() const;
-    // Whether it chases (+$D0 bit 7).
+    // Whether it chases (`chase` bit 7).
     bool chasing() const;
     // It chases from now on.
     void chase_for_good() const;
-    // A walker that is a chaser from its first move on (+$D0 bits 6-7), then a step of the walk.
+    // A walker that is a chaser from its first move on (`chase` bits 6-7), then a step of the walk.
     void walk_then_chase() const;
-    // C1:8F11 / 8A48 / CB53  Show the animation of its heading when the heading changed since it
-    // last looked (+$DA); the action starts over (not for C1:CB53).
+    // Show the animation of its heading when the heading changed since it
+    // last looked (`facing_shown`); the action starts over (unless Action::Keep).
     enum class Action { Restart, Keep };
     void face_heading(const HeadingAnims &anims, Action action = Action::Restart) const;
 
     // Shared by the machines, the mounts, the hunters and the moving bombs (enemy_shared.cpp).
-    // C1:BCC1 / BCF8 / BC4E / BC85  The first player within `cells` cells that way, nothing between.
+    // The first player within `cells` cells that way, nothing between.
     bool player_ahead(Heading heading, int cells) const;
     // Shared by the machines, the mounts and the moving bombs.
-    // A new object at its position, in its palette, starting to move (C1:C790, C1D1).
+    // A new object at its position, in its palette, starting to move.
     std::optional<Object> launch(uint16_t kind) const;
     // On the centre of its cell, showing `anim` from its start.
     void pose_on_centre(uint16_t anim) const;
-    // C1:9C53  The animation starts over.
+    // The animation starts over.
     void restart_animation() const;
     // Move, drift and note the tile: a machine's frame has no hurt timer or flash.
     void move_and_tile() const;
@@ -241,7 +241,7 @@ public:
     void set_move_flags(Move f) const { r_->move = uint16_t(f); }
 };
 
-// C1:52C5  The per-frame update of every live object from the first enemy on: non-enemies, then
+// The per-frame update of every live object from the first enemy on: non-enemies, then
 // the awake enemies' AI and cell notes, then everyone's animation, wrap and timer.
 void update_objects();
 

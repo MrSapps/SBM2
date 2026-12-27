@@ -9,15 +9,15 @@
 #include "sound.hpp"
 #include "sprites.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
+// The tables that only this file reads.
+namespace tables {
 // Arena 2: which players belong together, by the pairs that touch: four bits a player, 0 alone, 1 or 2 its crowd.
-inline uint16_t crowds(uint16_t contacts) { return wram::rom16(data::at(data::Name::CrowdOrders) + contacts * 2u); }
-}  // namespace rom
+inline uint16_t crowds(uint16_t contacts) { return data::word(data::Name::CrowdOrders, contacts * 2u); }
+}  // namespace tables
 
 namespace crowd {
 namespace {
@@ -71,7 +71,7 @@ void shift(const Player &p, const Axis &axis, Way way) {
     p->state = way == Minus ? p->state | axis.runs_minus : p->state & ~axis.runs_minus;
 }
 
-// C0:6FE3  Which ways the arena itself is closed for it.
+// Which ways the arena itself is closed for it.
 void feel_walls(const Player &p) {
     constexpr uint16_t kInCell = 0x0F;
     uint16_t &ways = p->hindered;
@@ -118,7 +118,7 @@ private:
     int size_ = 0;
 };
 
-// C0:6CC4, 6D9A, 6E70, 6F46  Both move on slowly, unless the other one holds against it, gets out of the way by
+// Both move on slowly, unless the other one holds against it, gets out of the way by
 // itself or cannot move.
 void push(const Player &p, const Player &other, const Axis &axis, Way way) {
     if (presses(other, axis, opposite(way)) || presses(other, axis, way) || hindered(other, axis, way)) return;
@@ -130,14 +130,14 @@ void push(const Player &p, const Player &other, const Axis &axis, Way way) {
     sound::play(sound::Effect::PlayersPush);
 }
 
-// C0:6C5A, 6D30, 6E06, 6EDC  One of two side by side on `axis`; `outward` leads away from the other.
+// One of two side by side on `axis`; `outward` leads away from the other.
 void move_beside(const Player &p, const Player &other, const Axis &axis, Way outward) {
     if (presses(p, axis, outward)) walk(p, axis);
     else if (presses(p, axis, opposite(outward))) push(p, other, axis, opposite(outward));
     else walk_aside(p, across(axis));
 }
 
-// C0:6BF7, 6B94, 721C, 71B0  Not in line: only the outermost ones walk, outward.
+// Not in line: only the outermost ones walk, outward.
 void spread(const Axis &axis) {
     const Line line(axis);
     walk_if_free(line[0], axis, Plus);
@@ -149,7 +149,7 @@ void spread_out() {
     spread(kX);
 }
 
-// C0:6B1B  The original notes who of two presses against the other. One of its words lies where the last kick's
+// The original notes who of two presses against the other. One of its words lies where the last kick's
 // step is kept, which bombs on the move read: whether the upper one presses down.
 void note_opposed() {
     constexpr uint16_t kPresses = 0x8000;
@@ -161,7 +161,6 @@ void feel_walls() {
         if (const uint16_t member = g_state->battle.crowds[0][i]) feel_walls(Player(member));
 }
 
-// C0:6AB2
 void move_pair() {
     feel_walls();
     note_opposed();
@@ -179,7 +178,7 @@ void move_pair() {
 // How hard a player presses along an axis: 1 the Plus way, -1 the Minus way.
 int pressure(const Player &p, const Axis &axis) { return presses(p, axis, Plus) ? 1 : presses(p, axis, Minus) ? -1 : 0; }
 
-// C0:7A7F-7AFC, 7AFD-7C7B  Which way the row pushes: each neighbour counts with each of its neighbours.
+// Which way the row pushes: each neighbour counts with each of its neighbours.
 int balance(const Axis &axis) {
     const Line line(axis);
     int sum = 0;
@@ -187,13 +186,13 @@ int balance(const Axis &axis) {
         const Player first = line[i], second = line[i + 1];
         const bool slip = &axis == &kY && i == 0 && presses(first, axis, Minus);
         if (!slip) sum += pressure(first, axis) + pressure(second, axis);
-        // C0:7B64: a slip of the original: it asks whether the second one presses left or right.
+        // a slip of the original: it asks whether the second one presses left or right.
         else sum -= pressure(second, kX) ? 2 : 1;
     }
     return sum;
 }
 
-// C0:74F8, 77F9, 737C, 7674  The row is pushed `way`. Whoever stands behind the first that pushes walks off
+// The row is pushed `way`. Whoever stands behind the first that pushes walks off
 // if it likes to; from that one on everybody is shifted, and the one in front may run ahead.
 void push_row(const Axis &axis, Way way) {
     const Line line(axis);
@@ -220,7 +219,6 @@ void push_row(const Axis &axis, Way way) {
     if (presses(front, axis, way)) walk(front, axis);
 }
 
-// C0:72A1, 7288
 void move_row(const Axis &axis) {
     const int to = balance(axis);
     if (to) push_row(axis, to > 0 ? Plus : Minus);
@@ -228,7 +226,6 @@ void move_row(const Axis &axis) {
     for (int i = 0; i < line.size(); i++) walk_aside(line[i], across(axis));
 }
 
-// C0:7111
 void move_crowd() {
     if (!g_state->battle.crowds[0][2]) {
         move_pair();
@@ -240,10 +237,10 @@ void move_crowd() {
     else spread_out();
 }
 
-// C0:7DD6  The contacts say who is in which crowd.
+// The contacts say who is in which crowd.
 void share_out(uint16_t contacts) {
     constexpr uint16_t kSecond = 2;
-    const uint16_t crowds = rom::crowds(contacts);   // four bits a player: 0 = alone
+    const uint16_t crowds = tables::crowds(contacts);   // four bits a player: 0 = alone
     g_state->battle.two_crowds = 0;
     auto &crowd = g_state->battle.crowds;
     for (auto &members : crowd) std::fill(std::begin(members), std::end(members), uint16_t(0));
@@ -258,7 +255,6 @@ void share_out(uint16_t contacts) {
     std::copy_n(&crowd[0][0], 2 * kMostPlayers, &g_state->battle.crowds_kept[0][0]);
 }
 
-// C0:80EC-81A0
 void stop(int n) {
     const Player p = Player::numbered(uint8_t(n));
     p.pick_speed();
@@ -267,7 +263,6 @@ void stop(int n) {
     p->hindered = 0;
 }
 
-// C0:7EAE-8007
 bool touch(const Player &a, const Player &b) {
     constexpr int kWidth = 13, kHeight = 15;
     if ((a->state | b->state) & player::state::Dying) return false;
@@ -296,7 +291,7 @@ void move_players() {
     if (contacts) {
         share_out(contacts);
         move_crowd();
-        if (g_state->battle.two_crowds) {              // C0:6A97
+        if (g_state->battle.two_crowds) {
             auto &crowds = g_state->battle.crowds;
             std::copy_n(crowds[1], kMostPlayers, crowds[0]);
             move_pair();

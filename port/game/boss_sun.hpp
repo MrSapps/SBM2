@@ -6,13 +6,13 @@
 #include "boss_shared.hpp"
 
 // The sun: floats along a fixed beat, stops to strike when the player stands beside it, throws
-// sparks once it is hurt, and goes down in a flash. Its hands (CC:A1A2...) are separate records.
+// sparks once it is hurt, and goes down in a flash. Its hands are separate records.
 class SunBoss : public Boss {
 public:
 
     using Boss::Boss;
 
-    // One state routine each (hooked at the address the game stores for the phase).
+    // One state routine each (the record's state names it).
     void intro() const;             // flickers in while the player is frozen
     void walk() const;              // 1 px/frame along the facing for a while
     void turn_pause() const;        // stands still, then turns around
@@ -23,9 +23,9 @@ public:
 
     // What the parts of the sun follow: the side the player was seen on (a Side bit) and the
     // frames of the strike left.
-    // C:97F0  The fight starts (the stage gives the body this as its first state): the player is
+    // The fight starts (the stage gives the body this as its first state): the player is
     // frozen, the colours and the picture the parts need are set up, and the tile blocks go to
-    // the video memory one by one (the ROM routine that does it waits for a vertical blank, so
+    // tile memory one by one (each upload waits for the next frame, so
     // the setup spans frames: `prepare`, then `queue_tile_block(i)` + the upload for each
     // block, then `begin`).
     static constexpr unsigned kTileBlocks = 9;
@@ -58,14 +58,14 @@ public:
 };
 
 // Hook adapters (game.c); X = the boss record.
-// The records the sun's intro makes beside the sun (C:97F0): they follow its position and are
+// The records the sun's intro makes beside the sun: they follow its position and are
 // drawn from animation scripts.
 class SunPart : public Boss {
 public:
     using Boss::Boss;
 
 protected:
-    // C:9F44  Take the sun's position.
+    // Take the sun's position.
     void follow_sun() const { follow_controller(); }
 };
 
@@ -92,7 +92,7 @@ public:
 // The side a limb of the sun is on, as the sun notes where it saw the player.
 enum class SunSide : uint8_t { Left = 1, Right = 2 };
 
-// A limb swings with the sun's strike (C:A118): the further out, the further it moves.
+// A limb swings with the sun's strike: the further out, the further it moves.
 class SunLimb : public SunPart {
 public:
     using SunPart::SunPart;

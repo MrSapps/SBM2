@@ -1,4 +1,4 @@
-// The vertical blank: see nmi.hpp.
+// The frame's uploads: see nmi.hpp.
 #include "nmi.hpp"
 
 #include "boss_engine.hpp"
@@ -10,7 +10,7 @@
 #include "sprites.hpp"
 #include "tile_animation.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 
 namespace core {
 namespace {

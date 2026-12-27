@@ -2,7 +2,7 @@
 #include "tile_animation.hpp"
 
 #include "tile_memory.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "data.hpp"
 
 namespace stage {
@@ -11,7 +11,7 @@ namespace {
 // The flags: due to be sent, held; and when its pictures are through, the fuses burn out.
 constexpr uint8_t kDue = 0x80, kHeld = 0x02, kFuses = 0x01, kLoopFrom = 0xF0, kPictureMask = 0x7F;
 
-// (ROM) The lists: a record's flags, slot and period, then its pictures up to kNextRecord or kEnd.
+// (data) The lists: a record's flags, slot and period, then its pictures up to kNextRecord or kEnd.
 constexpr data::Ref kWorldLists = data::Name::TileAnimationWorldLists, kArenaLists = data::Name::TileAnimationArenaLists, kBossList = data::Name::TileAnimationBossList;
 constexpr uint32_t kListPointerBytes = 4;
 constexpr uint16_t kBossLevel = 7;
@@ -22,7 +22,7 @@ constexpr int kPartWords = 32, kNextRow = 0x100;
 
 constexpr uint16_t kBurntOut = 0x0E, kBattleMode = 0x8000;
 
-// C1:33CD  The record is held, and no longer due; outside battles the fuses are burnt out.
+// The record is held, and no longer due; outside battles the fuses are burnt out.
 void burn_out(AnimatedTile &tile) {
     tile.flags = uint8_t((tile.flags | kHeld) & ~kDue);
     if (g_state->mode.flags & kBattleMode) return;
@@ -41,21 +41,21 @@ void TileAnimation::clear() {
 void TileAnimation::load_for_stage() {
     const uint16_t stage = g_state->stage.number;
     const bool boss = (stage & 0x0F) == kBossLevel;
-    load(boss ? kBossList : wram::rom24(kWorldLists + ((stage & 0xF0) >> 4) * kListPointerBytes));
+    load(boss ? kBossList : data::place(kWorldLists + ((stage & 0xF0) >> 4) * kListPointerBytes));
 }
 
 void TileAnimation::load_for_battle() {
-    load(wram::rom24(kArenaLists + (g_state->stage.number & 0x0F) * kListPointerBytes));
+    load(data::place(kArenaLists + (g_state->stage.number & 0x0F) * kListPointerBytes));
 }
 
 void TileAnimation::load(uint32_t source) {
     clear();
     g_state->graphics.animated_next.ready = false;
-    for (AnimatedTile *tile = g_state->graphics.animated; wram::rom8(source) != kEnd; tile++) {
-        *tile = {wram::rom8(source), wram::rom8(source + 1), wram::rom8(source + 2)};
+    for (AnimatedTile *tile = g_state->graphics.animated; data::byte(source) != kEnd; tile++) {
+        *tile = {data::byte(source), data::byte(source + 1), data::byte(source + 2)};
         source += 3;
         uint8_t *picture = tile->pictures;
-        do *picture = wram::rom8(source++);
+        do *picture = data::byte(source++);
         while (*picture != kNextRecord && *picture++ != kEnd);
         if (picture != tile->pictures && picture[-1] == kEnd) return;
     }

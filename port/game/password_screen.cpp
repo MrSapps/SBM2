@@ -7,7 +7,7 @@
 #include "scene.hpp"
 #include "scene_screen.hpp"
 #include "sound.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "scene_tasks.hpp"
 #include "data.hpp"
 
@@ -39,26 +39,26 @@ constexpr uint16_t kFirstRepeat = 0x24, kNextRepeat = 8;
 constexpr uint16_t kSecretPassword = 10;               // the last one: battles close their arena further
 constexpr uint16_t kAcceptedFrames = 0xC0, kFadeAt = 0x40, kDarkFrames = 0x10;
 
-namespace rom {
+namespace tables {
 constexpr unsigned kPasswordCount = 11;
 constexpr data::Ref kStages = data::Name::PasswordStages;                 // a word a password
 constexpr data::Ref kDigitCells = data::Name::PasswordDigitCells, kDigitTiles = data::Name::PasswordDigitTiles;
 constexpr data::Ref kCursorCells = data::Name::PasswordCursorCells, kCursorTiles = data::Name::PasswordCursorTiles;
 constexpr data::Ref kTiles = data::Name::SceneTiles;                  // the map words of the screen's tiles
-}  // namespace rom
+}  // namespace tables
 
 void draw_cell(uint32_t cells, unsigned place, uint32_t picture) {
-    core::TileMemory::seek(wram::rom16(cells + 2 * place));
-    core::TileMemory::put(wram::rom16(rom::kTiles + 2u * wram::rom8(picture)));
+    core::TileMemory::seek(data::word(cells + 2 * place));
+    core::TileMemory::put(data::word(tables::kTiles + 2u * data::byte(picture)));
 }
 
-void draw_entry(Task t) { draw_digits(own(t).digits, rom::kDigitCells, rom::kDigitTiles); }
+void draw_entry(Task t) { draw_digits(own(t).digits, tables::kDigitCells, tables::kDigitTiles); }
 
 // Under the digits; the one the cursor is on moves.
 void draw_cursor(uint16_t at) {
     constexpr uint16_t kPictures = 4, kAtRest = 4;
     for (unsigned place = 0; place < kDigits; place++)
-        draw_cell(rom::kCursorCells, place, rom::kCursorTiles + (place == at ? scene::frame_count() / 8 % kPictures : kAtRest));
+        draw_cell(tables::kCursorCells, place, tables::kCursorTiles + (place == at ? scene::frame_count() / 8 % kPictures : kAtRest));
 }
 
 // Up and down change the digit under the cursor.
@@ -76,9 +76,9 @@ void step_digit(Task t) {
 
 // True when the digits are a password.
 bool check(Task t) {
-    for (unsigned n = 0; n < rom::kPasswordCount; n++) {
+    for (unsigned n = 0; n < tables::kPasswordCount; n++) {
         unsigned right = 0;
-        while (right < kDigits && wram::rom8(kPasswords + n * kDigits + right) == own(t).digits[right]) right++;
+        while (right < kDigits && data::byte(kPasswords + n * kDigits + right) == own(t).digits[right]) right++;
         if (right < kDigits) continue;
         g_state->password.index = uint16_t(n);
         sound::play(sound::Effect::MenuConfirm);
@@ -149,7 +149,7 @@ bool shown(Task t) {
 
 void accepted(Task t) {
     if (!shown(t)) return;
-    g_state->stage.number = wram::rom16(rom::kStages + 2u * (g_state->password.index & 0x0F));
+    g_state->stage.number = data::word(tables::kStages + 2u * (g_state->password.index & 0x0F));
     t.leave_for(scene::Next::NewGame);
 }
 

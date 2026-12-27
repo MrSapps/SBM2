@@ -7,12 +7,13 @@
 #include <vector>
 
 #include "game/boss_watch.hpp"
+#include "game/state.hpp"
 
 namespace sbm2 {
 
 class BossView : public boss_watch::Watcher {
  public:
-  explicit BossView(const uint8_t* wram) : w_(wram) {}
+  explicit BossView(const GameState& g) : g_(g) {}
 
   void tests_contact(uint16_t place, uint32_t box) override;
   void looks_for_flames(uint16_t place) override;
@@ -25,18 +26,16 @@ class BossView : public boss_watch::Watcher {
 
  private:
   struct Part {
-    uint16_t record;
+    int record;
     bool hasBox = false, hurt = false;
     std::array<int, 4> box{};
     std::vector<std::pair<int, int>> points{};  // where it looks for flames, from its place
   };
   using Parts = std::vector<Part>;
 
-  int word(int at) const { return w_[at] | w_[at + 1] << 8; }
-  int number(int at) const { return int16_t(word(at)); }
-  Part* part(uint16_t record);
+  Part* part(int record);
 
-  const uint8_t* w_;
+  const GameState& g_;
   Parts now_, last_, before_;
   int looking_ = -1;
 };

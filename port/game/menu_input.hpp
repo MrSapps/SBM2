@@ -1,12 +1,9 @@
 // How the menus of the scenes are worked: held buttons that repeat, the row the cursor is on, the values of the
 // rows, the players' characters.
-//
-// Replaces CC:15F5, 1B5A, 6A8A, 6BAE, 4471 (the cursors), CC:6563, 66E0, 689B (the rows' values), CC:223A.
 #pragma once
 #include <cstdint>
 
 #include "menu.hpp"
-#include "wram.hpp"
 
 namespace scenes {
 
@@ -92,7 +89,7 @@ private:
     Rule rule_;
 };
 
-// CC:223A  The next character for a player: the next one nobody else has.
+// The next character for a player: the next one nobody else has.
 void pick_next_character(unsigned player);
 
 }  // namespace scenes

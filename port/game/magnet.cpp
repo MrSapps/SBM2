@@ -4,20 +4,20 @@
 #include <iterator>
 
 #include "object_list.hpp"
-#include "rom.hpp"
+#include "tables.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
-// Magnets: for each facing (0, 2, 4, 6 = word index) the gfx index, the tile ($5C) and the cell
+// The tables that only this file reads.
+namespace tables {
+// Magnets: for each facing (0, 2, 4, 6 = word index) the gfx index, the tile (0x5C) and the cell
 // step of the scan.
-inline uint16_t magnet_gfx(uint16_t facing) { return wram::rom16(data::at(data::Name::MagnetGfx) + facing); }
-inline uint16_t magnet_tile(uint16_t facing) { return wram::rom16(data::at(data::Name::MagnetTile) + facing); }
-inline uint16_t magnet_scan_step(uint16_t facing) { return wram::rom16(data::at(data::Name::MagnetScanStep) + facing); }
-}  // namespace rom
+inline uint16_t magnet_gfx(uint16_t facing) { return data::word(data::Name::MagnetGfx, facing); }
+inline uint16_t magnet_tile(uint16_t facing) { return data::word(data::Name::MagnetTile, facing); }
+inline uint16_t magnet_scan_step(uint16_t facing) { return data::word(data::Name::MagnetScanStep, facing); }
+}  // namespace tables
 
 namespace {
 
@@ -85,17 +85,17 @@ std::optional<Magnet> Magnet::hit_by_blast(uint16_t cell, uint16_t type) {
 void Magnet::turn_by_blast() const {
     uint16_t facing = (this->facing() + 2) & 7;
     r_.facing = facing;
-    uint16_t tile = rom::magnet_tile(facing);
+    uint16_t tile = tables::magnet_tile(facing);
     r_.tile = tile;
     cells::tile(cell()) = tile;
-    cells::picture(r_.picture) = rom::magnet_gfx(facing);
+    cells::picture(r_.picture) = tables::magnet_gfx(facing);
     r_.state = 0;
 }
 
 void Magnet::update() const {
     uint16_t cell = this->cell();
     for (int seen = 0; seen < kScanCells; seen++) {
-        cell += rom::magnet_scan_step(facing());
+        cell += tables::magnet_scan_step(facing());
         g_state->stage.magnet_target = cell;
         uint16_t t = cells::tile(cell);
         if (t == tile::BombTicking) { pull_bomb_at(cell); return; }
@@ -109,17 +109,17 @@ void Magnet::update() const {
     }
 }
 
-// C1:4579  A ticking bomb on the cell the magnet sees is taken, unless it holds one already.
+// A ticking bomb on the cell the magnet sees is taken, unless it holds one already.
 void Magnet::pull_bomb_at(uint16_t target) const {
     if (holds_bomb()) return;
-    // C1:458F  needs a bomb on the cell with at least 3 ticks left
+    // needs a bomb on the cell with at least 3 ticks left
     bool found = false;
     for (int i = 0; auto b = bombs::listed(i); i++)
         if (b->cell() == target && b->fuse() >= 3 && b->ticking()) { found = true; break; }
     if (!found) return;
-    auto carrier = spawn_carrier(target);       // C1:4637
+    auto carrier = spawn_carrier(target);
     if (!carrier) return;
-    // C1:45D3  the first ticking bomb on the cell is frozen where it stands and handed over
+    // the first ticking bomb on the cell is frozen where it stands and handed over
     for (int i = 0; auto b = bombs::listed(i); i++) {
         (*carrier)->pulled_bomb = b->ptr();
         if (!b->ticking() || b->cell() != target) continue;
@@ -127,12 +127,12 @@ void Magnet::pull_bomb_at(uint16_t target) const {
         stage::Map::restore(target, b->gfx());
         uint16_t set = b->state() & bombs::state::AnimSet;
         (*carrier)->carried_set = set;
-        (*carrier)->animation_set = rom::carried_bomb_sprite(set);
+        (*carrier)->animation_set = tables::carried_bomb_sprite(set);
         return;
     }
 }
 
-// C1:4637  The object that flies a bomb to the magnet.
+// The object that flies a bomb to the magnet.
 std::optional<Object> Magnet::spawn_carrier(uint16_t target) {
     auto c = Object::allocate();
     if (!c) return std::nullopt;
@@ -149,7 +149,7 @@ std::optional<Object> Magnet::spawn_carrier(uint16_t target) {
     return c;
 }
 
-// C1:4683  An object on the line is taken over by the carrier code.
+// An object on the line is taken over by the carrier code.
 void Magnet::catch_object(const Object &o) {
     o->pulled_bomb = o->bomb;
     o->carried_set = o->bomb_kind & 0x1F;

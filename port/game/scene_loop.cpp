@@ -9,7 +9,7 @@
 #include "sprites.hpp"
 #include "scene_start.hpp"
 #include "scene_tasks.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "shared_constants.hpp"
 
 namespace scene_loop {

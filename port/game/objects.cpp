@@ -1,17 +1,17 @@
 #include "objects.hpp"
 
-#include "wram.hpp"
+#include "cells.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
+// The tables that only this file reads.
+namespace tables {
 // An object's animation number: the table of frame pointers it plays from, and the table of
 // offsets into it per animation set.
-inline uint32_t animation_frames(uint16_t anim) { return wram::rom24(data::at(data::Name::ObjectsAnimationFrames) + anim * 4u); }
-inline uint32_t animation_sets(uint16_t anim) { return wram::rom24(data::at(data::Name::ObjectsAnimationSets) + anim * 4u); }
-}  // namespace rom
+inline uint32_t animation_frames(uint16_t anim) { return data::place(data::Name::ObjectsAnimationFrames, anim * 4u); }
+inline uint32_t animation_sets(uint16_t anim) { return data::place(data::Name::ObjectsAnimationSets, anim * 4u); }
+}  // namespace tables
 
 namespace {
 constexpr uint16_t kFirstSpawnSlot = 0x8500;
@@ -55,7 +55,7 @@ std::optional<Object> Object::spawn_from(uint32_t record) {
 }
 
 void Object::start_from(uint32_t record) const {
-    auto word = [record](int i) { return wram::rom16(record + 2 * i); };
+    auto word = [record](int i) { return data::word(record + 2 * i); };
     r_->state = word(0);
     r_->flags = word(1);
     r_->x = word(2);
@@ -70,17 +70,17 @@ void Object::start_from(uint32_t record) const {
 
 void Object::start_animation() const {
     uint16_t anim = r_->animation;
-    uint32_t frames = rom::animation_frames(anim);
-    uint32_t sets = rom::animation_sets(anim);
+    uint32_t frames = tables::animation_frames(anim);
+    uint32_t sets = tables::animation_sets(anim);
     r_->frames = frames;
     uint16_t at = r_->animation_set;
-    uint16_t step = wram::rom16(sets + at);
-    if (r_->pad & kDirectionBits) step = wram::rom16(sets + uint16_t(at + kNextSetStep));
+    uint16_t step = data::word(sets + at);
+    if (r_->pad & kDirectionBits) step = data::word(sets + uint16_t(at + kNextSetStep));
     uint32_t code = (frames & 0xFF0000u) | uint16_t(uint16_t(frames) + step);
-    r_->script = (sets & 0xFF0000u) | wram::rom16(code);
+    r_->script = (sets & 0xFF0000u) | data::word(code);
     r_->timer = 0;
     // The original works the frame out in the word where the enemies keep the cell they looked at last,
-    // and an enemy that picks a new direction reads it from there (C1:64D6).
+    // and an enemy that picks a new direction reads it from there.
     g_state->objects.last_cell_tested = step;
 }
 

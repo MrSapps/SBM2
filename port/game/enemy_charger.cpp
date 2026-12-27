@@ -1,4 +1,4 @@
-// The charger $81.
+// The charger 0x81.
 #include "enemy_charger.hpp"
 #include "enemy_fields.hpp"
 

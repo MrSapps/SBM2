@@ -1,25 +1,25 @@
 // Bombs on the move, which the enemy update runs as objects of their own: pulled by a magnet
-// ($A9 / $E9), kicked ($AF / $EF) or walking ($B0) for a mini-boss, thrown along a path ($B1 / $F1).
+// (0xA9 / 0xE9), kicked (0xAF / 0xEF) or walking (0xB0) for a mini-boss, thrown along a path (0xB1 / 0xF1).
 #include "bombs.hpp"
 #include "enemies_carried.hpp"
 #include "enemy_fields.hpp"
 #include "magnet.hpp"
 #include "object_list.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
-// How a bomb shakes once a magnet has it, a frame at a time ($8000 ends it): up / right (C5:D880),
-// down / left (C5:D88E).
-inline uint16_t magnet_wobble(uint16_t step) { return wram::rom16(data::at(data::Name::EnemiesCarriedMagnetWobble) + uint16_t(step * 2)); }
-inline uint16_t magnet_wobble_back(uint16_t step) { return wram::rom16(data::at(data::Name::EnemiesCarriedMagnetWobbleBack) + uint16_t(step * 2)); }
+// The tables that only this file reads.
+namespace tables {
+// How a bomb shakes once a magnet has it, a frame at a time (0x8000 ends it): up / right,
+// down / left.
+inline uint16_t magnet_wobble(uint16_t step) { return data::word(data::Name::EnemiesCarriedMagnetWobble, uint16_t(step * 2)); }
+inline uint16_t magnet_wobble_back(uint16_t step) { return data::word(data::Name::EnemiesCarriedMagnetWobbleBack, uint16_t(step * 2)); }
 // The flight path of a hop of one cell towards `heading` (bits).
-inline uint32_t hop_path(uint16_t heading) { return wram::rom24(wram::rom24(data::at(data::Name::ThrowPaths)) + uint16_t(heading * 4)); }
-}  // namespace rom
+inline uint32_t hop_path(uint16_t heading) { return data::place(data::place(data::Name::ThrowPaths) + uint16_t(heading * 4)); }
+}  // namespace tables
 
 namespace enemy {
 namespace {
@@ -28,12 +28,12 @@ constexpr uint16_t kLifted = 0x0100;            // bomb state: it has been moved
 constexpr uint16_t kOffScreenX = 0x1FF, kOffScreenY = 0xF0;
 
 // Landing.
-constexpr uint16_t kLastingThrow = 0x0010;      // Status: in battle its fuse gets $38 ticks at least
+constexpr uint16_t kLastingThrow = 0x0010;      // Status: in battle its fuse gets 0x38 ticks at least
 constexpr uint8_t kLastingFuse = 0x38;
 constexpr uint8_t kPowerRange = 9;
 constexpr uint16_t kPulledKind = 0xE9;
 
-// The magnet pull (+$C0).
+// The magnet pull (the `move` word).
 constexpr uint16_t kClaimed = 0x0001, kCaught = 0x8000, kSettled = 0x4000;
 constexpr int kMagnets = 4, kMagnetReach = 4;
 struct MagnetSide { Heading heading; uint16_t tile; };
@@ -51,7 +51,7 @@ constexpr uint16_t kPullTolerance = 2;
 // The walking bomb.
 constexpr uint16_t kWalkingBombAnim = 0x14;
 // The thrown one.
-constexpr uint16_t kLanding = 0x0001;           // +$C0
+constexpr uint16_t kLanding = 0x0001;           // `move`
 constexpr uint16_t kPathEnd = 0xFFFF;
 constexpr uint16_t kPathEntry = 6;
 constexpr uint16_t kInvisible = 0x0040;         // Flags
@@ -110,7 +110,7 @@ void MovingBomb::land_bomb(bombs::Bomb bomb) const {
 }
 
 // ---------------------------------------------------------------------------------------------
-// $A9 / $E9: a bomb a magnet pulls
+// 0xA9 / 0xE9: a bomb a magnet pulls
 
 bool MovingBomb::reached_pull_cell() const {
     if (target_cell() != r_->cell || !near_cell_centre(kPullTolerance)) return false;
@@ -142,7 +142,7 @@ void MovingBomb::wobble() const {
     uint16_t by = r_->caught_by, step = r_->wobble_step;
     r_->wobble_step = uint16_t(step + 1);
     bool forward = by == 0 || by == 1;                      // towards the magnet above / at the right
-    uint16_t offset = forward ? rom::magnet_wobble(step) : rom::magnet_wobble_back(step);
+    uint16_t offset = forward ? tables::magnet_wobble(step) : tables::magnet_wobble_back(step);
     if (offset == kWobbleEnd) r_->move |= kSettled;
     else (by == 0 || by == 2 ? r_->y : r_->x) += offset;
 }
@@ -216,7 +216,7 @@ void MovingBomb::update_pulled_bomb() const {
 }
 
 // ---------------------------------------------------------------------------------------------
-// $AF / $EF: a kicked bomb, and $B0: a walking one
+// 0xAF / 0xEF: a kicked bomb, and 0xB0: a walking one
 
 void MovingBomb::stop_bomb() const {
     bombs::Bomb bomb(r_->carried);
@@ -274,20 +274,20 @@ void MovingBomb::update_walking_bomb() const {
 }
 
 // ---------------------------------------------------------------------------------------------
-// $B1 / $F1: a bomb a mini-boss threw
+// 0xB1 / 0xF1: a bomb a mini-boss threw
 
 void MovingBomb::follow_flight_path() const {
     if (r_->move & kLanding) return;
     uint32_t path = r_->flight;
     r_->flags &= uint16_t(~kInvisible);
-    uint16_t bits = wram::rom16(path);
+    uint16_t bits = data::word(path);
     if (bits == kPathEnd) {
         come_down();
         return;
     }
     r_->state = uint16_t((r_->state & 0xFFF0) | bits);
-    r_->x_speed = wram::rom16(path + 2);
-    r_->y_speed = wram::rom16(path + 4);
+    r_->x_speed = data::word(path + 2);
+    r_->y_speed = data::word(path + 4);
     r_->flight.skip(kPathEntry);
 }
 
@@ -311,7 +311,7 @@ void MovingBomb::come_down() const {
     r_->move &= uint16_t(~kLanding);
     stop_x();
     stop_y();
-    r_->flight = rom::hop_path(r_->heading);
+    r_->flight = tables::hop_path(r_->heading);
 }
 
 void MovingBomb::update_thrown_bomb() const {

@@ -6,14 +6,14 @@
 #include "data.hpp"
 
 // The death blast every boss starts when it is beaten: for a while it makes sparks at random
-// spots round the body, within the area its +$30 pointer names (four words: the range and the
+// spots round the body, within the area its `blast_area` table names (four words: the range and the
 // offset of x, then of y).
 class Explosion : public Boss {
 public:
     using Boss::Boss;
     void start() const;
     void burst() const;
-    // C:A920  The final boss breaks up while it moves: the blast stays with it.
+    // The final boss breaks up while it moves: the blast stays with it.
     void follow() const;
 };
 

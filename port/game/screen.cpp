@@ -8,7 +8,7 @@
 #include "palette.hpp"
 #include "picture.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 
 namespace core {
 namespace {
@@ -50,7 +50,7 @@ void show_background(bool second) {
 
 bool has_two_backgrounds(uint16_t level) { return level < 6; }
 
-// C0:0072  World 2: the furnace's fire.
+// World 2: the furnace's fire.
 void show_world2(uint16_t level) {
     if (!has_two_backgrounds(level)) return place_layer1(0);
     const uint16_t time = g_state->stage.furnace_time;
@@ -58,7 +58,7 @@ void show_world2(uint16_t level) {
     show_background(burning && (time < kFurnaceFlashEnd || time >= kFurnaceRestart));
 }
 
-// C0:0104  World 5: the stage with the light on or off (then the screen is darker too).
+// World 5: the stage with the light on or off (then the screen is darker too).
 void show_world5(uint16_t level) {
     if (!has_two_backgrounds(level)) return place_layer1(0);
     const bool light = g_state->field.light_switch[0].state & 1;

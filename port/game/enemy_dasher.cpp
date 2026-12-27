@@ -1,20 +1,21 @@
-// The dasher $86 and the lurker $8B.
+// The dasher 0x86 and the lurker 0x8B.
 #include "enemy_dasher.hpp"
 #include "enemy_fields.hpp"
-#include "rom.hpp"
+#include "tables.hpp"
 #include "tiles.hpp"
+#include "cells.hpp"
 
 namespace enemy {
 namespace {
 
-// $86.
+// 0x86.
 constexpr uint16_t kWarmFrames = 0x40;            // ... up to 64
 constexpr uint16_t kDashCells = 4;                // ... at most
 constexpr uint16_t kDashRest = 0x80;              // frames it rests after a dash
 constexpr uint16_t kDashRestAnim = 0x12;
 constexpr uint16_t kDashSightRange = 8;
 constexpr Move kKeepAfterStop = Move(0x7F00);     // only the type's own bits stay when a move stops
-// $8B.
+// 0x8B.
 constexpr uint16_t kLurkRest = 0x500;             // frames it rests where a move stopped
 constexpr uint16_t kLurkCrouchAt = 0x20;          // ... crouching for the last of them
 constexpr uint16_t kLurkCrouchAnim = 0x16;
@@ -45,7 +46,7 @@ void Dasher::dash_step() const {
     bool stops = blocked_tile(cells::tile(uint16_t(r_->cell + r_->step))) || blocked_tile(cells::tile(target_cell()));
     if (!stops) {
         if (r_->cell != target_cell()) return;
-        if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return;
+        if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return;
         uint16_t cells = uint16_t(r_->dashed_cells + 1);
         r_->dashed_cells = cells;
         if (cells < kDashCells && try_continue()) return;

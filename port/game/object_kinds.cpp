@@ -32,5 +32,3 @@ void update_in_stage(Object o) {
 }
 
 }  // namespace object_kinds
-
-// C0:8230 with the object in [$6A]; the update loops take no registers from it.

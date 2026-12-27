@@ -14,8 +14,8 @@ class FinalBoss : public Boss {
 public:
     using Boss::Boss;
 
-    // C:C63D  The fight starts: like the sun's, the setup spans frames while the tile blocks go to
-    // the video memory; `begin` makes the arm and the head and starts the appearance.
+    // The fight starts: like the sun's, the setup spans frames while the tile blocks go to
+    // tile memory; `begin` makes the arm and the head and starts the appearance.
     static constexpr unsigned kTileBlocks = 8;
     void prepare() const;
     static boss_shared::TileBlock tile_block(unsigned i);
@@ -45,31 +45,31 @@ public:
 
 protected:
     // The countdown of the cut scene and of form 2 (the field the sweep counts in).
-    // The palette fades of the cut scene: to the dark colours (C:CCDE, the scene's colours kept
-    // aside first) and back (C:CDE3).
+    // The palette fades of the cut scene: to the dark colours (the scene's colours kept
+    // aside first) and back.
     void fade_out_colours() const;
     void fade_in_colours() const;
 
 private:
-    // Form 1: frames of the sweep left (it moves while $50 or more are left), of the slam, of the
+    // Form 1: frames of the sweep left (it moves while 0x50 or more are left), of the slam, of the
     // cooldown before the next slam; frames of moving before the next volley (the appearance's
     // countdown at first) and of the volley.
-    // C:C9C2  Form 1's picture plays the animation its hit points pick.
+    // Form 1's picture plays the animation its hit points pick.
     void animate_by_hit_points() const;
-    // C:E37F  The sprites are drawn round the body.
+    // The sprites are drawn round the body.
     void anchor() const;
-    // C:C8C4  Contact with the player.
+    // Contact with the player.
     void touch() const;
     // What every phase of form 1 senses: thrown bombs, flames (a bomb on a sense point is eaten).
     void sense_hits() const;
-    // C:CBE1  Form 1 is beaten: the blast starts and the cut scene follows.
+    // Form 1 is beaten: the blast starts and the cut scene follows.
     void collapse() const;
     // Form 2: the waypoint it flies to and the direction it heads in (a sixteenth of the circle, in
-    // the byte at +$2F); the escape's direction (pad bits), its frames left, and the frames to the
+    // its `heading`); the escape's direction (pad bits), its frames left, and the frames to the
     // next blasts.
-    // C:E390  Form 2's sprites are drawn round its body.
+    // Form 2's sprites are drawn round its body.
     void anchor_form2() const;
-    // C:9C4E  The fight goes on: the player gets the hearts back and can be hurt again.
+    // The fight goes on: the player gets the hearts back and can be hurt again.
     void fight_resumes() const;
     void aim() const;
     void start_dying() const;
@@ -92,7 +92,7 @@ public:
     void gone() const;
 
 private:
-    // C:D714  The cut scene has begun: it sinks.
+    // The cut scene has begun: it sinks.
     void start_sinking() const;
 };
 

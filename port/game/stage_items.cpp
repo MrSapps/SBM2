@@ -5,21 +5,21 @@
 #include "random.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "wram_names.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
 
-namespace rom {
+namespace tables {
 namespace {
-inline uint16_t blocks_to_remove(uint16_t arena) { return wram::rom16(data::at(data::Name::StageItemsBlocksToRemove) + 2u * arena); }
+inline uint16_t blocks_to_remove(uint16_t arena) { return data::word(data::Name::StageItemsBlocksToRemove, 2u * arena); }
 // Of an arena: how many of each kind of item its blocks hide, negative after the last kind.
-inline uint32_t item_counts(uint16_t arena) { return wram::rom24(data::at(data::Name::StageItemCounts) + 4u * arena); }
-inline uint16_t item_of_kind(uint16_t kind) { return wram::rom16(data::at(data::Name::ItemPictures) + 2u * kind); }
-// Of a stage: the items its blocks hide, up to $FFFF.
-inline uint32_t stage_items(uint16_t stage) { return wram::rom24(data::at(data::Name::StageItems) + 3u * stage); }
+inline uint32_t item_counts(uint16_t arena) { return data::place(data::Name::StageItemCounts, 4u * arena); }
+inline uint16_t item_of_kind(uint16_t kind) { return data::word(data::Name::ItemPictures, 2u * kind); }
+// Of a stage: the items its blocks hide, up to 0xFFFF.
+inline uint32_t stage_items(uint16_t stage) { return data::place(data::Name::StageItems, 3u * stage); }
 }  // namespace
-}  // namespace rom
+}  // namespace tables
 
 namespace stage {
 namespace {
@@ -68,10 +68,10 @@ public:
         for (uint16_t kind = 0;; kind++)
             for (uint16_t placed = 0;; placed++) {
                 const uint16_t at = random_free();    // (drawn even when nothing is left to place)
-                const uint16_t wanted = wram::rom16(counts + 2u * kind);
+                const uint16_t wanted = data::word(counts + 2u * kind);
                 if (wanted & 0x8000) return;
                 if (placed == wanted) break;
-                place(at) = rom::item_of_kind(kind);
+                place(at) = tables::item_of_kind(kind);
             }
     }
 
@@ -116,14 +116,13 @@ private:
     }
 };
 
-// C1:210C  Teleporters come back in one of these.
+// Teleporters come back in one of these.
 void list_empty_cells() {
     int found = 0;
     for (uint16_t cell = 0; found < FieldState::kListed; cell = (cell + 2) % CellMaps::kBytes)
         if (!cells::tile(cell)) g_state->field.empty_cells[found++] = cell;
 }
 
-// C1:2166
 void hide_stage_items() {
     constexpr uint16_t kLevel = 0x0F, kBossLevel = 7;
     const uint16_t stage = current_stage();
@@ -131,9 +130,9 @@ void hide_stage_items() {
     Setup::list_soft_blocks();
     list_empty_cells();
     HiddenItems hidden;
-    for (uint32_t at = rom::stage_items(stage); wram::rom16(at) != kListEnd; at += 2) {
+    for (uint32_t at = tables::stage_items(stage); data::word(at) != kListEnd; at += 2) {
         draw();
-        hidden.add(wram::rom16(at));
+        hidden.add(data::word(at));
     }
 }
 
@@ -142,7 +141,7 @@ void hide_stage_items() {
 void thin_out_blocks() {
     if (!in_battle()) return;
     Sweep sweep;
-    uint16_t left = rom::blocks_to_remove(current_stage());
+    uint16_t left = tables::blocks_to_remove(current_stage());
     while (left) {
         const TileUnder block = sweep.under();
         if ((block.tile & kTileType) == kSoftBlock) {
@@ -158,7 +157,7 @@ void thin_out_blocks() {
 }
 
 void hide_items() {
-    if (in_battle()) BattlePool().fill(rom::item_counts(current_stage()));
+    if (in_battle()) BattlePool().fill(tables::item_counts(current_stage()));
     else hide_stage_items();
 }
 

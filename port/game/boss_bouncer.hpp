@@ -7,7 +7,7 @@
 #include "boss_shared.hpp"
 #include "boss_blast.hpp"
 
-// The 3-8 boss (stage $37, spawned by the type $AC object; docs/enemies.md 8.1). Its body is a
+// The 3-8 boss (stage 0x37, spawned by the BouncerSpawner object; docs/enemies.md 8.1). Its body is a
 // picture in the scene buffer that comes down from above the screen and bounces round the arena
 // diagonally. Between bounces it stops and either lets out a ring of eight shots or a seeker; a
 // seeker that runs into a flame makes it chase the player for a while.
@@ -15,8 +15,8 @@ class Bouncer : public Boss {
 public:
     using Boss::Boss;
 
-    // C:B33F  The fight starts (the type $AC spawner gives the controller this as its first
-    // state): like the sun's, the setup spans frames while the tile blocks go to the video memory.
+    // The fight starts (the BouncerSpawner gives the controller this as its first
+    // state): like the sun's, the setup spans frames while the tile blocks go to tile memory.
     static constexpr unsigned kTileBlocks = 6;
     void prepare() const;
     static boss_shared::TileBlock tile_block(unsigned i);
@@ -33,11 +33,11 @@ public:
     void dying() const;             // blinks while the blasts go off
     void fading() const;            // gone: waits for the stage to end
 
-    // Frames left of the chase a seeker started (C:BC03 sets it; from $100 down it moves).
+    // Frames left of the chase a seeker started (from 0x100 down it moves).
 
 private:
     // Frames of the bounce / of the stop; the frames to the next turn of the chase.
-    // C:E776  Move down along the facing's vertical bit (+$0F bit 6: up).
+    // Move down along the facing's vertical bit (boss_facing::Up).
     void move_along_vertical_facing(uint16_t speed) const;
     void show_picture(uint32_t map) const;
     // The checks the moving phases share: the sprites anchored, thrown bombs, flames, contact.
@@ -48,7 +48,7 @@ private:
     void head_for_player() const;
 };
 
-// What the 3-8 boss lets out flies until it has left the screen (C:BC90: x and y within -$10..$FF).
+// What the 3-8 boss lets out flies until it has left the screen (x and y within -0x10..0xFF).
 class BouncerPart : public Boss {
 public:
     using Boss::Boss;
@@ -57,7 +57,7 @@ protected:
     bool left_screen() const;
 };
 
-// A shot of the ring: flies straight on at the speed the body gave it (+$34, +$36); touching it
+// A shot of the ring: flies straight on at the speed the body gave it (`speed_x`, `speed_y`); touching it
 // kills.
 class BouncerShot : public BouncerPart {
 public:

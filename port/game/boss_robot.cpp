@@ -12,7 +12,7 @@
 #include "sound.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "data.hpp"
 
 namespace {
@@ -25,19 +25,19 @@ constexpr data::Ref kRobotThrownBombBox = data::Name::BossRobotThrownBombBox; //
 constexpr data::Ref kRobotExplosionArea = data::Name::BossRobotExplosionArea;
 constexpr uint16_t kRobotHitPoints = 8, kRobotFirstPosition[2] = {0x180, 0x68};
 constexpr uint8_t kRobotLayer = 0x04, kRobotSheet = 0x10;
-constexpr data::Ref kRobotScript = data::Name::BossRobotScript;        // (bank $CA)
+constexpr data::Ref kRobotScript = data::Name::BossRobotScript;
 constexpr uint16_t kRobotArrival = 0x100, kRobotFlickerFrom = 0xC0, kRobotFlickerX = 0x100;
 constexpr uint16_t kRobotFirstDirection = 2, kRobotStepFrames = 0x2A;
 constexpr uint16_t kRobotBombWait = 0x80, kRobotBombFuse = 0x80, kRobotBombMemory = 0x180;
 constexpr uint16_t kRobotBlastFrames = 0x140, kRobotBlinkBelow = 0x40, kRobotFadeFrames = 0x300;
-constexpr uint16_t kRobotDeathScore = 500;       // in hundreds, as C:96AF counts
+constexpr uint16_t kRobotDeathScore = 500;       // in hundreds
 // What the robot does on the grid: cells are 32 pixels, its centre 8 below the top of its cell;
 // the direction is picked from the angle to the player (16 steps of the circle), each direction has
 // a walking animation (24-bit script pointers) and a speed (x, y words, 8.8 fixed point).
 constexpr uint16_t kGridMask = 0xFFE0, kGridHalf = 0x10, kGridCentre = 0x08;
 constexpr data::Ref kRobotDirections = data::Name::BossRobotDirections, kRobotScripts = data::Name::BossRobotScripts, kRobotSpeeds = data::Name::BossRobotSpeeds;
 constexpr uint16_t kRobotStepFrameFirst = 1, kRobotStepFrameSecond = 5;   // the animation frames its feet land on
-constexpr data::Ref kRobotBombScript = data::Name::BossRobotBombScript;    // (bank $CA)
+constexpr data::Ref kRobotBombScript = data::Name::BossRobotBombScript;
 constexpr uint8_t kRobotBombLayer = 0x08, kRobotBombSheet = 0x1A;
 constexpr uint16_t kScorchTile = 0xD6;           // put on the empty cells beside a landed bomb
 constexpr uint16_t kRobotBombRange = 1;
@@ -91,21 +91,21 @@ void Robot::step_on_grid() const {
     r_->step_timer = kRobotStepFrames;
     r_->x = uint16_t((r_->x + kGridHalf) & kGridMask);
     r_->y = uint16_t(((r_->y + kGridHalf) & kGridMask) + kGridCentre);
-    r_->direction = wram::rom16(kRobotDirections + 2 * direction_to_player());
-    uint32_t script = wram::rom24(kRobotScripts + 3 * (r_->direction & 3));
+    r_->direction = data::word(kRobotDirections + 2 * direction_to_player());
+    uint32_t script = data::place(kRobotScripts + 3 * (r_->direction & 3));
     if (!plays(script)) start_animation(script);
 }
 
 // It walks one step along its direction, draws, and its feet make a sound on two frames of the
 // animation.
 void Robot::move_and_draw() const {
-    uint32_t speed = kRobotSpeeds + uint16_t(4 * r_->direction);   // (the index register is 16 bits)
-    move_horizontally(wram::rom16(speed));
-    move_vertically(wram::rom16(speed + 2));
+    uint32_t speed = kRobotSpeeds + uint16_t(4 * r_->direction);   // (the offset is 16 bits)
+    move_horizontally(data::word(speed));
+    move_vertically(data::word(speed + 2));
     draw_around_player();
 }
 
-// C:C4B9  A flame on the cell under its centre hurts it; a bomb there it swallows.
+// A flame on the cell under its centre hurts it; a bomb there it swallows.
 void Robot::sense_flame_under_centre() const {
     if (boss_watch::watcher) boss_watch::watcher->looks_for_flames(place());
     sense_flame_at(0, 0);

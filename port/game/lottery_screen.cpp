@@ -11,7 +11,7 @@
 #include "scene_screen.hpp"
 #include "scene_tasks.hpp"
 #include "sound.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace {
@@ -69,7 +69,7 @@ void open(Task t) {
     t.go_on(spin);
 }
 
-// The faster it turns the more it slows: by an eighth below $100, a sixteenth below $200, a 32nd below $400,
+// The faster it turns the more it slows: by an eighth below 0x100, a sixteenth below 0x200, a 32nd below 0x400,
 // else a 64th.
 unsigned slowing_shift(uint16_t speed) {
     return speed < 0x100 ? 3 : speed < 0x200 ? 4 : speed < 0x400 ? 5 : 6;
@@ -97,7 +97,7 @@ void spin(Task t) {
 
 void stop(Task t) {
     scene_screen::turn_plane(kWheelScale, 0);
-    g_state->graphics.colours[0] = wram::rom16(kStoppedColour);
+    g_state->graphics.colours[0] = data::word(kStoppedColour);
     t->wait = kStopWait;
     own(t).lit = kFirstLit;
     t.start(arrow);
@@ -149,7 +149,7 @@ void rolled(Task t) {
     t.go_on(blink);
 }
 
-// The prize lights at frames 8, $18, $30, $50 ... $D0 and goes dark at $10, $20, $40 ... $E0 (the sixteen switches).
+// The prize lights at frames 8, 0x18, 0x30, 0x50 ... 0xD0 and goes dark at 0x10, 0x20, 0x40 ... 0xE0 (the sixteen switches).
 constexpr uint16_t kSwitches[] = {0x08, 0x10, 0x18, 0x20, 0x30, 0x40, 0x50, 0x60,
                                   0x70, 0x80, 0x90, 0xA0, 0xB0, 0xC0, 0xD0, 0xE0};
 
@@ -206,8 +206,8 @@ constexpr uint8_t kDarkLook = 0x02, kLitLook = 0x00;
 
 void prize_open(Task t) {
     const uint16_t number = t.own<Prize>().number;
-    t.show(wram::rom24(kPrizeScripts + 3u * number));
-    t.place(wram::rom16(kPrizePlaces + 4u * number), wram::rom16(kPrizePlaces + 4u * number + 2));
+    t.show(data::place(kPrizeScripts + 3u * number));
+    t.place(data::word(kPrizePlaces + 4u * number), data::word(kPrizePlaces + 4u * number + 2));
     t.go_on(prize_lit);
 }
 

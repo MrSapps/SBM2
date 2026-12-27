@@ -4,6 +4,7 @@
 #include "enemy_fields.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
+#include "cells.hpp"
 
 namespace enemy {
 

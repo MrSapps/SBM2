@@ -2,7 +2,7 @@
 #include "boss.hpp"
 
 #include "objects.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "wram_names.hpp"
 
 namespace {
@@ -16,7 +16,6 @@ uint8_t quarter(int across, int along) {
 }
 }  // namespace
 
-// C:DF53
 uint8_t Boss::direction_to_player() const {
     constexpr int kSameRow = 2, kSameColumn = 8;
     const ObjectRecord &p1 = g_state->objects.records[0];
@@ -30,7 +29,7 @@ uint8_t Boss::direction_to_player() const {
     return below ? (kCircle + kDown - way) % kCircle : way;
 }
 
-// C:DED6  One step the shorter way; half a circle away, it turns back.
+// One step the shorter way; half a circle away, it turns back.
 void Boss::turn_towards(uint8_t direction) const {
     constexpr uint8_t kMask = kCircle - 1;
     uint8_t &heading = r_->heading;

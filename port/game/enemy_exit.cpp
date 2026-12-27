@@ -1,11 +1,11 @@
-// The exit $80.
+// The exit 0x80.
 #include "enemy_exit.hpp"
 #include "enemy_fields.hpp"
 #include "object_list.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
 #include "shared_constants.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "data.hpp"
 
 namespace enemy {
@@ -27,15 +27,15 @@ constexpr uint16_t kHiddenEnemy = 0xA000;       // Flags: asleep (bit 15) and hi
 constexpr uint16_t kWakeKeep = 0x1FFF;
 constexpr uint8_t kReleaseFlash = 0x80;
 constexpr uint16_t kListEndMark = 0x8000;       // exit_keeps_kind: the end
-// The kinds a burning exit never lets out ($8000-ended list, C5:D554; `position` in bytes).
-uint16_t exit_keeps_kind(uint16_t position) { return wram::rom16(data::at(data::Name::EnemyExitKeepsKind) + position); }
+// The kinds a burning exit never lets out (a list ended by 0x8000; `position` in bytes).
+uint16_t exit_keeps_kind(uint16_t position) { return data::word(data::Name::EnemyExitKeepsKind, position); }
 
-// $B2.
+// 0xB2.
 constexpr uint16_t kFirstEnemyPosition = 5;  // the list position a shot's scan starts at
 constexpr uint16_t kHiddenObject = 0x2000;      // Flags
 constexpr uint16_t kSpendsShot = 0x0F00;        // Kind: bits 8-11
 constexpr uint16_t kIsGadget = 0x0040;          // Kind: bit 6 set = a gadget that never hurts
-constexpr uint16_t kMountHidden = 0x4000;       // +$BE bit 14: a Teleporter that is away
+constexpr uint16_t kMountHidden = 0x4000;       // `mount_state` bit 14: a Teleporter that is away
 constexpr uint16_t kTypeIndexMask = 0x003F;
 constexpr uint16_t kShotHitsBelow = 0x1A, kShotHitsFrom = 0x24, kShotHitsEnd = 0x29;
 

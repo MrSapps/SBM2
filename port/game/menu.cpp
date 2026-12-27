@@ -2,33 +2,33 @@
 #include "menu.hpp"
 
 #include "tile_memory.hpp"
-#include "rom.hpp"
-#include "wram.hpp"
+#include "tables.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
-// The menus and scenes (bank CC unless noted): the tile words their pictures are made of, by tile number
-// (CC:9575 for the menus, C7:C89A for the continue screen and the others).
-inline uint16_t menu_tile(uint8_t index) { return wram::rom16(data::at(data::Name::MenuTiles) + 2u * index); }
-inline uint16_t scene_tile(uint8_t index) { return wram::rom16(data::at(data::Name::SceneTiles) + 2u * index); }
-// The four pointers of a menu or a list: the VRAM word of each row's cell (CC:6B96, CC:6CBA), and the two tile
-// numbers of the pointer's picture (CC:6B9E: pictures 0-3 animate, 4 is the pointer at rest).
-inline uint8_t pointer_tile(uint8_t picture, unsigned half) { return wram::rom8(data::at(data::Name::MenuPointerTile) + 2u * picture + half); }
-// The count screen: the count's tile by its value (CC:6D6B), the cells of its two arrows (CC:6D5F) and the
-// tile of each arrow by the picture it is in (CC:6D63).
-inline uint8_t count_tile(uint8_t count) { return wram::rom8(data::at(data::Name::MenuCountTile) + count); }
-inline uint16_t count_arrow_cell(unsigned arrow) { return wram::rom16(data::at(data::Name::MenuCountArrowCell) + 2u * arrow); }
-inline uint8_t count_arrow_tile(uint16_t index) { return wram::rom8(data::at(data::Name::MenuCountArrowTile) + index); }
-// The option rows: the VRAM word of each row's cell on the first and second screen (CC:6816, CC:6A82).
-inline uint16_t option_cell(unsigned row) { return wram::rom16(data::at(data::Name::MenuOptionCell) + 2u * row); }
-inline uint16_t option_cell_shifted(unsigned row) { return wram::rom16(data::at(data::Name::MenuOptionCellShifted) + 2u * row); }
-// The continue screen: the VRAM word of each choice (CC:4564), its tile by row and picture (CC:4568, 8 to a
-// row), and the countdown's tiles by the pair the seconds pick (CC:4455).
-inline uint16_t choice_cell(unsigned row) { return wram::rom16(data::at(data::Name::MenuChoiceCell) + 2u * row); }
-inline uint8_t choice_tile(unsigned row, uint8_t picture) { return wram::rom8(data::at(data::Name::MenuChoiceTile) + 8u * row + picture); }
-inline uint8_t countdown_tile(uint16_t index) { return wram::rom8(data::at(data::Name::MenuCountdownTile) + index); }
-}  // namespace rom
+// The tables that only this file reads.
+namespace tables {
+// The menus and scenes: the tile words their pictures are made of, by tile number
+// (one table for the menus, one for the continue screen and the others).
+inline uint16_t menu_tile(uint8_t index) { return data::word(data::Name::MenuTiles, 2u * index); }
+inline uint16_t scene_tile(uint8_t index) { return data::word(data::Name::SceneTiles, 2u * index); }
+// The four pointers of a menu or a list: the tile memory word of each row's cell, and the two tile
+// numbers of the pointer's picture (pictures 0-3 animate, 4 is the pointer at rest).
+inline uint8_t pointer_tile(uint8_t picture, unsigned half) { return data::byte(data::Name::MenuPointerTile, 2u * picture + half); }
+// The count screen: the count's tile by its value, the cells of its two arrows and the
+// tile of each arrow by the picture it is in.
+inline uint8_t count_tile(uint8_t count) { return data::byte(data::Name::MenuCountTile, count); }
+inline uint16_t count_arrow_cell(unsigned arrow) { return data::word(data::Name::MenuCountArrowCell, 2u * arrow); }
+inline uint8_t count_arrow_tile(uint16_t index) { return data::byte(data::Name::MenuCountArrowTile, index); }
+// The option rows: the tile memory word of each row's cell on the first and second screen.
+inline uint16_t option_cell(unsigned row) { return data::word(data::Name::MenuOptionCell, 2u * row); }
+inline uint16_t option_cell_shifted(unsigned row) { return data::word(data::Name::MenuOptionCellShifted, 2u * row); }
+// The continue screen: the tile memory word of each choice, its tile by row and picture (8 to a
+// row), and the countdown's tiles by the pair the seconds pick.
+inline uint16_t choice_cell(unsigned row) { return data::word(data::Name::MenuChoiceCell, 2u * row); }
+inline uint8_t choice_tile(unsigned row, uint8_t picture) { return data::byte(data::Name::MenuChoiceTile, 8u * row + picture); }
+inline uint8_t countdown_tile(uint16_t index) { return data::byte(data::Name::MenuCountdownTile, index); }
+}  // namespace tables
 
 namespace menu {
 namespace {
@@ -65,7 +65,7 @@ constexpr unsigned kCountdownTiles = 2;
 constexpr uint16_t kCountdownMask = 0x0FC0;    // of the frames left: the seconds ...
 constexpr unsigned kCountdownShift = 5;        // ... as the table's pair of tiles
 
-// ---- the option screens' set-ups (CC:79CB, 79FE, 7A31, 7982) ----
+// ---- the option screens' set-ups ----
 
 // How far the column of each of the three lists is moved.
 constexpr unsigned kLists = 3;
@@ -81,18 +81,18 @@ constexpr uint8_t kSecondPalette = 0x04;       // the one the winner's colour re
 constexpr unsigned kPaletteShift = 2;
 constexpr unsigned kWinnerColours = 4;
 
-// A word of the menus' tile table (CC:9575): the tile and its attributes.
-uint16_t tile_word(uint8_t index) { return rom::menu_tile(index); }
+// A word of the menus' tile table: the tile and its attributes.
+uint16_t tile_word(uint8_t index) { return tables::menu_tile(index); }
 
 // A table of a picture: a tile number picks a word.
-uint16_t table_word(uint32_t table, uint8_t tile) { return peek16(table + 2u * tile); }
+uint16_t table_word(uint32_t table, uint8_t tile) { return data::word(table + 2u * tile); }
 
-// Bytes read one after the other from a 24-bit address that wraps inside its bank, as the original's
+// Bytes read one after the other from a 24-bit address that wraps inside its 64 KB segment, as the original's
 // 16-bit pointer does.
 class Stream {
 public:
     explicit Stream(uint32_t at) : bank_(uint8_t(at >> 16)), offset_(uint16_t(at)) {}
-    uint8_t u8() { return peek8(address(offset_++)); }
+    uint8_t u8() { return data::byte(address(offset_++)); }
     uint32_t u24() {
         const uint32_t low = u8(), mid = u8();
         return low | mid << 8 | uint32_t(u8()) << 16;
@@ -128,29 +128,29 @@ void draw_rows(Stream &source, unsigned rows, unsigned columns, uint16_t at, Tak
 
 void PointerColumn::draw(Where where, uint16_t offset, uint16_t selected) {
     for (unsigned row = 0; row < kRows; row++) {
-        const uint16_t cell = where == Where::Menu ? rom::menu_pointer_cell(row) : rom::list_pointer_cell(row);
+        const uint16_t cell = where == Where::Menu ? tables::menu_pointer_cell(row) : tables::list_pointer_cell(row);
         TileMemory::seek(uint16_t(cell + offset));
         const uint8_t picture = pointer_picture(row == selected);
-        TileMemory::put(tile_word(rom::pointer_tile(picture, 0)));
-        TileMemory::put(tile_word(rom::pointer_tile(picture, 1)));
+        TileMemory::put(tile_word(tables::pointer_tile(picture, 0)));
+        TileMemory::put(tile_word(tables::pointer_tile(picture, 1)));
     }
 }
 
 void CountColumn::draw(uint16_t offset, uint16_t count) {
     TileMemory::seek(uint16_t(kCountVram + offset));
-    TileMemory::put(tile_word(rom::count_tile(uint8_t(count & kCountMask))));
+    TileMemory::put(tile_word(tables::count_tile(uint8_t(count & kCountMask))));
     const uint16_t pair = (g_state->scene.frame >> kArrowPeriod) & kArrowPairMask;
     for (unsigned arrow = 0; arrow < kCountArrows; arrow++) {
-        TileMemory::seek(uint16_t(rom::count_arrow_cell(arrow) + offset));
-        TileMemory::put(tile_word(rom::count_arrow_tile((pair + arrow) & kArrowTileMask)));
+        TileMemory::seek(uint16_t(tables::count_arrow_cell(arrow) + offset));
+        TileMemory::put(tile_word(tables::count_arrow_tile((pair + arrow) & kArrowTileMask)));
     }
 }
 
 void ChoiceColumn::draw(uint16_t selected) {
     for (unsigned row = 0; row < kRows; row++) {
-        TileMemory::seek(rom::choice_cell(row));
+        TileMemory::seek(tables::choice_cell(row));
         const uint8_t picture = pointer_picture(row == selected);
-        TileMemory::put(rom::scene_tile(rom::choice_tile(row, picture)));
+        TileMemory::put(tables::scene_tile(tables::choice_tile(row, picture)));
     }
 }
 
@@ -158,23 +158,23 @@ void draw_countdown(uint16_t frames_left) {
     TileMemory::seek(kCountdownVram);
     const uint16_t pair = uint16_t((frames_left & kCountdownMask) >> kCountdownShift);
     for (unsigned digit = 0; digit < kCountdownTiles; digit++)
-        TileMemory::put(rom::scene_tile(rom::countdown_tile(uint16_t(pair + digit))));
+        TileMemory::put(tables::scene_tile(tables::countdown_tile(uint16_t(pair + digit))));
 }
 
 // ---- the option rows ----
 
 void OptionPictures::draw(Where where, const Rows &rows, uint16_t offset) {
     for (unsigned row = 0; row < kRows; row++) {
-        const uint16_t cell = where == Where::Plain ? rom::option_cell(row) : rom::option_cell_shifted(row);
+        const uint16_t cell = where == Where::Plain ? tables::option_cell(row) : tables::option_cell_shifted(row);
         TileMemory::seek(uint16_t(cell + offset));
         // The row's table: its highest value (a byte), then the tiles of every value.
         const uint32_t picture = rows.pictures[row] + 1 + uint32_t(kRowTiles) * rows.value(row);
         for (unsigned tile = 0; tile < kRowTiles; tile++)
-            TileMemory::put(tile_word(peek8(picture + tile)));
+            TileMemory::put(tile_word(data::byte(picture + tile)));
     }
 }
 
-uint8_t OptionPictures::Rows::highest(unsigned row) const { return peek8(pictures[row]); }
+uint8_t OptionPictures::Rows::highest(unsigned row) const { return data::byte(pictures[row]); }
 
 OptionPictures::Rows OptionPictures::players() {
     auto &who = g_state->menu.options.played_by;

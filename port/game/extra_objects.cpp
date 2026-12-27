@@ -1,9 +1,11 @@
 // The extra objects: see extra_objects.hpp.
 #include "extra_objects.hpp"
 
+#include <iterator>
+
 #include "objects.hpp"
 #include "sprites.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "shared_constants.hpp"
 
 namespace stage {

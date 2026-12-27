@@ -5,34 +5,34 @@
 #include "enemies_carried.hpp"
 #include "object_list.hpp"
 #include "player.hpp"
-#include "rom.hpp"
+#include "tables.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
+// The tables that only this file reads.
+namespace tables {
 // ... of a bomb that bounces off a player or jumps again, and of an item that flies off.
 inline uint32_t bounce_path(uint16_t distance, uint16_t direction) {
-    return wram::rom24(wram::rom24(data::at(data::Name::BouncePaths) + uint16_t(distance * 4u)) + uint16_t(direction * 2u));
+    return data::place(data::place(data::Name::BouncePaths, uint16_t(distance * 4u)) + uint16_t(direction * 2u));
 }
 inline uint32_t item_path(uint16_t distance, uint16_t direction) {
-    return wram::rom24(wram::rom24(data::at(data::Name::ThrowPaths) + distance * 4u) + direction * 2u);
+    return data::place(data::place(data::Name::ThrowPaths, distance * 4u) + direction * 2u);
 }
 // A random distance for them (by a random even number), and the ways back: of a rolling bomb, off a
 // player, off a wall that sends things back.
-inline uint16_t flight_distance(uint16_t random) { return wram::rom16(data::at(data::Name::MovingBombFlightDistance) + random); }
-inline uint16_t turned_back(uint16_t direction) { return wram::rom16(data::at(data::Name::MovingBombTurnedBack) + uint16_t(direction * 2u)); }
-inline uint16_t opposite(uint16_t direction) { return wram::rom16(data::at(data::Name::MovingBombOpposite) + direction); }
-inline uint16_t sent_back(uint16_t direction) { return wram::rom16(data::at(data::Name::OppositeDirections) + direction); }
+inline uint16_t flight_distance(uint16_t random) { return data::word(data::Name::MovingBombFlightDistance, random); }
+inline uint16_t turned_back(uint16_t direction) { return data::word(data::Name::MovingBombTurnedBack, uint16_t(direction * 2u)); }
+inline uint16_t opposite(uint16_t direction) { return data::word(data::Name::MovingBombOpposite, direction); }
+inline uint16_t sent_back(uint16_t direction) { return data::word(data::Name::OppositeDirections, direction); }
 // The animation of a bomb (by its kind) or an item that falls into a pit.
-inline uint16_t falling_bomb(uint8_t kind) { return wram::rom16(data::at(data::Name::MovingBombFallingBomb) + uint8_t(kind << 1)); }
-inline uint16_t falling_item() { return wram::rom16(data::at(data::Name::MovingBombFallingItem)); }
-}  // namespace rom
+inline uint16_t falling_bomb(uint8_t kind) { return data::word(data::Name::MovingBombFallingBomb, uint8_t(kind << 1)); }
+inline uint16_t falling_item() { return data::word(data::Name::MovingBombFallingItem); }
+}  // namespace tables
 
 namespace thrown {
 namespace {
@@ -75,17 +75,17 @@ constexpr uint16_t kItemLift = 0x10;
 constexpr uint16_t kReach = 8, kCellSize = 0x10;
 constexpr uint16_t kXyMask = 0x01FF;
 
-// The position the object had before this frame's move (C1:0143): what it goes back to.
+// The position the object had before this frame's move: what it goes back to.
 
 // A belt's pull (the player's fields of the same name, ObjectRecord::pulled_to).
 constexpr uint16_t kBeltFast = 0x0001, kBeltReversed = 0x0002;  // ConveyorMode
 constexpr uint16_t kSlowPullFrac = 0x8FFF, kFastPull = 2, kFastPullFrac = 0x4FFF;
 
-// Enemies a landing bomb hits (C1:1F95).
+// Enemies a landing bomb hits.
 constexpr uint16_t kFirstEnemyEntry = 5;
 constexpr uint16_t kUntouched = 0x0800;           // State
 constexpr uint16_t kPulledBombKind = 0xE9, kGadgetBit = 0x0040;
-constexpr uint16_t kBounceOnly = 0x1000;          // +$C0: a bomb comes off it, and that is all
+constexpr uint16_t kBounceOnly = 0x1000;          // `move`: a bomb comes off it, and that is all
 constexpr uint16_t kFirstHardType = 0x1A, kBlasterFirst = 0x24, kBlasterEnd = 0x29;
 
 bool in_battle() { return g_state->mode.flags & game_mode::Battle; }
@@ -138,11 +138,11 @@ void Thrown::set_path(uint32_t path) const {
 bool Thrown::follow_path() const {
     constexpr uint16_t kPathEnd = 0xFFFF, kPathEntry = 6;
     uint32_t path = r_->path;
-    uint16_t bits = wram::rom16(path);
+    uint16_t bits = data::word(path);
     if (bits == kPathEnd) return false;
     r_->state = uint16_t((r_->state & ~kFlightState) | bits);
-    r_->x_speed = wram::rom16(path + 2);
-    r_->y_speed = wram::rom16(path + 4);
+    r_->x_speed = data::word(path + 2);
+    r_->y_speed = data::word(path + 4);
     r_->path.skip(kPathEntry);
     return true;
 }
@@ -150,7 +150,7 @@ bool Thrown::follow_path() const {
 // ---------------------------------------------------------------------------------------------
 // The end of a bomb's way
 
-// C1:3E86  It falls; when it is out of sight the bomb is gone and its owner may place another.
+// It falls; when it is out of sight the bomb is gone and its owner may place another.
 void Thrown::fall() const {
     if (r_->timer != kAnimationOver) return;     // (not Thrown::Timer)
     enemy::MovingBomb(ptr()).vanish_off_screen();
@@ -167,7 +167,7 @@ void Thrown::clear_item() const {
     else stage::Map::restore(cell, gfx);
 }
 
-// C0:8A09, C0:87FC, C1:328C  In a flame, over an item (which that is the end of), and its fuse:
+// In a flame, over an item (which that is the end of), and its fuse:
 // whether it has to go off now.
 bool Thrown::goes_off() const {
     bombs::Bomb bomb(r_->bomb);
@@ -193,7 +193,7 @@ void Thrown::burn_fuse() const {
 // ---------------------------------------------------------------------------------------------
 // On a belt
 
-// C0:86B4-87A8  Somebody closer than a cell away on the side it is heading for (it does not mind who).
+// Somebody closer than a cell away on the side it is heading for (it does not mind who).
 bool Thrown::somebody_ahead(uint16_t to) const {
     bool along_x = to == heading::Right || to == heading::Left;
     bool forth = to == heading::Right || to == heading::Down;
@@ -206,7 +206,7 @@ bool Thrown::somebody_ahead(uint16_t to) const {
     });
 }
 
-// C0:865F, 88C2  In a battle the belts move everything alike; this one stops before what is in its way.
+// In a battle the belts move everything alike; this one stops before what is in its way.
 void Thrown::mind_the_way() const {
     uint16_t to = heading();
     if (to && !somebody_ahead(to)) {
@@ -226,7 +226,7 @@ void Thrown::mind_the_way() const {
     r_->y = g_state->player.before.y;
 }
 
-// C1:3114, 3177, 31DA, 323F  The belt goes on, or the next cell is free, or it is not at the end of this
+// The belt goes on, or the next cell is free, or it is not at the end of this
 // one yet; else it is put there.
 bool Thrown::stopped_at_belts_end(uint16_t to) const {
     uint16_t cell = r_->cell;
@@ -241,7 +241,7 @@ bool Thrown::stopped_at_belts_end(uint16_t to) const {
     return true;
 }
 
-// C1:30B2  In a stage: the belt it lies on pulls it along the belt's middle.
+// In a stage: the belt it lies on pulls it along the belt's middle.
 void Thrown::be_pulled() const {
     uint16_t to, reversed;
     switch (r_->tile) {
@@ -282,7 +282,7 @@ void Thrown::roll_off_belt(uint16_t cell, uint16_t direction) const {
     r_->x_pull = r_->x_pull_fraction = 0;
     r_->y_pull = r_->y_pull_fraction = 0;
     r_->pulled_to = 0;
-    r_->state = (r_->state & kStateKept) | rom::flight_flags(direction) | kRollingState;
+    r_->state = (r_->state & kStateKept) | tables::flight_flags(direction) | kRollingState;
     r_->facing = direction;
     (direction == Right || direction == Left ? r_->x_speed : r_->y_speed) = kRollSpeed;
 }
@@ -300,7 +300,7 @@ void Thrown::ride_belt() const {
 // ---------------------------------------------------------------------------------------------
 // Rolling after a kick
 
-// C1:050E  Somebody else is heading for `cell`: the bomb no longer counts as being anywhere.
+// Somebody else is heading for `cell`: the bomb no longer counts as being anywhere.
 bool Thrown::someone_heads_for(uint16_t cell) const {
     bool taken = any_listed(0, [&](const object_list::Listed &o) {
         return o.ptr() != ptr() && (o->state & 0x8000) && o.target() == cell;
@@ -315,7 +315,7 @@ bool Thrown::someone_heads_for(uint16_t cell) const {
     return taken;
 }
 
-// C0:8537  Whether nobody is in its way. A power bomb knocks over the player it rolls into.
+// Whether nobody is in its way. A power bomb knocks over the player it rolls into.
 bool Thrown::way_is_clear(uint16_t next) const {
     constexpr uint16_t kNotInTheWay = kOutOfReach | kFlying;
     const uint16_t cell = r_->cell;
@@ -337,32 +337,32 @@ bool Thrown::way_is_clear(uint16_t next) const {
     return true;
 }
 
-// C0:8613  Back the way it came, from the middle of its cell.
+// Back the way it came, from the middle of its cell.
 void Thrown::turn_back() const {
     stage::CellCentre centre = stage::Map::centre(r_->cell);
     r_->x = centre.x;
     r_->y = centre.y;
     r_->state ^= kFlightState;
-    uint16_t direction = rom::turned_back(r_->facing);
+    uint16_t direction = tables::turned_back(r_->facing);
     r_->facing = direction;
     if (direction == Right) g_state->objects.last_step = 2;
     r_->cell_step = step_along(direction);
 }
 
-// C1:0000  Over the bomb on its cell and on.
+// Over the bomb on its cell and on.
 void Thrown::hop_over() const {
     r_->status = kFlying;
     r_->y -= kHopLift;
     stop_x();
     stop_y();
-    set_path(rom::throw_path(1, r_->facing));
+    set_path(tables::throw_path(1, r_->facing));
     // (Not its own kind: that of the bomb kicked last.)
     const uint8_t kind = bombs::Bomb(g_state->bombs.last_kicked).state() & kKindMask;
     r_->bomb_kind = kind;
-    r_->animation_set = rom::bomb_sprite(kind);
+    r_->animation_set = tables::bomb_sprite(kind);
 }
 
-// C1:0F81  An arrow on the floor turns it, once.
+// An arrow on the floor turns it, once.
 void Thrown::follow_arrow() const {
     uint16_t tile = cells::tile(r_->cell);
     if ((tile & tile::TypeMask) < kArrowUp) {
@@ -420,19 +420,19 @@ void Thrown::roll() const {
 // ---------------------------------------------------------------------------------------------
 // Coming down
 
-// C1:3ECD  A wall that sends things back turns it round, once.
+// A wall that sends things back turns it round, once.
 void Thrown::turn_at_wall() const {
     if ((r_->mode & kTurnedRound) || r_->tile != kSendsBack) return;
     r_->mode |= kTurnedRound;
-    r_->facing = rom::sent_back(r_->facing);
+    r_->facing = tables::sent_back(r_->facing);
     r_->state ^= kSigns;
 }
 
-// C1:3E11  Over a pit it falls.
+// Over a pit it falls.
 void Thrown::fall_into_pit() const {
     if ((r_->mode & kFalls) || r_->tile != kPit) return;
     r_->mode |= kFalls;
-    uint16_t animation = r_->kind == kDebris ? rom::falling_item() : rom::falling_bomb(r_->bomb_kind);
+    uint16_t animation = r_->kind == kDebris ? tables::falling_item() : tables::falling_bomb(r_->bomb_kind);
     r_->animation_set = animation;
     r_->pad = animation;
     r_->control = uint16_t((r_->control | 0x2000) & 0x3FFF);
@@ -442,7 +442,7 @@ void Thrown::fall_into_pit() const {
     stop_y();
 }
 
-// C1:2F6C  Over a place without floor it goes on to the next cell that has some (round the stage if need be).
+// Over a place without floor it goes on to the next cell that has some (round the stage if need be).
 void Thrown::skip_missing_floor() const {
     if (r_->bomb_kind & kJellyBomb) return;
     if (cells::picture(r_->place) & kPictureMask) return;
@@ -470,12 +470,12 @@ void Thrown::skip_missing_floor() const {
     update_tile();
 }
 
-// C0:93D1  One more hop the way it goes.
+// One more hop the way it goes.
 void Thrown::hop_on() const {
     stop_x();
     stop_y();
     r_->distance = 0;
-    set_path(rom::throw_path(0, r_->facing));
+    set_path(tables::throw_path(0, r_->facing));
     if (!in_battle()) {
         turn_at_wall();
         fall_into_pit();
@@ -484,40 +484,40 @@ void Thrown::hop_on() const {
 }
 
 void Thrown::face_anywhere() const {
-    uint16_t direction = rom::scatter_direction(g_state->random.numbers[4] & kRandomMask);
+    uint16_t direction = tables::scatter_direction(g_state->random.numbers[4] & kRandomMask);
     r_->facing = direction;
-    r_->state = uint16_t((r_->state & 0xFF00) | rom::flight_flags(direction));
+    r_->state = uint16_t((r_->state & 0xFF00) | tables::flight_flags(direction));
 }
 
-// C0:93A2  Somebody or something is where it comes down.
+// Somebody or something is where it comes down.
 void Thrown::bounce() const {
     if (r_->bomb_kind & kJellyBomb) face_anywhere();
     hop_on();
 }
 
-// C0:92FB  A jelly bomb does not stay down.
+// A jelly bomb does not stay down.
 void Thrown::jump_again() const {
     face_anywhere();
     stop_x();
     stop_y();
-    set_path(rom::bounce_path(rom::flight_distance(g_state->random.numbers[2] & kRandomMask), r_->facing));
+    set_path(tables::bounce_path(tables::flight_distance(g_state->random.numbers[2] & kRandomMask), r_->facing));
     stage::CellCentre centre = stage::Map::centre(r_->cell);
     r_->x = centre.x;
     r_->y = centre.y & g_state->stage.y_mask;
 }
 
-// C0:8E0A  Off the head of a player who holds a bomb up, back to where it came from.
+// Off the head of a player who holds a bomb up, back to where it came from.
 void Thrown::bounce_off_player(Object who) const {
     r_->x = who->x;
     r_->y = who->y;
     stop_x();
     stop_y();
     uint16_t direction = r_->facing;
-    set_path(rom::bounce_path(r_->distance, direction));
-    r_->facing = rom::opposite(direction);
+    set_path(tables::bounce_path(r_->distance, direction));
+    r_->facing = tables::opposite(direction);
 }
 
-// C0:8D6A  The players on its cell.
+// The players on its cell.
 bool Thrown::hits_players() const {
     bool hit = false;
     for (uint16_t n = 0; n < kPlayers; n++) {
@@ -542,7 +542,7 @@ bool Thrown::hits_players() const {
     return hit;
 }
 
-// C1:1F95  The enemies on its cell.
+// The enemies on its cell.
 bool Thrown::hits_enemy() const {
     bool struck = false;
     any_listed(kFirstEnemyEntry, [&](const object_list::Listed &o) {
@@ -560,14 +560,14 @@ bool Thrown::hits_enemy() const {
     return struck;
 }
 
-// C0:8C6F  Something rides the belt on its cell.
+// Something rides the belt on its cell.
 bool Thrown::belt_is_taken() const {
     return any_listed(0, [&](const object_list::Listed &o) {
         return o->cell == r_->cell && (o->mode & kOnBelt);
     });
 }
 
-// C1:04A0  In a battle: another bomb or thing is on its cell, or heading for it.
+// In a battle: another bomb or thing is on its cell, or heading for it.
 bool Thrown::cell_is_taken() const {
     if (!in_battle()) return false;
     const uint16_t cell = r_->cell;
@@ -612,7 +612,7 @@ void Thrown::update() const {
     else if (r_->mode & kOnBelt) ride_belt();
 }
 
-// C0:9543  The block lies on the cell it has got to, and the object is gone.
+// The block lies on the cell it has got to, and the object is gone.
 void Thrown::settle_block() const {
     r_->state = 0;
     stop_x();
@@ -658,7 +658,7 @@ void Thrown::update_debris() const {
 }
 
 std::optional<Thrown> Thrown::item_from(Object loser, uint16_t picture, uint16_t count) {
-    auto spawned = Object::spawn_from(rom::kDebrisRecord);
+    auto spawned = Object::spawn_from(tables::kDebrisRecord);
     if (!spawned) return std::nullopt;
     Thrown t(*spawned);
     t->x = loser->x;
@@ -666,10 +666,10 @@ std::optional<Thrown> Thrown::item_from(Object loser, uint16_t picture, uint16_t
     t->debris_code = picture;
     t.stop_new();
     uint16_t random = g_state->random.numbers[count] & kRandomMask;
-    uint16_t direction = rom::scatter_direction(random);
+    uint16_t direction = tables::scatter_direction(random);
     t->facing = direction;
-    t->state |= rom::flight_flags(direction);
-    t.set_path(rom::item_path(rom::flight_distance(random), direction));
+    t->state |= tables::flight_flags(direction);
+    t.set_path(tables::item_path(tables::flight_distance(random), direction));
     t->animation_set = spin(direction);
     return t;
 }

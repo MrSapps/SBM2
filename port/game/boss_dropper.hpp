@@ -12,8 +12,8 @@ class BombDropper : public Boss {
 public:
     using Boss::Boss;
 
-    // C:A9EE  The fight starts: like the sun's, the setup spans frames while the tile blocks
-    // go to the video memory.
+    // The fight starts: like the sun's, the setup spans frames while the tile blocks
+    // go to tile memory.
     static constexpr unsigned kTileBlocks = 6;
     void prepare() const;
     static boss_shared::TileBlock tile_block(unsigned i);

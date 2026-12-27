@@ -21,6 +21,17 @@ constexpr size_t kNames = 0
 extern uint32_t places[kNames];            // filled in by the loader
 inline uint32_t at(Name name) { return places[size_t(name)]; }
 
+// All of them, one after another: `at` is where one of its bytes is, as the tables themselves say it.
+constexpr uint32_t kFirst = 0xC00000;
+extern const uint8_t *bytes;               // (set by the loader too)
+extern uint32_t size;
+inline uint8_t byte(uint32_t at) { return at - kFirst < size ? bytes[at - kFirst] : uint8_t(0); }
+inline uint16_t word(uint32_t at) { return uint16_t(byte(at) | byte(at + 1) << 8); }
+inline uint32_t place(uint32_t at) { return word(at) | uint32_t(byte(at + 2)) << 16; }     // of something else
+inline uint8_t byte(Name table, uint32_t offset = 0) { return byte(at(table) + offset); }
+inline uint16_t word(Name table, uint32_t offset = 0) { return word(at(table) + offset); }
+inline uint32_t place(Name table, uint32_t offset = 0) { return place(at(table) + offset); }
+
 // Some tables give places in 16 bits: they are in the same 64 KB as the table.
 inline uint32_t beside(uint32_t table, uint16_t place) { return (table & 0xFF0000) | place; }
 

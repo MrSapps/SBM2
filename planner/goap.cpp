@@ -949,7 +949,7 @@ bool jumpHeld(const World& w, int c, int r, int lc, int lr) {
 // cracked floor $65 'C' too. 4-6: bombs on the (5,23) track for the panel
 // at (7,23) never went down, and the $DD moving on it changed the map, so
 // each looked done: 18000 frames.)
-bool throwOnly(const BossObj& b) { return b.state == 0xCCD139 || b.state == 0xCCD2E7; }
+bool throwOnly(const BossObj& b) { return b.does == BossDoes::FinalFlies || b.does == BossDoes::FinalIsHurt; }
 
 bool canPlaceOn(char c) { return walkableClass(c) && std::string("Py^sbgvnkC").find(c) == std::string::npos; }
 

@@ -1,24 +1,23 @@
-// The jump pads $A0 / $E0.
+// The jump pads 0xA0 / 0xE0.
 #include "enemy_jump_pad.hpp"
 #include "enemy_fields.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
-#include "wram.hpp"
 #include "data.hpp"
 
 namespace enemy {
 namespace {
 
-// The state bits (+$00 low byte) of a player a jump pad throws: [0] a right pad, [1] a left one
-// (C5:D8D4), and its motion words (C5:D8D8 along y, C5:D8E0 along x): [0] the speed, [1] its
+// The state bits (the low byte of `state`) of a player a jump pad throws: [0] a right pad, [1] a left one
+// and its motion words (along y, along x): [0] the speed, [1] its
 // fraction, [2] / [3] what changes them each frame.
-uint16_t throw_state(uint16_t i) { return wram::rom16(data::at(data::Name::EnemyJumpPadThrowState) + i * 2u); }
-uint16_t throw_y(uint16_t i) { return wram::rom16(data::at(data::Name::EnemyJumpPadThrowY) + i * 2u); }
-uint16_t throw_x(uint16_t i) { return wram::rom16(data::at(data::Name::EnemyJumpPadThrowX) + i * 2u); }
+uint16_t throw_state(uint16_t i) { return data::word(data::Name::EnemyJumpPadThrowState, i * 2u); }
+uint16_t throw_y(uint16_t i) { return data::word(data::Name::EnemyJumpPadThrowY, i * 2u); }
+uint16_t throw_x(uint16_t i) { return data::word(data::Name::EnemyJumpPadThrowX, i * 2u); }
 
-constexpr uint16_t kPadFlying = 0x8000;           // +$C0: it threw the player
-constexpr uint16_t kPadHolding = 0x0001;          // +$C0: it holds the player
-constexpr uint16_t kRiding = 0x4000;              // +$C0 of what caught the player
+constexpr uint16_t kPadFlying = 0x8000;           // `move`: it threw the player
+constexpr uint16_t kPadHolding = 0x0001;          // `move`: it holds the player
+constexpr uint16_t kRiding = 0x4000;              // `move` of what caught the player
 constexpr uint16_t kPadHold = 0x24;               // frames it holds the player
 constexpr uint16_t kPadSpringAnim = 2;
 constexpr uint16_t kCatchReach = 8;               // pixels each way
@@ -38,7 +37,7 @@ uint16_t distance(uint16_t a, uint16_t b) {
     uint16_t d = uint16_t(a - b);
     return d & 0x8000 ? uint16_t(-d) : d;
 }
-// A right pad: the whole Kind word is $E0 (the original compares the word).
+// A right pad: the whole Kind word is 0xE0 (the original compares the word).
 bool throws_right(const Enemy &e) { return e->kind == uint16_t(EnemyType::JumpPadRight); }
 // The player stops: its control word frozen, its animation over.
 void freeze_player(Object &p) {

@@ -70,7 +70,7 @@ void show(Task t);
 
 // ---- a screen opens ----
 
-// The lists of what a screen shows (ROM): its tile banks, its palettes, its picture blocks.
+// The lists of what a screen shows (data): its tile banks, its palettes, its picture blocks.
 struct Graphics { data::Ref banks, palettes, blocks; };
 void load_graphics(const Graphics &g);
 // The parts of it, for the screens that load them in another order.
@@ -88,7 +88,7 @@ bool confirmed();
 bool confirmed_on_any_pad();
 uint16_t frame_count();
 
-// `count` colours from the ROM, to the one with number `first` on.
+// `count` colours from the data, to the one with number `first` on.
 void copy_colours(uint32_t from, int first, int count = 16);
 
 }  // namespace scene

@@ -11,7 +11,7 @@ void turn_off();
 void apply_fade();
 // The matrix, the centre and the settings of the plane.
 void write_plane();
-// The plane's matrix: turned by `degrees` (below 360), and `scale` times as many of its points in a pixel ($100 = as it
+// The plane's matrix: turned by `degrees` (below 360), and `scale` times as many of its points in a pixel (0x100 = as it
 // is).
 void turn_plane(uint16_t scale, uint16_t degrees);
 // Where the two backgrounds are.

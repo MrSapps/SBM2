@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "goap.hpp"
+#include "readings.hpp"
 #include "world.hpp"
 
 namespace sbm2 {
@@ -35,7 +36,7 @@ struct SimReq {
   int detEnd = 0;  // B presses once path2 is done (each sets off the oldest remote bomb)
   int frames = 0;
   bool wantEnemies = false;  // fill SimOut::etrace
-  std::vector<uint16_t> bossBase;  // boss objects: SimOut::bossHp sums their HP
+  std::vector<int> bossRecords;  // SimOut::bossHp sums their HP
   bool wantBoss = false;           // fill SimOut::btrace
   bool allowHit = false;           // a heart lost is not a death (the break-out bomb on P1's own cell)
 };
@@ -43,7 +44,7 @@ struct SimReq {
 struct SimOut {
   int dead = -1;  // -1 lived, -2 left by the exit, else the frame P1 died
   int enemies = 0, hp = 0;
-  int enemyMask = 0;  // agent_enemy_mask at the end
+  int enemyMask = 0;  // enemyMask() at the end
   int px = 0, py = 0, ph = 0;
   uint64_t mapSig = 0;
   bool mapChanged = false;      // the map differed from the start at some point (blocks grow back)
@@ -52,10 +53,9 @@ struct SimOut {
   // wantEnemies: kEnemySlots per frame, each slot's cell (c | r << 8) or -1
   std::vector<int16_t> etrace;
   int bossHp = 0;
-  std::vector<int16_t> btrace;  // wantBoss: per frame, per bossBase: world x, y
+  std::vector<int16_t> btrace;  // wantBoss: per frame, per one of bossRecords: world x, y
   std::vector<int16_t> blasts;  // where P1's bombs went off in the run (c | r << 8), in order
 };
-constexpr int kEnemySlots = 12;  // $8400..$8F00 (readings.h AG_ESLOTS)
 
 class Oracle {
  public:
@@ -63,18 +63,18 @@ class Oracle {
   virtual void run(const std::vector<SimReq>& reqs, std::vector<SimOut>& out) = 0;
 };
 
-// Pad bits (SNES joypad 1).
+// The buttons.
 enum : uint16_t { kPadA = 0x0080, kPadB = 0x8000, kPadUp = 0x0800, kPadDown = 0x0400, kPadLeft = 0x0200, kPadRight = 0x0100 };
 
-struct Live {  // what the agent reads from WRAM besides the world view
+struct Live {  // what the agent reads besides the world view
   bool inStage = false, locked = false;
   int px = 0, py = 0;  // P1 world pixels
   int enemies = 0, hp = 0;
-  int enemyMask = 0;  // agent_enemy_mask
+  int enemyMask = 0;  // enemyMask()
   int bossHp = 0;  // the world's boss lines, summed
   uint64_t mapSig = 0;
 };
-Live readLive(const uint8_t* wram);
+Live readLive(const GameState& g);
 
 // Remote traps. order: P1's remote bomb cells (r * cols + c), oldest first
 // (B sets off the oldest, docs/mechanics.md 10). True when one press now
@@ -101,7 +101,7 @@ class Agent {
  public:
   explicit Agent(const Goal& g) : goal_(g) {}
   // extra: world-view lines the host adds (boss lines), or null.
-  uint16_t frame(const uint8_t* wram, int frame, Oracle& o, const char* extra = nullptr);
+  uint16_t frame(const GameState& g, int frame, Oracle& o, const char* extra = nullptr);
   // Decide from a world view (tests call this directly with a fake oracle).
   void decide(const World& w, const Live& live, Oracle& o);
   // Fill in a boss's sense points from memory while it senses nothing
@@ -193,7 +193,7 @@ class Agent {
   std::map<int, std::array<int, 3>> dormantAt_;
   int lastPx_ = 0, lastPy_ = 0;  // cells that held a soft block this stage (gaps now, if open)
   bool senseStale_ = false;  // this frame's boss senses nothing (points remembered)
-  std::vector<uint16_t> bossBase_;  // this decision's boss objects (every run reports their HP)
+  std::vector<int> bossRecords_;  // this decision's boss objects (every run reports their HP)
   std::vector<uint16_t> pads_;
   std::vector<int16_t> trace_;
   int at_ = 0, frame_ = 0, decisions_ = 0, sims_ = 0;
@@ -205,7 +205,7 @@ class Agent {
   // last ~256 frames; the enemy model's clock (fuses too) runs by it.
   int lastTick_ = -1;
   double lagReal_ = 0, lagLogic_ = 0, eScale_ = 1;
-  void watchLag(const uint8_t* wram);
+  void watchLag(const GameState& g);
   std::string what_, log_, logOut_, worldText_;
   // Remote traps: P1's remote bombs oldest first, B frames left to press,
   // frames before the next look, and when the last trap went down or an

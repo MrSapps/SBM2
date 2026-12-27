@@ -21,7 +21,7 @@ void emblem_open(Task t), spin(Task t), emblem(Task t), fade(Task t);
 constexpr data::Ref kBanks = data::Name::EndingWheelBanks, kPalettes = data::Name::EndingWheelPalettes, kMap = data::Name::EndingWheelMap;
 constexpr data::Ref kEmblemScript = data::Name::EndingWheelEmblemScript;
 
-// The wheel starts at a zoom of $1000 (the plane's scale) and shrinks it to $40; it turns 9 degrees a frame.
+// The wheel starts at a zoom of 0x1000 (the plane's scale) and shrinks it to 0x40; it turns 9 degrees a frame.
 constexpr uint16_t kStartZoom = 0x1000, kNear = 0x40, kFadeFrames = 0x20;
 constexpr uint16_t kCentreX = 0x7C, kCentreY = 0x84, kEmblemAt = 0x80;
 constexpr uint16_t kFullTurn = 0x0169, kTurnStep = 9;
@@ -75,7 +75,7 @@ void turn(Task t) {
         }
     }
     scene_screen::turn_plane(zoom, own(t).angle);
-    // slower the further it is: a eighth below $100, a sixteenth below $200, a 32nd below $400, else a 64th
+    // slower the further it is: a eighth below 0x100, a sixteenth below 0x200, a 32nd below 0x400, else a 64th
     const unsigned shifts = 3 + (zoom >= 0x100) + (zoom >= 0x200) + (zoom >= 0x400);
     const uint16_t shrunk = uint16_t(zoom - (zoom >> shifts));
     if (!(shrunk & 0x8000)) own(t).zoom = shrunk;

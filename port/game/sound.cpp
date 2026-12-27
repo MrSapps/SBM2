@@ -1,6 +1,6 @@
 #include "sound.hpp"
 
-#include "wram.hpp"
+#include "state.hpp"
 
 namespace sound {
 namespace {

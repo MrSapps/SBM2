@@ -4,7 +4,8 @@
 
 #include "objects.hpp"
 #include "sprites.hpp"
-#include "wram.hpp"
+#include "state.hpp"
+#include "data.hpp"
 #include "wram_names.hpp"
 
 namespace boss_sprites {
@@ -18,7 +19,7 @@ struct Piece {
     int8_t x, y;
     uint8_t tile, attributes;
     explicit Piece(uint32_t at)
-        : x(int8_t(wram::rom8(at))), y(int8_t(wram::rom8(at + 1))), tile(wram::rom8(at + 2)), attributes(wram::rom8(at + 3)) {}
+        : x(int8_t(data::byte(at))), y(int8_t(data::byte(at + 1))), tile(data::byte(at + 2)), attributes(data::byte(at + 3)) {}
     bool large() const { return attributes & 0x20; }
 };
 
@@ -51,7 +52,7 @@ bool step(BossRecord &r) {
     if (--r.picture_frames) return false;
     const bool ended = r.picture + 1 >= r.pictures;
     r.picture = ended ? 0 : r.picture + 1;
-    r.picture_frames = wram::rom8(entry(r, r.picture) + 3);
+    r.picture_frames = data::byte(entry(r, r.picture) + 3);
     return ended;
 }
 
@@ -59,14 +60,14 @@ bool step(BossRecord &r) {
 
 void start_script(BossRecord &r, uint32_t script) {
     r.script = script;
-    r.pictures = wram::rom8(script);
+    r.pictures = data::byte(script);
     r.picture = 0;
-    r.picture_frames = wram::rom8(entry(r, 0) + 3);
+    r.picture_frames = data::byte(entry(r, 0) + 3);
 }
 
 bool draw(BossRecord &r) {
-    const uint32_t pieces = wram::rom24(entry(r, r.picture));
-    const int count = wram::rom8(pieces);
+    const uint32_t pieces = data::place(entry(r, r.picture));
+    const int count = data::byte(pieces);
     for (int n = 0; n < count; n++)
         if (find_free_sprite()) put(Piece((pieces & 0xFF0000) | uint16_t(pieces + 1 + 4 * n)), r);
     return step(r);

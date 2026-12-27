@@ -21,11 +21,12 @@ bool fail(const std::string &why) {
     return false;
 }
 
-void take(assets::Image &image, Machine &machine) {
+void take(assets::Image &image) {
     static std::vector<uint8_t> data;
     std::copy(image.places.begin(), image.places.end(), data::places);
     data = std::move(image.data);
-    machine.data = &data;
+    data::bytes = data.data();
+    data::size = uint32_t(data.size());
 }
 
 // The ROM as it is. The checks use it; the game plays from the files.
@@ -37,7 +38,7 @@ bool load_rom(const char *path, assets::Image &image, std::string &why) {
 
 }  // namespace
 
-bool load(Machine &machine, const char *path, audio::Library *sounds) {
+bool load(const char *path, audio::Library *sounds) {
     struct stat info;
     if (stat(path, &info)) return fail(std::string("no ") + path + ": make it with  assets ROM " + path);
     assets::Image image;
@@ -51,7 +52,7 @@ bool load(Machine &machine, const char *path, audio::Library *sounds) {
         for (const std::string &note : notes) std::fprintf(stderr, "note: %s\n", note.c_str());
         assets::fill_library(book, *sounds);
     }
-    take(image, machine);
+    take(image);
     return true;
 }
 

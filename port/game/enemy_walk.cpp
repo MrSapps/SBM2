@@ -1,15 +1,13 @@
 // The walker core every enemy type builds on: the cells in the object lists, the neighbours, the choice
 // of a direction, starting, continuing and ending a move, and the generic walker of the plain types.
-// Replaces C1:6554 (cell taken), 6571 (neighbours), 6466 (random direction), 63BB (continue), 63F6 +
-// 640A (start a move), 6366 + 6315 (move step), 77AD (stay in the lane) and 62D7 (generic walker).
 #include "enemies.hpp"
 #include "enemy_fields.hpp"
 #include "object_list.hpp"
-#include "rom.hpp"
+#include "tables.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "data.hpp"
 
 namespace enemy {
@@ -17,10 +15,10 @@ namespace {
 
 constexpr uint16_t kFirstEnemyEntry = 4;      // the first entries of the object lists are the players
 constexpr uint16_t kTopRowEnd = 0x80;         // cells below this offset have no row above them
-constexpr uint16_t kMapSize = 0x2000;         // the cell maps are 32 rows of $80 bytes
+constexpr uint16_t kMapSize = 0x2000;         // the cell maps are 32 rows of 0x80 bytes
 constexpr uint16_t kHeadings = 4;             // up, down, left, right
 constexpr uint16_t kHiddenFlag = 0x0040;      // Flags: hidden: no cell, no contact
-constexpr uint16_t kMountHidden = 0x4000;     // +$BE bit 14: a Teleporter that is away
+constexpr uint16_t kMountHidden = 0x4000;     // `mount_state` bit 14: a Teleporter that is away
 // What stays of the move flags when a move ends: all but Moving (a finished step), or only the
 // type's own bits (bits 8-14: a stopped walker forgets its low byte too).
 constexpr Move kKeepAfterFinish = Move(0x7FFF);
@@ -28,11 +26,11 @@ constexpr Move kKeepAfterStop = Move(0x7F00);
 constexpr Move kKeepOnResume = Move(0xC000);  // Moving and the type bit 14: what a hurt enemy keeps
 
 // The four headings in the order an enemy's random pick numbers them (0 up, 1 down, 2 left, 3
-// right): where the neighbour's tile and cell are kept in the record (+$D2.. / +$C2..), the
-// walking animation, the direction bits (+$6C) and the cell step (+$4A).
-uint16_t heading_anim(uint16_t h) { return wram::rom16(data::at(data::Name::EnemyWalkHeadingAnim) + h * 4u); }
-uint16_t heading_bits(uint16_t h) { return wram::rom16(data::at(data::Name::EnemyWalkHeadingBits) + h * 4u); }
-uint16_t heading_step(uint16_t h) { return wram::rom16(data::at(data::Name::EnemyWalkHeadingStep) + h * 4u); }
+// right): where the neighbour's tile and cell are kept in the record (`neighbour_tiles` / `neighbour_cells`), the
+// walking animation, the direction bits (`heading`) and the cell step (`step`).
+uint16_t heading_anim(uint16_t h) { return data::word(data::Name::EnemyWalkHeadingAnim, h * 4u); }
+uint16_t heading_bits(uint16_t h) { return data::word(data::Name::EnemyWalkHeadingBits, h * 4u); }
+uint16_t heading_step(uint16_t h) { return data::word(data::Name::EnemyWalkHeadingStep, h * 4u); }
 
 }  // namespace
 
@@ -174,7 +172,7 @@ Reach Enemy::reach() const {
     uint16_t tile = cells::tile(target);
     if (tile == tile::BombTicking || (tile & tile::Solid)) return Reach::Blocked;
     if (r_->cell != target) return Reach::NotThere;
-    if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return Reach::NotCentred;
+    if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return Reach::NotCentred;
     return Reach::Centred;
 }
 

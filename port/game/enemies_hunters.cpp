@@ -1,28 +1,29 @@
-// The enemies that go after something: $96 (the extra life, which only wanders), $95 (heads for
-// bombs and eats them) and $91 (chases the player and sets the cell next to it on fire).
+// The enemies that go after something: 0x96 (the extra life, which only wanders), 0x95 (heads for
+// bombs and eats them) and 0x91 (chases the player and sets the cell next to it on fire).
 #include <array>
 #include <utility>
 
 #include "bombs.hpp"
 #include "enemies_hunters.hpp"
 #include "enemy_fields.hpp"
-#include "rom.hpp"
+#include "tables.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
+#include "cells.hpp"
 
 namespace enemy {
 namespace {
 
 constexpr uint16_t kBusyAnim = 0x000F;          // AnimFlags: hurt, dying, bursting or gone
 
-// $95: per direction the distance to the nearest bomb and the bomb.
+// 0x95: per direction the distance to the nearest bomb and the bomb.
 constexpr uint8_t kNoBomb = 0xFF;
 constexpr int kSmell = 5;                       // cells it notices a bomb at
 constexpr uint8_t kTooLateToEat = 4;            // ticks of fuse left
 constexpr uint16_t kCannotEat = bombs::state::Exploding | bombs::state::Frozen;
 
-// $91: the attack.
+// 0x91: the attack.
 constexpr uint16_t kAttacking = 0x0001, kStruck = 0x0002;
 constexpr int kAttackReach = 4;
 constexpr HeadingAnims kAttackAnims{0x14, 0x18, 0x16, 0x12};
@@ -37,7 +38,7 @@ std::optional<bombs::Bomb> bomb_on(uint16_t cell) {
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------
-// $96: the extra life
+// 0x96: the extra life
 
 bool Hunter::give_life() const {
     if (r_->cell != Object(kPlayerOne)->cell || (r_->animation_flags & kBusyAnim)) return false;
@@ -52,7 +53,7 @@ void Hunter::update_extra_life() const {
 }
 
 // ---------------------------------------------------------------------------------------------
-// $95: the bomb eater
+// 0x95: the bomb eater
 
 void Hunter::eat_bomb() const {
     auto bomb = bomb_on(r_->cell);
@@ -113,7 +114,7 @@ void Hunter::seek_bomb() const {
         eat_bomb();
         return;
     }
-    if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return;
+    if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return;
     smell(Heading::Right, r_->bomb_distance_right, r_->bomb_right);
     smell(Heading::Left, r_->bomb_distance_left, r_->bomb_left);
     smell(Heading::Up, r_->bomb_distance_up, r_->bomb_up);
@@ -126,7 +127,7 @@ void Hunter::step_over_bombs() const {
     keep_to_lane();
     if (!(cells::tile(target_cell()) & tile::Solid)) {
         if (r_->cell != target_cell()) return;
-        if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return;
+        if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return;
         uint16_t next = uint16_t(r_->cell + r_->step);
         g_state->objects.last_cell_tested = next;
         if (!(cells::tile(next) & tile::Solid) && !cell_taken(next)) {
@@ -146,7 +147,7 @@ void Hunter::update_bomb_eater() const {
 }
 
 // ---------------------------------------------------------------------------------------------
-// $91: the igniter
+// 0x91: the igniter
 
 void Hunter::start_igniting(Heading heading) const {
     r_->animation_number = kAttackAnims.of(heading);
@@ -163,7 +164,7 @@ void Hunter::start_igniting(Heading heading) const {
 
 bool Hunter::look_to_ignite() const {
     if (Object(kPlayerOne)->state & player::state::Dying) return false;
-    if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return false;
+    if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return false;
     for (Heading heading : kLookOrder)
         if (player_ahead(heading, kAttackReach)) {
             start_igniting(heading);

@@ -9,7 +9,7 @@
 #include "thrown.hpp"
 #include "tiles.hpp"
 #include "palette.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
 
@@ -37,7 +37,7 @@ void advance(StepCounter &counter) {
     counter.step = next == kSteps ? kIdle : next;
 }
 
-// A row of the background's palette goes through its versions in the ROM.
+// A row of the background's palette goes through its versions in the data.
 void show_colours(uint32_t versions, uint16_t version, uint16_t row) {
     constexpr uint32_t kRowBytes = 0x20;
     core::Palette::set_row(row, versions + version * kRowBytes);
@@ -71,7 +71,7 @@ void set_exit(uint16_t cell, uint16_t code) {
     cells::under(cell) = code;
 }
 
-// C0:42D9, 427B  Once the traveller has left the tunnel it is open again.
+// Once the traveller has left the tunnel it is open again.
 void let_out(const Pair &tunnel) {
     constexpr uint16_t kSlot = 0x0FFF, kTypeCode = 0x00FF;
     if (!(g_state->arena.tunnels_busy & tunnel.busy_bits)) return;
@@ -96,15 +96,14 @@ constexpr DoorPictures kDoors[] = {
     {data::Name::ArenaDoorSteps4, data::Name::ArenaDoorCells4},
 };
 
-// C0:385D, 38FA, 397F, 3A04
 void move_door(const DoorPictures &door, StepCounter &counter) {
     constexpr data::Ref kFramesOfStep = data::Name::BattleArenaFramesOfStep, kPictureCodes = data::Name::DoorPictures;
     if (idle(counter)) return;
     const uint16_t step = counter.step;
-    if (!step_is_due(counter.frames_left, wram::rom16(kFramesOfStep + step * 2u))) return;
-    uint32_t picture = wram::rom24(door.pictures + step * 4u);
-    for (uint32_t cell = door.cells; !(wram::rom16(cell) & 0x8000); cell += 2, picture += 2)
-        cells::picture(wram::rom16(cell)) = wram::rom16(kPictureCodes + uint16_t(wram::rom16(picture) * 2));
+    if (!step_is_due(counter.frames_left, data::word(kFramesOfStep + step * 2u))) return;
+    uint32_t picture = data::place(door.pictures + step * 4u);
+    for (uint32_t cell = door.cells; !(data::word(cell) & 0x8000); cell += 2, picture += 2)
+        cells::picture(data::word(cell)) = data::word(kPictureCodes + uint16_t(data::word(picture) * 2));
     advance(counter);
 }
 
@@ -119,14 +118,13 @@ constexpr FireGroup kFireGroups[] = {
 };
 constexpr uint16_t kLastFireStep = 10;
 
-// C0:3E8A  A skull in the fire flies off.
+// A skull in the fire flies off.
 void drive_out_skull(uint16_t cell, uint16_t gfx) {
     constexpr uint16_t kPicture = 0x03FF, kSkull = item_picture::Skull & kPicture;
     if (cells::tile(cell) != tile::Item || (cells::picture(gfx) & kPicture) != kSkull) return;
     thrown::Thrown::debris_of(cell, gfx);
 }
 
-// C0:3E2B, 3C38
 void burn(uint16_t cell, uint16_t gfx, uint16_t picture, bool last, bool second_group) {
     constexpr uint16_t kUnbreakable = 0x00C1, kReached = 0xFFFF;
     if (cells::under(cell) == kUnbreakable) return;
@@ -136,7 +134,6 @@ void burn(uint16_t cell, uint16_t gfx, uint16_t picture, bool last, bool second_
     cells::blast(cell) = last ? uint16_t(0) : second_group ? picture : kReached;
 }
 
-// C0:3C85, 3A92
 void burn_group(int number) {
     const FireGroup &group = kFireGroups[number];
     StepCounter &counter = g_state->arena.fires[number];
@@ -145,11 +142,11 @@ void burn_group(int number) {
     if (idle(counter) || !step_is_due(counter.frames_left, kFrames)) return;
     const uint16_t step = counter.step;
     for (const Place &place : group.places) {
-        uint32_t code = wram::rom24(place.pictures + step * 4u);
-        for (uint32_t at = place.cells; !(wram::rom16(at) & 0x8000); at += 4, code += 2) {
-            const uint16_t gfx = wram::rom16(at), cell = wram::rom16(at + 2);
+        uint32_t code = data::place(place.pictures + step * 4u);
+        for (uint32_t at = place.cells; !(data::word(at) & 0x8000); at += 4, code += 2) {
+            const uint16_t gfx = data::word(at), cell = data::word(at + 2);
             drive_out_skull(cell, gfx);
-            const uint16_t picture = wram::rom16(kPictureCodes + uint16_t(wram::rom16(code) * 2));
+            const uint16_t picture = data::word(kPictureCodes + uint16_t(data::word(code) * 2));
             burn(cell, gfx, uint16_t((picture & kWithoutPalette) | g_state->arena.fire_colours[number]), step == kLastFireStep, number == 1);
         }
     }
@@ -161,7 +158,7 @@ void burn_group(int number) {
 
 constexpr uint16_t kFast = 0x0001, kReversed = 0x0002;       // ConveyorMode
 
-// C0:41A0  The belts' colours run the way the belts do.
+// The belts' colours run the way the belts do.
 void move_belts() {
     constexpr uint16_t kFrames = 8, kFramesIfFast = 4, kRow = 6, kVersions = 4;
     constexpr data::Ref kColours = data::Name::BattleArenaColours;
@@ -176,14 +173,14 @@ struct Lever { uint16_t frames, switches, gfx; data::Ref pictures_on, pictures_o
 constexpr Lever kDirectionLever{4, kReversed, 0x0210, data::Name::DirectionLeverOn, data::Name::DirectionLeverOff};
 constexpr Lever kSpeedLever{5, kFast, 0x0290, data::Name::SpeedLeverOn, data::Name::SpeedLeverOff};
 
-// C0:40EF, 4086  The lever moves over; the belts switch as it starts.
+// The lever moves over; the belts switch as it starts.
 void move_lever(const Lever &lever, StepCounter &counter) {
     if (idle(counter)) return;
     const uint16_t step = counter.step;
     if (step == 0) g_state->arena.belts ^= lever.switches;
     if (!step_is_due(counter.frames_left, lever.frames)) return;
     const bool on = g_state->arena.belts & lever.switches;
-    const uint16_t picture = wram::rom16((on ? lever.pictures_on : lever.pictures_off) + step * 2u);
+    const uint16_t picture = data::word((on ? lever.pictures_on : lever.pictures_off) + step * 2u);
     if (picture & 0x8000) {
         counter.step = kIdle;
         counter.frames_left = 0;
@@ -194,7 +191,6 @@ void move_lever(const Lever &lever, StepCounter &counter) {
     counter.step = uint16_t(step + 1);
 }
 
-// C0:3748
 void find_power_spots() {
     constexpr uint16_t kPowerSpot = 0x14;
     if (g_state->stage.machine_set_up & 1) return;
@@ -242,8 +238,8 @@ void change_glow() {
     for (int i = 0; i < kSpots; i++) {
         const uint32_t from = records + i * kSource;
         AnimatedTile &tile = g_state->graphics.animated[i];
-        tile = {wram::rom8(from), wram::rom8(from + 1), wram::rom8(from + 2), wram::rom8(from + 2)};
-        for (uint32_t k = 0; k < 5; k++) tile.pictures[k] = wram::rom8(from + 3 + k);
+        tile = {data::byte(from), data::byte(from + 1), data::byte(from + 2), data::byte(from + 2)};
+        for (uint32_t k = 0; k < 5; k++) tile.pictures[k] = data::byte(from + 3 + k);
     }
     g_state->graphics.animated[kSpots].flags = AnimatedTile::kEnd;
 }
@@ -282,4 +278,3 @@ void update() {
 
 }  // namespace battle_arena
 
-// C0:36E6

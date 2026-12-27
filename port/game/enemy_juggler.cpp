@@ -1,10 +1,11 @@
-// The juggler mini-boss ($A5 / $A7 / $A8): by the world it kicks the bombs of the list at the player
+// The juggler mini-boss (0xA5 / 0xA7 / 0xA8): by the world it kicks the bombs of the list at the player
 // (world 1), makes them walk (world 3) or sets them off when the player is in their reach (world 4).
 #include "enemy_mini_boss.hpp"
 #include "bombs.hpp"
 #include "enemy_fields.hpp"
 #include "stage.hpp"
 #include "shared_constants.hpp"
+#include "cells.hpp"
 
 namespace enemy {
 namespace {

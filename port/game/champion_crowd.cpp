@@ -8,7 +8,7 @@
 #include "scene_random.hpp"
 #include "sound.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace {
@@ -106,7 +106,7 @@ template void champion::bomber<3>(Task);
 
 void champion::confetti(Task t) {
     const uint16_t pick = random_below(0xE);
-    t.show(wram::rom24(kScripts + uint16_t((pick >> 1) + pick)));
+    t.show(data::place(kScripts + uint16_t((pick >> 1) + pick)));
     t->x = random_below(0xFF);
     t->y = random_below(0xFF);
     t->look = uint8_t(((winner() & 3) << 2) | kLook);

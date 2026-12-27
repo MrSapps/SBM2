@@ -5,7 +5,6 @@
 
 #include "enemies.hpp"
 #include "player.hpp"
-#include "wram.hpp"
 #include "shared_constants.hpp"
 
 namespace enemy {
@@ -36,7 +35,7 @@ constexpr uint16_t kStandStill = 0x20;          // frames a blocked walker waits
 constexpr uint16_t kMapEnd = 0x2000;            // cells from here on lie off the map
 constexpr uint16_t kNewObject = 0x9000;         // State of an object just made
 
-constexpr uint16_t kLaunched = 1;                // +$08 of an object just made
+constexpr uint16_t kLaunched = 1;                // `started` of an object just made
 constexpr uint16_t kLaunchedAnim = 0x10;
 constexpr uint16_t kLaunchedFlags = 0x0C00;
 

@@ -6,15 +6,15 @@
 #include "tile_memory.hpp"
 #include "player.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
+// The tables that only this file reads.
+namespace tables {
 // The status bar's digits: the tile that shows each.
-inline uint8_t hud_digit(uint16_t digit) { return wram::rom8(data::at(data::Name::HudDigits) + uint16_t(digit * 2u)); }
-}  // namespace rom
+inline uint8_t hud_digit(uint16_t digit) { return data::byte(data::Name::HudDigits, uint16_t(digit * 2u)); }
+}  // namespace tables
 
 namespace hud {
 namespace {
@@ -32,11 +32,11 @@ constexpr uint16_t cell(int row, int column) { return uint16_t(kBarVram + row * 
 // A map cell's attributes: the palette of the status bar's colours, in front of the sprites.
 constexpr uint8_t kInFront = 0x20;
 constexpr uint8_t palette(int n) { return uint8_t(kInFront | n << 2); }
-constexpr uint8_t kText = palette(2);                  // digits, the clock, the plates: $28
+constexpr uint8_t kText = palette(2);                  // digits, the clock, the plates: 0x28
 constexpr uint8_t kPicturesOf12 = palette(0);          // the pictures of players 1 and 2 ...
-constexpr uint8_t kPicturesOf34 = palette(1);          // ... and of 3 and 4 (each pair has its colours): $24
+constexpr uint8_t kPicturesOf34 = palette(1);          // ... and of 3 and 4 (each pair has its colours): 0x24
 
-// The tiles (the layer's graphics are those of C9:0000, see TileMemory::load_layer3_tiles).
+// The tiles (see TileMemory::load_layer3_tiles for the layer's graphics).
 constexpr uint8_t kBlankTile = 0x83;
 constexpr uint8_t kZeroTile = 0x8F;                    // the tile hud_digit(0) gives
 constexpr uint8_t kColonTile = 0x82;
@@ -56,8 +56,8 @@ constexpr uint8_t kPanelColumn[kPlayers] = {3, 8, 19, 24};
 constexpr int kBoxColumn = 2, kWinsColumn = 3;
 constexpr int kTeamWinsColumn[2] = {9, 24};
 
-// The cells the numbers go in: their boxes are in the frame the bar starts with (core.cpp: C3:3C99 for a
-// stage, C3:3D59 for a battle, C3:3E19 for a team battle).
+// The cells the numbers go in: their boxes are in the frame the bar starts with (core.cpp: one for a
+// stage, one for a battle, one for a team battle).
 constexpr uint16_t kScoreCell = cell(1, 4);
 constexpr int kScoreDigits = 5;
 constexpr int kScoreEndZeros = 2;                      // the score counts hundreds: two more zeros
@@ -78,8 +78,8 @@ constexpr uint8_t kBattleMinutes[3] = {1, 2, 3};       // the battle options 0-2
 constexpr uint8_t kLongBattleMinutes = 5;
 
 // Player fields.
-constexpr uint16_t kEmptySlot = 0x0002;                // ObjectRecord::flags: nobody plays this slot (C0:1BDD sets the slot's state to $A800)
-constexpr uint16_t kGone = 0x2800;                     // ObjectRecord::state: dying (player::state::Dying) and off the field ($2000)
+constexpr uint16_t kEmptySlot = 0x0002;                // ObjectRecord::flags: nobody plays this slot
+constexpr uint16_t kGone = 0x2800;                     // ObjectRecord::state: dying (player::state::Dying) and off the field (0x2000)
 
 Player player_at(int n) { return Player::numbered(uint8_t(n)); }
 
@@ -101,7 +101,7 @@ bool clock_runs() {
     return mode() & game_mode::Battle ? setting != kNoLimitInBattle : setting < kNoLimitInStage;
 }
 
-// C1:1D17  A second less; at 0:00 the time is up.
+// A second less; at 0:00 the time is up.
 void count_down() {
     const uint16_t seconds = uint16_t(g_state->clock.seconds - 1);
     if (!(seconds & 0x8000)) {
@@ -122,7 +122,7 @@ void show_clock_digits() {
     g_state->clock.second_digit = seconds.digit[4];
     uint8_t *tile = g_state->hud.clock;
     for (uint16_t digit : {g_state->clock.minute_digit, g_state->clock.ten_digit, g_state->clock.second_digit})
-        *tile++ = rom::hud_digit(digit);
+        *tile++ = tables::hud_digit(digit);
 }
 
 // The clock's four cells (m:ss), or the infinity sign between blanks.
@@ -140,7 +140,7 @@ void draw_clock(uint16_t at, bool unlimited) {
 
 // ---- the pause text ----
 
-// C1:07F1  The two rows of the word.
+// The two rows of the word.
 void show_pause_text() {
     TileMemory::seek(kPauseTopCell);
     for (int i = 0; i < kPauseTiles; i++) put(uint8_t(kPauseTop + i), kInFront);
@@ -148,7 +148,7 @@ void show_pause_text() {
     for (int i = 0; i < kPauseTiles; i++) put(uint8_t(kPauseBottom + i), kInFront);
 }
 
-// C1:08B8  Blank cells in their place.
+// Blank cells in their place.
 void clear_pause_text() {
     for (uint16_t at : {kPauseTopCell, kPauseBottomCell}) {
         TileMemory::seek(at);
@@ -158,20 +158,20 @@ void clear_pause_text() {
 
 // ---- a battle's panels ----
 
-// C1:1195D  The wins of each player, in the middle of its box.
+// The wins of each player, in the middle of its box.
 void draw_wins() {
     for (int n = 0; n < kPlayers; n++)
-        put_digit_at(cell(1, kPanelColumn[n] + kWinsColumn), rom::hud_digit(g_state->battle.wins[n] & 0xF));
+        put_digit_at(cell(1, kPanelColumn[n] + kWinsColumn), tables::hud_digit(g_state->battle.wins[n] & 0xF));
 }
 
-// C1:116D2  A team battle shows the wins of the two teams.
+// A team battle shows the wins of the two teams.
 void draw_team_wins() {
     if (closing() || TileMemory::sprite_tiles_pending()) return;
     for (int team = 0; team < 2; team++)
-        put_digit_at(cell(1, kTeamWinsColumn[team]), rom::hud_digit(g_state->battle.wins[team] & 0xF));
+        put_digit_at(cell(1, kTeamWinsColumn[team]), tables::hud_digit(g_state->battle.wins[team] & 0xF));
 }
 
-// C1:118D6, 11741, 117C8, 1184F  A slot nobody plays has a plate over its box.
+// A slot nobody plays has a plate over its box.
 void draw_plate(int n) {
     if (!(player_at(n)->flags & kEmptySlot)) return;
     for (int row = 0; row < 3; row++) {
@@ -195,7 +195,7 @@ void draw_picture(int n, uint8_t label, uint8_t face) {
     }
 }
 
-// C1:115FF, 11386, 11459, 1152C  The picture of an empty slot, or of a player that is out.
+// The picture of an empty slot, or of a player that is out.
 void draw_portrait(int n) {
     const Player p = player_at(n);
     if (p->flags & kEmptySlot)
@@ -235,14 +235,14 @@ void Counters::draw() {
     const uint16_t range = std::min<uint16_t>((p1->kit.range + 1) & 0xF, kMaxCounter);
     const uint16_t lives = g_state->mode.lives;
     const uint16_t spare = lives ? std::min<uint16_t>(lives - 1, kMaxCounter) : 0;
-    put_digit_at(kLivesCell, rom::hud_digit(spare & 0xF));
-    put_digit_at(kRangeCell, rom::hud_digit(range));
-    put_digit_at(kBombsCell, rom::hud_digit(p1->kit.bombs & 0xF));
+    put_digit_at(kLivesCell, tables::hud_digit(spare & 0xF));
+    put_digit_at(kRangeCell, tables::hud_digit(range));
+    put_digit_at(kBombsCell, tables::hud_digit(p1->kit.bombs & 0xF));
 }
 
 void Score::update_glyphs() {
     const Decimal score = split_decimal(g_state->player.score_hundreds);
-    for (int i = 0; i < kScoreDigits; i++) g_state->hud.score[i] = rom::hud_digit(score.digit[i]);
+    for (int i = 0; i < kScoreDigits; i++) g_state->hud.score[i] = tables::hud_digit(score.digit[i]);
 }
 
 void Score::draw() {
@@ -275,7 +275,7 @@ void Clock::tick() {
 
 void Clock::show_minutes(uint16_t minutes) {
     uint8_t(&tiles)[3] = g_state->hud.clock;
-    tiles[0] = rom::hud_digit(minutes);
+    tiles[0] = tables::hud_digit(minutes);
     tiles[1] = tiles[2] = kZeroTile;
 }
 

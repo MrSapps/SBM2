@@ -1,28 +1,28 @@
 // What a player has collected, and how it loses it (player.hpp): a bomb that hits the player knocks
 // skulls and other items out of it.
 #include "player.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
+// The tables that only this file reads.
+namespace tables {
 // The disease that presses the bomb button: frames pressed (bit 15) or not.
 constexpr uint16_t kRhythmEnd = 0xFFFF, kRhythmPressed = 0x8000, kRhythmFrames = 0x7FFF;
-inline uint16_t press_rhythm(uint8_t step) { return wram::rom16(data::at(data::Name::PlayerItemsPressRhythm) + uint8_t(step * 2u)); }
+inline uint16_t press_rhythm(uint8_t step) { return data::word(data::Name::PlayerItemsPressRhythm, uint8_t(step * 2u)); }
 // Items: what a player gets from a skull (by a random number under 16; other lists for a player with a
 // heart and for the battle stage without speed), and a dead player's things: the field that counts
 // them (0: none, kReturningEnd: no more) and their picture.
-inline uint8_t disease(uint16_t random) { return wram::rom8(data::at(data::Name::PlayerItemsDisease) + random); }
-inline uint8_t disease_without_speed(uint16_t random) { return wram::rom8(data::at(data::Name::PlayerItemsDiseaseWithoutSpeed) + random); }
-inline uint8_t disease_with_heart(uint16_t random) { return wram::rom8(data::at(data::Name::PlayerItemsDiseaseWithHeart) + random); }
+inline uint8_t disease(uint16_t random) { return data::byte(data::Name::PlayerItemsDisease, random); }
+inline uint8_t disease_without_speed(uint16_t random) { return data::byte(data::Name::PlayerItemsDiseaseWithoutSpeed, random); }
+inline uint8_t disease_with_heart(uint16_t random) { return data::byte(data::Name::PlayerItemsDiseaseWithHeart, random); }
 // What a player who is knocked down loses: how many things, and the sort (Player::lose_one) a turn takes.
-inline uint8_t losses(uint16_t turn) { return wram::rom8(data::at(data::Name::PlayerItemsLosses) + turn) & 0x0F; }
-inline uint16_t loss_sort(uint16_t turn) { return wram::rom16(data::at(data::Name::PlayerItemsLossSort) + turn * 2u) / 4; }
-}  // namespace rom
+inline uint8_t losses(uint16_t turn) { return data::byte(data::Name::PlayerItemsLosses, turn) & 0x0F; }
+inline uint16_t loss_sort(uint16_t turn) { return data::word(data::Name::PlayerItemsLossSort, turn * 2u) / 4; }
+}  // namespace tables
 
 namespace player {
 namespace {
@@ -44,7 +44,7 @@ constexpr uint16_t kStunnedSprite = 0x10, kStunnedAnim = 4;
 constexpr uint16_t kFacesAway = 0x0100;           // Flags: the other half of the animation
 constexpr uint16_t kFacesAwayFrame = 2;
 
-// What a turn can take, as the ROM's list numbers it.
+// What a turn can take, as the data's list numbers it.
 enum Sort : uint16_t { Speed, ExtraBomb, LongerFlame, FullFlame, Glove, Kick, Pierce, Remote, Power, Jelly, BombPass, BlockPass };
 
 struct Single { PlayerKit::Count count; uint16_t picture; uint8_t bomb_kind; };
@@ -72,7 +72,7 @@ public:
 bool Player::shielded() const { return r_->status & kShielded; }
 bool Player::lifts_bomb() const { return r_->status & kCarriesBomb; }
 
-// C0:8F5B-9130  One thing of this sort less; its picture, or nothing if there is none to spare.
+// One thing of this sort less; its picture, or nothing if there is none to spare.
 std::optional<uint16_t> Collector::lose_one(uint16_t sort) const {
     auto spare = [](uint8_t count) { return count >= 2; };   // (one is what everybody starts with)
     switch (sort) {
@@ -116,16 +116,16 @@ std::optional<uint16_t> Collector::lose_one(uint16_t sort) const {
     }
 }
 
-// C0:8F02  The next sort from `turn` on that it can lose one of (the turn stays there).
+// The next sort from `turn` on that it can lose one of (the turn stays there).
 std::optional<uint16_t> Collector::lose_something(uint16_t &turn) const {
     for (uint16_t tried = 0; tried < kTurns; tried++) {
-        if (auto picture = lose_one(rom::loss_sort(turn))) return picture;
+        if (auto picture = lose_one(tables::loss_sort(turn))) return picture;
         turn = (turn + 1) % kTurns;
     }
     return std::nullopt;
 }
 
-// C0:91BB  Every skull it has; a disease without one makes one.
+// Every skull it has; a disease without one makes one.
 uint16_t Collector::scatter_skulls() const {
     uint16_t skulls = r_->kit.skulls;
     if (!skulls && r_->kit.disease) skulls = 1;
@@ -140,7 +140,7 @@ void Player::scatter_things() const {
     if (shielded()) return;
     r_->status |= kShielded;
     uint16_t turn = g_state->random.numbers[2] % kTurns;
-    uint16_t due = rom::losses(turn), skulls = self.scatter_skulls();
+    uint16_t due = tables::losses(turn), skulls = self.scatter_skulls();
     for (uint16_t n = 0; n + skulls < due; n++) {
         auto picture = self.lose_something(turn);
         if (!picture) return;
@@ -197,7 +197,7 @@ void Player::apply_disease() const {
     apply_input();
 }
 
-// C0:362B  The bomb button is pressed and let go in the rhythm of a list in the ROM.
+// The bomb button is pressed and let go in the rhythm of a list in the data.
 void Collector::press_by_itself() const {
     const uint16_t left = r_->kit.disease_clock;
     if (left > 1) {
@@ -205,12 +205,12 @@ void Collector::press_by_itself() const {
         return;
     }
     uint8_t at = r_->kit.press_count;
-    if (rom::press_rhythm(at) == rom::kRhythmEnd) at = 0;
-    const uint16_t step = rom::press_rhythm(at);
+    if (tables::press_rhythm(at) == tables::kRhythmEnd) at = 0;
+    const uint16_t step = tables::press_rhythm(at);
     r_->kit.press_count = at + 1;
-    r_->kit.disease_clock = step & rom::kRhythmFrames;
+    r_->kit.disease_clock = step & tables::kRhythmFrames;
     r_->flags &= uint16_t(~flag::Armed);
-    if (step & rom::kRhythmPressed) r_->flags |= flag::Armed;
+    if (step & tables::kRhythmPressed) r_->flags |= flag::Armed;
 }
 
 void Player::suffer() const {
@@ -229,12 +229,12 @@ void Player::suffer() const {
     r_->kit.bombs_left = uint8_t(r_->kit.bombs - r_->kit.placed);
 }
 
-// C0:99DF  A computer player does not get the one that takes the bombs away.
+// A computer player does not get the one that takes the bombs away.
 void Collector::catch_disease() const {
     const uint16_t random = g_state->random.numbers[0] & 0x0F;
-    uint8_t disease = g_state->stage.number == kStageKeepsSpeed ? rom::disease_without_speed(random)
-                      : r_->kit.hearts                                ? rom::disease_with_heart(random)
-                                                                   : rom::disease(random);
+    uint8_t disease = g_state->stage.number == kStageKeepsSpeed ? tables::disease_without_speed(random)
+                      : r_->kit.hearts                                ? tables::disease_with_heart(random)
+                                                                   : tables::disease(random);
     if (disease == NoBombs && (r_->flags & kComputer)) disease = Mild;
     r_->kit.disease = disease;
     ++r_->kit.skulls;
@@ -245,7 +245,7 @@ void Player::uncover_flames() const {
     if (r_->kit.full_flames) r_->kit.flames = r_->kit.flames_kept;
 }
 
-// C0:98C2-9C78  (It has no disease at this point: pick_up_item.)
+// (It has no disease at this point: pick_up_item.)
 void Collector::collect(uint16_t picture) const {
     auto one_more = [](uint8_t &count, uint8_t most) { if (count < most) ++count; };
     auto bombs_become = [this](uint8_t kind, uint8_t &count) { r_->kit.bomb_kind = kind; ++count; };

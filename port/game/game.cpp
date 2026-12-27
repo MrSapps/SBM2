@@ -6,14 +6,14 @@
 #include "pads.hpp"
 #include "picture.hpp"
 #include "sound.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 
 video::Picture *core::g_picture;
 
 namespace game {
 
-void use(Machine &machine, video::Picture &picture, audio::Player *player) {
-    run_on(machine);
+void use(GameState &state, video::Picture &picture, audio::Player *player) {
+    g_state = &state;
     core::g_picture = &picture;
     sound::use(player);
 }

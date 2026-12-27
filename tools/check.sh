@@ -30,7 +30,6 @@ check_assets() {
 
 # The recorded runs, played from the asset files.
 check_game() {
-  "$BIN/assets" "$ROM" "$OUT/assets" > "$OUT/assets.log" 2>&1 || { say 1 assets "$(tail -1 "$OUT/assets.log")"; return 1; }
   DATA=$OUT/assets OUT=$OUT/golden tools/golden.sh check
 }
 
@@ -42,17 +41,17 @@ check_sounds() {
   say $? sounds "$(diff "$OUT/sounds.txt" bot/test/sounds.txt | head -2 | tr '\n' ' ')"
 }
 
-# The bot presses the buttons it pressed when it recorded its game.
+# The bot, from the asset files too, presses the buttons it pressed when it recorded its game.
 check_bot() {
   local frames=400000; [ "$MODE" = quick ] && frames=38000
-  tools/heavy.sh "$BIN/bot" "$ROM" --after $GAME --take $BOT_STARTS --expect $GAME --frames $frames \
+  tools/heavy.sh "$BIN/bot" "$OUT/assets" --after $GAME --take $BOT_STARTS --expect $GAME --frames $frames \
     --until 58 --tail 20000 > "$OUT/bot.log" 2>&1
   say $? bot "$(grep -E 'DIFFERENT|DEATH|SAME|END' "$OUT/bot.log" | tail -2 | tr -s ' ' | tr '\n' ';')"
 }
 
 # The bot sees what it saw, in the whole recorded game. (Where not: compare the output of `bot --views` of two builds.)
 check_views() {
-  tools/heavy.sh "$BIN/bot" "$ROM" --after $GAME --views 11 > "$OUT/views.txt" 2>&1
+  tools/heavy.sh "$BIN/bot" "$OUT/assets" --after $GAME --views 11 > "$OUT/views.txt" 2>&1
   [ "$(md5sum < "$OUT/views.txt")" = "$(cat bot/test/views.md5)" ]
   say $? views ""
 }
@@ -62,6 +61,7 @@ check_planner() {
   say $? planner "$(tail -1 "$OUT/planner.log")"
 }
 
+"$BIN/assets" "$ROM" "$OUT/assets" > "$OUT/assets.log" 2>&1 || { say 1 assets "$(tail -1 "$OUT/assets.log")"; exit 1; }
 pids=(); fail=0
 for part in game assets sounds bot views planner; do check_$part & pids+=($!); done
 for p in "${pids[@]}"; do wait "$p" || fail=1; done

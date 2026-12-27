@@ -1,17 +1,17 @@
-// The lifter mini-boss ($A4 / $A6): it picks up a bomb it stands on and throws it at the player.
+// The lifter mini-boss (0xA4 / 0xA6): it picks up a bomb it stands on and throws it at the player.
 #include "enemy_mini_boss.hpp"
 #include "bombs.hpp"
 #include "enemy_fields.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "data.hpp"
 
 namespace enemy {
 namespace {
 
-constexpr uint16_t kCarries = 1;                // +$50: a bomb in its hands
+constexpr uint16_t kCarries = 1;                // `action`: a bomb in its hands
 constexpr uint16_t kThrowKeep = 0xFFF0;         // the move flags a throw keeps (bit 0 set)
 constexpr HeadingAnims kLiftAnims{0x12, 0x16, 0x14, 0x10};
 constexpr HeadingAnims kThrowAnims{0x1A, 0x1E, 0x1C, 0x18};
@@ -25,7 +25,7 @@ constexpr uint8_t kLiftFuse = 2;                // a bomb with fewer fuse ticks 
 // What a mini-boss throws is dropped with the graphics rows of the distance (3-5 cells; any other: 3).
 uint32_t thrown_tile_table(uint16_t distance) {
     uint16_t entry = distance >= 3 && distance < 6 ? distance : 3;
-    return wram::rom24(data::at(data::Name::ThrowPaths) + entry * 4u);
+    return data::place(data::Name::ThrowPaths, entry * 4u);
 }
 uint16_t throw_step(Heading h) {
     switch (h) {

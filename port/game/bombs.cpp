@@ -6,29 +6,29 @@
 #include "items.hpp"
 #include "magnet.hpp"
 #include "player.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "sound.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
-// A bomb's animation: the frame table for an animation set (0-$1F), or the alternate one.
-inline uint32_t bomb_anim_table(uint16_t set) { return wram::rom24(data::at(data::Name::BombAnimTable) + set * 4u); }
+// The tables that only this file reads.
+namespace tables {
+// A bomb's animation: the frame table for an animation set (0-0x1F), or the alternate one.
+inline uint32_t bomb_anim_table(uint16_t set) { return data::place(data::Name::BombAnimTable, set * 4u); }
 constexpr data::Ref kBombAnimAlt = data::Name::BombAnimAlt;
-inline uint16_t anim_frame(uint32_t table, uint8_t frame) { return wram::rom16(table + frame * 2u); }
-// Frames a blast animation step lasts ($FF ends it).
-inline uint8_t blast_step_length(uint8_t step) { return wram::rom8(data::at(data::Name::BombsBlastStepLength) + step); }
+inline uint16_t anim_frame(uint32_t table, uint8_t frame) { return data::word(table + frame * 2u); }
+// Frames a blast animation step lasts (0xFF ends it).
+inline uint8_t blast_step_length(uint8_t step) { return data::byte(data::Name::BombsBlastStepLength, step); }
 constexpr uint8_t kBlastEnd = 0xFF;
 // Flame graphics: per segment type a table of graphics codes, indexed by 2 * blast step.
-inline uint16_t flame_table(uint16_t segment) { return wram::rom16(data::at(data::Name::BombsFlameTable) + uint16_t(segment * 2u)); }   // (the index is a word that wraps)
+inline uint16_t flame_table(uint16_t segment) { return data::word(data::Name::BombsFlameTable, uint16_t(segment * 2u)); }   // (the index is a word that wraps)
 inline uint16_t flame_gfx(uint16_t table, uint16_t step_offset) {
-    return wram::rom16(data::beside(data::at(data::Name::BombsFlameTable), table) + step_offset);
+    return data::word(data::beside(data::at(data::Name::BombsFlameTable), table) + step_offset);
 }
-// Stage 5: cells whose flame plays a note ($FFFF ends the list).
-inline uint16_t stage5_note_cell(uint16_t i) { return wram::rom16(data::at(data::Name::BombsStage5NoteCell) + i * 2u); }
-}  // namespace rom
+// Stage 5: cells whose flame plays a note (0xFFFF ends the list).
+inline uint16_t stage5_note_cell(uint16_t i) { return data::word(data::Name::BombsStage5NoteCell, i * 2u); }
+}  // namespace tables
 
 namespace bombs {
 namespace {
@@ -104,7 +104,7 @@ void rebuild_list() {
 
 namespace {
 
-// C0:DF30  Battle-style upkeep: a bomb on a belt cell that is not about to go off slides away.
+// Battle-style upkeep: a bomb on a belt cell that is not about to go off slides away.
 void bombs_on_belts() {
     rebuild_list();
     for (int i = 0; auto b = listed(i); i++) {
@@ -158,7 +158,7 @@ void Bomb::update() const {
     animate();
 }
 
-// C0:EA83  The bomb goes off: it starts exploding, and where each flame hits something the
+// The bomb goes off: it starts exploding, and where each flame hits something the
 // flame list is cut.
 void Bomb::explode() const {
     state() |= state::Exploding;
@@ -171,16 +171,16 @@ void Bomb::explode() const {
 void Bomb::animate() const {
     if (state() & state::NoTile) return;
     cells::tile(cell()) = tile::BombTicking;
-    uint32_t frames = (state() & state::AltAnim) ? rom::kBombAnimAlt : rom::bomb_anim_table(state() & state::AnimSet);
+    uint32_t frames = (state() & state::AltAnim) ? tables::kBombAnimAlt : tables::bomb_anim_table(state() & state::AnimSet);
     timer() = timer() - 1;
     if (timer()) return;
     timer() = 2;
     uint8_t f = frame();
     frame() = f + 1;
-    uint16_t gfx_code = rom::anim_frame(frames, f);
+    uint16_t gfx_code = tables::anim_frame(frames, f);
     if (gfx_code & 0x8000) {                        // end of the table: wrap round
         frame() = 0;
-        gfx_code = rom::anim_frame(frames, 0);
+        gfx_code = tables::anim_frame(frames, 0);
     }
     cells::picture(gfx()) = uint16_t(attributes() << 8) | gfx_code;
     mark_blast(true);
@@ -198,7 +198,7 @@ void Bomb::resolve_side(Side side) const {
     }
 }
 
-// Does the flame get past this cell? (C0:EADE and the same code for the other three sides.)
+// Does the flame get past this cell? (The same for the other three sides.)
 bool Bomb::flame_reaches(Side side, const Flame &e) const {
     const SideInfo &s = info_of(side);
     uint16_t cell = e.cell;
@@ -224,7 +224,7 @@ bool Bomb::flame_reaches(Side side, const Flame &e) const {
     return t != tile_type::Stairs && t != tile_type::Item && t != tile_type::Trap;
 }
 
-// C1:26AA  A barrel burns: five small bombs go off at once, one on the barrel and four around it.
+// A barrel burns: five small bombs go off at once, one on the barrel and four around it.
 void barrel_explodes(uint16_t cell, uint16_t gfx, uint16_t attr) {
     struct Offsets { uint16_t cell, gfx; };
     constexpr Offsets kBlasts[] = {{0, 0}, {4, 4}, {0xFFFC, 0xFFFC}, {0x0100, 0x0080}, {0xFF00, 0xFF80}};
@@ -255,18 +255,18 @@ void barrel_explodes(uint16_t cell, uint16_t gfx, uint16_t attr) {
 
 // The graphics code of a flame segment at the current animation frame.
 uint16_t Bomb::flame_code(uint16_t segment) const {
-    uint16_t frames = rom::flame_table(segment);
-    return uint16_t(attributes() << 8) | rom::flame_gfx(frames, uint8_t(frame() << 1));
+    uint16_t frames = tables::flame_table(segment);
+    return uint16_t(attributes() << 8) | tables::flame_gfx(frames, uint8_t(frame() << 1));
 }
 
-// Stage 5: a flame on a special floor cell plays a note (C0:E8F8, E919).
+// Stage 5: a flame on a special floor cell plays a note.
 void Bomb::note_stage5(const Flame &e) const {
     if (g_state->stage.number != kNoteStage) return;
     uint16_t cell = e.cell;
     if (cells::under(cell) != cell_item::Special) return;
     bool listed = false;
-    for (int i = 0; rom::stage5_note_cell(i) != 0xFFFF; i++)
-        if (rom::stage5_note_cell(i) == cell) { listed = true; break; }
+    for (int i = 0; tables::stage5_note_cell(i) != 0xFFFF; i++)
+        if (tables::stage5_note_cell(i) == cell) { listed = true; break; }
     // (a fire that rests starts, and its note is played)
     uint16_t &step = g_state->arena.fires[listed].step;
     if (step & 0x8000) {
@@ -279,7 +279,7 @@ void Bomb::note_stage5(const Flame &e) const {
 void Bomb::draw_side(Side s) const {
     for (int i = 0; i < flame_length(); i++) {
         const Flame &e = flame(s)[i];
-        // (the list ends on $FFFF; the upward one also on a position that wrapped above the map)
+        // (the list ends on 0xFFFF; the upward one also on a position that wrapped above the map)
         if (s == Side::Up ? e.picture >= kWrappedAboveMap : e.is_end()) return;
         uint16_t code = flame_code(e.segment);
         note_stage5(e);
@@ -289,7 +289,7 @@ void Bomb::draw_side(Side s) const {
     }
 }
 
-// C0:E0F0  Each flame frame lasts the time the table says ($FF ends the blast).
+// Each flame frame lasts the time the table says (0xFF ends the blast).
 void Bomb::blast_tick() const {
     uint8_t t = timer();
     if (t) {
@@ -299,8 +299,8 @@ void Bomb::blast_tick() const {
     cells::tile(cell()) = tile::Flame;               // the centre
     cells::picture(gfx()) = flame_code(0);
     for (Side s : {Side::Up, Side::Down, Side::Left, Side::Right}) draw_side(s);
-    uint8_t length = rom::blast_step_length(frame());
-    if (length != rom::kBlastEnd) {
+    uint8_t length = tables::blast_step_length(frame());
+    if (length != tables::kBlastEnd) {
         timer() = length;
         frame() = frame() + 1;
         return;
@@ -309,7 +309,7 @@ void Bomb::blast_tick() const {
     finish_blast();
 }
 
-// C0:E14F  The blast is over: the bomb is cleared, every cell it burnt gets its floor back (and
+// The blast is over: the bomb is cleared, every cell it burnt gets its floor back (and
 // panels there flip), and its blast mark goes.
 void Bomb::finish_blast() const {
     state() = 0;
@@ -329,7 +329,7 @@ void Bomb::restore_side(Side s) const {
     }
 }
 
-// C0:E174  BlastMap shows which cells a bomb's blast will reach (lit) or stops showing it.
+// BlastMap shows which cells a bomb's blast will reach (lit) or stops showing it.
 // Lighting stops at a wall, an item or another bomb; clearing walks the same cells.
 void Bomb::mark_blast(bool lit) const {
     cells::blast(cell()) = lit ? kReached : 0;
@@ -384,7 +384,7 @@ uint16_t light_cell(Bomb b) {
 
 void light_special_cells() {
     if (!g_state->player.blast_on_special) return;
-    for (int n = 0; rom::stage5_note_cell(n) != 0xFFFF; n++) cells::blast(rom::stage5_note_cell(n)) = kReached;
+    for (int n = 0; tables::stage5_note_cell(n) != 0xFFFF; n++) cells::blast(tables::stage5_note_cell(n)) = kReached;
 }
 
 }  // namespace bombs

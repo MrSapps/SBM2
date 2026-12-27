@@ -9,14 +9,14 @@
 #include "sprites.hpp"
 #include "stage_setup.hpp"
 #include "stage_start.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace stage::intro {
 namespace {
 
 constexpr uint16_t kLevel = 0x000F, kBossLevel = 7;    // of CurrentStage; a boss has no introduction
-constexpr uint16_t kLoading = 0xFFFF;                  // NmiOff
+constexpr uint16_t kLoading = 0xFFFF;                  // the frame sends nothing
 
 // The picture's object, in the first slot of the spawned ones.
 constexpr uint16_t kPicture = 0x8500;
@@ -32,11 +32,11 @@ constexpr uint16_t kColumn = 0x01F0, kGoneColumn = 0x01A0;
 
 constexpr int kPictureRow = 8;
 
-namespace rom {
+namespace tables {
 constexpr data::Ref kAnimations = data::Name::StageIntroAnimations;   // 3 bytes a stage: its picture's list of animations
 constexpr data::Ref kNumbers = data::Name::StageIntroNumbers;      // a word a stage: the number in it
 constexpr data::Ref kColours = data::Name::StageIntroColours;
-}  // namespace rom
+}  // namespace tables
 
 Object picture() { return Object(kPicture); }
 
@@ -80,13 +80,13 @@ void place_picture() {
     p->x = kStartX;
     p->y = kY;
     const uint16_t stage = g_state->stage.number;
-    p.set_animation(wram::rom24(rom::kAnimations + 3u * stage));
-    p->animation_number = uint16_t(wram::rom16(rom::kNumbers + 2u * stage) << 1);
+    p.set_animation(data::place(tables::kAnimations + 3u * stage));
+    p->animation_number = uint16_t(data::word(tables::kNumbers + 2u * stage) << 1);
 }
 
 void load_palette() {
     for (uint16_t &colour : g_state->graphics.colours) colour = 0;
-    core::Palette::set_row(kPictureRow, rom::kColours);
+    core::Palette::set_row(kPictureRow, tables::kColours);
 }
 
 void slide_picture() {

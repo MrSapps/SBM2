@@ -10,7 +10,7 @@
 #include "scene.hpp"
 #include "scene_graphics.hpp"
 #include "scene_screen.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "data.hpp"
 
 namespace arena_preview {
@@ -45,7 +45,7 @@ void nudge_scroll(int by) {
 // The new arena's map is unpacked and the four blocks of it are to be sent.
 void unpack_map(Task t) {
     scene_screen::apply_fade();
-    scene_graphics::Loader::unpack_runs(wram::rom24(kMaps + 3u * arena()));
+    scene_graphics::Loader::unpack_runs(data::place(kMaps + 3u * arena()));
     g_state->scene.scroll2_y = kAwayX;
     own(t).blocks_left = kMapBlocks;
     own(t).block = 0;
@@ -65,7 +65,7 @@ void blur(Task t) {
 
 // ---- the map goes up a block a frame ----
 
-// A block goes to video memory at the end of the frame.
+// A block goes to tile memory at the end of the frame.
 void send_block(Task t) {
     flow::then(flow::Step::PreviewBlockSent, t.number());
     scene_graphics::Loader::upload_block(own(t).block, uint16_t(own(t).block * kMapBlockWords));
@@ -75,8 +75,8 @@ void send_block(Task t) {
 
 void set_palettes(Task t) {
     const uint32_t rows = kPalettes + kPaletteEntryBytes * arena();
-    core::Palette::set_row(kFirstRow, wram::rom24(rows));
-    core::Palette::set_row(kSecondRow, wram::rom24(rows + 3));
+    core::Palette::set_row(kFirstRow, data::place(rows));
+    core::Palette::set_row(kSecondRow, data::place(rows + 3));
     t.go_on(scroll_to_arena);
 }
 
@@ -118,8 +118,8 @@ void block_sent(uint16_t task) {
 
 void aim_scroll(uint16_t arena, uint16_t base) {
     const uint16_t entry = uint16_t(arena * kScrollEntryBytes);
-    g_state->scene.scroll2_x = uint16_t(wram::rom16(kScrollTargets + entry) + base);
-    g_state->scene.scroll2_y = uint16_t(wram::rom16(kScrollTargets + uint16_t(entry + 2)) + base);
+    g_state->scene.scroll2_x = uint16_t(data::word(kScrollTargets + entry) + base);
+    g_state->scene.scroll2_y = uint16_t(data::word(kScrollTargets + uint16_t(entry + 2)) + base);
 }
 
 }  // namespace arena_preview

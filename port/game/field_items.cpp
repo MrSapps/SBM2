@@ -7,18 +7,18 @@
 #include "player.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
+// The tables that only this file reads.
+namespace tables {
 // Items: what a player gets from a skull (by a random number under 16; other lists for a player with a
 // heart and for the battle stage without speed), and a dead player's things: the field that counts
 // them (0: none, kReturningEnd: no more) and their picture.
 constexpr uint8_t kReturningEnd = 0x80;
-inline uint8_t returning_field(uint16_t number) { return wram::rom8(data::at(data::Name::ItemReturningField) + number); }
-inline uint16_t returning_picture(uint16_t number) { return wram::rom16(data::at(data::Name::ItemPictures) + number * 2u); }
-}  // namespace rom
+inline uint8_t returning_field(uint16_t number) { return data::byte(data::Name::ItemReturningField, number); }
+inline uint16_t returning_picture(uint16_t number) { return data::word(data::Name::ItemPictures, number * 2u); }
+}  // namespace tables
 
 namespace field_items {
 namespace {
@@ -45,7 +45,7 @@ bool in_the_way(uint16_t tile) {
     return tile == tile::Item || tile == tile::Flame || (tile & (tile::Occupied | tile::Solid));
 }
 
-// C0:9712  Lists the free cells, from the top on, over and over until the list is full.
+// Lists the free cells, from the top on, over and over until the list is full.
 void list_free_cells() {
     auto &list = g_state->field.free_cells;
     list[0] = kLineEnd;                           // (what it is if there are none)
@@ -60,7 +60,6 @@ void list_free_cells() {
     } while (count);
 }
 
-// C0:96B9
 void show_appearing(const stage::CellCentre &at) {
     for (int i = 0; i < kSlots; i++) {
         const Object o(uint16_t(kFirstSlot + i * 0x100));
@@ -78,10 +77,9 @@ void show_appearing(const stage::CellCentre &at) {
     }
 }
 
-// C0:963E
 void put(uint16_t number) {
     if (number == kSpeedNumber && g_state->stage.number == kStageKeepsSpeed) return;
-    const uint16_t picture = rom::returning_picture(number);
+    const uint16_t picture = tables::returning_picture(number);
     g_state->objects.last_step = picture;
     const uint16_t cell = g_state->field.free_cells[g_state->random.numbers[0] / 2 % FieldState::kListed];
     if (cell >= kCellsEnd || in_the_way(cells::tile(cell))) return;
@@ -100,8 +98,8 @@ void give_back(const player::Player &p) {
     p.uncover_flames();
     g_state->objects.last_step = 0;
     for (uint16_t number = 0;; number++) {
-        const uint8_t field = rom::returning_field(number);
-        if (field == rom::kReturningEnd) return;
+        const uint8_t field = tables::returning_field(number);
+        if (field == tables::kReturningEnd) return;
         if (!field) continue;
         uint8_t count = p->kit.numbered(field);
         if (count && field < kFirstCountedFromNone) count--;
@@ -124,5 +122,3 @@ void put_next() {
 }
 
 }  // namespace field_items
-
-// C0:9615; the battle's frame loop takes no registers from it.

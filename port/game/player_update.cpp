@@ -1,12 +1,10 @@
 // A frame of a player (player.hpp): what holds it up, its motion, the time running out, the walls.
-//
-// Replaces C0:A474, A6FD, A7FA, A834 and C1:5489.
 #include "bombs.hpp"
 #include "enemies.hpp"
 #include "field_items.hpp"
 #include "objects.hpp"
 #include "player.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
 
@@ -37,7 +35,7 @@ public:
 };
 }  // namespace
 
-// C0:A7FA  When it has finished dying it is put aside. In a battle its things go back onto the field.
+// When it has finished dying it is put aside. In a battle its things go back onto the field.
 void InFrame::park() const {
     if (r_->timer != kAnimationOver || (r_->mount & kParked)) return;
     r_->mount |= kParked;
@@ -47,7 +45,7 @@ void InFrame::park() const {
     if (in_battle()) field_items::give_back(*this);
 }
 
-// C0:A834  At the end of the stunned animation it gets up.
+// At the end of the stunned animation it gets up.
 void InFrame::get_up() const {
     if (r_->timer != kAnimationOver) return;
     if (r_->pad & heading::Any) {
@@ -66,7 +64,7 @@ void InFrame::get_up() const {
     r_->plan &= uint16_t(~kPlanMade);
 }
 
-// C0:A6FD  The time is up: the players die, a rider together with its mount.
+// The time is up: the players die, a rider together with its mount.
 void InFrame::check_time() const {
     if (g_state->clock.runs) return;
     if (const uint16_t group = r_->kind & kKindGroup) {
@@ -80,7 +78,7 @@ void InFrame::check_time() const {
     die();
 }
 
-// C0:A474 (a battle), C1:5489 (a stage: enemies touch it, and it goes along when the stage scrolls)
+// A frame of a player (in a stage, enemies touch it, and it goes along when the stage scrolls).
 void Player::update(Arena arena) const {
     const InFrame self(*this);
     const Object o(ptr());

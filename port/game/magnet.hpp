@@ -1,8 +1,6 @@
 // Magnets (world 1; docs/mechanics.md section 8): four slots, one per magnet tile kind. A magnet
 // looks up to four cells along its facing; a ticking bomb it sees is pulled to it, an object on
 // the line that can be caught is caught. A blast that reaches a magnet turns it a quarter.
-// Replaces C1:44F6 (update), 4579 (pull), 458F (find a bomb), 45D3 (take it), 4637 (carrier),
-// 4683 (catch an object), 46E9 (turn when blasted), 476A with 47E6 / 480F (set-up).
 #pragma once
 #include <cstdint>
 #include <optional>
@@ -14,7 +12,7 @@ class Magnet {
 public:
     static constexpr int kSlots = 4;
 
-    // C1:476A  World 1 begins: finds the magnets of the stage.
+    // World 1 begins: finds the magnets of the stage.
     static void find_all();
     // The active magnet in slot i (a slot is empty when its state is negative).
     static std::optional<Magnet> slot(int i);
@@ -23,16 +21,16 @@ public:
     static std::optional<Magnet> hit_by_blast(uint16_t cell, uint16_t type);
 
     uint16_t cell() const { return r_.cell; }
-    // C1:AC2E  The magnet on `cell` takes hold of a bomb, unless it holds one already (or there is
+    // The magnet on `cell` takes hold of a bomb, unless it holds one already (or there is
     // none on the cell: false).
     static bool claim(uint16_t cell);
     // 0, 2, 4, 6: the direction it looks in (clockwise quarter turns)
     uint16_t facing() const { return r_.facing; }
 
-    // C1:46E9  A blast reached the magnet: it turns a quarter, its tile and graphics follow, and
+    // A blast reached the magnet: it turns a quarter, its tile and graphics follow, and
     // the slot's state is cleared (it is free to pull again).
     void turn_by_blast() const;
-    // C1:44F6  One frame: scan along the facing.
+    // One frame: scan along the facing.
     void update() const;
 
 private:

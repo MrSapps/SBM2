@@ -4,7 +4,7 @@
 #include "boss_engine.hpp"
 #include "player.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "shared_constants.hpp"
 
 namespace core {

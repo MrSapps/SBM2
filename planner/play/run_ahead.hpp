@@ -5,12 +5,13 @@
 
 #include "agent.hpp"
 #include "game/game.hpp"
+#include "game/state.hpp"
 
 namespace sbm2 {
 
 class RunAhead : public Oracle {
  public:
-  RunAhead(Machine& live, video::Picture& picture) : live_(live), picture_(picture) {}
+  RunAhead(GameState& live, video::Picture& picture) : live_(live), picture_(picture) {}
   // The live game waits for the pad of its frame (game::run_logic() has returned), and does so again after this.
   void run(const std::vector<SimReq>& requests, std::vector<SimOut>& results) override;
 
@@ -18,9 +19,9 @@ class RunAhead : public Oracle {
   long frames() const { return frames_; }
 
  private:
-  Machine& live_;
+  GameState& live_;
   video::Picture& picture_;
-  Machine copy_{};
+  GameState copy_{};
   video::Picture unseen_;
   long runs_ = 0, frames_ = 0;
 };

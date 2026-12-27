@@ -7,7 +7,7 @@
 #include "objects.hpp"
 #include "player.hpp"
 #include "sprites.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 #include "shared_constants.hpp"
 
 namespace battle_frame {
@@ -56,5 +56,3 @@ void update_objects() {
 }
 
 }  // namespace battle_frame
-
-// C0:C54B with the player in [$6A]

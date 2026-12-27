@@ -13,10 +13,10 @@ SDL2_CONFIG ?= sdl2-config
 GAME_OBJ   := $(patsubst port/game/%.cpp,build/port/cxxobj/%.o,$(wildcard port/game/*.cpp))
 AUDIO_OBJ  := $(patsubst port/audio/%.cpp,build/port/audioobj/%.o,$(filter-out port/audio/test.cpp,$(wildcard port/audio/*.cpp)))
 ASSETS_OBJ := $(patsubst port/assets/%.cpp,build/port/assetobj/%.o,$(filter-out port/assets/main.cpp port/assets/test.cpp port/assets/sound_parts.cpp port/assets/sound_set.cpp,$(wildcard port/assets/*.cpp)))
-PLANNER_SRC := $(wildcard planner/*.cpp)
+PLANNER_OBJ := $(patsubst %.cpp,build/port/botobj/%.o,$(wildcard planner/*.cpp))
 HOST_OBJ   := $(patsubst %.cpp,build/port/botobj/%.o,port/game_data.cpp port/recording.cpp)
 VIDEO_OBJ  := build/port/botobj/port/video/draw.o
-BOT_OBJ    := $(patsubst %.cpp,build/port/botobj/%.o,port/old_layout.cpp $(PLANNER_SRC) $(wildcard planner/play/*.cpp))
+BOT_OBJ    := $(PLANNER_OBJ) $(patsubst %.cpp,build/port/botobj/%.o,$(wildcard planner/play/*.cpp))
 
 # What a file includes is written beside its object (-MMD), so an edit recompiles only what it touches.
 build/port/cxxobj/%.o: port/game/%.cpp
@@ -32,7 +32,7 @@ build/port/botobj/%.o: %.cpp
 	@mkdir -p $(dir $@)
 	$(CCACHE) $(CXX) $(CXXFLAGS) -MMD -MP -Iplanner -Iport -Iport/game -c -o $@ $<
 -include $(wildcard build/port/cxxobj/*.d build/port/assetobj/*.d build/port/audioobj/*.d)
--include $(wildcard build/port/botobj/planner/*.d build/port/botobj/planner/play/*.d build/port/botobj/port/*.d build/port/botobj/port/video/*.d)
+-include $(wildcard build/port/botobj/planner/*.d build/port/botobj/planner/*/*.d build/port/botobj/port/*.d build/port/botobj/port/video/*.d)
 
 # The game (needs the SDL2 development files).
 build/port/sbm2: port/sdl_main.cpp port/golden.cpp port/golden.hpp build/port/botobj/port/dead_scratch.o build/port/botobj/port/old_layout.o $(HOST_OBJ) $(VIDEO_OBJ) $(AUDIO_OBJ) $(GAME_OBJ) $(ASSETS_OBJ)
@@ -50,20 +50,20 @@ build/port/assets_test: port/assets/test.cpp $(ASSETS_OBJ)
 	$(CXX) $(CXXFLAGS) -Iport -Iport/assets -o $@ $^ -lz
 
 # Plays all sounds and says what came out.
-build/port/audio_test: port/audio/test.cpp build/port/botobj/port/game_data.o $(AUDIO_OBJ) $(ASSETS_OBJ) build/port/cxxobj/moved_data.o build/port/cxxobj/data.o
+build/port/audio_test: port/audio/test.cpp build/port/botobj/port/game_data.o $(AUDIO_OBJ) $(ASSETS_OBJ) build/port/cxxobj/data.o
 	$(CXX) $(CXXFLAGS) -Iport -o $@ $^ -lz
 
 test: planner-test
 
 planner-test: build/planner/test build/planner/plan
 	build/planner/test planner/test/worlds
-build/planner/test: $(PLANNER_SRC) planner/*.hpp planner/*.h planner/test/*.cpp port/path_pad.h
+build/planner/test: $(PLANNER_OBJ) $(patsubst %.cpp,build/port/botobj/%.o,$(wildcard planner/test/*.cpp)) $(GAME_OBJ)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -Iplanner -Iport -o $@ $(PLANNER_SRC) planner/test/*.cpp
+	$(CXX) -o $@ $^ -lm
 # plan <snapshot> [goal]: the goal layer's plan for one world view.
-build/planner/plan: $(PLANNER_SRC) planner/*.hpp planner/tools/plan_main.cpp
+build/planner/plan: $(PLANNER_OBJ) build/port/botobj/planner/tools/plan_main.o $(GAME_OBJ)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -Iplanner -o $@ $(PLANNER_SRC) planner/tools/plan_main.cpp
+	$(CXX) -o $@ $^ -lm
 
 # Standalone Lua 5.4 (Mesen's bundled sources) for the bot's offline tests.
 LUA_SRC := tools/mesen2-src/Lua

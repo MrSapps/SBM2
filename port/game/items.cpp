@@ -7,14 +7,14 @@
 #include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
-#include "wram.hpp"
+#include "cells.hpp"
 #include "data.hpp"
 
-// The tables in the ROM that only this file reads.
-namespace rom {
+// The tables that only this file reads.
+namespace tables {
 // One of the four directions (pad bits), by a random number 0-3.
-inline uint16_t ember_data(uint16_t i) { return wram::rom16(data::at(data::Name::ItemsEmberData) + i * 2u); }
-}  // namespace rom
+inline uint16_t ember_data(uint16_t i) { return data::word(data::Name::ItemsEmberData, i * 2u); }
+}  // namespace tables
 
 namespace items {
 namespace {
@@ -74,7 +74,7 @@ void toggle_gold_panels(uint16_t cell) {
 constexpr uint16_t kTrapBurnGfx = 0x1808;        // what a burnt trap's cell looks like afterwards
 constexpr uint16_t kDissolvingBlock = 0x020A;    // graphics code of the block that dissolves
 
-// The ember object (C1:28D2): the fields it starts with.
+// The ember object: the fields it starts with.
 namespace ember {
 constexpr uint16_t Owner = 0x06, OwnerCopy = 0x2A, Timer = 0x08, Script = 0x40, ScriptLow = 0x46,
                    ScriptHigh = 0x48, Heat = 0x88, FramePointer = 0xA5;
@@ -121,13 +121,13 @@ void flame_over_ember(uint16_t cell) {
     (*o)->started = 1;
     (*o)->animations[7] = kEmberFrames;
     o->set_animation(kEmberAnimation);
-    (*o)->tile_set = uint8_t(rom::ember_data(0));
-    (*o)->burst_sound = uint8_t(rom::ember_data(0) >> 8);
-    (*o)->palette_id = uint8_t(rom::ember_data(1));
-    (*o)->hit_points = uint8_t(rom::ember_data(1) >> 8);
-    (*o)->kind_index = rom::ember_data(2);
-    (*o)->speed = rom::ember_data(3) & 0x00FF;
-    (*o)->speed_fraction = rom::ember_data(3) & 0xFF00;
+    (*o)->tile_set = uint8_t(tables::ember_data(0));
+    (*o)->burst_sound = uint8_t(tables::ember_data(0) >> 8);
+    (*o)->palette_id = uint8_t(tables::ember_data(1));
+    (*o)->hit_points = uint8_t(tables::ember_data(1) >> 8);
+    (*o)->kind_index = tables::ember_data(2);
+    (*o)->speed = tables::ember_data(3) & 0x00FF;
+    (*o)->speed_fraction = tables::ember_data(3) & 0xFF00;
 }
 
 void flame_left_cell(uint16_t cell) {

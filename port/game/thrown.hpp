@@ -1,10 +1,8 @@
 // Thrown bombs (docs/restructure-plan.md): the bomb that flies through the air when a player
 // throws it, when a hurt player dies and drops it, and when a belt carries it away.
 //
-// A thrown bomb is an object of the 28 effect slots ($7E8400 on) that starts from the record at
-// C2:0151, holds the bomb it stands for in +$40 and follows a path from a ROM table. Replaces
-// the asm routines C0:2CAF (the throw), C0:A743 (a dying player's bomb), C0:DF87 (a bomb on a
-// belt) and the landing searches C0:2DCF-2ECD and C1:2015-210B.
+// A thrown bomb is an object of the 28 effect slots that starts from a record of the data,
+// holds the bomb it stands for in `bomb` and follows a path from a table of the data.
 #pragma once
 #include <cstdint>
 #include <optional>
@@ -17,7 +15,7 @@ namespace thrown {
 
 // The tile under the bomb that moved last (one that lands in a flame goes off at once).
 
-// The directions a bomb flies in (the same codes as the thrower's facing, +$5E).
+// The directions a bomb flies in (the same codes as the thrower's `facing`).
 enum Direction : uint16_t { Right = 2, Left = 4, Down = 8, Up = 0x10 };
 
 class Thrown : public Object {
@@ -26,46 +24,46 @@ public:
 
     // Kicked, and still on its way.
     bool slides() const;
-    // C0:8BDA  It comes to rest: the bomb it stands for lies on its cell again, and the object is gone.
+    // It comes to rest: the bomb it stands for lies on its cell again, and the object is gone.
     void land() const;
 
     // moving_bomb.cpp: what it does in a frame.
     //
-    // C0:8974  It flies, rolls or rides a belt while its fuse burns, until it lies on a cell again.
+    // It flies, rolls or rides a belt while its fuse burns, until it lies on a cell again.
     void update() const;
-    // C0:93F6  An item that flies, until it lies on a cell.
+    // An item that flies, until it lies on a cell.
     void update_debris() const;
-    // C0:94B4  A pushed block that slides on, until something stops it.
+    // A pushed block that slides on, until something stops it.
     void slide_block() const;
-    // C0:8D6A  It comes down on players: they are knocked down, or it bounces off the bomb they hold up.
+    // It comes down on players: they are knocked down, or it bounces off the bomb they hold up.
     // Whether it hit one.
     bool hits_players() const;
-    // C1:2F6C  Moved on to the next cell with floor, the way it goes.
+    // Moved on to the next cell with floor, the way it goes.
     void skip_missing_floor() const;
-    // C0:9231  An item `loser` loses flies off; the `count`th at once takes that random word of the frame.
+    // An item `loser` loses flies off; the `count`th at once takes that random word of the frame.
     static std::optional<Thrown> item_from(Object loser, uint16_t picture, uint16_t count);
 
-    // C0:2CAF (second half)  `thrower` throws its bomb: it starts at the thrower's position and
+    // `thrower` throws its bomb: it starts at the thrower's position and
     // flies the way the thrower faces, as far as the first player (battle) or object (stage) in
     // the way, three cells if there is none. `tag` is the caller's object index.
     static std::optional<Thrown> throw_from(Object thrower);
-    // C0:A743  A dying player's bomb flies off one cell, in a direction taken from the frame's
+    // A dying player's bomb flies off one cell, in a direction taken from the frame's
     // random number.
     static std::optional<Thrown> scatter_from(Object dying);
-    // C0:DF87  A bomb on a belt cell leaves its cell as a thrown bomb that slides away; the bomb
+    // A bomb on a belt cell leaves its cell as a thrown bomb that slides away; the bomb
     // itself is frozen meanwhile.
     static std::optional<Thrown> slide_from(bombs::Bomb on_belt);
-    // C0:EE71  A dissolving block on `cell` (graphics index `gfx`) breaks up: its debris flies
+    // A dissolving block on `cell` (graphics index `gfx`) breaks up: its debris flies
     // off in the next direction of the effect's rolling counter and the cell is restored.
     static std::optional<Thrown> debris_of(uint16_t cell, uint16_t gfx);
 
-    // C0:DBA0  The floor under a bomb changes: it flies off one cell in the next direction of the
+    // The floor under a bomb changes: it flies off one cell in the next direction of the
     // rolling counter; the bomb itself is frozen meanwhile.
     static std::optional<Thrown> bounce_off(bombs::Bomb bomb);
-    // C0:AFAF (second half)  `kicker` kicks the bomb: it rolls off in `direction`, `step` from cell to cell;
+    // `kicker` kicks the bomb: it rolls off in `direction`, `step` from cell to cell;
     // the bomb itself is frozen meanwhile.
     static std::optional<Thrown> roll_from(bombs::Bomb bomb, Object kicker, uint16_t direction, uint16_t step);
-    // C0:6482  Kicked while it rides a belt: from `cell` it rolls off in `direction` instead.
+    // Kicked while it rides a belt: from `cell` it rolls off in `direction` instead.
     void roll_off_belt(uint16_t cell, uint16_t direction) const;
     bool rides_belt() const;
     // It starts on `cell` and moves off that way (a kicked bomb, a pushed block).
@@ -114,7 +112,3 @@ private:
 };
 
 }  // namespace thrown
-
-// Hook-table adapter (game.c): C0:A743 with the dying player in [$6A].
-// C0:8974, C0:93F6 and C1:2F6C with the object in [$6A].
-// C0:EE71 with the cell in $7E5C0E, its graphics index in $7E5C10 and the caller's object index in $1C.

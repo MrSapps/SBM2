@@ -27,6 +27,7 @@
 #include "dead_scratch.hpp"
 #include "old_layout.hpp"
 #include "game/game.hpp"
+#include "machine.hpp"
 #include "game_data.hpp"
 #include "golden.hpp"
 #include "recording.hpp"
@@ -186,7 +187,7 @@ int main(int argc, char **argv)
     if (o.every < 1) o.every = 1;
     const bool headless = o.check || o.golden || o.wav || o.shot;
     static audio::Library library;
-    if (!game_data::load(m, o.data, o.wav || !headless ? &library : nullptr)) return 2;
+    if (!game_data::load(o.data, o.wav || !headless ? &library : nullptr)) return 2;
 
     recording::Pads replay;
     if (o.replay) {
@@ -229,7 +230,7 @@ int main(int argc, char **argv)
             sound = dev != 0;
         }
     }
-    game::use(m, picture, o.golden ? static_cast<audio::Player *>(&heard) : sound ? &engine : nullptr);
+    game::use(m.state, picture, o.golden ? static_cast<audio::Player *>(&heard) : sound ? &engine : nullptr);
     game::start();
     if (o.wav && !(wav = wav_open(o.wav))) { fprintf(stderr, "can't write %s\n", o.wav); return 2; }
 
@@ -272,7 +273,7 @@ int main(int argc, char **argv)
                 if (o.golden) {
                     const bool draw = frames_done % o.every == 0;
                     if (draw) video::draw(picture, pixels);
-                    golden::print_frame(frames_done, m, draw ? pixels : nullptr);
+                    golden::print_frame(frames_done, m.state, draw ? pixels : nullptr);
                 }
                 if (o.check) printf("%ld %016llx\n", frames_done, (unsigned long long)wram_hash());
                 if (o.check) dead_scratch_poison(m.wram);

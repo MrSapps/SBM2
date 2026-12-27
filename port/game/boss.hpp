@@ -4,7 +4,7 @@
 #include <cstdint>
 
 #include "boss_record.hpp"
-#include "wram.hpp"
+#include "state.hpp"
 
 class Boss {
 public:
@@ -19,22 +19,22 @@ public:
     bool faces_left() const { return r_->facing & boss_facing::Left; }
     void turn_around() const { r_->facing ^= boss_facing::Left; }
 
-    // C:E73D  Move along the facing by `speed` (8.8 fixed point, 24-bit position at +$10).
+    // Move along the facing by `speed` (8.8 fixed point, 24-bit position).
     void move_along_facing(uint16_t speed) const;
-    // C:E74E  Move right by the signed `speed` (the same fixed point).
+    // Move right by the signed `speed` (the same fixed point).
     void move_horizontally(uint16_t speed) const;
-    // C:E787  Move down by the signed `speed` (the same fixed point, at +$13).
+    // Move down by the signed `speed` (the same fixed point).
     void move_vertically(uint16_t speed) const;
-    // C:E3A1  The draw offsets of the sprites round the body: the scroll registers in $7E5EF9 /
-    // $7E5EFF are set to (anchor - position).
+    // The draw offsets of the sprites round the body: the sprite offsets
+    // are set to (anchor - position).
     void anchor_sprites(uint16_t anchor_x = 0x30, uint16_t anchor_y = 0x30) const;
-    // C:A573  The player's position is inside `box` (4 words x1, x2, y1, y2 relative to the body,
-    // offset by $1000) around the body.
+    // The player's position is inside `box` (4 words x1, x2, y1, y2 relative to the body,
+    // offset by 0x1000) around the body.
     bool box_has_player(uint32_t box) const;
-    // C:DF53  The way to the player in sixteenths of the circle, and C:DED6 the heading (+$2F) a step towards it.
+    // The way to the player in sixteenths of the circle, and the `heading` a step towards it.
     uint8_t direction_to_player() const;
     void turn_towards(uint8_t direction) const;
-    // C:A538  Contact with the player: touching sets
+    // Contact with the player: touching sets
     // `boss.touches_player` (the player dies).
     void touch_player(uint32_t box) const;
 
@@ -44,9 +44,9 @@ public:
     BossRecord &insert_child(BossRecord::State state, uint8_t priority) const;
     BossRecord &spawn_child(BossRecord::State state) const { return insert_child(state, kDefaultPriority); }
 
-    // C:9C62  The boss is beaten: P1 keeps its hearts and is invulnerable until the stage ends.
+    // The boss is beaten: P1 keeps its hearts and is invulnerable until the stage ends.
     void defeated() const;
-    // C:9C76  The player dies while the boss has no hit points left: it keeps one, so that the
+    // The player dies while the boss has no hit points left: it keeps one, so that the
     // stage is not won by a boss that dies together with the player.
     void keep_alive_while_player_dies() const;
 
@@ -60,18 +60,18 @@ public:
     };
     // What a hurt tick did: nothing, counted a flash down, or started one (the body was hit).
     enum class Hurt : uint8_t { None, Flashing, Struck };
-    // C:A6E9  Counts the flash down (the boss loses a hit point when it ends) or, when the body
+    // Counts the flash down (the boss loses a hit point when it ends) or, when the body
     // was hit, starts one.
     Hurt hurt_tick(HurtFlash flash) const;
-    // C:A5BC  The same for the final boss: an explosion follows it when it has lost a part.
+    // The same for the final boss: an explosion follows it when it has lost a part.
     void hurt_tick_splitting(HurtFlash flash) const;
 
-    // C:A266  Looks at the map under each of the points (x, y offsets from the body, ended by
-    // $8000): a flame on one hurts the boss, and a lit bomb is eaten.
+    // Looks at the map under each of the points (x, y offsets from the body, ended by
+    // 0x8000): a flame on one hurts the boss, and a lit bomb is eaten.
     void sense_flames(uint32_t points) const;
     // One point of the list (offsets from the body).
     void sense_flame_at(uint16_t dx, uint16_t dy) const;
-    // C:96D9  A bomb that has been thrown into `box` hurts the boss (and is gone).
+    // A bomb that has been thrown into `box` hurts the boss (and is gone).
     void sense_thrown_bombs(uint32_t box) const;
     // Whether a point is in a box.
     bool inside(uint32_t box, uint16_t px, uint16_t py) const;
@@ -80,16 +80,16 @@ protected:
     bool player_in_box(uint32_t box) const;
     // The sprite layer and sheet the record's animation draws on.
     void set_sprites(uint8_t layer, uint8_t sheet) const;
-    // C:E4BE  Draw the current animation frame; true when the animation has run out.
+    // Draw the current animation frame; true when the animation has run out.
     bool draw() const;
-    // C:DCA5  The same, behind the player when the record stands above it.
+    // The same, behind the player when the record stands above it.
     bool draw_around_player() const;
-    // C:E70A  The record is done: out of the list.
+    // The record is done: out of the list.
     void remove() const;
-    // C:9F44  Take the position of the boss controller (the first record, the body).
+    // Take the position of the boss controller (the first record, the body).
     void follow_controller() const;
     // The death every boss shares. `explosion_area` is the table the blasts of the dying body
-    // are scattered by (see Explosion); the body stays where it died ($1A), the player is frozen.
+    // are scattered by (see Explosion); the body stays where it died (0x1A), the player is frozen.
     void begin_dying(uint32_t explosion_area, uint16_t frames) const;
     // While it dies the body stays at its rest position; `blink_below` frames before the end it
     // starts to blink off screen, a sound goes at that moment.
@@ -98,7 +98,7 @@ protected:
     void vanish(const DeathFlashLook &look, uint16_t fade_frames) const;
     // The fade-out is over: the stage ends.
     void end_stage() const;
-    // C:E2F3  The animated picture in the scene buffer: `script` (records of a map and its frames)
+    // The animated picture in the scene buffer: `script` (records of a map and its frames)
     // is played through `words`. The step and the frames left of it are in the record.
     void animate_scene(uint32_t script, uint32_t words) const;
     void enter(BossRecord::State state) const { r_->state = state; }

@@ -1,16 +1,17 @@
-// The block layer $87 and the block passer $8E.
+// The block layer 0x87 and the block passer 0x8E.
 #include "enemy_block.hpp"
 #include "enemy_fields.hpp"
-#include "rom.hpp"
+#include "tables.hpp"
 #include "tiles.hpp"
+#include "cells.hpp"
 
 namespace enemy {
 namespace {
 
-// $87.
+// 0x87.
 constexpr uint16_t kMovesPerBlock = 3;            // ... a block every third
 constexpr uint16_t kLaidBlockGfx = 0x0C02;        // the graphics word of the soft block
-// $8E: the tiles that stop it.
+// 0x8E: the tiles that stop it.
 constexpr uint16_t kPasserWallA = 0xC5, kPasserWallB = 0xC6;
 constexpr uint16_t kSightRange = 8;
 constexpr Move kKeepAfterStop = Move(0x7F00);     // only the type's own bits stay when a move stops
@@ -51,7 +52,7 @@ void BlockPasser::pass_step() const {
     keep_to_lane();
     if (!stops_passer_target(cells::tile(target_cell()))) {
         if (r_->cell != target_cell()) return;
-        if (!near_cell_centre(rom::enemy_centre_tolerance(r_->speed))) return;
+        if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return;
         if (try_pass_on()) return;
     }
     stop_for_a_while(kKeepAfterStop, kStandStill);

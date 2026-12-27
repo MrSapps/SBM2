@@ -21,7 +21,7 @@ constexpr uint16_t kType = 0x3C63, kWait = 0x3C32, kZoom = 0x3D86, kZoomFade = 0
 }  // namespace code
 
 constexpr uint32_t kSongs = 0xC3A25B;
-constexpr uint8_t kTune = 3;
+constexpr int kTune = 2;
 constexpr uint32_t kBanks = 0xCC70AB, kPalettes = 0xCC70BD, kBlocks = 0xCC70ED, kMap = 0xCD6E7E, kText = 0xCC81E4;
 constexpr uint32_t kLayerScrollX = 0x7F4022, kLayerScrollY = 0x7F4024;
 

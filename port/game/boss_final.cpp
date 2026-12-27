@@ -65,7 +65,7 @@ constexpr uint32_t kPlayerX = 0x7E8010, kPlayerY = 0x7E8018;
 constexpr uint32_t kPlayerSceneFrame = 0x7E8006, kPlayerFrame = 0x7E802A;   // P1 +$06 follows +$2A
 constexpr uint16_t kBurstBlastChild = 0xA92E, kBurstBlastFrames = 0x80, kBurstExplosionArea = 0xA903;
 constexpr uint32_t kForm2MusicPack = 0xC3A2EB;
-constexpr uint8_t kForm2MusicStart = 0x01;      // raw sound command
+constexpr int kForm2Tune = 0;
 constexpr uint16_t kForm2HitPoints = 6;
 constexpr Colours kForm2Colours = {0xC8F806, 0x2480};
 // The palette fades (C:E998 slots): the scene's colours are kept at $1C40 first; then each palette
@@ -294,7 +294,7 @@ void FinalBoss::collapse_scene() const {
     anchor();
     if (scene_timer() == kFadeOutAt) {
         fade_out_colours();
-        sound::send_volume();
+        sound::fade_out_music();
     }
     if (scene_timer() < kBombsBurnBelow && scene_timer() >= kBombsBurnFrom) set_off_bombs_on_map();
     if (--scene_timer() != 0) return;
@@ -365,8 +365,8 @@ void FinalBoss::vanish_form1() const {
     if (scene_timer() < kVanishBlinkBelow && !(scene_timer() & 1)) x() ^= kFlickerOffX;
     anchor();
     if (--scene_timer() != 0) return;
-    sound::upload_music_pack(kForm2MusicPack);
-    sound::send_raw(kForm2MusicStart);
+    sound::load_music(kForm2MusicPack);
+    sound::play_tune(kForm2Tune);
     scene_timer() = kReformFrames;
     hit_points() = kForm2HitPoints;
     scene_step() = 0;
@@ -455,7 +455,7 @@ void FinalBoss::dying() const {
     if (--countdown() != 0) return;
     add_score(kFinalDeathScore);
     BossEngine::clear_picture();
-    sound::send_volume();
+    sound::fade_out_music();
     x() = kOffScreenX;
     countdown() = kSilenceFrames;
     enter(Phase::Silence);

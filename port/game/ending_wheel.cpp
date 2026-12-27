@@ -95,7 +95,7 @@ void spin(Task t) {
     if (scene::fading() || t.u16(kZoom) >= kNear) return;
     t.u16(kTimer) = kFadeFrames;
     t.start(scene::kFadeOut);
-    sound::send_volume();
+    sound::fade_out_music();
     t.go_on_at(code::kSpinFade);
 }
 

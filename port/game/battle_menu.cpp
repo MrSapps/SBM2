@@ -29,7 +29,7 @@ constexpr uint16_t kArrows[] = {0x24F8, 0x267F, 0x261B};
 }  // namespace code
 
 constexpr uint32_t kSongs = 0xC3A267;
-constexpr uint8_t kTune = 3;
+constexpr int kTune = 2;
 constexpr scene::Graphics kGraphics = {0xCC6EEA, 0xCC6EBA, 0xCC6DD2};
 constexpr uint32_t kSmallBlocks = 0xCC6E37;
 

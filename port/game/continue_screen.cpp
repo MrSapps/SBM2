@@ -24,7 +24,7 @@ constexpr uint16_t kTitle = 0x4578;
 }  // namespace code
 
 constexpr uint32_t kSongs = 0xC3A267;
-constexpr uint8_t kTune = 4;
+constexpr int kTune = 3;
 constexpr scene::Graphics kGraphics = {0xCC6F6E, 0xCC6F3E, 0xCC4667};
 
 // The screen's own task: the frames left, then what was chosen (and what the cursor is on).
@@ -92,7 +92,7 @@ void choose(Task t) {
 void fade(Task t) {
     if (!t.waited()) return;
     t.u16(Task::Wait) = kFadeFrames;
-    sound::send_volume();
+    sound::fade_out_music();
     t.start(scene::kFadeOut);
     t.go_on_at(code::kLeave);
 }

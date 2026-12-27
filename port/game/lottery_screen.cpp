@@ -26,7 +26,7 @@ constexpr uint16_t kSpin = 0x5C0A, kStop = 0x5CC2, kWait = 0x5D1E, kRoll = 0x5D9
 }  // namespace code
 
 constexpr uint32_t kSongs = 0xC3A2F7;
-constexpr uint8_t kTune = 2;
+constexpr int kTune = 1;
 constexpr uint32_t kBanks = 0xCC60F3, kTiles = 0xC4CB55, kMap = 0xC4EFC3, kPalettes = 0xCC617A;
 constexpr uint32_t kStoppedColour = 0xC4F3C3;       // the backdrop's colour once the wheel stands
 constexpr uint32_t kLuckyFlags = 0x7F4050;          // a word a player: the champion's roll is shorter when set (CC:681E)
@@ -52,7 +52,7 @@ constexpr uint16_t kBlinkEnd = 0xE8, kBlinkSkipFrom = 0x40, kBlinkSkipTo = 0xE7,
 
 void open(Task t) {
     scene::play_music(kSongs, kTune);
-    sound::send_fade();
+    sound::stop_effects();
     scene_screen::turn_off();
     scene::load_banks(kBanks);
     scene_graphics::Loader::unpack_nibbles(kTiles);
@@ -165,7 +165,7 @@ void blink(Task t) {
     }
     if (frame != kBlinkEnd) return;
     t.u16(kFadeFrames) = kFadeOutFrames;
-    sound::send_volume();
+    sound::fade_out_music();
     t.start(scene::kFadeOut);
     t.go_on_at(code::kLeave);
 }

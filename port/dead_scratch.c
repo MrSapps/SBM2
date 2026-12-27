@@ -288,6 +288,8 @@ static const DeadRange g_dead_scratch[] = {
     { 0x40, 0x43, "the VRAM word, the row and column counters of the scenes' graphics loaders (CC:7C4B, 613A)" },
     { 0x6D, 0x6F, "the bank pointer of the VRAM bank loader, left advanced (CC:7C4B)" },
     { 0x6D, 0x6F, "the pointer into the table of the winner's pad (CC:75EB)" },
+    /* sound (sound.cpp) */
+    { 0x1C82, 0x1C89, "the last command of each kind, and what the sound chip had to answer" },
     /* the picture (screen.cpp) */
     { 0x3730, 0x38F0, "the edges of the frame, as the picture chip took them line by line" },
     { 0x38, 0x38, "that they are shown" },

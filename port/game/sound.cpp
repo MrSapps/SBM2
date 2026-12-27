@@ -1,231 +1,70 @@
 #include "sound.hpp"
 
-#include "moved_data.hpp"
-
-#include <cstdio>
-#include <cstdlib>
+#include "wram.hpp"
 
 namespace sound {
 namespace {
 
-// WRAM state of the queue (docs/mechanics.md, section on sound).
-constexpr uint32_t kRing = 0x0900;           // 16 commands of 4 bytes
-constexpr uint16_t kRingMask = 0x3F;         // byte index wraps at 64
-constexpr uint16_t kEntrySize = 4;
-constexpr uint32_t kHead = 0x24;             // index of the next command to send
-constexpr uint32_t kTail = 0x3E;             // index where the next command goes
-constexpr uint32_t kUploading = 0x1C80;      // non-zero while the chip is being loaded: no commands go out
-constexpr uint32_t kLastEffect = 0x1C82;     // last port-0 command queued / the other kind, to tell repeats
-constexpr uint32_t kLastPortCommand = 0x1C84;
-constexpr uint32_t kEchoEffect = 0x1C86;     // what the chip must show on port 0 / 1 before it takes the next
-constexpr uint32_t kEchoPortCommand = 0x1C88;
-constexpr uint32_t kLoadedPack = 0x0001;     // 24-bit pointer of the music pack the chip holds
-constexpr uint8_t kRepeatFlip = 0x80;        // a repeated command goes out with this bit flipped
+// The queue: 16 orders of 4 bytes, of which the first says what it is.
+constexpr uint32_t kQueue = 0x0900, kHead = 0x24, kTail = 0x3E;
+constexpr uint16_t kQueueMask = 0x3F, kOrderSize = 4;
+constexpr uint8_t kFirstTune = 0x01, kFirstEffect = 0x41, kFadeOutMusic = 0xFE, kStopEffects = 0xFF;
 
-// The ports as the CPU addresses them (bank 0, long addressing).
-constexpr uint32_t kPortBase = 0x2140;
+constexpr uint32_t kLoadedPack = 0x0001;     // 24 bits
+constexpr uint32_t kFirstPack = 0xC3A25B, kPackBytes = 12;
+constexpr uint8_t kFadeSpeed = 0x7E;
 
-// The chip's side of the handshake (the values its boot ROM and the loaded program show).
-constexpr uint8_t kReadyPort0 = 0xAA, kReadyPort1 = 0xBB;   // after a reset
-constexpr uint8_t kRestartPort0 = 0xFF;                      // boot: port 0 = $FF restarts it
-constexpr uint8_t kRestartPort1 = 0x10;                      // music pack: port 1 = $10 restarts it
-constexpr uint8_t kFirstCounter = 0xCC;                      // first value of the transfer counter
-constexpr uint8_t kBlockHeader = 0xFF;                       // port 1 while a block header is sent
-constexpr uint8_t kProgramReady = 0xAA;                      // ports 2 and 3 once the program runs
-constexpr uint8_t kStartProgram = 0x07;                      // port 1: run the program
-constexpr uint8_t kProgramStarted = 0x87;
-constexpr uint32_t kBootPackList = 0xC3A24F;                 // the list of 24-bit pointers uploaded at boot
-constexpr unsigned kSpinLimit = 50u * 1000 * 1000;
+audio::Player *g_player;
 
-class Apu {
-public:
-    static uint8_t read(Port p) { return ReadLong8(kPortBase + uint8_t(p)); }
-    static void write(Port p, uint8_t v) { WriteLong8(kPortBase + uint8_t(p), v); }
-    static void wait_for(Port p, uint8_t v) {
-        for (unsigned spin = 0; read(p) != v; spin++) give_up_if(spin);
-    }
-    // Both ports show their values; the first is polled until it does, then the second once, and
-    // a mismatch starts over with the first (the original's loop shape: the number of bus reads
-    // decides when the chip answers).
-    static void wait_for_both(Port a, uint8_t va, Port b, uint8_t vb) {
-        for (unsigned spin = 0;; spin++) {
-            if (read(a) == va && read(b) == vb) return;
-            give_up_if(spin);
-        }
-    }
-
-private:
-    static void give_up_if(unsigned spin) {
-        if (spin < kSpinLimit) return;
-        std::fprintf(stderr, "sound: the chip does not answer\n");
-        std::abort();
-    }
-};
-
-// A transfer to the chip: the program as a list of blocks (length, address, bytes), each sent
-// byte by byte against a counter the chip echoes.
-class Upload {
-public:
-    enum class Start { Boot, MusicPack };
-
-    // The chip is restarted and shows it is ready.
-    explicit Upload(Start how) {
-        if (how == Start::Boot) {
-            Apu::write(Port::Command, kRestartPort0);
-        } else {
-            Apu::write(Port::Data, kRestartPort1);
-        }
-        Apu::wait_for_both(Port::Command, kReadyPort0, Port::Data, kReadyPort1);
-        counter_ = kFirstCounter;
-    }
-
-    // C3:A5CE  Sends the blocks of one program part, up to its end marker (length 0).
-    // The part starts at the 24-bit address `from`.
-    void send_part(uint32_t from) {
-        pos_ = moved_data::where(from);
-        for (;;) {
-            unsigned length = next_byte();
-            length |= unsigned(next_byte()) << 8;
-            if (length == 0) return;
-            send_block(length);
-        }
-    }
-
-    // Ends the transfer: the next two bytes are the program's start address.
-    void finish_boot() {
-        send_start_address();
-    }
-    void finish_music_pack() {
-        send_start_address();
-        Apu::wait_for_both(Port::ArgLow, kProgramReady, Port::ArgHigh, kProgramReady);
-        Apu::write(Port::Data, kStartProgram);
-        Apu::wait_for(Port::Data, kProgramStarted);
-        Apu::wait_for_both(Port::ArgLow, kProgramReady, Port::ArgHigh, kProgramReady);
-    }
-
-private:
-    // C3:A647  The next byte of the stream.
-    uint8_t next_byte() { return ReadLong8(pos_++ & 0xFFFFFF); }
-
-    // The block header: destination address on ports 2 and 3; then every byte on port 1, each
-    // against the counter on port 0 which the chip echoes when it has stored the byte.
-    void send_block(unsigned length) {
-        Apu::write(Port::Data, kBlockHeader);
-        Apu::write(Port::ArgLow, next_byte());
-        Apu::write(Port::ArgHigh, next_byte());
-        Apu::write(Port::Command, counter_);
-        Apu::wait_for(Port::Command, counter_);
-        uint8_t n = 0;
-        for (unsigned i = 0; i < length; i++, n++) {
-            Apu::write(Port::Data, next_byte());
-            Apu::write(Port::Command, n);
-            Apu::wait_for(Port::Command, n);
-        }
-        // The counter for the next header: one past the last byte's, never 0 (0 is a byte count).
-        counter_ = uint8_t(n + 1);
-        if (counter_ == 0) counter_ = 1;
-    }
-
-    void send_start_address() {
-        Apu::write(Port::ArgLow, next_byte());
-        Apu::write(Port::ArgHigh, next_byte());
-        Apu::write(Port::Data, 0);
-        Apu::write(Port::Command, counter_);
-        Apu::wait_for(Port::Command, counter_);
-    }
-
-    uint32_t pos_ = 0;
-    uint8_t counter_ = 0;
-};
-
-// Sends every part of a list of 24-bit pointers (ends at a zero pointer).
-void send_parts(Upload &up, uint32_t list) {
-    for (;; list += 3) {
-        uint32_t part = ReadLong8(list & 0xFFFFFF) | uint32_t(ReadLong8((list + 1) & 0xFFFFFF)) << 8 |
-                        uint32_t(ReadLong8((list + 2) & 0xFFFFFF)) << 16;
-        if (part == 0) return;
-        up.send_part(part);
-    }
+// It is lost when the queue is full.
+void push(uint8_t order) {
+    const uint16_t at = wram::u16(kTail), next = uint16_t(at + kOrderSize);
+    // (not wrapped: the last place never counts as full, and an order there replaces the oldest)
+    if (next == wram::u16(kHead)) return;
+    wram::u8(kQueue + at) = order;
+    wram::u16(kTail) = next & kQueueMask;
 }
 
-// What follows an upload: the queue is empty, nothing is waiting for an echo.
-void queue_reset_after_upload() {
+void empty_queue() {
     wram::u16(kTail) = 0;
     wram::u16(kHead) = 0;
-    wram::u8(kUploading) = 0;
-    wram::u8(kEchoEffect) = Apu::read(Port::Command) ^ kRepeatFlip;
-    wram::u8(kEchoPortCommand) = Apu::read(Port::Data) ^ kRepeatFlip;
+}
+
+void send(audio::Player &player, uint8_t order) {
+    if (order == kFadeOutMusic) player.fade_out_music(kFadeSpeed);
+    else if (order == kStopEffects) player.stop_effects();
+    else if (order >= kFirstEffect) player.play_effect(order - kFirstEffect);
+    else if (order >= kFirstTune) player.play_tune(order - kFirstTune);
 }
 
 }  // namespace
 
-bool Queue::push(Command c) {
-    if (c.port0) {
-        if (c.port0 == wram::u8(kLastEffect)) c.port0 ^= kRepeatFlip;
-        wram::u8(kLastEffect) = c.port0;
-    } else {
-        if (c.port1 == wram::u8(kLastPortCommand)) c.port1 ^= kRepeatFlip;
-        wram::u8(kLastPortCommand) = c.port1;
-    }
-    uint16_t at = wram::u16(kTail);
-    // Full when the next slot is the head. (The test is on the unwrapped index, so the last slot
-    // is never seen as full: a push there overwrites the oldest command.)
-    if (uint16_t(at + kEntrySize) == wram::u16(kHead)) return false;
-    wram::u8(kRing + at) = c.port0;
-    wram::u8(kRing + at + 1) = c.port1;
-    wram::u8(kRing + at + 2) = c.port2;
-    wram::u8(kRing + at + 3) = c.port3;
-    wram::u16(kTail) = uint16_t(at + kEntrySize) & kRingMask;
-    return true;
+void use(audio::Player *player) { g_player = player; }
+
+void play(Effect effect) { push(uint8_t(kFirstEffect + uint8_t(effect))); }
+void play_tune(int tune) { push(uint8_t(kFirstTune + tune)); }
+void fade_out_music() { push(kFadeOutMusic); }
+void stop_effects() { push(kStopEffects); }
+void play_code(uint8_t code) { push(code & 0x7F); }
+
+void reset() {
+    if (g_player) g_player->silence();
+    empty_queue();
 }
 
-void Queue::pump() {
-    uint16_t head = wram::u16(kHead);
-    if (head == wram::u16(kTail) || wram::u8(kUploading)) return;
-    uint8_t port0 = wram::u8(kRing + head), port1 = wram::u8(kRing + head + 1);
-    uint8_t port2 = wram::u8(kRing + head + 2), port3 = wram::u8(kRing + head + 3);
-    if (port1 == 0) {
-        // An effect: the chip must show the previous one's echo.
-        if (uint8_t(wram::u8(kEchoEffect) ^ kRepeatFlip) != Apu::read(Port::Command)) return;
-        Apu::write(Port::Command, port0);
-        wram::u8(kEchoEffect) = port0;
-    } else {
-        if (uint8_t(wram::u8(kEchoPortCommand) ^ kRepeatFlip) != Apu::read(Port::Data)) return;
-        Apu::write(Port::ArgHigh, port3);
-        Apu::write(Port::ArgLow, port2);
-        Apu::write(Port::Data, port1);
-        wram::u8(kEchoPortCommand) = port1;
-    }
-    wram::u16(kHead) = uint16_t(head + kEntrySize) & kRingMask;
-}
-
-void play(Effect e) { Queue::push(Command::effect(e)); }
-
-void upload_boot() {
-    wram::u16(kTail) = 0;
-    wram::u16(kHead) = 0;
-    Upload up(Upload::Start::Boot);
-    send_parts(up, kBootPackList);
-    up.finish_boot();
-    queue_reset_after_upload();
-}
-
-bool upload_music_pack(uint32_t pack) {
-    if (pack == (wram::u16(kLoadedPack) | uint32_t(wram::u8(kLoadedPack + 2)) << 16)) return false;
+void load_music(uint32_t pack) {
+    if (pack == (wram::u16(kLoadedPack) | uint32_t(wram::u8(kLoadedPack + 2)) << 16)) return;
     wram::u16(kLoadedPack) = uint16_t(pack);
     wram::u8(kLoadedPack + 2) = uint8_t(pack >> 16);
-    wram::u16(kUploading) = 1;
-    Upload up(Upload::Start::MusicPack);
-    send_parts(up, pack);
-    up.finish_music_pack();
-    queue_reset_after_upload();
-    return true;
+    if (g_player) g_player->use_set(int((pack - kFirstPack) / kPackBytes));
+    empty_queue();
 }
 
-}  // namespace sound
+void send_next() {
+    const uint16_t head = wram::u16(kHead);
+    if (head == wram::u16(kTail)) return;
+    if (g_player) send(*g_player, wram::u8(kQueue + head));
+    wram::u16(kHead) = uint16_t(head + kOrderSize) & kQueueMask;
+}
 
-namespace sound {
-void send_raw(uint8_t command) { Queue::push({command, 0, 0, 0}); }
-void send_volume() { Queue::push(Command::volume()); }
-void send_fade() { Queue::push(Command::fade()); }
 }  // namespace sound

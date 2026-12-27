@@ -18,7 +18,7 @@ constexpr uint16_t kWait = 0x474E, kLeave = 0x47AE, kBomberTurn = 0x487E, kBombe
 }  // namespace code
 
 constexpr uint32_t kSongs = 0xC3A267;
-constexpr uint8_t kTune = 2;
+constexpr int kTune = 1;
 constexpr scene::Graphics kGraphics = {0xCC6F2C, 0xCC6EFC, 0xCC48F4};
 constexpr uint16_t kBombers[] = {0x47CE, 0x47F1, 0x4812, 0x4833};
 constexpr uint32_t kModePlayed = 0x001CAD;
@@ -49,7 +49,7 @@ void wait(Task t) {
     if (t.u16(Task::Wait) < kSkippableFrom && scene::confirmed()) t.u16(Task::Wait) = 1;
     if (!t.waited()) return;
     t.u16(Task::Wait) = kFadeFrames;
-    sound::send_volume();
+    sound::fade_out_music();
     t.start(scene::kFadeOut);
     t.go_on_at(code::kLeave);
 }

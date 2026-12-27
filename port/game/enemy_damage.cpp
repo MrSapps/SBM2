@@ -243,9 +243,7 @@ void Enemy::end_dying() const {
     u16(off_action) = kLastAction;
     uint16_t index = uint16_t((u8(kKindIndex) << 1) & 0xFF);
     u16(AnimNumber) = index;
-    uint16_t word = death_sound(index);
-    sound::Command burst{uint8_t(word), uint8_t(word >> 8), 0, 0};
-    sound::Queue::push(burst);
+    sound::play_code(uint8_t(death_sound(index)));
     u16(AnimFlags) = uint16_t((u16(AnimFlags) & ~kRestartAnim) | uint16_t(AnimFlag::Bursting));
     u16(field::FrameCount) = 0;
     u16(Flags) = uint16_t(u16(Flags) & ~kFlashing);

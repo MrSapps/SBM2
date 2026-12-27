@@ -96,7 +96,7 @@ void flash(Task t) {
     if (!t.waited()) return;
     t.u16(Task::Wait) = kFlashFrames;
     t.start(scene::kFadeOut);
-    sound::send_volume();
+    sound::fade_out_music();
     t.go_on_at(code::kLeaving);
 }
 

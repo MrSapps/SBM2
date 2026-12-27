@@ -21,7 +21,7 @@ constexpr uint16_t kBlastAreaOffsets[] = {0, 2, 4, 6};   // range x, offset x, r
 constexpr uint8_t kFlashScriptBank = 0xC7;
 constexpr uint16_t kFlashBlinkFrames = 0x40;
 constexpr uint32_t kBossMusicPack = 0xC3A273;
-constexpr uint8_t kBossMusicEnd = 0x02;         // raw sound command that ends the fight's sounds
+constexpr int kClearedTune = 1;
 }  // namespace
 
 void Explosion::enter(Phase p) const { set_state_address(kBlastStates[uint8_t(p)]); }
@@ -92,8 +92,8 @@ void DeathFlash::second() const {
         return;
     }
     if (look_.ends_music) {
-        sound::upload_music_pack(kBossMusicPack);
-        sound::send_raw(kBossMusicEnd);
+        sound::load_music(kBossMusicPack);
+        sound::play_tune(kClearedTune);
     }
     remove();
 }

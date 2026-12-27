@@ -69,7 +69,7 @@ void load_graphics(const Graphics &g);
 // The parts of it, for the screens that load them in another order: CC:7C4B, CC:7C1A.
 void load_banks(uint32_t list);
 void load_palettes(uint32_t list);
-void play_music(uint32_t song_pack, uint8_t tune);
+void play_music(uint32_t song_pack, int tune);
 
 // ---- while it is there ----
 

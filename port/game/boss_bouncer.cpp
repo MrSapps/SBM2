@@ -238,7 +238,7 @@ void Bouncer::dying() const {
     add_score(kBouncerDeathScore);
     spawn_child(rom(kBouncerFlashLook.states[uint8_t(DeathFlash::Phase::Appear)]));
     BossEngine::clear_picture();
-    sound::send_volume();
+    sound::fade_out_music();
     countdown() = kBouncerFadeFrames;
     enter(Phase::Fading);
 }

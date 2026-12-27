@@ -159,7 +159,7 @@ void Robot::dying() const {
     if (--countdown() != 0) return;
     add_score(kRobotDeathScore);
     Child flash = spawn_child(rom(kRobotFlashLook.states[uint8_t(DeathFlash::Phase::Appear)]));
-    sound::send_volume();
+    sound::fade_out_music();
     wram::u16(flash.record + 0x11) = rest_x();     // (the white-out starts where the body died)
     countdown() = kRobotFadeFrames;
     enter(Phase::Fading);

@@ -22,7 +22,7 @@ constexpr uint16_t kTitle = 0x0C0C, kPlay = 0x02B0;
 }  // namespace code
 
 constexpr uint32_t kSongs = 0xC3A267;
-constexpr uint8_t kTune = 3;
+constexpr int kTune = 2;
 constexpr scene::Graphics kGraphics = {0xCC6FC0, 0xCC6F90, 0xCC6F80};
 
 // The screen's task: the digits, a word each, what came of them, the digit the cursor is on.
@@ -92,7 +92,7 @@ bool check() {
 
 void start_fade_out(Task t) {
     t.start(scene::kFadeOut);
-    sound::send_volume();
+    sound::fade_out_music();
 }
 
 // ---- the screen ----

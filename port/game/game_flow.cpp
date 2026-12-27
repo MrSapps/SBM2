@@ -112,7 +112,7 @@ void GameFlow::power_on() {
 void GameFlow::start_over() {
     std::memset(g_ram, 0, kLowMemory);
     flow::clear();
-    sound::upload_boot();
+    sound::reset();
     show_title();
 }
 

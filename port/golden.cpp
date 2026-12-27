@@ -20,8 +20,15 @@ private:
     uint64_t h_ = 1469598103934665603ULL;
 };
 
-constexpr uint8_t kDriverRuns = 2;                     // Snes.apu_mode: commands, not an upload
-Hash commands, uploads;                                // (of the run so far: one lost command shows from there on)
+Hash sounds;                                           // (of the run so far: one that is lost shows from there on)
+
+void write(int port, uint8_t value) { sounds.add(uint32_t(port) << 8 | value); }
+
+uint8_t repeated(uint8_t code, uint8_t &last) {
+    constexpr uint8_t kFlip = 0x80;
+    if (code == last) code ^= kFlip;
+    return last = code;
+}
 
 // What the rules of the game have decided: by name, in an order of their own.
 uint64_t state(const Snes &m) {
@@ -62,10 +69,31 @@ uint64_t state(const Snes &m) {
 
 }  // namespace
 
-void watch_sound(Snes *s, int port, uint8_t value, int write) {
-    if (!write) return;
-    (s->apu_mode == kDriverRuns ? commands : uploads).add(uint32_t(port) << 8 | value);
+void Sounds::play(int code) { write(0, repeated(uint8_t(code), last_)); }
+
+void Sounds::command(uint8_t code, uint8_t argument) {
+    write(3, 0);
+    write(2, argument);
+    write(1, repeated(code, last_command_));
 }
+
+void Sounds::silence() {
+    constexpr uint8_t kRestart = 0xFF;
+    if (runs_) write(0, kRestart);
+    runs_ = true;
+    last_ = last_command_ = 0;
+}
+
+void Sounds::use_set(int) {
+    constexpr uint8_t kLoad = 0x10, kStart = 0x07;
+    write(1, kLoad);
+    write(1, kStart);
+}
+
+void Sounds::play_tune(int tune) { play(0x01 + tune); }
+void Sounds::play_effect(int effect) { play(0x41 + effect); }
+void Sounds::fade_out_music(uint8_t speed) { command(0x18, speed); }
+void Sounds::stop_effects() { command(0x12, 0); }
 
 void print_frame(long frame, const Snes &machine, const uint32_t *pixels) {
     char picture[17] = "-";
@@ -74,8 +102,8 @@ void print_frame(long frame, const Snes &machine, const uint32_t *pixels) {
         for (unsigned i = 0; i < 256 * 224; i++) h.add(pixels[i]);
         std::snprintf(picture, sizeof picture, "%016llx", static_cast<unsigned long long>(h.value()));
     }
-    std::printf("%ld %s %016llx %016llx %016llx\n", frame, picture, static_cast<unsigned long long>(commands.value()),
-                static_cast<unsigned long long>(uploads.value()), static_cast<unsigned long long>(state(machine)));
+    std::printf("%ld %s %016llx %016llx\n", frame, picture, static_cast<unsigned long long>(sounds.value()),
+                static_cast<unsigned long long>(state(machine)));
 }
 
 }  // namespace golden

@@ -40,6 +40,7 @@ constexpr uint32_t kLeavingFrames = 0x7E5E5C, kStageOver = 0x7E5E20, kPauseLock 
 constexpr uint16_t kFramesToLeave = 0x100, kIsOver = 0x8000, kLocked = 0xFFFF;
 constexpr uint16_t kFirstBossStage = 6;           // of a world: from here on the tune comes in a pack of its own
 constexpr uint32_t kBossClearedPack = 0xC3A273;
+constexpr int kClearedTune = 1;
 
 constexpr uint16_t kKicks = 0xFF;                 // byte
 
@@ -160,8 +161,8 @@ void OnStageFloor::enter_exit() const {
         u16(Object::Timer) = kAnimationOver;
     }
     wram::u16(kStageOver) = kIsOver;
-    if ((wram::u16(addr::CurrentStage) & 0x0F) >= kFirstBossStage) sound::upload_music_pack(kBossClearedPack);
-    sound::play(sound::Effect::StageCleared);
+    if ((wram::u16(addr::CurrentStage) & 0x0F) >= kFirstBossStage) sound::load_music(kBossClearedPack);
+    sound::play_tune(kClearedTune);
     wram::u16(addr::PlayerCutsceneLock) = kLocked;
     wram::u16(kPauseLock) = kLocked;
 }

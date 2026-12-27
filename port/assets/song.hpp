@@ -9,31 +9,20 @@
 #include <string>
 #include <vector>
 
+#include "audio/bank.hpp"
 #include "files.hpp"
 
 namespace assets {
 
-constexpr int kVoices = 8;
+constexpr int kVoices = audio::kMusicVoices;
 
-// The driver's commands ($D0-$FF; below are notes).
-enum class Do : uint8_t {
-    Tempo = 0xD1, Octave = 0xD2, OctaveUp = 0xD3, OctaveDown = 0xD4, Gate = 0xD5, Instrument = 0xD6, Volume = 0xD9, Pan = 0xDA,
-    Phase = 0xDB, VolumeAdd = 0xDC, Repeat = 0xDD, RepeatEnd = 0xDE, Call = 0xDF, Detune = 0xE1, Vibrato = 0xE2, VibratoDelay = 0xE3,
-    EchoVolume = 0xE4, Echo = 0xE5, EchoOn = 0xE6, Transpose = 0xE7, TransposeAdd = 0xE8, Slide = 0xE9, SlideOff = 0xEA,
-    LoopPoint = 0xEB, LoopBack = 0xEC, More = 0xFE, End = 0xFF,
-};
-// What follows Do::More.
-enum class DoMore : uint8_t { EchoOff = 1, DrumsOn = 3, DrumsOff = 4 };
+using audio::Code;
+using audio::Do;
+using audio::DoMore;
+using audio::Op;
 
 // The bytes after a command; -1 for what no tune has.
 int argument_count(uint8_t command);
-
-struct Op {
-    uint8_t code;                     // a note: pitch << 4 (0 is a rest) | tie << 3 | length (0: in args[0])
-    std::array<uint8_t, 3> args{};
-    int part = -1;                    // Do::Call
-};
-using Code = std::vector<Op>;
 
 struct Song {
     // Where the pieces are in the original's order: voices, parts, and bytes nothing plays.

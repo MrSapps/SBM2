@@ -67,7 +67,7 @@ void VerticalBlank::run() {
         if (wram::u16(addr::LogicDone)) send_frame();
         else repeat_frame();
         Screen::show(wram::u8(addr::Brightness));
-        sound::Queue::pump();
+        sound::send_next();
     }
     ++wram::u16(addr::NmiCount);
 }

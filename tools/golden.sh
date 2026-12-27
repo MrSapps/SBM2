@@ -3,7 +3,6 @@
 # has decided (port/golden.hpp) with references that do not depend on how the program is built inside.
 #   tools/golden.sh check  [RUN...]   compare with the references (all runs, or those whose name contains a RUN)
 #   tools/golden.sh record [RUN...]   make the references (only with a build that is known to be right)
-#   EDITED_SOUNDS=1 ...               what is sent to the sound chip may be something else
 #   MEMORY=1 ...                      also the hash of all memory (as long as its layout is that of the references)
 # DATA = the ROM or the folder of asset files; BIN = the directory of sbm2; REFDIR/golden holds the references.
 # bot/test/golden.md5 has their checksums, so that references made elsewhere can be trusted.
@@ -25,18 +24,16 @@ RUNS=(
 )
 export HEAVY_TIMEOUT=${HEAVY_TIMEOUT:-600} HEAVY_POLL=0.3   # (short jobs)
 
-columns() { if [ -n "${EDITED_SOUNDS:-}" ]; then cut -d' ' -f1-3,5 "$1"; else cat "$1"; fi; }
-
 one() {
   local name=$1 file=$2 every=$3 to
   [ "$MODE" = record ] && to=$REF/$name || to=$OUT/$name
   tools/heavy.sh "$BIN/sbm2" "$DATA" --replay "$file" --golden --every "$every" > "$to" 2> "$OUT/$name.err" ||
     { echo "golden FAIL $name: $(tail -1 "$OUT/$name.err")"; return 1; }
   [ "$MODE" = record ] && { echo "recorded    $name ($(wc -l < "$to") frames)"; return 0; }
-  if [ -s "$REF/$name" ] && cmp -s <(columns "$REF/$name") <(columns "$to"); then echo "golden OK   $name ($(wc -l < "$to") frames)"; return 0; fi
+  if [ -s "$REF/$name" ] && cmp -s "$REF/$name" "$to"; then echo "golden OK   $name ($(wc -l < "$to") frames)"; return 0; fi
   # the first frame that differs, and in what
   paste -d' ' "$REF/$name" "$to" | awk -v name="$name" '
-    $2 != $7 { w = w " picture" } $3 != $8 { w = w " sound" } $4 != $9 { w = w " uploads" } $5 != $10 { w = w " state" }
+    $2 != $6 { w = w " picture" } $3 != $7 { w = w " sound" } $4 != $8 { w = w " state" }
     w { print "golden FAIL " name ": frame " $1 ":" w; found = 1; exit }
     END { if (!found) print "golden FAIL " name ": one run is longer, or there is no reference" }'
   return 1

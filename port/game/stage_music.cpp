@@ -18,26 +18,25 @@ namespace stage {
 namespace {
 
 constexpr uint16_t kMiniBossLevel = 6, kBossLevel = 7;
-enum class Tune : uint8_t { First = 1, Stage = 3 };   // of a pack
+constexpr int kFirstTune = 0, kStageTune = 2;
 
 uint16_t current_stage() { return wram::u16(wram::addr::CurrentStage); }
 uint16_t level() { return current_stage() & 0x0F; }
 uint16_t world() { return (current_stage() & 0xF0) >> 4; }
 
-void play(uint32_t pack, Tune tune) {
-    sound::upload_music_pack(pack);
-    sound::Command command{uint8_t(tune)};
-    sound::Queue::push(command);
+void play(uint32_t pack, int tune) {
+    sound::load_music(pack);
+    sound::play_tune(tune);
 }
 
 }  // namespace
 
 void play_stage_music() {
-    if (level() == kMiniBossLevel) play(rom::kMiniBossMusic, Tune::First);
-    else if (level() == kBossLevel) play(rom::kBossMusic, Tune::First);
-    else play(rom::music_pack(rom::world_music(world())), Tune::Stage);
+    if (level() == kMiniBossLevel) play(rom::kMiniBossMusic, kFirstTune);
+    else if (level() == kBossLevel) play(rom::kBossMusic, kFirstTune);
+    else play(rom::music_pack(rom::world_music(world())), kStageTune);
 }
-void play_intro_music() { play(rom::music_pack(rom::world_music(world())), Tune::First); }
-void play_battle_music() { play(rom::music_pack(rom::battle_music(level())), Tune::First); }
+void play_intro_music() { play(rom::music_pack(rom::world_music(world())), kFirstTune); }
+void play_battle_music() { play(rom::music_pack(rom::battle_music(level())), kFirstTune); }
 
 }  // namespace stage

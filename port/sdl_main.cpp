@@ -21,11 +21,9 @@
 #include <cmath>
 #include <vector>
 
-extern "C" {
-#include "spc.h"
-}
 #include <SDL2/SDL.h>
 
+#include "audio/engine.hpp"
 #include "game/game.hpp"
 #include "game_data.hpp"
 #include "golden.hpp"
@@ -36,36 +34,10 @@ namespace {
 Snes m;
 video::Picture picture;
 uint32_t pixels[video::kWidth * video::kHeight];
-Spc spc;
-bool sound;
-int last_read[4] = {-1, -1, -1, -1};
-uint64_t spc_t0, clk0;   // SPC cycles / master clock at the start of the logic frame
 
-constexpr uint64_t kFrameCycles = 1024000 / 60;   // SPC cycles per frame (1.024 MHz)
-constexpr size_t kSoundBacklog = 512;             // port events the sound CPU may still owe before the game waits
+constexpr int kFrames = 60;                           // a second
 
-// Logic frames take no real time on the machine's clock, so the shadow sound CPU gets one
-// 60th of a second per logic frame, and an event inside a frame is placed by the CPU's own
-// clock within it.
-uint64_t spc_time(const Snes *s)
-{
-    uint64_t d = (s->clock - clk0) * 1024000ULL / 21477273ULL;
-    return spc_t0 + (d < kFrameCycles ? d : kFrameCycles - 1);
-}
-
-void apu_tap(Snes *s, int port, uint8_t v, int write)
-{
-    if (s != &m) return;
-    if (write) {
-        spc_feed_write(&spc, spc_time(s), port, v);
-    } else if (v != last_read[port]) {
-        last_read[port] = v;
-        spc_feed_sync(&spc, spc_time(s), port, v);
-    }
-}
-
-// n stereo samples (the DSP's 32 kHz for one frame) to exactly 800 at 48 kHz, linear,
-// continuing from the last frame's last sample.
+// n stereo samples (a frame's) to exactly 800 at 48 kHz, linear, continuing from the last frame's last sample.
 void resample_frame(const int16_t *in, size_t n, int16_t *out)
 {
     static int16_t last[2];
@@ -92,7 +64,8 @@ uint64_t wram_hash()
     constexpr size_t kStep = sizeof(uint64_t);
     static uint8_t counts[sizeof m.wram];
     if (!counts[0x2000])
-        for (uint32_t i = 0; i < sizeof counts; i++) counts[i] = (i >= 0x100 && i < 0x300) || dead_scratch(i) ? 0 : 0xFF;
+        for (uint32_t i = 0; i < sizeof counts; i++)     // (0x900: the sounds that wait)
+            counts[i] = (i >= 0x100 && i < 0x300) || (i >= 0x900 && i < 0x940) || dead_scratch(i) ? 0 : 0xFF;
     uint64_t h = 1469598103934665603ULL;
     for (size_t i = 0; i < sizeof counts; i += kStep) {
         uint64_t bytes, mask;
@@ -208,7 +181,9 @@ int main(int argc, char **argv)
     if (!o.data) o.data = "assets";
     if ((o.check || o.golden) && !o.replay) { fprintf(stderr, "--check and --golden need --replay\n"); return 2; }
     if (o.every < 1) o.every = 1;
-    if (!game_data::load(m, o.data)) return 2;
+    const bool headless = o.check || o.golden || o.wav || o.shot;
+    static audio::Library library;
+    if (!game_data::load(m, o.data, o.wav || !headless ? &library : nullptr)) return 2;
 
     snes_power(&m);
     recording::Pads replay;
@@ -218,8 +193,9 @@ int main(int argc, char **argv)
     }
     // --check and --wav run without SDL at all: no window, no audio device (a driver or display
     // connection that blocks would also swallow SIGTERM), no real-time pacing.
-    const bool headless = o.check || o.golden || o.wav || o.shot;
-    game::use(m, picture);
+    static audio::Engine engine(library);
+    static golden::Sounds heard;
+    bool sound = o.wav != nullptr;
 
     SDL_Window *win = nullptr;
     SDL_Renderer *ren = nullptr;
@@ -248,32 +224,19 @@ int main(int argc, char **argv)
             dev = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
             if (dev) SDL_PauseAudioDevice(dev, 0);
             else fprintf(stderr, "no audio: %s\n", SDL_GetError());
-            if (dev) {
-                spc_init(&spc);
-                spc.debug = getenv("SBM2_SPCDBG") != nullptr;
-                sound = true;
-                snes_apu_tap = apu_tap;
-            }
+            sound = dev != 0;
         }
-    } else if (o.wav) {
-        spc_init(&spc);
-        spc.debug = getenv("SBM2_SPCDBG") != nullptr;
-        sound = true;
-        snes_apu_tap = apu_tap;
     }
-    if (o.golden) snes_apu_tap = golden::watch_sound;
-    clk0 = m.clock;
+    game::use(m, picture, o.golden ? static_cast<audio::Player *>(&heard) : sound ? &engine : nullptr);
     game::start();
     if (o.wav && !(wav = wav_open(o.wav))) { fprintf(stderr, "can't write %s\n", o.wav); return 2; }
 
-    // one 60th of a second of the sound CPU, resampled to 48 kHz and handed to SDL (and --wav)
-    auto sound_frame = [&](bool keep) {
-        spc_t0 += kFrameCycles;
-        spc_run_until(&spc, spc_t0);
-        int16_t out48[1600];
-        resample_frame(spc.samples, spc.nsamples / 2, out48);
-        spc.nsamples = 0;
-        if (!keep) return;
+    // a frame's sound at 48 kHz, for SDL and --wav
+    auto play_sound = [&](long frame) {
+        const size_t count = size_t((frame + 1) * audio::kRate / kFrames - frame * audio::kRate / kFrames);
+        static int16_t in[2 * (audio::kRate / kFrames + 1)], out48[1600];
+        engine.render(in, count);
+        resample_frame(in, count, out48);
         if (wav) wav_write(wav, out48);
         if (dev && SDL_GetQueuedAudioSize(dev) < 4u * 800 * 4 * 3)   // drop when far ahead
             SDL_QueueAudio(dev, out48, sizeof out48);
@@ -299,7 +262,6 @@ int main(int argc, char **argv)
             if (ks[SDL_SCANCODE_TAB]) fast = 8;
         }
         for (int k = 0; k < fast; k++) {
-            if (sound) clk0 = m.clock;
             game::run_logic();
             if (o.replay) input = size_t(frames_done) < replay.size() ? replay[size_t(frames_done)] : 0;
             game::end_frame(input);
@@ -313,15 +275,7 @@ int main(int argc, char **argv)
                 if (o.check) printf("%ld %016llx\n", frames_done, (unsigned long long)wram_hash());
                 if (o.check) dead_scratch_poison(m.wram);
             }
-            if (sound) {
-                sound_frame(true);
-                // The game's upload loops wait on the sound CPU. Here the fake APU answers at once, so
-                // the game would race ahead of a song upload that takes the real driver seconds (and
-                // the next pack would cut it off). Hold the game until the sound CPU has caught up,
-                // running it flat out; what it plays meanwhile (nothing: the pack is being replaced)
-                // is not sent to the speakers.
-                while (spc.qlen > kSoundBacklog) sound_frame(false);
-            }
+            if (sound) play_sound(frames_done);
         }
         if (!headless) {
             video::draw(picture, pixels);

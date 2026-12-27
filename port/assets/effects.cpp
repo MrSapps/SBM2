@@ -280,4 +280,37 @@ bool effects_to_text(const Bytes &block, bool named, std::string &out) { return 
 bool effects_from_text(const Bytes &file, size_t count, Bytes &out, std::string &why) { return Reader().run(file, count, out, why); }
 size_t effect_count(const Bytes &block) { return (word_at(block, 6) - kFirstEffect) / 2; }
 
+void read_effects(const Bytes &memory, audio::Effects &out) {
+    using audio::EffectDo;
+    const auto word = [&](uint32_t at) { return uint32_t(word_at(memory, at)); };
+    const uint32_t instruments = word(kEffectMemory + 2), priorities = word(kEffectMemory + 4), end = word(kFirstEffect);
+    for (uint32_t at = instruments; at < priorities; at += kInstrumentBytes)
+        out.instruments.push_back({memory[at], {memory[at + 1], memory[at + 2]}, uint8_t(memory[at + 3] & 0x1F)});
+    for (uint32_t n = 0; kFirstEffect + 2 * n < end; n++) {
+        audio::Effect effect;
+        effect.priority = memory[priorities + n];
+        uint32_t at = word(kFirstEffect + 2 * n);
+        const uint8_t voices = memory[at++];
+        for (size_t v = 0; v < effect.voices.size(); v++) {
+            if (!(voices >> v & 1)) continue;
+            uint32_t p = word(at);
+            at += 2;
+            bool units = false;
+            for (EffectDo what = EffectDo::Note; what != EffectDo::Stop && p < memory.size();) {
+                const uint8_t c = memory[p++];
+                if (c < kFirstCommand) {
+                    effect.voices[v].push_back({EffectDo::Note, uint8_t(c >> 4), units ? uint8_t((c & 15) + 1) : memory[p++]});
+                    continue;
+                }
+                if (size_t(c - kFirstCommand) >= std::size(kWords)) break;
+                what = EffectDo(c - kFirstCommand + int(EffectDo::Stop));
+                const uint8_t value = kWords[c - kFirstCommand].argument ? memory[p++] : uint8_t(0);
+                if (what == EffectDo::Unit) units = value;
+                effect.voices[v].push_back({what, 0, value});
+            }
+        }
+        out.list.push_back(std::move(effect));
+    }
+}
+
 }  // namespace assets

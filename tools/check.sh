@@ -22,7 +22,7 @@ check_assets() {
       > "$OUT/assets.$half.log" 2>&1 & pids+=($!)
   done
   { "$BIN/assets" "$ROM" "$OUT/assets.moved" && "$BIN/assets_test" "$OUT/assets.moved" move &&
-    EDITED_SOUNDS=1 DATA=$OUT/assets.moved OUT=$OUT/moved tools/golden.sh check battle1; } \
+    DATA=$OUT/assets.moved OUT=$OUT/moved tools/golden.sh check battle1; } \
     > "$OUT/assets.moved.log" 2>&1 & pids+=($!)
   for half in "${pids[@]}"; do wait "$half" || ok=1; done
   say $ok assets "$(grep -h -m2 FAIL "$OUT"/assets.*.log)"
@@ -32,6 +32,13 @@ check_assets() {
 check_game() {
   "$BIN/assets" "$ROM" "$OUT/assets" > "$OUT/assets.log" 2>&1 || { say 1 assets "$(tail -1 "$OUT/assets.log")"; return 1; }
   DATA=$OUT/assets OUT=$OUT/golden tools/golden.sh check
+}
+
+# Every tune and effect sounds as it did.
+check_sounds() {
+  tools/heavy.sh "$BIN/audio_test" "$ROM" > "$OUT/sounds.txt" 2>&1
+  cmp -s "$OUT/sounds.txt" bot/test/sounds.txt
+  say $? sounds "$(diff "$OUT/sounds.txt" bot/test/sounds.txt | head -2 | tr '\n' ' ')"
 }
 
 # The bot presses the buttons it pressed when it recorded its game.
@@ -48,7 +55,7 @@ check_planner() {
 }
 
 pids=(); fail=0
-for part in game assets bot planner; do check_$part & pids+=($!); done
+for part in game assets sounds bot planner; do check_$part & pids+=($!); done
 for p in "${pids[@]}"; do wait "$p" || fail=1; done
 [ $fail = 0 ] && echo "ALL GREEN ($MODE)" || echo "FAILED ($MODE)"
 exit $fail

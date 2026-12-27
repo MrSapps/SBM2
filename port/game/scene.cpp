@@ -83,9 +83,9 @@ void load_graphics(const Graphics &g) {
     scene_graphics::Loader::clear_scroll();
 }
 
-void play_music(uint32_t song_pack, uint8_t tune) {
-    sound::upload_music_pack(song_pack);
-    sound::send_raw(tune);
+void play_music(uint32_t song_pack, int tune) {
+    sound::load_music(song_pack);
+    sound::play_tune(tune);
 }
 
 bool fading() { return wram::u8(kFades) != 0; }

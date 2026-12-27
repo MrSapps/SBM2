@@ -21,7 +21,7 @@ using scene::Task;
 using namespace champion;
 
 constexpr uint32_t kSongs = 0xC3A2F7;
-constexpr uint8_t kTune = 1;
+constexpr int kTune = 0;
 constexpr uint32_t kBanks = 0xCC7012, kMap = 0xC4AAB3, kPalettes = 0xCC6FE2, kBlocks = 0xCC6FD2;
 constexpr uint32_t kLayerScrollX = 0x7F4022, kBackdropScroll = 0x7F4026;
 constexpr uint16_t kScroll = 8, kConfettiPerBatch = 12;
@@ -121,7 +121,7 @@ void start_confetti(Task t) {
 
 void open(Task t) {
     scene::play_music(kSongs, kTune);
-    sound::send_fade();
+    sound::stop_effects();
     scene_screen::turn_off();
     scene::load_banks(kBanks);
     scene_graphics::Loader::unpack_runs(kMap);
@@ -147,7 +147,7 @@ void open(Task t) {
 void fade_out(Task t) {
     t.u16(kFrames) = kFadeFrames;
     t.start(scene::kFadeOut);
-    sound::send_volume();
+    sound::fade_out_music();
     t.go_on_at(code::kLeave);
 }
 

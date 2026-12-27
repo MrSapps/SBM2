@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 
+#include "audio/bank.hpp"
 #include "files.hpp"
 
 namespace assets {
@@ -15,5 +16,8 @@ size_t effect_count(const Bytes &block);
 bool effects_to_text(const Bytes &block, bool named, std::string &out);
 // The game stops at an effect that is not there: it needs `count` of them.
 bool effects_from_text(const Bytes &file, size_t count, Bytes &out, std::string &why);
+
+// The same from the driver's whole memory, for the sound engine.
+void read_effects(const Bytes &memory, audio::Effects &out);
 
 }  // namespace assets

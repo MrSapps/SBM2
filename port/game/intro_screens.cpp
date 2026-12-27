@@ -32,7 +32,7 @@ constexpr uint16_t kFirstFrames = 0x0240, kSecondFrames = 0x01C0, kBannerFrames 
 constexpr uint16_t kPaletteFadeEvery = 0x7F;           // the second scene starts a palette fade every 128 frames
 
 constexpr uint32_t kSongs = 0xC3A2A3;
-constexpr uint8_t kTune = 3;
+constexpr int kTune = 2;
 constexpr scene::Graphics kFirstGraphics = {0xCC70FD, 0xCC7039, 0xCC710F};
 constexpr scene::Graphics kSecondGraphics = {0xCC715F, 0xCC712F, 0xCC711F};
 constexpr uint16_t kFirstSprites[] = {0x08C4, 0x0910, 0x0997, 0x09D2, 0x095C};
@@ -60,7 +60,7 @@ void skip(Task t) {
     t.u16(kFallSpeed) = kFallsAt;
     t.u16(kTimer) = kFadeFrames;
     t.start(scene::kFadeOut);
-    sound::send_volume();
+    sound::fade_out_music();
     t.go_on_at(code::kSkipHold);
 }
 

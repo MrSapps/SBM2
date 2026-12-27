@@ -5,15 +5,17 @@
 #include "nmi.hpp"
 #include "pads.hpp"
 #include "picture.hpp"
+#include "sound.hpp"
 #include "wram.hpp"
 
 video::Picture *core::g_picture;
 
 namespace game {
 
-void use(Snes &machine, video::Picture &picture) {
+void use(Snes &machine, video::Picture &picture, audio::Player *player) {
     bus_use(&machine);
     core::g_picture = &picture;
+    sound::use(player);
 }
 
 void start() {

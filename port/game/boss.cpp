@@ -340,7 +340,7 @@ void Boss::vanish(uint16_t flash_child, uint16_t fade_frames) const {
     add_score(kDeathScore);
     spawn_child(rom(flash_child));
     BossEngine::clear_picture();
-    sound::send_volume();
+    sound::fade_out_music();
     x() = kOffScreenX;
     countdown() = fade_frames;
 }

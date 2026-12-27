@@ -26,7 +26,7 @@ constexpr uint16_t kNewGame = 0x02B0, kNextStage = 0x26E9;   // the scenes after
 }  // namespace code
 
 constexpr uint32_t kOpeningSongs = 0xC3A25B, kStorySongs = 0xC3A267;
-constexpr uint8_t kOpeningTune = 2, kStoryTune = 1;
+constexpr int kOpeningTune = 1, kStoryTune = 0;
 constexpr scene::Graphics kGraphics = {0xCC70FD, 0xCC7069, 0xCC7024};
 constexpr uint16_t kFirstFrames = 0x0100, kFrames = 0x0180, kFadeFrames = 0x40;
 constexpr uint32_t kSkyScroll = 0x7F4024;
@@ -223,7 +223,7 @@ void watch(Task t, uint16_t then) {
     if (scene::fading()) return;
     if (!scene::confirmed() && !t.waited()) return;
     t.u16(Task::Wait) = kFadeFrames;
-    sound::send_volume();
+    sound::fade_out_music();
     t.start(scene::kFadeOut);
     t.go_on_at(then);
 }

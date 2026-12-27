@@ -112,8 +112,7 @@ void JumpPad::throw_player() const {
     p.u16(player::off::Anim) = kThrownAnim;
     p.u16(player::off::Sprite) = kThrownSprite;
     freeze_player(p);
-    sound::Command launch = sound::Command::effect(sound::Effect::JumpPadLaunch);
-    sound::Queue::push(launch);
+    sound::play(sound::Effect::JumpPadLaunch);
 }
 
 void JumpPad::update() const {

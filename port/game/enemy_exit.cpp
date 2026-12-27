@@ -41,11 +41,6 @@ constexpr uint16_t kMountHidden = 0x4000;       // +$BE bit 14: a Teleporter tha
 constexpr uint16_t kTypeIndexMask = 0x003F;
 constexpr uint16_t kShotHitsBelow = 0x1A, kShotHitsFrom = 0x24, kShotHitsEnd = 0x29;
 
-void queue(sound::Effect effect) {
-    sound::Command cmd = sound::Command::effect(effect);
-    sound::Queue::push(cmd);
-}
-
 }  // namespace
 
 void Exit::update() const {
@@ -81,14 +76,14 @@ void Exit::hold_player() const {
 void Exit::open() const {
     if (!(wram::u16(kOpenSounded) & kSounded)) {
         wram::u16(kOpenSounded) = uint16_t(wram::u16(kOpenSounded) | kSounded);
-        queue(sound::Effect::ExitUnlocked);
+        sound::play(sound::Effect::ExitUnlocked);
     }
     uint16_t world = wram::u16(wram::addr::CurrentStage) & kWorldMaskHigh;
     if (world != kWorld1 && world != kWorld3) {
         uint16_t count = uint16_t(wram::u16(kOpenCount) + 1);
         wram::u16(kOpenCount) = count;
         if (count < kOpenFrames) return;
-        queue(sound::Effect::ExitOpened);
+        sound::play(sound::Effect::ExitOpened);
     }
     u16(off_move) = uint16_t(u16(off_move) | kExitOpen);
     Object gate(kGateObject);

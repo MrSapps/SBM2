@@ -30,7 +30,7 @@ constexpr uint16_t kReady = 0x0F25, kSettle = 0x0E61, kHold = 0x0EF9, kDemoWait 
 }  // namespace code
 
 constexpr uint32_t kSongs = 0xC3A25B;
-constexpr uint8_t kTune = 1;
+constexpr int kTune = 0;
 constexpr scene::Graphics kGraphics = {0xCC6DAB, 0xCC6D7B, 0xCC6DBD};
 constexpr uint32_t kLoadedSongPack = 0x000001;          // the pack the sound chip has (sound.cpp)
 constexpr uint16_t kTasks[] = {0x151E, 0x1109, 0x1152, 0x11E4, 0x122D, 0x119B, 0x1005, 0x1055};
@@ -122,7 +122,7 @@ void settle(Task t) {
     if (scene::fading()) return;
     if (scene::confirmed()) return restart(t);
     const uint16_t left = t.u16(kTimer);
-    if (left == kVolumeAt) sound::send_volume();
+    if (left == kVolumeAt) sound::fade_out_music();
     if (left == kMusicAt) {
         scene_screen::apply_fade();
         play_music();
@@ -181,7 +181,7 @@ void secret_code() {
 
 void idle_too_long(Task t) {
     t.u16(kTimer) = kDemoFrames;
-    sound::send_volume();
+    sound::fade_out_music();
     t.start(scene::kFadeOut);
     t.go_on_at(code::kDemoWait);
 }
@@ -193,7 +193,7 @@ void choose(Task t) {
     t.u16(kLeaveLeft) = kLeaveFrames;
     sound::play(sound::Effect::MenuConfirm);
     t.start(scene::kFadeOut);
-    sound::send_volume();
+    sound::fade_out_music();
     t.go_on_at(code::kLeave);
 }
 

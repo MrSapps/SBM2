@@ -30,7 +30,6 @@ enum Field : uint32_t {
 constexpr uint16_t kNewObject = 0x9000, kRateValue = 0x0C00, kStartPosition = 0x0140, kStartRow = 0x0070;
 constexpr uint16_t kPaletteValue = 6;
 constexpr uint32_t kScriptAddress = 0xC22C80;
-constexpr sound::Effect kWarningSound = sound::Effect(0x4E);
 
 // The object slides ($7EF010 is its Position): 2 a frame, until its row bits show the end.
 constexpr uint16_t kSlide = 2, kRowMask = 0x01F0, kEndRow = 0x01A0;
@@ -54,7 +53,7 @@ void HurryUp::check() {
     if (wram::u16(kMinutes) != 0 || wram::u16(kSecondTens) != kWarnTens || wram::u16(kSeconds) != kWarnSeconds) return;
     make_object();
     wram::u16(kWarning) |= kBegun;
-    sound::play(kWarningSound);
+    sound::play(sound::Effect::HurryUp);
 }
 
 void HurryUp::tick() {

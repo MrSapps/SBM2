@@ -1,11 +1,13 @@
 // The scenes before the title (CC:03F4-0C0B): the first scene (five bombers falling past a backdrop), the second
 // (five more, with palette fades) and the banner (the logo zooming out on the turned plane). Start or A skips the
 // rest. The code that follows is the title (title_screen.cpp).
+#include "scene_steps.hpp"
 #include "menu.hpp"
 #include "palette_fades.hpp"
 #include "scene.hpp"
 #include "scene_codes.hpp"
 #include "scene_graphics.hpp"
+#include "screen.hpp"
 #include "scene_plane.hpp"
 #include "scene_screen.hpp"
 #include "sound.hpp"
@@ -45,7 +47,6 @@ constexpr uint32_t kBannerBanks = 0xCC71D1, kBannerPalettes = 0xCC71A1, kBannerT
 constexpr uint32_t kSkyScroll = 0x7F4024;
 constexpr uint16_t kBannerSkyScroll = 0x20, kBannerCentre = 0x80;
 constexpr uint16_t kZoomStart = 0x05C0, kZoomSlow = 0x01E0, kZoomStop = 0x0060;
-constexpr uint8_t kBannerSprites = 0x63;
 constexpr uint32_t kEmblemScripts[2] = {0xC7788D, 0xC77897};
 constexpr uint16_t kEmblemX = 0x88, kEmblemY = 0x80;
 constexpr uint8_t kEmblemLook = 0x30, kFirstSceneLook = 0x20;
@@ -128,7 +129,7 @@ void fade_second(Task t) {
 
 void open_banner(Task t) {
     scene_screen::turn_off();
-    scene_plane::set_sprite_sizes(kBannerSprites);
+    scene_plane::set_sprites(true);
     scene::load_banks(kBannerBanks);
     scene_graphics::Loader::unpack_nibbles(kBannerTiles);
     scene_graphics::Loader::copy_rows(kBannerMap);
@@ -166,7 +167,7 @@ void hold_banner(Task t, uint16_t next) {
     t.u16(kZoom) = uint16_t(zoom - 1);
     if (!t.waited(kTimer)) return;
     scene_task::TaskList::clear();
-    scene_graphics::Loader::write_registers();
+    core::Screen::set_up_scene();
     t.go_on_at(next);
 }
 void hold_banner_then_title(Task t) { hold_banner(t, scene::to::kTitleAgain); }
@@ -243,32 +244,35 @@ void show_sprite(Task t) {
 
 }  // namespace
 
-extern "C" {
-void Scenes_IntroOpen(void) { scene::run(open_first); }
-void Scenes_IntroWait(void) { scene::run(wait_first); }
-void Scenes_IntroFade(void) { scene::run(fade_first); }
-void Scenes_IntroSecondOpen(void) { scene::run(open_second); }
-void Scenes_IntroSecondRun(void) { scene::run(run_second); }
-void Scenes_IntroSecondFade(void) { scene::run(fade_second); }
-void Scenes_IntroBannerOpen(void) { scene::run(open_banner); }
-void Scenes_IntroBannerZoom(void) { scene::run(zoom_banner); }
-void Scenes_IntroBannerHold(void) { scene::run(hold_banner_then_title); }
-void Scenes_IntroSkip(void) { scene::run(skip); }
-void Scenes_IntroSkipHold(void) { scene::run(hold_skipped_then_title); }
-void Scenes_IntroSprite1(void) { scene::run(first_sprite<1>); }
-void Scenes_IntroSprite2(void) { scene::run(first_sprite<2>); }
-void Scenes_IntroSprite3(void) { scene::run(first_sprite<3>); }
-void Scenes_IntroSprite4(void) { scene::run(first_sprite<4>); }
-void Scenes_IntroSprite5(void) { scene::run(first_sprite<5>); }
-void Scenes_IntroSpriteDrift(void) { scene::run(drift_sprite); }
-void Scenes_IntroSecondSprite1(void) { scene::run(second_sprite<1>); }
-void Scenes_IntroSecondSprite2(void) { scene::run(second_sprite<2>); }
-void Scenes_IntroSecondSprite3(void) { scene::run(second_sprite<3>); }
-void Scenes_IntroSecondSprite4(void) { scene::run(second_sprite<4>); }
-void Scenes_IntroSecondSprite5(void) { scene::run(second_sprite<5>); }
-void Scenes_IntroSpriteWait(void) { scene::run(wait_sprite); }
-void Scenes_IntroSpriteShow(void) { scene::run(show_sprite); }
-void Scenes_IntroEmblemOpen(void) { scene::run(open_emblem); }
-void Scenes_IntroEmblemRun(void) { scene::run(run_emblem); }          // CC:0BE1: both layers
-void Scenes_IntroEmblemSecond(void) { scene::run(run_emblem_second); }   // CC:0BF6
-}
+namespace {
+constexpr scene::Step kSteps[] = {
+    {0x03F4, open_first},
+    {code::kWait, wait_first},
+    {code::kFade, fade_first},
+    {code::kSecondOpen, open_second},
+    {code::kSecondRun, run_second},
+    {code::kSecondFade, fade_second},
+    {code::kBannerOpen, open_banner},
+    {code::kBannerZoom, zoom_banner},
+    {code::kBannerHold, hold_banner_then_title},
+    {0x0852, skip},
+    {code::kSkipHold, hold_skipped_then_title},
+    {0x08C4, first_sprite<1>},
+    {0x0910, first_sprite<2>},
+    {0x095C, first_sprite<3>},
+    {0x0997, first_sprite<4>},
+    {0x09D2, first_sprite<5>},
+    {code::kSpriteDrift, drift_sprite},
+    {0x0A2F, second_sprite<1>},
+    {0x0A71, second_sprite<2>},
+    {0x0AB3, second_sprite<3>},
+    {0x0AF5, second_sprite<4>},
+    {0x0B37, second_sprite<5>},
+    {code::kSpriteWait, wait_sprite},
+    {code::kSpriteShow, show_sprite},
+    {code::kEmblemOpen, open_emblem},
+    {code::kEmblemRun, run_emblem},
+    {0x0BF6, run_emblem_second},
+};
+}  // namespace
+const scene::Steps scene::steps::kIntroScreens(kSteps);

@@ -6,10 +6,6 @@
 #include "wram.hpp"
 #include "shared_constants.hpp"
 
-extern "C" {
-#include "hook.h"
-}
-
 namespace stage {
 namespace {
 
@@ -45,8 +41,3 @@ void ExtraObjects::run() {
 }
 
 }  // namespace stage
-
-extern "C" {
-void ExtraObjects_List(void) { stage::ExtraObjects::list(); Ret_RTL(); }
-void ExtraObjects_Run(void) { stage::ExtraObjects::run(); Ret_RTL(); }
-}

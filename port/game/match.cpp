@@ -17,7 +17,6 @@ namespace addr = wram::addr;
 namespace off = player::off;
 using player::Player;
 
-
 // GameModeFlags.
 constexpr uint16_t kDemo = 0x1000, kTeamBattle = 0x2000, kOver = 0x4000;
 constexpr uint32_t kFramesToClose = 0xBE;             // a battle that is over plays on for this long
@@ -160,18 +159,3 @@ void find_winner() {
 }
 
 }  // namespace match
-
-// ---- hook adapters: the stage loops call them and load their own registers next ----
-
-namespace {
-void leave() {
-    SetM8(0);
-    Ret_RTL();
-}
-}  // namespace
-
-extern "C" void Match_Reset(void) { match::reset(); leave(); }                         // C0:0D34
-extern "C" void Match_CrownLastWinner(void) { match::crown_last_winner(); leave(); }   // C0:0B8A
-extern "C" void Match_SwapDiseases(void) { match::swap_diseases(); leave(); }          // C0:05EA
-extern "C" void Match_CheckBattleOver(void) { match::check_battle_over(); leave(); }   // C0:0A38
-extern "C" void Match_CheckStageOver(void) { match::check_stage_over(); leave(); }     // C1:363E

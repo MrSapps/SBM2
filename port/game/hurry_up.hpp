@@ -17,9 +17,3 @@ public:
 };
 
 }  // namespace stage
-
-// Hook-table adapters (game.c).
-extern "C" {
-void HurryUp_Check(void);
-void HurryUp_Tick(void);
-}

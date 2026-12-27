@@ -4,10 +4,6 @@
 #include "boss_shared.hpp"
 #include "sound.hpp"
 
-extern "C" {
-#include "hook.h"
-}
-
 namespace {
 using namespace boss_shared;
 

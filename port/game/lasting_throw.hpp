@@ -15,4 +15,3 @@ public:
 }  // namespace bombs
 
 // Hook-table adapter (game.c).
-extern "C" void LastingThrow_KeepFuse(void);

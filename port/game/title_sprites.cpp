@@ -1,6 +1,7 @@
 // The tasks of the title screen (CC:1005-15F0): the two background pieces and the five pieces of the logo fly in
 // from the edges of the screen, and the cursor sits beside the menu's rows and flashes when one is chosen. The
 // screen's own task is in title_screen.cpp.
+#include "scene_steps.hpp"
 #include "menu.hpp"
 #include "palette_fades.hpp"
 #include "scene.hpp"
@@ -35,7 +36,6 @@ constexpr uint16_t kBackWaits = 0x0120;
 // The logo's second script and the one it shows when the first has run its course.
 constexpr uint16_t kWaveScript = 0x76CC;
 constexpr uint32_t kWaveNext = 0xC776D0;
-
 
 void open_piece(Task t, const Piece &p, uint16_t then) {
     t.place(p.x, p.y);
@@ -129,18 +129,21 @@ void end_when_over(Task t, bool over) {
 
 }  // namespace
 
-extern "C" {
-void Scenes_TitleBackSprite1(void) { scene::run(open_back<1>); }
-void Scenes_TitleBackSprite2(void) { scene::run(open_back<2>); }
-void Scenes_TitleBackRun(void) { scene::run(run_back); }
-void Scenes_TitleLogo1(void) { scene::run(open_logo<1>); }
-void Scenes_TitleLogo2(void) { scene::run(open_logo<2>); }
-void Scenes_TitleLogo3(void) { scene::run(open_logo<3>); }
-void Scenes_TitleLogo4(void) { scene::run(open_logo<4>); }
-void Scenes_TitleLogo5(void) { scene::run(open_logo<5>); }
-void Scenes_TitleLogoRun(void) { scene::run(run_logo); }
-void Scenes_TitleCursorOpen(void) { scene::run(open_cursor); }
-void Scenes_TitleCursor(void) { scene::run(run_cursor); }
-void Scenes_TitleCursorMove(void) { scene::run([](Task t) { end_when_over(t, move_cursor(t)); }); }
-void Scenes_TitleCursorMoving(void) { scene::run([](Task t) { end_when_over(t, cursor_moving(t)); }); }
-}
+namespace {
+constexpr scene::Step kSteps[] = {
+    {0x1005, open_back<1>},
+    {0x1055, open_back<2>},
+    {code::kBackRun, run_back},
+    {0x1109, open_logo<1>},
+    {0x1152, open_logo<2>},
+    {0x119B, open_logo<3>},
+    {0x11E4, open_logo<4>},
+    {0x122D, open_logo<5>},
+    {code::kLogoRun, run_logo},
+    {0x151F, open_cursor},
+    {0x154A, run_cursor},
+    {0x1577, [](Task t) { end_when_over(t, move_cursor(t)); }},
+    {code::kCursorMoving, [](Task t) { end_when_over(t, cursor_moving(t)); }},
+};
+}  // namespace
+const scene::Steps scene::steps::kTitleSprites(kSteps);

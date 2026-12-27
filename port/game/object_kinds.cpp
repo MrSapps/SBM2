@@ -34,9 +34,3 @@ void update_in_stage(Object o) {
 }  // namespace object_kinds
 
 // C0:8230 with the object in [$6A]; the update loops take no registers from it.
-extern "C" void ObjectKinds_Update(void) {
-    const Object o(wram::u16(0x6A));
-    object_kinds::update_by_kind(o);
-    SetM8(0);
-    Ret_RTL();
-}

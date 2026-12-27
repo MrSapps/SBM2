@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "boss.hpp"
+#include "boss_shared.hpp"
 #include "boss_blast.hpp"
 
 // The 3-8 boss (stage $37, spawned by the type $AC object; docs/enemies.md 8.1). Its body is a
@@ -28,9 +29,8 @@ public:
     // state): like the sun's, the setup spans frames while the tile blocks go to the video memory.
     static constexpr unsigned kTileBlocks = 6;
     static constexpr uint16_t kFirstState = 0xB4E9;
-    static uint32_t upload_return(unsigned i);
     void prepare() const;
-    void queue_tile_block(unsigned i) const;
+    static boss_shared::TileBlock tile_block(unsigned i);
     // Makes the eye and starts the descent; returns the eye.
     Child begin() const;
 

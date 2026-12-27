@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "boss.hpp"
+#include "boss_shared.hpp"
 
 // The 5-8 final boss (docs/enemies.md section 7). Form 1, a skull machine, patrols the top of the
 // arena, slams down on the player below it and lets its arm drop balls that roll the grid; its
@@ -37,9 +38,8 @@ public:
     // the video memory; `begin` makes the arm and the head and starts the appearance.
     static constexpr unsigned kTileBlocks = 8;
     static constexpr uint16_t kFirstState = 0xC884;
-    static uint32_t upload_return(unsigned i);
     void prepare() const;
-    void queue_tile_block(unsigned i) const;
+    static boss_shared::TileBlock tile_block(unsigned i);
     Child begin() const;
 
     void appear() const;

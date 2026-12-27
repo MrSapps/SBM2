@@ -2,6 +2,10 @@
 // own code (+$38) and runs these: the picture blurs out (mosaic), the new arena's map is unpacked and sent to video
 // memory in four blocks, a frame each, its palette is set, the picture scrolls to the arena and sharpens again; then
 // the kept code runs on.
+#include "flow.hpp"
+
+#include "picture.hpp"
+#include "scene_steps.hpp"
 #include "arena_preview.hpp"
 
 #include "battle_settings.hpp"
@@ -9,22 +13,17 @@
 #include "scene_graphics.hpp"
 #include "scene_screen.hpp"
 
-extern "C" {
-#include "hook.h"
-}
-
 namespace arena_preview {
 namespace {
 
 using scene::Task;
 
 namespace code {
-constexpr uint16_t kBlur = 0x62BF, kUploaded = 0x637C, kUpload = 0x6360, kPalette = 0x63C9, kScroll = 0x6401,
+constexpr uint16_t kBlur = 0x62BF, kUpload = 0x6360, kPalette = 0x63C9, kScroll = 0x6401,
                    kSharpen = 0x6449;
 }  // namespace code
 
 constexpr uint32_t kMaps = 0xCC64F3, kPalettes = 0xCC6493, kScrollTargets = 0xCC6523;
-constexpr uint32_t kMosaicReg = 0x002106;
 constexpr uint32_t kPictureScrollX = 0x7F4022, kPictureScrollY = 0x7F4024;      // the layer's
 constexpr uint32_t kScrollX = 0x7F4026, kScrollY = 0x7F4028;                    // the one the arena is brought to
 constexpr uint16_t kAwayX = 0x0300, kChangeBase = 0x03E8;
@@ -65,28 +64,23 @@ void unpack_map(Task t) {
     t.go_on_at(code::kUpload);
 }
 
+// The map is drawn in blocks of 1 to 16 pixels: the high digit of the task's number.
+void blur_map(uint8_t mosaic) { core::picture().layer2_blocks = (mosaic >> 4) + 1; }
+
 void blur(Task t) {
     const unsigned mosaic = t.u8(kMosaic) + kMosaicStep;
     if (mosaic > 0xFF) return unpack_map(t);
     t.u8(kMosaic) = uint8_t(mosaic);
-    WriteLong8(kMosaicReg, uint8_t(mosaic));
+    blur_map(uint8_t(mosaic));
     if (!(mosaic & kMosaicStep)) nudge_scroll(+1);
 }
 
 // ---- the map goes up a block a frame ----
 
-// A block goes to video memory in the next frame's blanking (CC:7D41); the task is entered again where that ends.
-bool send_block(Task t) {
-    return scene_graphics::Loader::upload_block(t.ptr24(kSource), t.u16(kVram), 0xCC0000u | code::kUploaded);
-}
-
-// The scroll goes back and forth while the blocks go up.
-void block_sent(Task t) {
-    t.u16(kSource) = uint16_t(t.u16(kSource) + kMapBlockBytes);
-    t.u16(kVram) = uint16_t(t.u16(kVram) + kMapBlockWords);
-    const uint16_t step = uint16_t((t.u16(kBlocksLeft) & 2) - 1);
-    wram::u16(kScrollX) = uint16_t(wram::u16(kScrollX) + step);
-    if (t.waited(kBlocksLeft)) t.go_on_at(code::kPalette);
+// A block goes to video memory at the end of the frame.
+void send_block(Task t) {
+    flow::then(flow::Step::PreviewBlockSent, t.record());
+    scene_graphics::Loader::upload_block(t.ptr24(kSource), t.u16(kVram));
 }
 
 // ---- the arena's colours and place ----
@@ -106,9 +100,9 @@ void scroll_to_arena(Task t) {
 
 void sharpen(Task t) {
     const uint8_t mosaic = t.u8(kMosaic);
-    WriteLong8(kMosaicReg, mosaic);
+    blur_map(mosaic);
     if (mosaic < kMosaicStep) {                        // sharp again: back to the code the task kept
-        WriteLong8(kMosaicReg, 0);
+        blur_map(0);
         return t.resume();
     }
     const uint8_t now = uint8_t(mosaic - kMosaicStep);
@@ -118,6 +112,16 @@ void sharpen(Task t) {
 
 }  // namespace
 
+// The scroll goes back and forth while the blocks go up.
+void block_sent(uint16_t record) {
+    const Task t(record);
+    t.u16(kSource) = uint16_t(t.u16(kSource) + kMapBlockBytes);
+    t.u16(kVram) = uint16_t(t.u16(kVram) + kMapBlockWords);
+    const uint16_t step = uint16_t((t.u16(kBlocksLeft) & 2) - 1);
+    wram::u16(kScrollX) = uint16_t(wram::u16(kScrollX) + step);
+    if (t.waited(kBlocksLeft)) t.go_on_at(code::kPalette);
+}
+
 void aim_scroll(uint16_t arena, uint16_t base) {
     const uint16_t entry = uint16_t(arena * kScrollEntryBytes);
     wram::u16(kScrollX) = uint16_t(wram::rom16(kScrollTargets + entry) + base);
@@ -126,17 +130,15 @@ void aim_scroll(uint16_t arena, uint16_t base) {
 
 }  // namespace arena_preview
 
-extern "C" {
+namespace {
 using namespace arena_preview;
-void Scenes_PreviewChange(void) { scene::run(change); }
-void Scenes_PreviewBlur(void) { scene::run(blur); }
-void Scenes_PreviewPalette(void) { scene::run(set_palettes); }
-void Scenes_PreviewScroll(void) { scene::run(scroll_to_arena); }
-void Scenes_PreviewSharpen(void) { scene::run(sharpen); }
-// CC:6360 sends a block of the map and waits for the frame; CC:637C is where it comes back.
-void Scenes_PreviewUpload(void) {
-    const bool comes_back = g_entry_pc == (0xCC0000u | code::kUploaded);
-    if (!comes_back && !send_block(scene::Task(g_cpu->x))) return;
-    scene::run(block_sent);
-}
-}
+constexpr scene::Step kSteps[] = {
+    {0x6295, change},
+    {code::kBlur, blur},
+    {code::kUpload, send_block},
+    {code::kPalette, set_palettes},
+    {code::kScroll, scroll_to_arena},
+    {code::kSharpen, sharpen},
+};
+}  // namespace
+const scene::Steps scene::steps::kArenaPreview(kSteps);

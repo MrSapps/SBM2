@@ -162,11 +162,3 @@ void light_special_cells();
 }  // namespace bombs
 
 // Hook-table adapters (game.c).
-extern "C" void Bombs_BombsUpdate(void);
-extern "C" void Bombs_ClearBlastMarks(void);   // C0:E303, the bomb in [$82]
-extern "C" void Bombs_ExtendUp(void);
-extern "C" void Bombs_ExtendDown(void);
-extern "C" void Bombs_ExtendLeft(void);
-extern "C" void Bombs_ExtendRight(void);
-extern "C" void Bombs_CellLit(void);
-extern "C" void Bombs_LightSpecial(void);

@@ -624,27 +624,3 @@ void update_animated_cells() {
 }
 
 }  // namespace blocks
-
-// ---------------------------------------------------------------------------------------------
-// The hook adapters (game.c): the frame loops call them and read no registers.
-
-namespace {
-void leave() {
-    SetM8(0);
-    Ret_RTL();
-}
-}  // namespace
-
-extern "C" void Blocks_UpdateDissolving(void) {
-    blocks::update_dissolving();
-    leave();
-}
-extern "C" void Blocks_UpdateAnimatedCells(void) {
-    blocks::update_animated_cells();
-    leave();
-}
-extern "C" void Blocks_ListForRegrowth(void) { blocks::regrowth::list_blocks(); leave(); }
-extern "C" void Blocks_UpdateRegrowth(void) { blocks::regrowth::update(); leave(); }
-extern "C" void Blocks_UpdateClosingArena(void) { blocks::closing_arena::update(); leave(); }
-extern "C" void Blocks_ListArena(void) { blocks::closing_arena::list_places(); leave(); }
-extern "C" void Blocks_SweepArena(void) { blocks::closing_arena::sweep_blast_marks(); leave(); }

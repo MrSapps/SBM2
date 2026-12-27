@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <optional>
 
-#include "core.hpp"
+#include "tile_memory.hpp"
 #include "objects.hpp"
 #include "stage.hpp"
 #include "tile_runs.hpp"
@@ -125,7 +125,7 @@ public:
     void upload() const {
         constexpr uint16_t kSprites = 0x6000, kEnd = 0x4000;
         const uint16_t from = wram::u16(kUploadFrom);
-        core::Vram::copy_blanked({uint16_t(kSprites + wram::u16(kUploadTo)), tile_runs::kWorkArea + from, uint16_t(kEnd - from)});
+        core::TileMemory::copy_blanked({uint16_t(kSprites + wram::u16(kUploadTo)), tile_runs::kWorkArea + from, uint16_t(kEnd - from)});
         wram::u16(kWorkOffset) = wram::u16(kTilesEnd);
     }
 
@@ -246,7 +246,3 @@ void place_exit_gate() {
 }
 
 }  // namespace stage
-
-static void placed() { SetM8(0); Ret_RTL(); }
-extern "C" void Stage_SpawnLevelObjects(void) { stage::spawn_level_objects(); placed(); }     // C1:2B33
-extern "C" void Stage_PlaceExitGate(void) { stage::place_exit_gate(); placed(); }             // C1:2A93

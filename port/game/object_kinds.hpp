@@ -16,5 +16,3 @@ void update_by_kind(Object o);
 void update_in_stage(Object o);
 
 }  // namespace object_kinds
-
-extern "C" void ObjectKinds_Update(void);

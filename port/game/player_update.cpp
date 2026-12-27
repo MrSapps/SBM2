@@ -29,7 +29,6 @@ constexpr uint16_t kPlan = 0xBE, kPlanMade = 0x8000;
 
 bool in_battle() { return wram::u16(addr::GameModeFlags) & game_mode::Battle; }
 
-
 // A player in its frame: the steps only this file needs.
 class InFrame : public Player {
 public:
@@ -117,16 +116,3 @@ void Player::update(Arena arena) const {
 }
 
 }  // namespace player
-
-// ---- hook adapters: the object is in [$6A]; the update loops take no registers from them ----
-
-namespace {
-void update(player::Arena arena) {
-    player::Player(wram::u16(0x6A)).update(arena);
-    SetM8(0);
-    Ret_RTL();
-}
-}  // namespace
-
-extern "C" void Player_UpdateInBattle(void) { update(player::Arena::Battle); }   // C0:A474
-extern "C" void Player_UpdateInStage(void) { update(player::Arena::Stage); }     // C1:5489

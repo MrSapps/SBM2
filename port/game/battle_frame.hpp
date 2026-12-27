@@ -9,5 +9,3 @@ namespace battle_frame {
 void update_objects();
 
 }  // namespace battle_frame
-
-extern "C" void BattleFrame_UpdateObjects(void);

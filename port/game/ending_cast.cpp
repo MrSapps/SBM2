@@ -1,6 +1,7 @@
 // The ending's shower of sprites (CC:3E7A-400B). For 48 frames a new sprite starts every frame in the middle of the
 // screen and flies out by speeds picked at random; once it has left the screen it starts again.
 //   CC:3E7A open  CC:3E94 run  CC:3F17 launch  CC:3FAA fly
+#include "scene_steps.hpp"
 #include "ending_codes.hpp"
 #include "menu.hpp"
 #include "scene.hpp"
@@ -70,9 +71,12 @@ void fly(Task t) {
 
 }  // namespace
 
-extern "C" {
-void Scenes_EndingCastOpen(void) { scene::run(open); }
-void Scenes_EndingCast(void) { scene::run(run); }
-void Scenes_EndingCastLaunch(void) { scene::run(launch); }
-void Scenes_EndingCastFly(void) { scene::run(fly); }
-}
+namespace {
+constexpr scene::Step kSteps[] = {
+    {0x3E7A, open},
+    {code::kRun, run},
+    {code::kLaunch, launch},
+    {code::kFly, fly},
+};
+}  // namespace
+const scene::Steps scene::steps::kEndingCast(kSteps);

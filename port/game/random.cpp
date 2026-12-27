@@ -32,6 +32,3 @@ void Random::next_frame() {
 }
 
 }  // namespace core
-
-// Hook adapter: C0:0CAA.
-extern "C" void Core_RandomNextFrame(void) { core::Random::next_frame(); Ret_RTL(); }

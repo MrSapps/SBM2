@@ -18,9 +18,9 @@ namespace core {
 class Palette {
 public:
     // C0:0F2C  Sends the 256 colours to the PPU (DMA channel 5; every NMI).
-    static void upload();
+    static void send();
     // C0:1582  Makes all of the PPU's colours black (the copy in WRAM stays).
-    static void clear_screen_colours();
+    static void blacken_screen();
     // C0:1446  Fills the copy for the stage that starts.
     static void load_stage();
     // C0:0617  Every other frame: the open exit's colour blinks, and so does a player with a disease.

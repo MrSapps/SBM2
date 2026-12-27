@@ -1,4 +1,5 @@
 // The menu before a battle: see battle_menu.hpp.
+#include "scene_steps.hpp"
 #include "battle_menu.hpp"
 
 #include "battle_settings.hpp"
@@ -200,19 +201,22 @@ void pick_rules(Task t) {
 }  // namespace
 }  // namespace battle_menu
 
-extern "C" {
+namespace {
 using namespace battle_menu;
-void BattleMenu_Open(void) { scene::run(battle_menu::open); }
-void BattleMenu_DrawPointers(void) { scene::run(draw_pointers); }
-void BattleMenu_DrawPlayers(void) { scene::run(draw_players); }
-void BattleMenu_DrawTeams(void) { scene::run(draw_teams); }
-void BattleMenu_DrawRules(void) { scene::run(draw_rules); }
-void BattleMenu_Match(void) { scene::run(pick_match); }
-void BattleMenu_ShowTeams(void) { scene::run(show_teams); }
-void BattleMenu_Teams(void) { scene::run(pick_teams); }
-void BattleMenu_ShowPlayers(void) { scene::run(show_players); }
-void BattleMenu_Players(void) { scene::run(pick_players); }
-void BattleMenu_OpenRules(void) { scene::run(open_rules); }
-void BattleMenu_ShowRules(void) { scene::run(show_rules); }
-void BattleMenu_Rules(void) { scene::run(pick_rules); }
-}
+constexpr scene::Step kSteps[] = {
+    {0x1D6E, battle_menu::open},
+    {code::kDrawPointers, draw_pointers},
+    {code::kDrawPlayers, draw_players},
+    {code::kDrawTeams, draw_teams},
+    {code::kDrawRules, draw_rules},
+    {code::kMatch, pick_match},
+    {code::kShowTeams, show_teams},
+    {code::kTeams, pick_teams},
+    {code::kShowPlayers, show_players},
+    {code::kPlayers, pick_players},
+    {code::kOpenRules, open_rules},
+    {code::kShowRules, show_rules},
+    {code::kRules, pick_rules},
+};
+}  // namespace
+const scene::Steps scene::steps::kBattleMenu(kSteps);

@@ -107,14 +107,3 @@ void update_dissolving();
 void update_animated_cells();
 
 }  // namespace blocks
-
-// Hook-table adapters (game.c).
-extern "C" {
-void Blocks_UpdateDissolving(void);
-void Blocks_UpdateAnimatedCells(void);
-void Blocks_ListForRegrowth(void);
-void Blocks_UpdateRegrowth(void);
-void Blocks_UpdateClosingArena(void);
-void Blocks_ListArena(void);
-void Blocks_SweepArena(void);
-}

@@ -11,6 +11,3 @@ void thin_out_blocks();
 void hide_items();
 
 }  // namespace stage
-
-extern "C" void Stage_ThinOutBlocks(void);
-extern "C" void Stage_HideItems(void);

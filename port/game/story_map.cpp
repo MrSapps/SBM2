@@ -1,4 +1,8 @@
 // The map of the five worlds: see story_map.hpp.
+#include "boss_engine.hpp"
+#include "boss_shared.hpp"
+#include "flow.hpp"
+#include "scene_steps.hpp"
 #include "story_map.hpp"
 
 #include <initializer_list>
@@ -79,29 +83,12 @@ void run_castle(Task t) {
 
 // ---- the fire ----
 
-// The blasts' tiles go to the video memory in two blocks, each in a frame's blanking: the step is entered again
-// where the upload returns.
-struct TileBlock { uint32_t from; uint16_t to; uint32_t returns; };
-constexpr TileBlock kBlastTiles[] = {{0xCAD2F3, 0x7000, 0xCC337D}, {0xCAD6F5, 0x7200, 0xCC3395}};
-constexpr uint32_t kUploadTiles = 0xCCE3E1;            // (boss_engine.cpp)
+// The blasts' tiles go to the video memory in two blocks, a frame each, and then it burns.
+constexpr boss_shared::TileBlock kBlastTiles[] = {{0xCAD2F3, 0x7000}, {0xCAD6F5, 0x7200}};
 
-bool upload(const TileBlock &b) {
-    constexpr uint32_t kFrom = 0x6D, kTo = 0x73;
-    wram::u16(kFrom) = uint16_t(b.from);
-    wram::u8(kFrom + 2) = uint8_t(b.from >> 16);
-    wram::u16(kTo) = b.to;
-    return CallLongC(kUploadTiles, b.returns);
-}
-
-void start_fire() {
-    if (g_entry_pc != kBlastTiles[1].returns) {
-        if (g_entry_pc != kBlastTiles[0].returns && !upload(kBlastTiles[0])) return;
-        if (!upload(kBlastTiles[1])) return;
-    }
-    scene::run([](Task t) {
-        t.u16(kFireFrames) = kFireLasts;
-        t.go_on_at(code::kFire);
-    });
+void load_blast_tiles(Task t) {
+    flow::then(flow::Step::StoryFireSecondBlock, t.record());
+    BossEngine::upload_tiles(kBlastTiles[0]);
 }
 
 void run_fire(Task t) {
@@ -257,45 +244,59 @@ void leave_story(Task t) {
 
 }  // namespace
 
+void upload_second_blast_tiles(uint16_t record) {
+    flow::then(flow::Step::StoryFireStart, record);
+    BossEngine::upload_tiles(kBlastTiles[1]);
+}
+
+void start_fire(uint16_t record) {
+    const Task t(record);
+    t.u16(kFireFrames) = kFireLasts;
+    t.go_on_at(code::kFire);
+}
+
 void scroll_sky() {
     if (scene::frame_count() & 1) ++wram::u16(kSkyScroll);
 }
 
 }  // namespace story_map
 
-extern "C" {
+namespace {
 using namespace story_map;
-void StoryMap_OpenFirst(void) { scene::run(open_first); }
-void StoryMap_WatchFirst(void) { scene::run(watch_first); }
-void StoryMap_LeaveFirst(void) { scene::run(leave_first); }
-void StoryMap_OpenAfterWorld1(void) { scene::run(open_after_world1); }
-void StoryMap_OpenAfterWorld2(void) { scene::run(open_after_world2); }
-void StoryMap_OpenAfterWorld3(void) { scene::run(open_after_world3); }
-void StoryMap_OpenAfterWorld4(void) { scene::run(open_after_world4); }
-void StoryMap_Watch(void) { scene::run(watch_story); }
-void StoryMap_Leave(void) { scene::run(leave_story); }
-void StoryMap_Castle1Burns(void) { scene::run(castle_burns<1>); }
-void StoryMap_Castle2Burns(void) { scene::run(castle_burns<2>); }
-void StoryMap_Castle3Burns(void) { scene::run(castle_burns<3>); }
-void StoryMap_Castle4Burns(void) { scene::run(castle_burns<4>); }
-void StoryMap_Castle5Burns(void) { scene::run(castle_burns<5>); }
-void StoryMap_Castle1(void) { scene::run(castle_stands<1>); }
-void StoryMap_Castle2(void) { scene::run(castle_stands<2>); }
-void StoryMap_Castle3(void) { scene::run(castle_stands<3>); }
-void StoryMap_Castle4(void) { scene::run(castle_stands<4>); }
-void StoryMap_Castle5(void) { scene::run(castle_stands<5>); }
-void StoryMap_Castle(void) { scene::run(run_castle); }
-void StoryMap_WayTo1(void) { scene::run(show_way_to<1>); }
-void StoryMap_WayTo2(void) { scene::run(show_way_to<2>); }
-void StoryMap_WayTo3(void) { scene::run(show_way_to<3>); }
-void StoryMap_WayTo4(void) { scene::run(show_way_to<4>); }
-void StoryMap_WayTo5(void) { scene::run(show_way_to<5>); }
-void StoryMap_Way(void) { scene::run(run_way); }
-void StoryMap_FireStart(void) { start_fire(); }
-void StoryMap_Fire(void) { scene::run(run_fire); }
-void StoryMap_BlastStart(void) { scene::run(start_blast); }
-void StoryMap_Blast(void) { scene::run(run_blast); }
-void StoryMap_Castle1Lights(void) { scene::run(castle1_lights); }
-void StoryMap_Castle2Lights(void) { scene::run(castle2_lights); }
-void StoryMap_Castle5Lights(void) { scene::run(castle5_lights); }
-}
+constexpr scene::Step kSteps[] = {
+    {0x2D5F, open_first},
+    {code::kWatchFirst, watch_first},
+    {code::kLeaveFirst, leave_first},
+    {0x2EDB, castle_burns<1>},
+    {0x2EE6, castle_stands<1>},
+    {0x2F4C, castle_burns<2>},
+    {0x2F57, castle_stands<2>},
+    {0x2FBD, castle_burns<3>},
+    {0x2FC8, castle_stands<3>},
+    {0x301D, castle_burns<4>},
+    {0x3028, castle_stands<4>},
+    {0x307D, castle_burns<5>},
+    {0x3088, castle_stands<5>},
+    {code::kCastle, run_castle},
+    {0x313C, show_way_to<1>},
+    {0x31A0, show_way_to<2>},
+    {0x3204, show_way_to<3>},
+    {0x3268, show_way_to<4>},
+    {0x32CC, show_way_to<5>},
+    {code::kWay, run_way},
+    {code::kFireStart, load_blast_tiles},
+    {code::kFire, run_fire},
+    {code::kBlastStart, start_blast},
+    {code::kBlast, run_blast},
+    {0x3473, castle1_lights},
+    {0x34DB, castle2_lights},
+    {0x3515, castle5_lights},
+    {0x356E, open_after_world1},
+    {0x35D8, open_after_world2},
+    {0x362F, open_after_world3},
+    {0x3675, open_after_world4},
+    {code::kWatch, watch_story},
+    {code::kLeave, leave_story},
+};
+}  // namespace
+const scene::Steps scene::steps::kStoryMap(kSteps);

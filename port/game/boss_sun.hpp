@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "boss.hpp"
+#include "boss_shared.hpp"
 
 // The sun: floats along a fixed beat, stops to strike when the player stands beside it, throws
 // sparks once it is hurt, and goes down in a flash. Its hands (CC:A1A2...) are separate records.
@@ -38,9 +39,8 @@ public:
     // block, then `begin`).
     static constexpr unsigned kTileBlocks = 9;
     static constexpr uint16_t kFirstState = 0x9A85;
-    static uint32_t upload_return(unsigned i);
     void prepare() const;
-    void queue_tile_block(unsigned i) const;
+    static boss_shared::TileBlock tile_block(unsigned i);
     // Makes the glow, the flare, the hands and the arms and starts the intro; returns the last
     // child made.
     Child begin() const;

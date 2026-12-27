@@ -1,7 +1,6 @@
 // Typed, named access to the game's WRAM (docs/restructure-plan.md).
 //
-// WRAM stays the single game state: the 128 KiB image in Snes.wram (g_ram while a hook or
-// module runs). Nothing here owns memory; these are views over it, so oracle copies and
+// WRAM stays the single game state: the 128 KiB image in Snes.wram (g_ram). Nothing here owns memory; these are views over it, so oracle copies and
 // savestates stay a memcpy. Addresses come from tools/sbm2/symbols.txt (wram_names.hpp,
 // generated); what a module needs beyond that (field offsets of an object, direct page
 // variables it uses) is named in the module's own header.
@@ -10,7 +9,7 @@
 #include <cstring>
 
 extern "C" {
-#include "hook.h"
+#include "bus.h"
 }
 #include "wram_names.hpp"
 

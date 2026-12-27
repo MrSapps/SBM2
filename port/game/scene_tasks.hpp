@@ -53,13 +53,3 @@ private:
 };
 
 }  // namespace scene_task
-
-extern "C" {
-void SceneTasks_AnimStart(void);        // CC:72C0  (the script at [$6A])
-void SceneTasks_AnimDrawFrame(void);    // CC:73ED
-void SceneTasks_AnimDrawPieces(void);   // CC:72EA
-void SceneTasks_FindRecord(void);       // CC:78F0  (the code in $6A)
-void SceneTasks_Insert(void);           // CC:7810  (code $6A, priority $40)
-void SceneTasks_InsertDefault(void);    // CC:780A
-void SceneTasks_Clear(void);            // CC:791F
-}

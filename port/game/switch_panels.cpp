@@ -5,10 +5,6 @@
 #include "stage.hpp"
 #include "wram.hpp"
 
-extern "C" {
-#include "hook.h"
-}
-
 namespace stage {
 namespace {
 
@@ -59,10 +55,3 @@ void SwitchPanels::check() {
 }
 
 }  // namespace stage
-
-extern "C" {
-void SwitchPanels_Check(void) { stage::SwitchPanels::check(); Ret_RTL(); }
-void SwitchPanels_CheckLit(void) { stage::SwitchPanels::check_lit(); Ret_RTL(); }
-void SwitchPanels_Finish(void) { stage::SwitchPanels::finish_when_all_lit(); Ret_RTL(); }
-void SwitchPanels_StrikeAll(void) { stage::SwitchPanels::strike_all(); Ret_RTL(); }
-}

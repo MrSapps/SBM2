@@ -22,8 +22,3 @@ private:
 };
 
 }  // namespace core
-
-extern "C" {
-void Nmi_Handler(void);        // 00:FD84
-void Nmi_UnusedVector(void);   // 00:FD83
-}

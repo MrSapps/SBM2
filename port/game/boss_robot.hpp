@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "boss.hpp"
+#include "boss_shared.hpp"
 #include "boss_blast.hpp"
 
 // The 4-8 arena: the setup of the fight (C:BE05) and the record that stays behind, doing nothing,
@@ -13,9 +14,8 @@ public:
     // The setup spans frames like the sun's: the colours and the tile blocks go to the video memory.
     static constexpr unsigned kTileBlocks = 11;
     static constexpr uint16_t kFirstState = 0xBFCF;
-    static uint32_t upload_return(unsigned i);
     void prepare() const;
-    void queue_tile_block(unsigned i) const;
+    static boss_shared::TileBlock tile_block(unsigned i);
     Child begin() const;
     void idle() const {}
 };

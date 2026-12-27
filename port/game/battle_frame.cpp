@@ -69,15 +69,4 @@ void update_objects() {
 
 }  // namespace battle_frame
 
-extern "C" void BattleFrame_UpdateObjects(void) {   // C0:1E1D
-    battle_frame::update_objects();
-    SetM8(0);
-    Ret_RTL();
-}
-
 // C0:C54B with the player in [$6A]
-extern "C" void ComputerPlayer_Think(void) {
-    player::ComputerPlayer(player::Player(wram::u16(0x6A))).think();
-    SetM8(0);
-    Ret_RTL();
-}

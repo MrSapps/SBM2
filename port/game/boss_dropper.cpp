@@ -11,10 +11,6 @@
 #include "tiles.hpp"
 #include "wram.hpp"
 
-extern "C" {
-#include "hook.h"
-}
-
 namespace {
 using namespace boss_shared;
 
@@ -67,12 +63,9 @@ constexpr uint32_t kDropperSceneMap = 0xCAE976;
 constexpr TileBlock kDropperTileUploads[BombDropper::kTileBlocks] = {
     {0xCA911C, 0x7000}, {0xCA94AE, 0x7200}, {0xCA9840, 0x7400},
     {0xC4F4C3, 0x7E00}, {0xCAD2F3, 0x6C00}, {0xCAD6F5, 0x6E00}};
-constexpr uint32_t kDropperUploadReturn[BombDropper::kTileBlocks] = {0xCCAAF1, 0xCCAB09, 0xCCAB21, 0xCCAB39, 0xCCAB51, 0xCCAB69};
 }  // namespace
 
 void BombDropper::enter(Phase p) const { set_state_address(kDropperState[uint8_t(p)]); }
-
-uint32_t BombDropper::upload_return(unsigned i) { return kDropperUploadReturn[i]; }
 
 void BombDropper::prepare() const {
     wram::u16(wram::addr::PlayerCutsceneLock) = 0xFFFF;
@@ -84,7 +77,7 @@ void BombDropper::prepare() const {
     for (const Colours &c : kDropperSceneColours) copy_colours(0x7E0000 | c.to, c.from);
 }
 
-void BombDropper::queue_tile_block(unsigned i) const { request(kDropperTileUploads[i]); }
+boss_shared::TileBlock BombDropper::tile_block(unsigned i) { return kDropperTileUploads[i]; }
 
 Boss::Child BombDropper::begin() const {
     Child face = spawn_child(rom(kDropperFaceChild));

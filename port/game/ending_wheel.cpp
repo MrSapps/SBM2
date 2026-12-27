@@ -1,9 +1,11 @@
 // The ending's wheel (CC:38E3-3B1E): a wheel on the mode 7 plane turns and zooms in on the middle, with the emblem in
 // front of it. When it is near the screen fades out.
 //   CC:38E3 open  CC:39E3 emblem open  CC:3A0D emblem  CC:3A23 (the turn)  CC:3AAA spin  CC:3AF3 fade
+#include "scene_steps.hpp"
 #include "ending_codes.hpp"
 #include "scene.hpp"
 #include "scene_graphics.hpp"
+#include "screen.hpp"
 #include "scene_plane.hpp"
 #include "scene_screen.hpp"
 #include "scene_tasks.hpp"
@@ -34,7 +36,7 @@ constexpr uint16_t kZoom = 0x30, kAngle = 0x32, kScroll = Task::Y, kTimer = 0x22
 void open(Task t) {
     if (!t.waited(kTimer)) return;
     scene_screen::turn_off();
-    scene_plane::set_sprite_sizes(ending::kBigObjects);
+    scene_plane::set_sprites(true);
     scene::load_banks(kBanks);
     scene_graphics::Loader::unpack_nibbles(ending::kTiles);
     scene_graphics::Loader::copy_rows(kMap);
@@ -101,16 +103,19 @@ void fade(Task t) {
     turn(t);
     if (!t.waited(kTimer)) return;
     scene_task::TaskList::clear();
-    scene_graphics::Loader::write_registers();
+    core::Screen::set_up_scene();
     t.go_on_at(ending::code::kCredits);
 }
 
 }  // namespace
 
-extern "C" {
-void Scenes_EndingWheelOpen(void) { scene::run(open); }
-void Scenes_EndingEmblemOpen(void) { scene::run(emblem_open); }
-void Scenes_EndingEmblem(void) { scene::run(emblem); }
-void Scenes_EndingWheelSpin(void) { scene::run(spin); }
-void Scenes_EndingWheelFade(void) { scene::run(fade); }
-}
+namespace {
+constexpr scene::Step kSteps[] = {
+    {0x38E3, open},
+    {code::kEmblemOpen, emblem_open},
+    {code::kEmblem, emblem},
+    {code::kSpin, spin},
+    {code::kSpinFade, fade},
+};
+}  // namespace
+const scene::Steps scene::steps::kEndingWheel(kSteps);

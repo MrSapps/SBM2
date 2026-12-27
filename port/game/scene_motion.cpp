@@ -1,3 +1,4 @@
+#include "scene_steps.hpp"
 #include "scene_motion.hpp"
 
 namespace scene {
@@ -16,4 +17,9 @@ void accelerate(Task t) {
 
 }  // namespace scene
 
-extern "C" void Scene_Accelerate(void) { scene::run(scene::accelerate); }
+namespace {
+constexpr scene::Step kSteps[] = {
+    {0x51E6, scene::accelerate},
+};
+}  // namespace
+const scene::Steps scene::steps::kSceneMotion(kSteps);

@@ -1,7 +1,7 @@
 // What the scenes' tasks are written with: see scene.hpp.
+#include "scene_steps.hpp"
 #include "scene.hpp"
 
-#include "frame_wait.hpp"
 #include "menu.hpp"
 #include "scene_graphics.hpp"
 #include "scene_screen.hpp"
@@ -70,27 +70,6 @@ std::optional<Task> find(uint16_t code) {
     return Task(*record);
 }
 
-void run(void (*step)(Task)) {
-    SetM8(0);
-    SetX8(0);
-    const uint16_t record = g_cpu->x;
-    step(Task(record));
-    SetM8(0);
-    g_cpu->x = record;                                 // (the scene loop knows by it where it is)
-    Ret_RTL();
-}
-
-void run_waiting(bool (*step)(Task), uint32_t loop) {
-    SetM8(0);
-    SetX8(0);
-    const uint16_t record = g_cpu->x;
-    const bool waits = step(Task(record));
-    g_cpu->x = record;
-    if (waits) return core::begin_frame_wait(loop);
-    SetM8(0);
-    Ret_RTL();
-}
-
 void load_banks(uint32_t list) { scene_graphics::Loader::load_banks(list); }
 void load_palettes(uint32_t list) { scene_graphics::Loader::load_palettes(list); }
 
@@ -120,9 +99,30 @@ void copy_colours(uint32_t from, uint16_t to_offset, uint16_t bytes) {
 
 }  // namespace scene
 
-extern "C" {
-void Scene_FadeIn(void) { scene::run(scene::fade_in); }     // CC:724F
-void Scene_FadeOut(void) { scene::run(scene::fade_out); }   // CC:7290
-void Scene_Idle(void) { Ret_RTL(); }
-void Scene_DrawFrame(void) { scene::run([](scene::Task t) { t.draw(); }); }
-}
+namespace {
+void idle(scene::Task) {}
+
+constexpr scene::Step kSteps[] = {
+    {0x0A2E, idle},
+    {0x0BB6, idle},
+    {0x0C0B, idle},
+    {scene::kIdle, idle},
+    {0x151E, idle},
+    {0x156A, idle},
+    {0x261A, idle},
+    {0x26E8, idle},
+    {0x7981, idle},
+    {0x2616, [](scene::Task t) { t.draw(); }},
+    {0x26E3, [](scene::Task t) { t.draw(); }},
+    {0x26E4, [](scene::Task t) { t.draw(); }},
+    {0x460B, [](scene::Task t) { t.draw(); }},
+    {0x4F25, [](scene::Task t) { t.draw(); }},
+    {0x51E1, [](scene::Task t) { t.draw(); }},
+    {0x5890, [](scene::Task t) { t.draw(); }},
+    {0x593A, [](scene::Task t) { t.draw(); }},
+    {0x5FDF, [](scene::Task t) { t.draw(); }},
+    {0x724F, scene::fade_in},
+    {0x7290, scene::fade_out},
+};
+}  // namespace
+const scene::Steps scene::steps::kScene(kSteps);

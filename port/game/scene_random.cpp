@@ -23,7 +23,3 @@ uint16_t below(uint16_t range) { return uint16_t(uint32_t(next()) * range >> 16)
 }  // namespace scene_random
 
 // The screens read the number in A and the flags it leaves.
-extern "C" {
-void SceneRandom_Next(void) { g_cpu->a = scene_random::next(); Ret_RTL(); }              // CC:5A92
-void SceneRandom_Below(void) { g_cpu->a = scene_random::below(g_cpu->y); Ret_RTL(); }    // CC:5A61  (the range in Y)
-}

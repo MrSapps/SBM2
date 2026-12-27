@@ -55,9 +55,3 @@ void load_window() {
 }
 
 }  // namespace stage
-
-extern "C" void Stage_LoadWindow(void) {   // C1:3978
-    stage::load_window();
-    SetM8(0);
-    Ret_RTL();
-}

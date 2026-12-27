@@ -3,10 +3,6 @@
 
 #include "wram.hpp"
 
-extern "C" {
-#include "hook.h"
-}
-
 namespace stage {
 namespace {
 
@@ -123,11 +119,3 @@ void Camera::drift() {
 }
 
 }  // namespace stage
-
-extern "C" {
-void Camera_Follow(void) { stage::Camera::follow(); Ret_RTL(); }
-void Camera_FollowX(void) { stage::Camera::follow_x(); Ret_RTL(); }
-void Camera_FollowY(void) { stage::Camera::follow_y(); Ret_RTL(); }
-void Camera_Drift(void) { stage::Camera::drift(); Ret_RTL(); }
-void Camera_ApplyStep(void) { stage::Camera::apply_step(); Ret_RTL(); }
-}

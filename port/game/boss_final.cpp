@@ -1,4 +1,5 @@
 // The 5-8 final boss: see boss_final.hpp.
+#include "picture.hpp"
 #include "boss_final.hpp"
 
 #include "boss.hpp"
@@ -13,10 +14,6 @@
 #include "tiles.hpp"
 #include "wram.hpp"
 
-extern "C" {
-#include "hook.h"
-}
-
 namespace {
 using namespace boss_shared;
 
@@ -30,16 +27,12 @@ constexpr uint16_t kFinalHitPoints = 0x1C, kFinalAppearFrames = 0x100, kFinalSla
 constexpr uint32_t kFinalSceneMap = 0xCAF6D2, kFinalSceneWords = 0xCAFE52;
 constexpr uint16_t kFinalAnchor[2] = {0x48, 0x30};   // where its sprites are drawn from (C:E37F)
 // The colour mixing of the fight (the screen layers and the colour maths, written to the video chip).
-constexpr uint32_t kMainScreenReg = 0x212C, kSubScreenReg = 0x212D, kColourMathReg = 0x2131;
-constexpr uint8_t kFinalMainScreen = 0x17, kFinalSubScreen = 0x10, kFinalColourMath = 0x42;
 constexpr Colours kFinalSetupColours[] = {{0xC8F7A6, 0x2460}, {0xC8F7C6, 0x2480}, {0xC8F7E6, 0x24A0}};
 constexpr Colours kFinalSceneColours[] = {{0xCAE3D4, 0x2560}, {0xCAE3F4, 0x2580}, {0xCAE414, 0x25A0},
                                           {0xCAE4B4, 0x25C0}, {0xCAE454, 0x25E0}};
 constexpr TileBlock kFinalTileUploads[FinalBoss::kTileBlocks] = {
     {0xCABA2A, 0x7000}, {0xCABDF4, 0x7200}, {0xCABFAA, 0x7400}, {0xCAD2F3, 0x6C00},
     {0xCAD6F5, 0x6E00}, {0xCAC1EC, 0x7A00}, {0xCADB83, 0x7C00}, {0xCADF85, 0x7E00}};
-constexpr uint32_t kFinalUploadReturn[FinalBoss::kTileBlocks] = {
-    0xCCC77C, 0xCCC794, 0xCCC7AC, 0xCCC7C4, 0xCCC7DC, 0xCCC7F4, 0xCCC80C, 0xCCC824};
 // Form 1's picture animations (bank $CC): from the start, below 21 and below 13 hit points, and at 0.
 constexpr uint16_t kForm1Scenes[] = {0xCA28, 0xCA4F, 0xCA76, 0xCA9D};
 constexpr uint16_t kForm1HitPointSteps[] = {0x15, 0x0D};
@@ -133,17 +126,14 @@ void FinalBoss::prepare() const {
     for (const Colours &c : kFinalSceneColours) copy_colours(0x7E0000 | c.to, c.from);
 }
 
-uint32_t FinalBoss::upload_return(unsigned i) { return kFinalUploadReturn[i]; }
-
-void FinalBoss::queue_tile_block(unsigned i) const { request(kFinalTileUploads[i]); }
+boss_shared::TileBlock FinalBoss::tile_block(unsigned i) { return kFinalTileUploads[i]; }
 
 // The arm and the head are its children; the screen mixes the scene layer in.
 Boss::Child FinalBoss::begin() const {
     spawn_child(rom(kFinalArmFirst));
     Child head = spawn_child(rom(kFinalHeadFirst));
-    WriteLong8(kMainScreenReg, kFinalMainScreen);
-    WriteLong8(kSubScreenReg, kFinalSubScreen);
-    WriteLong8(kColourMathReg, kFinalColourMath);
+    core::picture().mix = {video::kLayer1 | video::kLayer2 | video::kLayer3 | video::kAllSprites, video::kAllSprites,
+                           video::kLayer2, video::Mix::Average};
     u8(0x0F) = kFinalFacingLeft;
     hit_points() = kFinalHitPoints;
     sweep_timer() = 0;

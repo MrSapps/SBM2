@@ -5,7 +5,6 @@
 #include "tiles.hpp"
 
 extern "C" {
-#include "hook.h"
 
 // The tables in the ROM that only this file reads.
 namespace rom {

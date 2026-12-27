@@ -129,10 +129,5 @@ private:
 }  // namespace thrown
 
 // Hook-table adapter (game.c): C0:A743 with the dying player in [$6A].
-extern "C" void Thrown_Scatter(void);
 // C0:8974, C0:93F6 and C1:2F6C with the object in [$6A].
-extern "C" void Thrown_Update(void);
-extern "C" void Thrown_UpdateDebris(void);
-extern "C" void Thrown_SkipMissingFloor(void);
 // C0:EE71 with the cell in $7E5C0E, its graphics index in $7E5C10 and the caller's object index in $1C.
-extern "C" void Thrown_Debris(void);

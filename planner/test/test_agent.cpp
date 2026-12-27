@@ -9,7 +9,7 @@
 #include "blast.hpp"
 #include "capture.hpp"
 #include "enemies.hpp"
-#include "agent_api.h"
+#include "readings.h"
 #include "test.hpp"
 
 using namespace sbm2;
@@ -285,7 +285,6 @@ void bossAnswers(FakeOracle& o, const World& w, int hpNow, int hpAfter) {
 TEST("agent: the cutscene lock ($5E38) counts as locked") {
   std::vector<uint8_t> wram(0x20000, 0);
   wram[0x1C000] = 0xC3;                     // a stage tile set
-  wram[0xBC] = 1;
   wram[0x8000] = 0x00, wram[0x8001] = 0x90;  // P1 live
   CHECK(readLive(wram.data()).inStage);
   CHECK(!readLive(wram.data()).locked);
@@ -1098,7 +1097,6 @@ TEST("agent: spring pads: a walk jumps; held by a pad is no lock") {
     CHECK(!(q.path.size() >= 2 && q.path[q.path.size() - 2] == 4 * 16 + 8 && q.path.back() == 1 * 16 + 8));
   std::vector<uint8_t> wram(size_t(kWramSize), 0);
   wram[0x1C000] = 0xC3;  // (a stage: hard wall at (0,0), P1 object live)
-  wram[0xBC] = 1;
   wram[0x8001] = 0x90;
   wram[0x8010] = 4 * 16 + 8, wram[0x8018] = 1 * 16 + 8;
   wram[0x8052] = 0x01, wram[0x8053] = 0x08;
@@ -2489,7 +2487,7 @@ static void putP1(std::vector<uint8_t>& w, int x, int y) {
   w[0x8010] = uint8_t(x); w[0x8011] = uint8_t(x >> 8);
   w[0x8018] = uint8_t(y); w[0x8019] = uint8_t(y >> 8);
 }
-TEST("agent_api: P1 and an enemy swapping cells is a pass-through") {
+TEST("readings: P1 and an enemy swapping cells is a pass-through") {
   std::vector<uint8_t> a(0x20000), b(0x20000);
   int16_t pa, pb, ea[AG_ESLOTS], eb[AG_ESLOTS];
   // P1 at (22,5) going down, the $93 in (22,6) going up; one frame on

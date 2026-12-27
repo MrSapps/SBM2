@@ -70,11 +70,3 @@ public:
 }  // namespace hud
 
 // Hook-table adapters (game.c).
-extern "C" void Hud_PauseText(void);
-extern "C" void Hud_BattlePanels(void);
-extern "C" void Hud_BattleClock(void);
-extern "C" void Hud_StageClock(void);
-extern "C" void Hud_DrawScore(void);
-extern "C" void Hud_UpdateScore(void);
-extern "C" void Hud_ClockTick(void);
-extern "C" void Hud_ShowBattleLength(void);

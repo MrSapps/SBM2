@@ -1,11 +1,8 @@
 // The turned and zoomed plane: see scene_plane.hpp.
 #include "scene_plane.hpp"
 
+#include "picture.hpp"
 #include "wram.hpp"
-
-extern "C" {
-#include "hook.h"
-}
 
 namespace scene_plane {
 namespace {
@@ -15,22 +12,21 @@ constexpr uint32_t kCentreX = 0x7F400C, kCentreY = 0x7F400E;
 constexpr uint32_t kSettings = 0x7F4010, kTurnScale = 0x7F401A, kTurnAngle = 0x7F401C;
 constexpr uint32_t kMatrixA = 0x7F4012, kMatrixB = 0x7F4014, kMatrixC = 0x7F4016, kMatrixD = 0x7F4018;
 
-constexpr uint32_t kObjectSizeReg = 0x2101, kBgModeReg = 0x2105, kSubscreenDesignateReg = 0x212D,
-                   kSubscreenReg = 0x2130, kColourMathReg = 0x2131;
-constexpr uint8_t kMode7 = 7;
-
 }  // namespace
 
 void enter() {
-    WriteLong8(kBgModeReg, kMode7);
-    colour_math_off();
-    WriteLong8(kSubscreenReg, 0);
-    WriteLong8(kSubscreenDesignateReg, 0);
+    video::Picture &p = core::picture();
+    p.shows_plane = true;
+    p.mix.behind = 0;
+    blend_nothing();
 }
 
-void colour_math_off() { WriteLong8(kColourMathReg, 0); }
+void blend_nothing() { core::picture().mix.blended = 0; }
 
-void set_sprite_sizes(uint8_t value) { WriteLong8(kObjectSizeReg, value); }
+void set_sprites(bool big) {
+    core::picture().small_sprite = big ? 16 : 8;
+    core::picture().large_sprite = big ? 32 : 16;
+}
 
 void set_zoom(uint16_t scale) {
     wram::u16(kMatrixA) = scale;

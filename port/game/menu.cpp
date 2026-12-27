@@ -1,7 +1,7 @@
 // The widgets of the menu and scene screens: see menu.hpp.
 #include "menu.hpp"
 
-#include "core.hpp"
+#include "tile_memory.hpp"
 #include "rom.hpp"
 #include "wram.hpp"
 
@@ -34,7 +34,7 @@ inline uint32_t pad_pressed_address(unsigned player) { return wram::rom24(0xCC77
 namespace menu {
 namespace {
 
-using core::Vram;
+using core::TileMemory;
 
 // The screens' own state (WRAM, bank $7F).
 constexpr uint32_t kFrameCounter = 0x7F4006;   // counts the frames of a screen: the pictures animate by it
@@ -138,10 +138,10 @@ private:
 template <class Take>
 void draw_rows(Stream &source, unsigned rows, unsigned columns, uint16_t at, Take take) {
     for (unsigned row = 0; row < rows; row++) {
-        Vram::seek(at);
+        TileMemory::seek(at);
         for (unsigned column = 0; column < columns; column++) {
             const uint16_t word = take(source.u8());
-            Vram::write_word(uint8_t(word), uint8_t(word >> 8));
+            TileMemory::put(uint8_t(word), uint8_t(word >> 8));
         }
         at = uint16_t(at + kMapWidth);
     }
@@ -152,57 +152,52 @@ void draw_rows(Stream &source, unsigned rows, unsigned columns, uint16_t at, Tak
 // ---- the pointers ----
 
 void PointerColumn::draw(Where where, uint16_t offset, uint16_t selected) {
-    Vram::set_word_increment();
     for (unsigned row = 0; row < kRows; row++) {
         const uint16_t cell = where == Where::Menu ? rom::menu_pointer_cell(row) : rom::list_pointer_cell(row);
-        Vram::seek(uint16_t(cell + offset));
+        TileMemory::seek(uint16_t(cell + offset));
         const uint8_t picture = pointer_picture(row == selected);
-        Vram::write_word(tile_word(rom::pointer_tile(picture, 0)));
-        Vram::write_word(tile_word(rom::pointer_tile(picture, 1)));
+        TileMemory::put(tile_word(rom::pointer_tile(picture, 0)));
+        TileMemory::put(tile_word(rom::pointer_tile(picture, 1)));
     }
 }
 
 void CountColumn::draw(uint16_t offset, uint16_t count) {
-    Vram::seek(uint16_t(kCountVram + offset));
-    Vram::set_word_increment();
-    Vram::write_word(tile_word(rom::count_tile(uint8_t(count & kCountMask))));
+    TileMemory::seek(uint16_t(kCountVram + offset));
+    TileMemory::put(tile_word(rom::count_tile(uint8_t(count & kCountMask))));
     const uint16_t pair = (wram::u16(kFrameCounter) >> kArrowPeriod) & kArrowPairMask;
     for (unsigned arrow = 0; arrow < kCountArrows; arrow++) {
-        Vram::seek(uint16_t(rom::count_arrow_cell(arrow) + offset));
-        Vram::write_word(tile_word(rom::count_arrow_tile((pair + arrow) & kArrowTileMask)));
+        TileMemory::seek(uint16_t(rom::count_arrow_cell(arrow) + offset));
+        TileMemory::put(tile_word(rom::count_arrow_tile((pair + arrow) & kArrowTileMask)));
     }
 }
 
 void ChoiceColumn::draw(uint16_t selected) {
-    Vram::set_word_increment();
     for (unsigned row = 0; row < kRows; row++) {
-        Vram::seek(rom::choice_cell(row));
+        TileMemory::seek(rom::choice_cell(row));
         const uint8_t picture = pointer_picture(row == selected);
-        Vram::write_word(rom::scene_tile(rom::choice_tile(row, picture)));
+        TileMemory::put(rom::scene_tile(rom::choice_tile(row, picture)));
     }
 }
 
 void draw_countdown(uint16_t frames_left) {
-    Vram::set_word_increment();
-    Vram::seek(kCountdownVram);
+    TileMemory::seek(kCountdownVram);
     const uint16_t pair = uint16_t((frames_left & kCountdownMask) >> kCountdownShift);
     for (unsigned digit = 0; digit < kCountdownTiles; digit++)
-        Vram::write_word(rom::scene_tile(rom::countdown_tile(uint16_t(pair + digit))));
+        TileMemory::put(rom::scene_tile(rom::countdown_tile(uint16_t(pair + digit))));
 }
 
 // ---- the option rows ----
 
 void OptionPictures::draw(Where where, const Rows &rows, uint16_t offset) {
-    Vram::set_word_increment();
     for (unsigned row = 0; row < kRows; row++) {
         const uint16_t cell = where == Where::Plain ? rom::option_cell(row) : rom::option_cell_shifted(row);
-        Vram::seek(uint16_t(cell + offset));
+        TileMemory::seek(uint16_t(cell + offset));
         const uint32_t value_at = PeekLong24(rows.value_pointers + 3 * row);
         const uint16_t value = PeekLong16(value_at);
         // The row's table: its highest value (a byte), then the tiles of every value.
         const uint32_t picture = PeekLong24(rows.highest_pointers + 3 * row) + 1 + uint32_t(kRowTiles) * value;
         for (unsigned tile = 0; tile < kRowTiles; tile++)
-            Vram::write_word(tile_word(PeekLong8(picture + tile)));
+            TileMemory::put(tile_word(PeekLong8(picture + tile)));
     }
 }
 
@@ -249,21 +244,18 @@ void TileBlocks::draw_small(const Block &b) {
 }
 
 void TileBlocks::draw_list_plain(uint32_t list) {
-    Vram::set_word_increment();
     Stream s(list);
     const uint32_t table = s.u24();
     while (const uint32_t tiles = s.u24()) draw_plain({tiles, table, s.u16()});
 }
 
 void TileBlocks::draw_list_coloured(uint32_t list) {
-    Vram::set_word_increment();
     Stream s(list);
     const uint32_t table = s.u24();
     while (const uint32_t tiles = s.u24()) draw_coloured({tiles, table, s.u16()});
 }
 
 void TileBlocks::draw_list_small(uint32_t list) {
-    Vram::set_word_increment();
     Stream s(list);
     while (const uint32_t table = s.u24()) {
         const uint32_t tiles = s.u24();
@@ -315,25 +307,3 @@ void Pads::update() {
 }
 
 }  // namespace menu
-
-// ---- hook adapters (for the fuzz) ----
-
-namespace {
-using menu::OptionPictures;
-using menu::TaskPosition;
-using menu::TileBlocks;
-constexpr uint32_t kList = 0x70, kSpeed = 0x40;      // where the original's callers put a list and a task's speed
-}  // namespace
-
-extern "C" {
-void Menu_OptionFirst(void) { OptionPictures::draw_first(); Ret_RTL(); }
-void Menu_OptionSecond(void) { OptionPictures::draw_second(); Ret_RTL(); }
-void Menu_OptionThird(void) { OptionPictures::draw_third(); Ret_RTL(); }
-void Menu_OptionPointers(void) { OptionPictures::draw_pointers(); Ret_RTL(); }
-void Menu_Pads(void) { menu::Pads::update(); Ret_RTL(); }
-void Menu_ListPlain(void) { TileBlocks::draw_list_plain(wram::ptr24(kList)); Ret_RTL(); }
-void Menu_ListSmall(void) { TileBlocks::draw_list_small(wram::ptr24(kList)); Ret_RTL(); }
-void Menu_MoveX(void) { TaskPosition(g_cpu->x).move_x(wram::u16(kSpeed)); Ret_RTL(); }
-void Menu_MoveY(void) { TaskPosition(g_cpu->x).move_y(wram::u16(kSpeed)); Ret_RTL(); }
-void Menu_MoveXMirrored(void) { TaskPosition(g_cpu->x).move_x_mirrored(wram::u16(kSpeed)); Ret_RTL(); }
-}

@@ -11,7 +11,6 @@
 #include "tiles.hpp"
 #include "shared_constants.hpp"
 
-
 // The tables in the ROM that only this file reads.
 namespace rom {
 // ... of a bomb that bounces off a player or jumps again, and of an item that flies off.
@@ -683,30 +682,3 @@ std::optional<Thrown> Thrown::item_from(Object loser, uint16_t picture, uint16_t
 }
 
 }  // namespace thrown
-
-// ---------------------------------------------------------------------------------------------
-// The hook adapters: the object is in [$6A]. The dispatcher (C0:8230) and the update loops after it
-// load registers of their own.
-
-namespace {
-void leave_moving_bomb() {
-    SetM8(0);
-    Ret_RTL();
-}
-}  // namespace
-
-extern "C" void Thrown_Update(void) {
-    thrown::Thrown(Object(wram::u16(0x6A))).update();
-    leave_moving_bomb();
-}
-
-extern "C" void Thrown_UpdateDebris(void) {
-    thrown::Thrown(Object(wram::u16(0x6A))).update_debris();
-    leave_moving_bomb();
-}
-
-extern "C" void Thrown_SkipMissingFloor(void) {
-    thrown::Thrown(Object(wram::u16(0x6A))).skip_missing_floor();
-    SetM8(0);
-    Ret_RTL();
-}

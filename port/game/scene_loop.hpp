@@ -11,13 +11,8 @@ namespace scene_loop {
 void wait_for_frame();
 // CC:0054  The frame's picture and the pads, then the screen's own task.
 void begin_frame();
-// The brightness, then the tasks of the list. A task may wait for frames itself: the loop is then entered again
-// when it returns, and goes on with the one after it.
+// The brightness, then the tasks of the list, one after the other (a task may wait for frames itself). At the end
+// the palettes' fades, and the scene that a task has asked for, or the next frame.
 void run_list();
-void run_from(uint16_t task);
-// CC:013C  The palettes' fades; then the scene that a task has asked for, or the next frame.
-void end_frame();
-
+void run_task_after(uint16_t task);
 }  // namespace scene_loop
-
-extern "C" void SceneLoop_Step(void);

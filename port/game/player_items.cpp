@@ -65,7 +65,6 @@ constexpr Single kSingles[] = {                   // from Glove on
     {kBombPass, item_picture::BombPass, kAnyBombs},  {kBlockPass, item_picture::BlockPass, kAnyBombs},
 };
 
-
 // A player and its things: the steps only this file needs.
 class Collector : public Player {
 public:
@@ -322,25 +321,3 @@ void Player::pick_up_item() const {
 }
 
 }  // namespace player
-
-// ---------------------------------------------------------------------------------------------
-// The hook adapters: the kick (C0:B1F8) goes on with registers of its own.
-
-extern "C" void Player_KnockDown(void) {
-    player::Player(wram::u16(0x82)).knock_down();
-    SetM8(0);
-    Ret_RTL();
-}
-
-extern "C" void Player_ThrowOffDisease(void) {
-    player::Player(wram::u16(0x6A)).throw_off_disease();
-    SetM8(0);
-    Ret_RTL();
-}
-
-// C0:3686 with the player in [$6A]
-extern "C" void Player_Suffer(void) {
-    player::Player(wram::u16(0x6A)).suffer();
-    SetM8(0);
-    Ret_RTL();
-}

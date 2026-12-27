@@ -19,5 +19,3 @@ void give_back(const player::Player &p);
 void put_next();
 
 }  // namespace field_items
-
-extern "C" void FieldItems_PutNext(void);

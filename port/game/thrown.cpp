@@ -9,7 +9,6 @@
 #include "tiles.hpp"
 
 extern "C" {
-#include "hook.h"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
@@ -279,20 +278,3 @@ std::optional<Thrown> Thrown::debris_of(uint16_t cell, uint16_t gfx, uint16_t ta
 }
 
 }  // namespace thrown
-
-// ---------------------------------------------------------------------------------------------
-// The hook adapter (game.c). The callers (the enemy and hazard routines) restore [$6A] and jump
-// on; they ignore registers and flags.
-
-extern "C" void Thrown_Scatter(void) {
-    thrown::Thrown::scatter_from(Object(wram::u16(0x6A)), wram::u16(0x1C));
-    SetM8(0);
-    Ret_RTL();
-}
-
-// C0:EE71: the callers (the bomb and enemy routines) keep their own [$6A] and ignore registers.
-extern "C" void Thrown_Debris(void) {
-    thrown::Thrown::debris_of(wram::u16(0x7E5C0E), wram::u16(0x7E5C10), wram::u16(0x1C));
-    SetM8(0);
-    Ret_RTL();
-}

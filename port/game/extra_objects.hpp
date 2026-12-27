@@ -16,9 +16,3 @@ public:
 };
 
 }  // namespace stage
-
-// Hook-table adapters (game.c).
-extern "C" {
-void ExtraObjects_List(void);
-void ExtraObjects_Run(void);
-}

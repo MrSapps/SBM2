@@ -1,0 +1,54 @@
+#!/bin/bash
+# Is the game still the game, and does the bot still play it? What to run before a change is merged:
+#   tools/check.sh          everything (a few minutes)
+#   tools/check.sh quick    all but the bot's whole game: it plays the first stages only
+# ROM = the ROM (the asset files are made from it), BIN = where the programs are, OUT = where the results go.
+# Heavy work goes through tools/heavy.sh, a few jobs at a time. Status 0 = all green.
+cd "$(dirname "$0")/.." || exit 2
+MODE=${1:-full}
+export ROM=${ROM:-baserom.sfc} BIN=${BIN:-build/port} OUT=${OUT:-build/scratch/check}
+export HEAVY_TIMEOUT=${HEAVY_TIMEOUT:-1500}   # a hang fails the check and does not hold a slot
+GAME=bot/test/game/whole_game.txt
+BOT_STARTS=1928                               # the frames before the bot takes over in it (the menus)
+mkdir -p "$OUT"
+
+say() { if [ "$1" = 0 ]; then echo "$2 OK   $3"; else echo "$2 FAIL $3"; return 1; fi; }
+
+# The asset files: they make the same bytes again, and edits work.
+check_assets() {
+  local half pids=() ok=0
+  for half in pictures sounds; do
+    { "$BIN/assets" "$ROM" "$OUT/assets.$half" && tools/heavy.sh "$BIN/assets_test" "$OUT/assets.$half" $half; } \
+      > "$OUT/assets.$half.log" 2>&1 & pids+=($!)
+  done
+  { "$BIN/assets" "$ROM" "$OUT/assets.moved" && "$BIN/assets_test" "$OUT/assets.moved" move &&
+    EDITED_SOUNDS=1 DATA=$OUT/assets.moved OUT=$OUT/moved tools/golden.sh check battle1; } \
+    > "$OUT/assets.moved.log" 2>&1 & pids+=($!)
+  for half in "${pids[@]}"; do wait "$half" || ok=1; done
+  say $ok assets "$(grep -h -m2 FAIL "$OUT"/assets.*.log)"
+}
+
+# The recorded runs, played from the asset files.
+check_game() {
+  "$BIN/assets" "$ROM" "$OUT/assets" > "$OUT/assets.log" 2>&1 || { say 1 assets "$(tail -1 "$OUT/assets.log")"; return 1; }
+  DATA=$OUT/assets OUT=$OUT/golden tools/golden.sh check
+}
+
+# The bot presses the buttons it pressed when it recorded its game.
+check_bot() {
+  local frames=400000; [ "$MODE" = quick ] && frames=20000
+  tools/heavy.sh "$BIN/bot" "$ROM" --after $GAME --take $BOT_STARTS --expect $GAME --frames $frames \
+    --until 58 --tail 20000 > "$OUT/bot.log" 2>&1
+  say $? bot "$(grep -E 'DIFFERENT|DEATH|SAME|END' "$OUT/bot.log" | tail -2 | tr -s ' ' | tr '\n' ';')"
+}
+
+check_planner() {
+  build/planner/test planner/test/worlds > "$OUT/planner.log" 2>&1
+  say $? planner "$(tail -1 "$OUT/planner.log")"
+}
+
+pids=(); fail=0
+for part in game assets bot planner; do check_$part & pids+=($!); done
+for p in "${pids[@]}"; do wait "$p" || fail=1; done
+[ $fail = 0 ] && echo "ALL GREEN ($MODE)" || echo "FAILED ($MODE)"
+exit $fail

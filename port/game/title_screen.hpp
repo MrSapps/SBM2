@@ -17,18 +17,10 @@ enum Row : uint16_t { NormalGame = 0, Battle = 1, Password = 2 };
 
 }  // namespace title
 
-// The tasks (scene.hpp).
-extern "C" {
-void Scenes_TitleOpen(void);              // CC:0C0C
-void Scenes_TitleOpenWaited(void);        // CC:0D14, the exit of its frame wait
-void Scenes_TitleRestart(void);           // CC:0D3A
-void Scenes_TitleReopen(void);            // CC:0D63
-void Scenes_TitleSettle(void);            // CC:0E61
-void Scenes_TitleHold(void);              // CC:0EF9
-void Scenes_TitleHoldWaited(void);        // CC:0F1A
-void Scenes_TitleReady(void);             // CC:0F25
-void Scenes_TitleMenu(void);              // CC:12D5
-void Scenes_TitleDemo(void);              // CC:131D
-void Scenes_TitleLeave(void);             // CC:1409
-void Scenes_TitleSecretCode(void);        // CC:14C0
-}
+namespace title_screen {
+
+// What the screen's own task does a frame after the title has opened, and after it has settled.
+void opened(uint16_t record);
+void credits_shown(uint16_t record);
+
+}  // namespace title_screen

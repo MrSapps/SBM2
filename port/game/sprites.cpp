@@ -3,7 +3,7 @@
 
 #include <initializer_list>
 
-#include "hardware.hpp"
+#include "picture.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
 #include "shared_constants.hpp"
@@ -270,12 +270,22 @@ void clear() {
     }
 }
 
-void upload(unsigned dma_channel) {
-    constexpr uint16_t kSpriteAddress = 0x2102;
-    constexpr uint8_t kToOneRegister = 0x00, kSpritePort = 0x04;
-    constexpr uint16_t kBytes = kBufferSlots * 4 + kBufferSlots / 4;   // (the last ones: x bit 8 and the size)
-    hw::write16(kSpriteAddress, 0);
-    hw::run({uint8_t(dma_channel), kToOneRegister, kSpritePort, addr::OamBuffer, kBytes});
+// The buffer has four bytes a sprite (x, y, tile, and: tile bit 8, palette, priority, mirrored), then two bits a sprite
+// (x bit 8, large).
+void send() {
+    for (int n = 0; n < kBufferSlots; n++) {
+        const uint8_t *const from = wram::ptr(addr::OamBuffer + n * 4);
+        const uint8_t more = uint8_t(wram::u8(addr::OamBuffer + kBufferSlots * 4 + n / 4) >> (n % 4 * 2));
+        video::Sprite &to = core::picture().sprites[n];
+        to.x = int16_t(more & 1 ? from[0] - 256 : from[0]);
+        to.y = uint8_t(from[1] - 1);
+        to.tile = uint16_t(from[2] | (from[3] & 1) << 8);
+        to.palette = from[3] >> 1 & 7;
+        to.priority = from[3] >> 4 & 3;
+        to.mirrored_x = from[3] & 0x40;
+        to.mirrored_y = from[3] & 0x80;
+        to.large = more & 2;
+    }
 }
 
 void draw_player(const Object &o) {
@@ -357,20 +367,3 @@ void share_out_player_slots() {
 }
 
 }  // namespace sprites
-
-// ---- hook adapters: the callers load their own registers next ----
-
-namespace {
-void leave() {
-    SetM8(0);
-    Ret_RTL();
-}
-Object current_object() { return Object(wram::u16(0x6A)); }
-}  // namespace
-
-extern "C" void Sprites_Clear(void) { sprites::clear(); SetM8(0); Ret_RTL(); }                  // C0:20FA
-extern "C" void Sprites_DrawAll(void) { sprites::draw_all(); leave(); }                       // C1:0F10
-extern "C" void Sprites_DrawPlayer(void) { sprites::draw_player(current_object()); leave(); }   // C0:9C7B
-extern "C" void Sprites_DrawEnemy(void) { sprites::draw_enemy(current_object()); leave(); }     // C1:4DBB
-extern "C" void Sprites_ShareOutPlayerSlots(void) { sprites::share_out_player_slots(); SetM8(0); Ret_RTL(); }   // C0:2821
-extern "C" void Sprites_SortDrawList(void) { sprites::sort_draw_list(); SetM8(0); Ret_RTL(); }  // C0:28A7

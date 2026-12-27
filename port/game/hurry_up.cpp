@@ -4,10 +4,6 @@
 #include "sound.hpp"
 #include "wram.hpp"
 
-extern "C" {
-#include "hook.h"
-}
-
 namespace stage {
 namespace {
 
@@ -72,8 +68,3 @@ void HurryUp::tick() {
 }
 
 }  // namespace stage
-
-extern "C" {
-void HurryUp_Check(void) { stage::HurryUp::check(); Ret_RTL(); }
-void HurryUp_Tick(void) { stage::HurryUp::tick(); Ret_RTL(); }
-}

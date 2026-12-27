@@ -6,10 +6,6 @@
 
 #include <initializer_list>
 
-extern "C" {
-#include "hook.h"
-}
-
 namespace stage {
 namespace {
 
@@ -161,46 +157,3 @@ void Setup::unpack_runs(uint32_t source) {
 }
 
 }  // namespace stage
-
-// ---------------------------------------------------------------------------------------------
-// The hook adapters.
-
-namespace {
-
-constexpr uint32_t kPixelX = 0x4A, kPixelY = 0x4C, kCellOut = 0x4E;   // C0:BFE2 / A515 in and out
-constexpr uint32_t kGfxOut = 0x46, kColumnOut = 0x48;
-constexpr uint32_t kWantedCode = 0x94, kListPtr = 0x97, kListSize = 0x50;
-constexpr uint32_t kCentreCell = 0x40, kCentreXOut = 0x42, kCentreYOut = 0x44;
-
-}  // namespace
-
-extern "C" void Stage_TileAt(void) {
-    const stage::TileUnder t = stage::Map::tile_under(wram::u16(kPixelX), wram::u16(kPixelY));
-    wram::u16(kCellOut) = t.index;
-    Ret_RTL();
-}
-
-extern "C" void Stage_GfxIndexAt(void) {
-    wram::u16(kGfxOut) = stage::Map::gfx_index_at(wram::u16(kPixelX), wram::u16(kPixelY));
-    Ret_RTL();
-}
-
-extern "C" void Stage_CellCentre(void) {
-    const stage::CellCentre c = stage::Map::centre(g_cpu->a);
-    wram::u16(kCentreXOut) = c.x;
-    wram::u16(kCentreYOut) = c.y;
-    Ret_RTL();
-}
-
-static void find(stage::Layer layer) {
-    wram::u16(kListSize) = stage::Map::find(layer, wram::u16(kWantedCode), wram::ptr24(kListPtr));
-    Ret_RTL();
-}
-extern "C" void Stage_FindTile(void) { find(stage::Layer::Tile); }
-extern "C" void Stage_FindItem(void) { find(stage::Layer::Floor); }
-extern "C" void Stage_CheckGoldPanels(void) { stage::Exit::check_gold_panels(); Ret_RTL(); }
-
-#define STAGE_SETUP_ADAPTER(NAME, CALL) \
-    extern "C" void NAME(void) { stage::Setup::CALL(); Ret_RTL(); }
-extern "C" void Stage_UnpackRuns(void) { stage::Setup::unpack_runs(wram::ptr24(stage::UnpackPtr)); Ret_RTL(); }
-

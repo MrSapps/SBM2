@@ -1,7 +1,7 @@
 // A stage's introduction: see stage_intro.hpp.
 #include "stage_intro.hpp"
 
-#include "frame_wait.hpp"
+#include "flow.hpp"
 #include "object_list.hpp"
 #include "objects.hpp"
 #include "screen.hpp"
@@ -15,19 +15,8 @@ namespace {
 
 namespace addr = wram::addr;
 
-// Where the introduction is entered: at its start, after a wait, and when the screen is dark again.
-enum class At : uint32_t {
-    Start = 0xC10CE6,
-    ScreenOff = 0xC10D19,
-    Frame = 0xC10D4E,
-    FadedOut = 0xC10D72,
-};
-constexpr uint32_t kScreenOffWait = 0xC10D11, kFrameWait = 0xC10D46;   // the loops of its waits
-constexpr uint32_t kFadeOut = 0xC00BD6;                                // (it waits)
-
 constexpr uint16_t kLevel = 0x000F, kBossLevel = 7;    // of CurrentStage; a boss has no introduction
 constexpr uint16_t kLoading = 0xFFFF;                  // NmiOff
-constexpr uint16_t kScreenMode = 1;
 constexpr uint32_t kScreenDisplay = 0x2100;
 constexpr uint8_t kScreenOff = 0x80;
 
@@ -55,44 +44,37 @@ constexpr uint32_t kColours = 0xC1D886;
 
 Object picture() { return Object(kPicture); }
 
+}  // namespace
+
+void start() {
+    wram::u16(addr::PlayerCutsceneLock) = 0;
+    if ((wram::u16(addr::CurrentStage) & kLevel) == kBossLevel) return;
+    wram::u16(addr::NmiOff) = kLoading;
+    reset_for_stage();
+    core::Screen::show(core::Screen::kOff);
+    flow::next_frame(flow::Step::IntroPrepare);
+}
+
 void prepare() {
-    core::end_frame_wait();
-    core::Screen::set_mode(kScreenMode);
+    core::Screen::set_up_field();
     load_intro_tiles();
     object_list::reset();
     place_picture();
     load_palette();
     play_intro_music();
     wram::u16(addr::NmiOff) = 0;
-    core::begin_frame_wait(kFrameWait);
+    flow::next_frame(flow::Step::IntroFrame);
 }
 
-// True when the introduction goes on in the caller at once.
-bool start() {
-    wram::u16(addr::PlayerCutsceneLock) = 0;
-    if ((wram::u16(addr::CurrentStage) & kLevel) == kBossLevel) return true;
-    wram::u16(addr::NmiOff) = kLoading;
-    core::take_interrupts();
-    reset_for_stage();
-    WriteLong8(kScreenDisplay, kScreenOff);
-    core::begin_frame_wait(kScreenOffWait);
-    return false;
-}
-
-bool run_frame() {
-    core::end_frame_wait();
+void run_frame() {
     wram::u16(addr::LogicDone) = 0;
-    core::take_interrupts();
     core::Screen::fade_up_step();
     slide_picture();
     draw_picture();
     ++wram::u16(addr::LogicDone);
-    if (picture().u16(kProgress) & progress::Gone) return CallLongC(kFadeOut, uint32_t(At::FadedOut));
-    core::begin_frame_wait(kFrameWait);
-    return false;
+    if (picture().u16(kProgress) & progress::Gone) return core::Screen::fade_out();
+    flow::next_frame(flow::Step::IntroFrame);
 }
-
-}  // namespace
 
 void place_picture() {
     const Object p = picture();
@@ -138,24 +120,3 @@ void draw_picture() {
 }
 
 }  // namespace stage::intro
-
-extern "C" {
-
-void StageIntro_Step(void) {
-    using namespace stage::intro;
-    SetM8(0);
-    SetX8(0);
-    switch (At(g_entry_pc)) {
-    case At::Start: if (start()) Ret_RTL(); return;
-    case At::ScreenOff: return prepare();
-    case At::Frame: if (run_frame()) Ret_RTL(); return;
-    case At::FadedOut: return Ret_RTL();
-    }
-}
-
-void StageIntro_PlacePicture(void) { stage::intro::place_picture(); Ret_RTL(); }
-void StageIntro_LoadPalette(void) { stage::intro::load_palette(); Ret_RTL(); }
-void StageIntro_SlidePicture(void) { stage::intro::slide_picture(); Ret_RTL(); }
-void StageIntro_DrawPicture(void) { stage::intro::draw_picture(); SetM8(0); Ret_RTL(); }
-
-}

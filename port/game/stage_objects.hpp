@@ -11,6 +11,3 @@ void spawn_level_objects();
 void place_exit_gate();
 
 }  // namespace stage
-
-extern "C" void Stage_SpawnLevelObjects(void);
-extern "C" void Stage_PlaceExitGate(void);

@@ -291,8 +291,3 @@ void update() {
 }  // namespace battle_arena
 
 // C0:36E6
-extern "C" void BattleArena_Update(void) {
-    battle_arena::update();
-    SetM8(0);
-    Ret_RTL();
-}

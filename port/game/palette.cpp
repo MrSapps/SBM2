@@ -1,7 +1,10 @@
 // The colours: see palette.hpp.
 #include "palette.hpp"
 
-#include "hardware.hpp"
+#include <algorithm>
+#include <iterator>
+
+#include "picture.hpp"
 #include "player.hpp"
 #include "tiles.hpp"
 #include "special_cells.hpp"
@@ -51,9 +54,6 @@ constexpr uint16_t kLooksHealthy = 0x0800;              // a healthy player's ow
 constexpr int kExitColour = 0x5F;
 constexpr uint16_t kExitBright = 0x7D83, kExitDark = 0x00BF;
 constexpr uint16_t kExitBlinkFrames = 1, kSickBlinkFrames = 3;
-
-constexpr uint16_t kColourAddress = 0x2121, kColourData = 0x2122;   // (PPU registers)
-
 
 wram::Ref<uint16_t> colour(int index) { return wram::u16(kColours + index * 2u); }
 
@@ -174,17 +174,12 @@ void animate_player(int n) {
 
 }  // namespace
 
-void Palette::upload() {
-    constexpr uint16_t kBytes = kRows * kRowBytes;
-    constexpr uint8_t kToOneRegister = 0x00, kColourPort = 0x22, kChannel = 5;
-    hw::write(kColourAddress, 0);
-    hw::run({kChannel, kToOneRegister, kColourPort, kColours, kBytes});
+void Palette::send() {
+    constexpr uint16_t kBits = 0x7FFF;
+    for (unsigned i = 0; i < video::kColours; i++) picture().colours[i] = wram::u16(kColours + 2 * i) & kBits;
 }
 
-void Palette::clear_screen_colours() {
-    hw::write(kColourAddress, 0);
-    for (int i = 0; i < kRows * kRowBytes; i++) hw::write(kColourData, 0);
-}
+void Palette::blacken_screen() { std::fill(std::begin(picture().colours), std::end(picture().colours), uint16_t(0)); }
 
 void Palette::load_stage() {
     if (in_battle()) {
@@ -214,12 +209,3 @@ void Palette::set_light(bool on) {
 }
 
 }  // namespace core
-
-// ---- hook adapters (for the fuzz) ----
-
-extern "C" {
-void Core_PaletteUpload(void) { core::Palette::upload(); Ret_RTL(); }                 // C0:0F2C
-void Core_PaletteClear(void) { core::Palette::clear_screen_colours(); Ret_RTL(); }    // C0:1582
-void Core_PaletteLoadStage(void) { core::Palette::load_stage(); Ret_RTL(); }          // C0:1446
-void Core_PaletteAnimate(void) { core::Palette::animate(); Ret_RTL(); }               // C0:0617
-}

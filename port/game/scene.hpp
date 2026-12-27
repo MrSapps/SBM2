@@ -26,7 +26,8 @@ public:
     wram::Ref<uint8_t> u8(uint16_t field) const { return wram::u8(kRecords + record_ + field); }
     void set_pointer(uint16_t field, uint32_t pointer) const;
 
-    // The code (of the CC bank) that runs from the next frame on.
+    // The code (of the CC bank) that runs now, and the one that runs from the next frame on (scene_steps.hpp).
+    uint16_t code() const { return u16(0); }
     void go_on_at(uint16_t code) const { set_pointer(0, kCodeBank | code); }
     // A new task beside this one, where this one is.
     void start(uint16_t code) const { (void)start(code, scene_task::TaskList::kDefaultPriority); }
@@ -60,12 +61,6 @@ private:
 // The task whose code is `code` of the CC bank, if the list has one (CC:78F0).
 std::optional<Task> find(uint16_t code);
 
-// Runs a step for the task the scene loop is at (a hook adapter's body).
-void run(void (*step)(Task));
-// The same for a step that may end by waiting for the next frame (it returns true then): the wait is the original's,
-// `loop` the address of its first instruction, and the code of the task goes on where the wait's exit hook says.
-void run_waiting(bool (*step)(Task), uint32_t loop);
-
 // ---- a screen opens ----
 
 // The lists of what a screen shows (ROM): its tile banks, its palettes, its picture blocks.
@@ -97,10 +92,3 @@ constexpr uint16_t kRowBytes = 0x20;
 void copy_colours(uint32_t from, uint16_t to_offset, uint16_t bytes = kRowBytes);
 
 }  // namespace scene
-
-extern "C" {
-void Scene_DrawFrame(void);   // CC:2616 and the tasks that only draw their animation's frame
-void Scene_FadeIn(void);
-void Scene_FadeOut(void);
-void Scene_Idle(void);
-}

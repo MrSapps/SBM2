@@ -230,23 +230,3 @@ void Object::animate_own() const {
     }
     if (timer == 0 || --timer == 0) run_script();
 }
-
-// ---- hook adapters: the object is in [$6A]; the callers read none of the registers ----
-
-namespace {
-Object current() { return Object(wram::u16(0x6A)); }
-void leave() { SetM8(0); Ret_RTL(); }
-}  // namespace
-
-extern "C" void Object_Move(void) { current().move(); leave(); }                      // C0:A380
-extern "C" void Object_Drift(void) { current().drift(); leave(); }                    // C1:5643
-extern "C" void Object_Flash(void) { current().flash(); leave(); }                    // C0:A570
-extern "C" void Object_Wrap(void) { current().wrap(); leave(); }                      // C0:A146
-extern "C" void Object_WrapOnScreen(void) { current().wrap_on_screen(); leave(); }    // C1:3F90
-extern "C" void Object_Heading(void) { current().heading(); leave(); }    // C0:A8D3
-extern "C" void Object_UpdateCell(void) { current().update_cell(); leave(); }              // C0:A4F7
-extern "C" void Object_TrackDirection(void) { current().track_direction(); leave(); }        // C0:22E2
-extern "C" void Object_ChooseAnimation(void) { current().choose_animation(); leave(); }      // C0:224A
-extern "C" void Object_Animate(void) { current().animate(); leave(); }                       // C0:A120
-extern "C" void Object_RestartOwnAnimation(void) { current().restart_own_animation(); leave(); }   // C1:4E82
-extern "C" void Object_AnimateOwn(void) { current().animate_own(); leave(); }                // C1:53D4

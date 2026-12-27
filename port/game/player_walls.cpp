@@ -369,7 +369,6 @@ void Walk::push_block() const {
     stage::Map::restore(cell, gfx);
 }
 
-
 // A player that walks: the steps only this file needs.
 class AtWalls : public Player {
 public:

@@ -3,10 +3,12 @@
 // match) is kept at $7E5C42 / $1CB1. Then the battle menu comes back (CC:1D6E).
 //   CC:5B0E open   CC:5C0A spin   CC:5CC2 stop   CC:5D1E wait   CC:5D9B roll   CC:5E3D rolled   CC:5E60 blink
 //   CC:5F4A leave  CC:5FA4 arrow  CC:5FE4 buttons CC:6033 prize CC:609A prize lit
+#include "scene_steps.hpp"
 #include "menu.hpp"
 #include "scene.hpp"
 #include "scene_codes.hpp"
 #include "scene_graphics.hpp"
+#include "screen.hpp"
 #include "scene_plane.hpp"
 #include "scene_random.hpp"
 #include "scene_screen.hpp"
@@ -173,7 +175,7 @@ void leave(Task t) {
     for (const uint32_t at : kPrizeKept) wram::u16(at) = t.u16(kPrize);
     for (const uint32_t at : kChampionKept) wram::u16(at) = wram::u16(wram::addr::Winner) & 3;
     scene_task::TaskList::clear();
-    scene_graphics::Loader::write_registers();
+    core::Screen::set_up_scene();
     t.go_on_at(scene::to::kBattleMenu);
 }
 
@@ -217,18 +219,21 @@ void prize_lit(Task t) {
 
 }  // namespace
 
-extern "C" {
-void Scenes_LotteryOpen(void) { scene::run(open); }
-void Scenes_LotterySpin(void) { scene::run(spin); }
-void Scenes_LotteryStop(void) { scene::run(stop); }
-void Scenes_LotteryWait(void) { scene::run(wait); }
-void Scenes_LotteryRoll(void) { scene::run(roll); }
-void Scenes_LotteryRolled(void) { scene::run(rolled); }
-void Scenes_LotteryBlink(void) { scene::run(blink); }
-void Scenes_LotteryLeave(void) { scene::run(leave); }
-void Scenes_LotteryArrow(void) { scene::run(arrow); }
-void Scenes_LotteryButtonsOpen(void) { scene::run(buttons_open); }
-void Scenes_LotteryButtons(void) { scene::run(buttons); }
-void Scenes_PrizeOpen(void) { scene::run(prize_open); }
-void Scenes_PrizeLit(void) { scene::run(prize_lit); }
-}
+namespace {
+constexpr scene::Step kSteps[] = {
+    {0x5B0E, open},
+    {code::kSpin, spin},
+    {code::kStop, stop},
+    {code::kWait, wait},
+    {code::kRoll, roll},
+    {code::kRolled, rolled},
+    {code::kBlink, blink},
+    {code::kLeave, leave},
+    {code::kArrow, arrow},
+    {code::kButtons, buttons_open},
+    {code::kButtonsRun, buttons},
+    {code::kPrize, prize_open},
+    {code::kPrizeLit, prize_lit},
+};
+}  // namespace
+const scene::Steps scene::steps::kLotteryScreen(kSteps);

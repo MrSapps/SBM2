@@ -3,12 +3,8 @@
 
 #include <initializer_list>
 
-#include "hardware.hpp"
+#include "tile_memory.hpp"
 #include "wram.hpp"
-
-extern "C" {
-#include "hook.h"
-}
 
 namespace stage {
 namespace {
@@ -45,10 +41,6 @@ constexpr uint8_t kWorkBank = 0x7E;
 constexpr uint32_t kFuseCells = addr::FuseCells;
 constexpr uint16_t kFuseEntry = 4, kBurntOut = 0x0E, kBattleMode = 0x8000;
 
-constexpr uint16_t kVramAddress = 0x2116;
-constexpr uint8_t kToVramWords = 0x01, kVramDataPort = 0x18;
-
-
 // C1:33CD  The record is held, and no longer due; outside battles the fuses are burnt out.
 void burn_out(uint32_t record) {
     wram::u8(record + Flags) = uint8_t((wram::u8(record + Flags) | kHeld) & kPictureMask);
@@ -61,8 +53,7 @@ void burn_out(uint32_t record) {
 }
 
 void send_part(uint32_t part) {
-    hw::write16(kVramAddress, wram::u16(part));
-    hw::run({0, kToVramWords, kVramDataPort, wram::ptr24(part + 2), kPartSize});
+    core::TileMemory::copy({wram::u16(part), wram::ptr24(part + 2), kPartSize});
 }
 
 }  // namespace
@@ -152,14 +143,3 @@ void TileAnimation::send() {
 }
 
 }  // namespace stage
-
-extern "C" {
-void TileAnimation_Update(void) { stage::TileAnimation::update(); Ret_RTL(); }
-void TileAnimation_Tick(void) { stage::TileAnimation::tick(); Ret_RTL(); }
-void TileAnimation_PrepareNext(void) {
-    SetFlag(FC, stage::TileAnimation::prepare_next());
-    Ret_RTL();
-}
-void TileAnimation_Clear(void) { stage::TileAnimation::clear(); Ret_RTL(); }
-void TileAnimation_Send(void) { stage::TileAnimation::send(); Ret_RTL(); }
-}

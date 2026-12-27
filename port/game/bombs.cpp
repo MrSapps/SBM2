@@ -12,7 +12,6 @@
 #include "tiles.hpp"
 
 extern "C" {
-#include "hook.h"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
@@ -166,7 +165,6 @@ bool update_all() {
 
 // ---------------------------------------------------------------------------------------------
 // One bomb
-
 
 bool Bomb::fuse_waits() const {
     return held() || (!(state() & state::TicksInPause) && (u16(wram::addr::GameModeFlags) & game_mode::BombsWait));
@@ -423,28 +421,3 @@ void light_special_cells() {
 }
 
 }  // namespace bombs
-
-// ---------------------------------------------------------------------------------------------
-// Hook-table adapters: the asm entry points.
-
-extern "C" void Bombs_BombsUpdate(void) {
-    bombs::update_all();
-    SetM8(0);
-    Ret_RTL();
-}
-
-// The bomb is in [$7C].
-static bombs::Bomb current_bomb() { return bombs::Bomb(wram::u16(0x7C)); }
-extern "C" void Bombs_ExtendUp(void) { current_bomb().extend(bombs::Side::Up); Ret_RTL(); }
-extern "C" void Bombs_ExtendDown(void) { current_bomb().extend(bombs::Side::Down); Ret_RTL(); }
-extern "C" void Bombs_ExtendLeft(void) { current_bomb().extend(bombs::Side::Left); Ret_RTL(); }
-extern "C" void Bombs_ExtendRight(void) { current_bomb().extend(bombs::Side::Right); Ret_RTL(); }
-extern "C" void Bombs_CellLit(void) { bombs::light_cell(current_bomb()); Ret_RTL(); }           // C0:3185
-extern "C" void Bombs_LightSpecial(void) { bombs::light_special_cells(); Ret_RTL(); }          // C1:07CB
-
-// C0:E303
-extern "C" void Bombs_ClearBlastMarks(void) {
-    bombs::Bomb(wram::u16(0x82)).clear_blast_map();
-    SetM8(0);
-    Ret_RTL();
-}

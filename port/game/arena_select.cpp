@@ -1,6 +1,7 @@
 // The arena select (CC:2399-26E8): the battle menu's arena row leads here. A count of the arenas steps with left and
 // right (the arena's picture changes with it, arena_preview.cpp); Start or A chooses, B goes back to the rules. Two
 // arrows beside the count blink.
+#include "scene_steps.hpp"
 #include "arena_preview.hpp"
 #include "battle_settings.hpp"
 #include "menu.hpp"
@@ -154,16 +155,19 @@ void arrow_b_shown(Task t) { start_arrow(t, kArrowBScript, 0, 0, code::kArrowB);
 
 }  // namespace
 
-extern "C" {
-void Scenes_StageSelectOpen(void) { scene::run(open); }
-void Scenes_StageSelectChoose(void) { scene::run(choose); }
-void Scenes_StageSelectConfirm(void) { scene::run(confirm); }
-void Scenes_StageSelectFlash(void) { scene::run(flash); }
-void Scenes_StageSelectLeave(void) { scene::run(leave); }
-void Scenes_StageSelectArrowsAppear(void) { scene::run(open_arrows); }
-void Scenes_StageSelectArrows(void) { scene::run(run_arrows); }
-void Scenes_ArrowAStart(void) { scene::run(arrow_a_starts); }
-void Scenes_ArrowAShown(void) { scene::run(arrow_a_shown); }
-void Scenes_ArrowBStart(void) { scene::run(arrow_b_starts); }
-void Scenes_ArrowBShown(void) { scene::run(arrow_b_shown); }
-}
+namespace {
+constexpr scene::Step kSteps[] = {
+    {0x2399, open},
+    {code::kChoosing, choose},
+    {code::kConfirmed, confirm},
+    {code::kFlashing, flash},
+    {code::kLeaving, leave},
+    {0x24F8, open_arrows},
+    {code::kArrowBlink, run_arrows},
+    {code::kArrowAStart, arrow_a_starts},
+    {code::kArrowAShown, arrow_a_shown},
+    {code::kArrowBStart, arrow_b_starts},
+    {code::kArrowBShown, arrow_b_shown},
+};
+}  // namespace
+const scene::Steps scene::steps::kArenaSelect(kSteps);

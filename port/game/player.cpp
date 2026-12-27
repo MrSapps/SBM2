@@ -10,7 +10,6 @@
 #include "tiles.hpp"
 
 extern "C" {
-#include "hook.h"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
@@ -59,7 +58,6 @@ constexpr uint8_t kMinFuseToLift = 4;             // a bomb about to go off cann
 namespace pad { constexpr uint16_t BombButton = 0x0080, Stop = 0x0040, Detonate = 0x8000; }
 namespace kind { constexpr uint8_t Thrower = 2, Counts3 = 3, Counts6 = 6; }
 namespace bomb_kind { constexpr uint8_t Power = 0x02; }   // one at a time, reaches nine cells
-
 
 // A player with the bomb button: the steps only this file needs.
 class Bomber : public Player {
@@ -376,31 +374,3 @@ void Player::die() const {
 }
 
 }  // namespace player
-
-// ---------------------------------------------------------------------------------------------
-// The hook adapters: the player is in [$6A]. Their callers ignore the registers and flags; only
-// the register widths are the original's (16 bits).
-
-extern "C" void Player_BombButtons(void) {
-    player::Player(wram::u16(0x6A)).bomb_buttons();
-    SetM8(0);
-    Ret_RTL();
-}
-
-extern "C" void Player_BombReturned(void) {
-    player::Player(wram::u16(0x70)).bomb_went_off();
-    SetM8(0);
-    Ret_RTL();
-}
-
-extern "C" void Player_HitCheck(void) {
-    player::Player(wram::u16(0x6A)).hit_check();
-    SetM8(0);
-    Ret_RTL();
-}
-
-extern "C" void Player_Die(void) {
-    player::Player(wram::u16(0x6A)).die();
-    SetM8(0);
-    Ret_RTL();
-}

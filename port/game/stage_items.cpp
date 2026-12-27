@@ -25,7 +25,6 @@ inline uint32_t stage_items(uint16_t stage) { return wram::rom24(0xC5D5DAu + 3u 
 namespace stage {
 namespace {
 
-
 uint16_t current_stage() { return wram::u16(addr::CurrentStage); }
 bool in_battle() { return wram::u16(addr::GameModeFlags) & game_mode::Battle; }
 uint16_t draw() {
@@ -171,14 +170,3 @@ void hide_items() {
 }
 
 }  // namespace stage
-
-extern "C" void Stage_ThinOutBlocks(void) {    // C0:F50D
-    stage::thin_out_blocks();
-    SetM8(0);
-    Ret_RTL();
-}
-extern "C" void Stage_HideItems(void) {        // C0:1CEA
-    stage::hide_items();
-    SetM8(0);
-    Ret_RTL();
-}

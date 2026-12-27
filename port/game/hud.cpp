@@ -3,7 +3,7 @@
 
 #include <algorithm>
 
-#include "core.hpp"
+#include "tile_memory.hpp"
 #include "player.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
@@ -22,9 +22,8 @@ namespace {
 
 namespace addr = wram::addr;
 namespace off = player::off;
-using core::Vram;
+using core::TileMemory;
 using player::Player;
-
 
 // ---- where the HUD lives ----
 
@@ -40,7 +39,7 @@ constexpr uint8_t kText = palette(2);                  // digits, the clock, the
 constexpr uint8_t kPicturesOf12 = palette(0);          // the pictures of players 1 and 2 ...
 constexpr uint8_t kPicturesOf34 = palette(1);          // ... and of 3 and 4 (each pair has its colours): $24
 
-// The tiles (the layer's graphics are those of C9:0000, see Vram::upload_layer3_tiles).
+// The tiles (the layer's graphics are those of C9:0000, see TileMemory::load_layer3_tiles).
 constexpr uint8_t kBlankTile = 0x83;
 constexpr uint8_t kZeroTile = 0x8F;                    // the tile hud_digit(0) gives
 constexpr uint8_t kColonTile = 0x82;
@@ -99,11 +98,11 @@ bool closing() { return wram::u16(kClosing) & kClosed; }
 
 // ---- writing cells ----
 
-void put(uint8_t tile, uint8_t attributes) { Vram::write_word(tile, attributes); }
+void put(uint8_t tile, uint8_t attributes) { TileMemory::put(tile, attributes); }
 // A digit's cell: the tile of the map word, in the text colours.
 void put_digit(uint16_t glyph) { put(uint8_t(glyph), kText); }
 void put_digit_at(uint16_t at, uint16_t glyph) {
-    Vram::seek(at);
+    TileMemory::seek(at);
     put_digit(glyph);
 }
 
@@ -138,7 +137,7 @@ void show_clock_digits() {
 
 // The clock's four cells (m:ss), or the infinity sign between blanks.
 void draw_clock(uint16_t at, bool unlimited) {
-    Vram::seek(at);
+    TileMemory::seek(at);
     if (unlimited) {
         put(kBlankTile, kText);
         for (uint8_t tile : kInfinityTiles) put(tile, kText);
@@ -155,16 +154,16 @@ void draw_clock(uint16_t at, bool unlimited) {
 
 // C1:07F1  The two rows of the word.
 void show_pause_text() {
-    Vram::seek(kPauseTopCell);
+    TileMemory::seek(kPauseTopCell);
     for (int i = 0; i < kPauseTiles; i++) put(uint8_t(kPauseTop + i), kInFront);
-    Vram::seek(kPauseBottomCell);
+    TileMemory::seek(kPauseBottomCell);
     for (int i = 0; i < kPauseTiles; i++) put(uint8_t(kPauseBottom + i), kInFront);
 }
 
 // C1:08B8  Blank cells in their place.
 void clear_pause_text() {
     for (uint16_t at : {kPauseTopCell, kPauseBottomCell}) {
-        Vram::seek(at);
+        TileMemory::seek(at);
         for (int i = 0; i < kPauseTiles; i++) put(0, 0);
     }
 }
@@ -179,7 +178,7 @@ void draw_wins() {
 
 // C1:116D2  A team battle shows the wins of the two teams.
 void draw_team_wins() {
-    if (closing() || Vram::sprite_tiles_pending()) return;
+    if (closing() || TileMemory::sprite_tiles_pending()) return;
     for (int team = 0; team < 2; team++)
         put_digit_at(cell(1, kTeamWinsColumn[team]), rom::hud_digit(wram::u16(kWins + 2 * team) & 0xF));
 }
@@ -188,7 +187,7 @@ void draw_team_wins() {
 void draw_plate(int n) {
     if (!(player_at(n).u16(off::Flags) & kEmptySlot)) return;
     for (int row = 0; row < 3; row++) {
-        Vram::seek(cell(row, kPanelColumn[n] + kBoxColumn));
+        TileMemory::seek(cell(row, kPanelColumn[n] + kBoxColumn));
         for (uint8_t tile : kPlate[row]) put(tile, kText);
     }
 }
@@ -197,11 +196,11 @@ void draw_plate(int n) {
 void draw_picture(int n, uint8_t label, uint8_t face) {
     const uint8_t attributes = n < 2 ? kPicturesOf12 : kPicturesOf34;
     const uint8_t first = uint8_t(face + 2 * n);
-    Vram::seek(cell(0, kPanelColumn[n]));
+    TileMemory::seek(cell(0, kPanelColumn[n]));
     put(label, kText);
     put(uint8_t(label + 1), kText);
     for (int row = 0; row < 2; row++) {
-        Vram::seek(cell(1 + row, kPanelColumn[n]));
+        TileMemory::seek(cell(1 + row, kPanelColumn[n]));
         const uint8_t tile = uint8_t(first + row * kFaceLowerRow);
         put(tile, attributes);
         put(uint8_t(tile + 1), attributes);
@@ -259,9 +258,9 @@ void Score::update_glyphs() {
 }
 
 void Score::draw() {
-    if (closing() || Vram::sprite_tiles_pending()) return;
+    if (closing() || TileMemory::sprite_tiles_pending()) return;
     Counters::draw();
-    Vram::seek(kScoreCell);
+    TileMemory::seek(kScoreCell);
     bool started = false;   // a digit other than 0 was shown: from then on zeros are shown
     for (int i = 0; i < kScoreDigits; i++) {
         uint8_t tile = wram::u8(kScoreGlyphs + 2 * i);
@@ -307,28 +306,10 @@ void Clock::draw_in_stage() {
 
 void BattlePanels::draw() {
     if (mode() & game_mode::TeamBattle) return draw_team_wins();
-    if (Vram::sprite_tiles_pending()) return;
+    if (TileMemory::sprite_tiles_pending()) return;
     draw_wins();
     for (int n = 0; n < kPlayers; n++) draw_plate(n);
     for (int n = 0; n < kPlayers; n++) draw_portrait(n);
 }
 
 }  // namespace hud
-
-// ---- hook adapters: the NMI and the stage loops call them and load their own registers next ----
-
-namespace {
-void finish() {
-    SetM8(0);
-    Ret_RTL();
-}
-}  // namespace
-
-extern "C" void Hud_PauseText(void) { hud::PauseText::draw(); finish(); }                       // C1:07F1
-extern "C" void Hud_BattlePanels(void) { hud::BattlePanels::draw(); finish(); }   // C1:1356
-extern "C" void Hud_BattleClock(void) { hud::Clock::draw_in_battle(); finish(); }               // C1:1D41
-extern "C" void Hud_StageClock(void) { hud::Clock::draw_in_stage(); finish(); }                 // C1:1D94
-extern "C" void Hud_DrawScore(void) { hud::Score::draw(); finish(); }             // C1:1AAE
-extern "C" void Hud_UpdateScore(void) { hud::Score::update_glyphs(); finish(); }  // C1:1BA3
-extern "C" void Hud_ClockTick(void) { hud::Clock::tick(); finish(); }             // C1:1C1A
-extern "C" void Hud_ShowBattleLength(void) { hud::Clock::show_battle_length(); finish(); }       // C1:19EE

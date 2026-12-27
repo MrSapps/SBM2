@@ -211,30 +211,9 @@ private:
 }  // namespace player
 
 // Hook-table adapters (game.c); the player is in [$6A].
-extern "C" void Player_BombButtons(void);
 // C0:E432 with the player in [$70]: one of its bombs is gone.
-extern "C" void Player_BombReturned(void);
 // C0:84BB with the player in [$82], C0:980D with it in [$6A].
-extern "C" void Player_KnockDown(void);
-extern "C" void Player_ThrowOffDisease(void);
 // C0:A474, C1:5489 with it in [$6A].
-extern "C" void Player_UpdateInBattle(void);
-extern "C" void Player_UpdateInStage(void);
 // C0:456D, C0:838C, C1:3D83, C0:3686 with it in [$6A].
-extern "C" void Player_StopInCell(void);
-extern "C" void Player_PushOff(void);
-extern "C" void Player_LeaveSolidCell(void);
-extern "C" void Player_Suffer(void);
 // C0:46E3, C0:5A73, C0:6376 with it in [$6A].
-extern "C" void Player_StandOnSpring(void);
-extern "C" void Player_FlyOffSpring(void);
-extern "C" void Player_MindTheBelts(void);
 // C0:4337, C0:5741, C0:65F1 with it in [$6A].
-extern "C" void Player_FeelArenaFloor(void);
-extern "C" void Player_GoOnInArena(void);
-extern "C" void Player_Jump(void);
-extern "C" void Player_HitCheck(void);
-extern "C" void Player_Die(void);
-extern "C" void Player_MotionUpdate(void);
-extern "C" void Player_SaveMotion(void);
-extern "C" void Player_ApplyInput(void);

@@ -21,12 +21,3 @@ public:
 };
 
 }  // namespace stage
-
-// Hook-table adapters (game.c).
-extern "C" {
-void Camera_Follow(void);
-void Camera_FollowX(void);
-void Camera_FollowY(void);
-void Camera_Drift(void);
-void Camera_ApplyStep(void);
-}

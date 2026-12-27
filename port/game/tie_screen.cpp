@@ -1,5 +1,6 @@
 // The draw screen (CC:4677-48DE). When a battle ends with no winner four bombers stand, turn and fly off, and then the
 // same battle is played again.
+#include "scene_steps.hpp"
 #include "character_colours.hpp"
 #include "menu.hpp"
 #include "scene.hpp"
@@ -81,14 +82,17 @@ void fly(Task t) {
 
 }  // namespace
 
-extern "C" {
-void Scenes_TieOpen(void) { scene::run(open); }
-void Scenes_TieWait(void) { scene::run(wait); }
-void Scenes_TieLeave(void) { scene::run(leave); }
-void Scenes_TieBomber1(void) { scene::run(stand<1>); }
-void Scenes_TieBomber2(void) { scene::run(stand<2>); }
-void Scenes_TieBomber3(void) { scene::run(stand<3>); }
-void Scenes_TieBomber4(void) { scene::run(stand<4>); }
-void Scenes_TieBomberTurn(void) { scene::run(turn); }
-void Scenes_TieBomberFly(void) { scene::run(fly); }
-}
+namespace {
+constexpr scene::Step kSteps[] = {
+    {0x4677, open},
+    {code::kWait, wait},
+    {code::kLeave, leave},
+    {0x47CE, stand<1>},
+    {0x47F1, stand<2>},
+    {0x4812, stand<3>},
+    {0x4833, stand<4>},
+    {code::kBomberTurn, turn},
+    {code::kBomberFly, fly},
+};
+}  // namespace
+const scene::Steps scene::steps::kTieScreen(kSteps);

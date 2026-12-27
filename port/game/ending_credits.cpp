@@ -1,10 +1,12 @@
 // The ending's credits (CC:3B1F-3E79). The text is typed a line at a time on a layer, then the plane (mode 7) it is
 // on zooms in, and the screen fades out.
 //   CC:3B1F open  CC:3C32 wait  CC:3C63 type  CC:3D86 zoom  CC:3E05 fade
-#include "core.hpp"
+#include "scene_steps.hpp"
+#include "tile_memory.hpp"
 #include "ending_codes.hpp"
 #include "scene.hpp"
 #include "scene_graphics.hpp"
+#include "screen.hpp"
 #include "scene_plane.hpp"
 #include "scene_screen.hpp"
 #include "scene_tasks.hpp"
@@ -49,7 +51,7 @@ void open(Task t) {
     scene_graphics::Loader::unpack_nibbles(ending::kTiles);
     scene_graphics::Loader::copy_rows(kMap);
     scene_plane::enter();
-    scene_plane::set_sprite_sizes(ending::kSmallObjects);
+    scene_plane::set_sprites(false);
     scene_plane::set_settings(0);
     scene_plane::zoom_about(kFirstZoom, kCentre, kCentre);
     scene_graphics::Loader::clear_scroll();
@@ -76,8 +78,8 @@ uint8_t tile_of(uint8_t c) {
 
 // A line ends: the row two lines on, and the row at the other end of the layer, are wiped.
 void end_line(Task t) {
-    core::Vram::clear_low_bytes(uint16_t((t.u16(kCursor) + kRowStep) & kRowMask), kClearBytes);
-    core::Vram::clear_low_bytes(uint16_t((t.u16(kCursor) + kClearAhead) & kRowMask), kClearBytes);
+    core::TileMemory::clear_low_bytes(uint16_t((t.u16(kCursor) + kRowStep) & kRowMask), kClearBytes);
+    core::TileMemory::clear_low_bytes(uint16_t((t.u16(kCursor) + kClearAhead) & kRowMask), kClearBytes);
     t.u16(kLine) += kRowStep;
     t.u16(kCursor) = t.u16(kLine);
     t.u16(kText0) += 1;
@@ -100,13 +102,12 @@ void type(Task t) {
     const uint16_t step = wram::u16(kLayerScrollY);
     wram::u16(kLayerScrollY) = uint16_t(step + 1);
     if (!((step ^ uint16_t(step + 1)) & kTypePeriod)) return;
-    core::Vram::set_byte_increment();
     for (;;) {
         const uint8_t c = wram::rom8(uint32_t(t.u8(kTextBank)) << 16 | t.u16(kText0));
         if (c == kNewline) return end_line(t);
         if (c == kTextEnd) return start_zoom(t);
-        core::Vram::seek(uint16_t(t.u16(kCursor) & kVramMask));
-        core::Vram::write_low_byte(tile_of(c));
+        core::TileMemory::seek(uint16_t(t.u16(kCursor) & kVramMask));
+        core::TileMemory::put_low(tile_of(c));
         t.u16(kCursor) += 1;
         t.u16(kText0) += 1;
     }
@@ -141,16 +142,19 @@ void zoom_fade(Task t) {
     t.u16(kZoom) -= 4;
     if (!t.waited(kTimer)) return;
     scene_task::TaskList::clear();
-    scene_graphics::Loader::write_registers();
+    core::Screen::set_up_scene();
     t.go_on_at(ending::code::kPhoto);
 }
 
 }  // namespace
 
-extern "C" {
-void Scenes_EndingCreditsOpen(void) { scene::run(open); }
-void Scenes_EndingCreditsWait(void) { scene::run(wait); }
-void Scenes_EndingCreditsType(void) { scene::run(type); }
-void Scenes_EndingCreditsZoom(void) { scene::run(zoom); }
-void Scenes_EndingCreditsFade(void) { scene::run(zoom_fade); }
-}
+namespace {
+constexpr scene::Step kSteps[] = {
+    {0x3B1F, open},
+    {code::kWait, wait},
+    {code::kType, type},
+    {code::kZoom, zoom},
+    {code::kZoomFade, zoom_fade},
+};
+}  // namespace
+const scene::Steps scene::steps::kEndingCredits(kSteps);

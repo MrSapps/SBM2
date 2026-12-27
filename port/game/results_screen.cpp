@@ -1,8 +1,9 @@
 // The battle results (CC:4904-5212). After a battle with a winner ($7E5C3E, set at CC:27C2) the winner's bomber flies
 // up, falls back onto its place in the row of trophies and gets one more, and the four players' trophies are drawn.
 // When the winner has the trophies the match needs ($7E5C5A) the champion screen follows, else the next battle.
+#include "scene_steps.hpp"
 #include "character_colours.hpp"
-#include "core.hpp"
+#include "tile_memory.hpp"
 #include "menu.hpp"
 #include "scene.hpp"
 #include "scene_codes.hpp"
@@ -57,9 +58,9 @@ unsigned winner() { return wram::u16(wram::addr::Winner) & 3; }
 
 // CC:4B72
 void draw_tally_pair(uint16_t vram, uint8_t tile) {
-    core::Vram::seek(vram);
-    core::Vram::write_word(wram::rom16(kTallyTiles + 2u * tile));
-    core::Vram::write_word(wram::rom16(kTallyTiles + 2u * uint8_t(tile + 1)));
+    core::TileMemory::seek(vram);
+    core::TileMemory::put(wram::rom16(kTallyTiles + 2u * tile));
+    core::TileMemory::put(wram::rom16(kTallyTiles + 2u * uint8_t(tile + 1)));
 }
 
 // CC:4BB8  $7F402A tells whether all four players hold a trophy.
@@ -74,7 +75,6 @@ bool all_have_trophies() {
 // CC:4ACD
 void draw_tally() {
     if (!all_have_trophies()) return;
-    core::Vram::set_word_increment();
     for (const TallyPair &p : kTally) draw_tally_pair(p.vram, p.tile);
 }
 
@@ -243,29 +243,30 @@ void panel4(Task t) { panel_open(t, 0xC8, 0x37, 3, 1); }
 
 }  // namespace
 
-extern "C" {
-void Scenes_ResultsOpenTeam(void) { scene::run([](Task t) { open(t, true); }); }
-void Scenes_ResultsOpen(void) { scene::run([](Task t) { open(t, false); }); }
-void Scenes_ResultsTally(void) { scene::run([](Task) { draw_tally(); }); }
-void Scenes_TallyPair(void) { scene::run([](Task) { draw_tally_pair(wram::u16(0x42), wram::u8(0x44)); }); }
-void Scenes_CountAllTrophies(void) { scene::run([](Task) { all_have_trophies(); }); }
-void Scenes_ResultsWait(void) { scene::run(wait); }
-void Scenes_ResultsLeave(void) { scene::run(leave); }
-void Scenes_WinnerOpen(void) { scene::run(winner_open); }
-void Scenes_WinnerRise(void) { scene::run(rise); }
-void Scenes_WinnerFall(void) { scene::run(fall); }
-void Scenes_TrophiesOpen(void) { scene::run(trophies_open); }
-void Scenes_TrophiesTeam(void) { scene::run(trophies_team); }
-void Scenes_TrophiesSingle(void) { scene::run(trophies_single); }
-void Scenes_TrophiesDraw(void) {
-    scene::run([](Task t) { draw_trophies(t, wram::rom16(wram::ptr24(0x6A))); });
-}
-void Scenes_SparkOpen(void) { scene::run(spark_open); }
-void Scenes_SparkRun1(void) { scene::run(spark_run1); }
-void Scenes_SparkRun2(void) { scene::run(spark_run2); }
-void Scenes_SparkLast(void) { scene::run(spark_last); }
-void Scenes_Panel1(void) { scene::run(panel1); }
-void Scenes_Panel2(void) { scene::run(panel2); }
-void Scenes_Panel3(void) { scene::run(panel3); }
-void Scenes_Panel4(void) { scene::run(panel4); }
-}
+namespace {
+constexpr scene::Step kSteps[] = {
+    {0x4904, [](Task t) { open(t, true); }},
+    {0x49EB, [](Task t) { open(t, false); }},
+    {0x4ACD, [](Task) { draw_tally(); }},
+    {0x4B72, [](Task) { draw_tally_pair(wram::u16(0x42), wram::u8(0x44)); }},
+    {0x4BB8, [](Task) { all_have_trophies(); }},
+    {code::kWait, wait},
+    {code::kLeave, leave},
+    {code::kWinner, winner_open},
+    {code::kWinnerRise, rise},
+    {code::kWinnerFall, fall},
+    {code::kTrophies, trophies_open},
+    {code::kTrophiesTeam, trophies_team},
+    {code::kTrophiesSingle, trophies_single},
+    {0x5032, [](Task t) { draw_trophies(t, wram::rom16(wram::ptr24(0x6A))); }},
+    {code::kSpark, spark_open},
+    {code::kSparkRun1, spark_run1},
+    {code::kSparkRun2, spark_run2},
+    {code::kSparkRun3, spark_last},
+    {0x50E0, panel1},
+    {0x5100, panel2},
+    {0x512F, panel3},
+    {0x515E, panel4},
+};
+}  // namespace
+const scene::Steps scene::steps::kResultsScreen(kSteps);

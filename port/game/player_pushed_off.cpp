@@ -45,7 +45,6 @@ constexpr uint16_t kUpDown = thrown::Up | thrown::Down, kAcross = thrown::Left |
 
 constexpr uint32_t kHazardKind = 0x7E5D5A;
 
-
 // A player thrown off its cell: the steps only this file needs.
 class InFlight : public Player {
 public:
@@ -180,21 +179,3 @@ void Player::leave_solid_cell(Arena arena) const {
 }
 
 }  // namespace player
-
-// ---------------------------------------------------------------------------------------------
-// The hook adapters, for the stages' own code: the player is in [$6A]; registers do not matter.
-
-namespace {
-player::Player current() { return player::Player(wram::u16(0x6A)); }
-void leave() {
-    SetM8(0);
-    Ret_RTL();
-}
-}  // namespace
-
-extern "C" void Player_StopInCell(void) { current().stop_in_cell(); leave(); }     // C0:456D
-extern "C" void Player_PushOff(void) { current().push_off(); leave(); }            // C0:838C
-extern "C" void Player_LeaveSolidCell(void) {                                      // C1:3D83
-    if (current().u16(player::off::State) & player::state::Live) current().leave_solid_cell(player::Arena::Stage);
-    leave();
-}

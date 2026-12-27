@@ -62,7 +62,6 @@ bool any_belt_rider(Visit visit) {
     return false;
 }
 
-
 // A player on what a stage does to it: the steps only this file needs.
 class OnStageFloor : public Player {
 public:
@@ -206,8 +205,3 @@ void Player::mind_the_belts() const {
 }  // namespace player
 
 // C0:6376 with the player in [$6A] (the battle stages reach it through a table)
-extern "C" void Player_MindTheBelts(void) {
-    player::Player(wram::u16(0x6A)).mind_the_belts();
-    SetM8(0);
-    Ret_RTL();
-}

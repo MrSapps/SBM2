@@ -2,15 +2,17 @@
 // names), settles while the music comes back, waits for a choice on the menu and hands over to the game, the
 // battle menu or the password. After 1280 idle frames it hands over to the demo. Tasks of the logo, the
 // background and the cursor are in title_sprites.cpp.
+#include "scene_steps.hpp"
 #include "title_screen.hpp"
 
 #include "battle_settings.hpp"
-#include "core.hpp"
-#include "frame_wait.hpp"
+#include "tile_memory.hpp"
+#include "flow.hpp"
 #include "menu_input.hpp"
 #include "scene.hpp"
 #include "scene_codes.hpp"
 #include "scene_graphics.hpp"
+#include "screen.hpp"
 #include "scene_plane.hpp"
 #include "scene_screen.hpp"
 #include "scene_tasks.hpp"
@@ -26,9 +28,6 @@ namespace addr = wram::addr;
 namespace code {
 constexpr uint16_t kReady = 0x0F25, kSettle = 0x0E61, kHold = 0x0EF9, kDemoWait = 0x131D, kLeave = 0x1409;
 }  // namespace code
-
-// The original's waits: one frame, after the fade is started.
-constexpr uint32_t kOpenWait = 0xCC0D0C, kHoldWait = 0xCC0F12;
 
 constexpr uint32_t kSongs = 0xC3A25B;
 constexpr uint8_t kTune = 1;
@@ -75,42 +74,36 @@ void start_tasks(Task t) {
 
 void draw_credits() {
     for (unsigned row = 0; row < kCreditRows; row++) {
-        core::Vram::seek(uint16_t(kCreditsAt + row * kMapRow));
+        core::TileMemory::seek(uint16_t(kCreditsAt + row * kMapRow));
         for (unsigned i = 0; i < kCreditColumns; i++)
-            core::Vram::write_word(wram::rom16(kCreditMap + 2u * wram::rom8(kCreditTiles + kTileRow * row + i)));
+            core::TileMemory::put(wram::rom16(kCreditMap + 2u * wram::rom8(kCreditTiles + kTileRow * row + i)));
     }
 }
 
 void load_graphics() {
     scene::load_graphics(kGraphics);
-    scene_plane::colour_math_off();
+    scene_plane::blend_nothing();
 }
 
 void play_music() { scene::play_music(kSongs, kTune); }
 
 // ---- opening ----
 
-// The fade starts and the screen waits for a frame (`opened` goes on from there).
-bool open(Task t) {
+// The fade starts, and `opened` goes on a frame later.
+void open(Task t) {
     scene_screen::turn_off();
     play_music();
     load_graphics();
     start_tasks(t);
     scene_screen::apply_fade();
-    return true;
-}
-
-void opened(Task t) {
-    draw_credits();
-    wram::u16(kScrollX) = kSettled;
-    t.go_on_at(code::kReady);
+    flow::next_frame(flow::Step::TitleOpened, t.record());
 }
 
 // Start was pressed while the title settled: the music is started again unless its pack is still the loaded one.
-bool restart(Task) {
+void restart(Task t) {
     scene_screen::apply_fade();
     if (wram::u16(kLoadedSongPack) != uint16_t(kSongs)) play_music();
-    return true;
+    flow::next_frame(flow::Step::TitleOpened, t.record());
 }
 
 // The banner leads here: the same without the fade.
@@ -125,8 +118,8 @@ void reopen(Task t) {
 
 // ---- settling ----
 
-bool settle(Task t) {
-    if (scene::fading()) return false;
+void settle(Task t) {
+    if (scene::fading()) return;
     if (scene::confirmed()) return restart(t);
     const uint16_t left = t.u16(kTimer);
     if (left == kVolumeAt) sound::send_volume();
@@ -139,17 +132,16 @@ bool settle(Task t) {
         t.u16(kScrolled) = scroll;
         wram::u16(kScrollX) = scroll;
     }
-    if (!t.waited(kTimer)) return false;
+    if (!t.waited(kTimer)) return;
     wram::u16(kScrollX) = kSettled;
     t.u16(kTimer) = kHoldFrames;
     t.go_on_at(code::kHold);
-    return false;
 }
 
-bool hold(Task t) {
-    if (!t.waited(kTimer)) return false;
+void hold(Task t) {
+    if (!t.waited(kTimer)) return;
     scene_screen::apply_fade();
-    return true;
+    flow::next_frame(flow::Step::TitleCreditsShown, t.record());
 }
 
 // The menu opens: three rows with the cursor on the first, the idle timer, four lives, nothing picked, the secret
@@ -225,7 +217,7 @@ void run_menu(Task t) {
 
 void demo(Task t) {
     if (!t.waited(kTimer)) return;
-    scene_graphics::Loader::write_registers();
+    core::Screen::set_up_scene();
     scene_task::TaskList::clear();
     wram::u16(addr::CurrentStage) = kDemoStage;
     t.leave_for(to::kDemo);
@@ -247,7 +239,7 @@ void reset_battle_settings() {
 void leave(Task t) {
     if (!t.waited(kLeaveLeft)) return;
     const uint16_t row = t.u16(kRow);
-    scene_graphics::Loader::write_registers();
+    core::Screen::set_up_scene();
     scene_task::TaskList::clear();
     switch (row) {
     case title::NormalGame:
@@ -263,23 +255,30 @@ void leave(Task t) {
 
 }  // namespace
 
-extern "C" {
-void Scenes_TitleOpen(void) { scene::run_waiting(open, kOpenWait); }
-void Scenes_TitleOpenWaited(void) { core::end_frame_wait(); scene::run(opened); }
-void Scenes_TitleRestart(void) { scene::run_waiting(restart, kOpenWait); }
-void Scenes_TitleReopen(void) { scene::run(reopen); }
-void Scenes_TitleSettle(void) { scene::run_waiting(settle, kOpenWait); }
-void Scenes_TitleHold(void) { scene::run_waiting(hold, kHoldWait); }
-void Scenes_TitleHoldWaited(void) {
-    core::end_frame_wait();
-    scene::run([](Task t) {
-        draw_credits();
-        ready(t);
-    });
+void title_screen::opened(uint16_t record) {
+    const Task t(record);
+    draw_credits();
+    wram::u16(kScrollX) = kSettled;
+    t.go_on_at(code::kReady);
 }
-void Scenes_TitleReady(void) { scene::run(ready); }
-void Scenes_TitleMenu(void) { scene::run(run_menu); }
-void Scenes_TitleDemo(void) { scene::run(demo); }
-void Scenes_TitleLeave(void) { scene::run(leave); }
-void Scenes_TitleSecretCode(void) { scene::run([](Task) { secret_code(); }); }
+
+void title_screen::credits_shown(uint16_t record) {
+    draw_credits();
+    ready(Task(record));
 }
+
+namespace {
+constexpr scene::Step kSteps[] = {
+    {to::kTitle, open},
+    {0x0D3A, restart},
+    {to::kTitleAgain, reopen},
+    {code::kSettle, settle},
+    {code::kHold, hold},
+    {code::kReady, ready},
+    {0x12D5, run_menu},
+    {code::kDemoWait, demo},
+    {code::kLeave, leave},
+    {0x14C0, [](Task) { secret_code(); }},
+};
+}  // namespace
+const scene::Steps scene::steps::kTitleScreen(kSteps);

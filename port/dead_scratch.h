@@ -19,8 +19,8 @@ extern "C" {
 #endif
 /* 1 if WRAM offset `off` is in a dead range. */
 int dead_scratch(uint32_t off);
-/* SBM2_POISON=1: fill every range with $A5, at the end of a frame; `pc` is where the program waits. */
-void dead_scratch_poison(uint8_t *wram, uint32_t pc);
+/* SBM2_POISON=1: fill every range with $A5, at the end of a frame. */
+void dead_scratch_poison(uint8_t *wram);
 #ifdef __cplusplus
 }
 #endif

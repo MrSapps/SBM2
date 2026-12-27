@@ -9,10 +9,6 @@
 #include "sound.hpp"
 #include "wram.hpp"
 
-extern "C" {
-#include "hook.h"
-}
-
 namespace {
 using namespace boss_shared;
 
@@ -62,7 +58,6 @@ constexpr Colours kBouncerSceneColours[] = {{0xC9FBE2, 0x2560}, {0xC9FC02, 0x258
 constexpr TileBlock kBouncerTileUploads[Bouncer::kTileBlocks] = {
     {0xCA99DA, 0x7000}, {0xCA9C54, 0x7200}, {0xCAA056, 0x7400},
     {0xCAD2F3, 0x6C00}, {0xCAD6F5, 0x6E00}, {0xC770A4, 0x7E00}};
-constexpr uint32_t kBouncerUploadReturn[Bouncer::kTileBlocks] = {0xCCB442, 0xCCB45A, 0xCCB472, 0xCCB48A, 0xCCB4A2, 0xCCB4BA};
 }  // namespace
 
 void Bouncer::enter(Phase p) const { set_state_address(kBouncerState[uint8_t(p)]); }
@@ -79,9 +74,7 @@ void Bouncer::prepare() const {
     for (const Colours &c : kBouncerSceneColours) copy_colours(0x7E0000 | c.to, c.from);
 }
 
-uint32_t Bouncer::upload_return(unsigned i) { return kBouncerUploadReturn[i]; }
-
-void Bouncer::queue_tile_block(unsigned i) const { request(kBouncerTileUploads[i]); }
+boss_shared::TileBlock Bouncer::tile_block(unsigned i) { return kBouncerTileUploads[i]; }
 
 Boss::Child Bouncer::begin() const {
     Child eye = spawn_child(rom(kBouncerEyeFirst));

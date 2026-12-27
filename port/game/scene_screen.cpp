@@ -1,31 +1,23 @@
 // What a scene sends to the picture chip each frame: see scene_screen.hpp.
 #include "scene_screen.hpp"
 
-#include "hardware.hpp"
+#include <cstring>
+
+#include "picture.hpp"
+#include "screen.hpp"
 #include "sprites.hpp"
 #include "wram.hpp"
 
 namespace scene_screen {
 namespace {
 
-constexpr uint16_t kScreenDisplay = 0x2100;
-constexpr uint16_t kLayer1X = 0x210D, kLayer1Y = 0x210E, kLayer2X = 0x210F, kLayer2Y = 0x2110;
-constexpr uint16_t kPlaneSettings = 0x211A, kPlaneMatrix = 0x211B, kPlaneCentreX = 0x211F, kPlaneCentreY = 0x2120;
-constexpr uint8_t kScreenOff = 0x80;
-
 constexpr uint32_t kFadeLevel = 0x7F4003;
 constexpr uint32_t kCentreX = 0x7F400C, kCentreY = 0x7F400E, kSettings = 0x7F4010, kMatrix = 0x7F4012;
 constexpr uint32_t kScroll1X = 0x7F4022, kScroll1Y = 0x7F4024, kScroll2X = 0x7F4026, kScroll2Y = 0x7F4028;
 
-constexpr unsigned kDmaChannel = 0;                    // (channel 4 can be a scene's line table)
-
-
-// The picture starts on the line after its scroll position.
-uint16_t first_line(uint32_t scroll) { return uint16_t(wram::u16(scroll) - 1); }
-
 void set_brightness(uint8_t level) {
     wram::u8(wram::addr::Brightness) = level;
-    hw::write(kScreenDisplay, level);
+    core::Screen::show(level);
 }
 
 // 8.8 fixed point.
@@ -39,7 +31,7 @@ int32_t sine(uint16_t degrees) {
 
 }  // namespace
 
-void turn_off() { set_brightness(kScreenOff); }
+void turn_off() { set_brightness(core::Screen::kOff); }
 void apply_fade() { set_brightness(wram::u8(kFadeLevel)); }
 
 void turn_plane(uint16_t scale, uint16_t degrees) {
@@ -56,39 +48,29 @@ void turn_plane(uint16_t scale, uint16_t degrees) {
 }
 
 void write_plane() {
-    for (unsigned n = 0; n < 4; n++) hw::write_twice(uint16_t(kPlaneMatrix + n), wram::u16(kMatrix + 2 * n));
-    hw::write_twice(kPlaneCentreX, wram::u16(kCentreX));
-    hw::write_twice(kPlaneCentreY, wram::u16(kCentreY));
-    hw::write(kPlaneSettings, wram::u8(kSettings));
+    constexpr uint8_t kBeyondEdges = 0xC0;             // (of the settings) 0: the plane repeats
+    video::Plane &plane = core::picture().plane;
+    plane.across_x = wram::u16(kMatrix);
+    plane.down_x = wram::u16(kMatrix + 2);
+    plane.across_y = wram::u16(kMatrix + 4);
+    plane.down_y = wram::u16(kMatrix + 6);
+    plane.centre_x = wram::u16(kCentreX);
+    plane.centre_y = wram::u16(kCentreY);
+    plane.repeats = !(wram::u8(kSettings) & kBeyondEdges);
 }
 
 void write_scroll() {
-    hw::write_twice(kLayer1X, wram::u16(kScroll1X));
-    hw::write_twice(kLayer1Y, first_line(kScroll1Y));
-    hw::write_twice(kLayer2X, wram::u16(kScroll2X));
-    hw::write_twice(kLayer2Y, first_line(kScroll2Y));
+    video::Layer *const layers = core::picture().layers;
+    layers[0].x = wram::u16(kScroll1X);
+    layers[0].y = wram::u16(kScroll1Y);
+    layers[1].x = wram::u16(kScroll2X);
+    layers[1].y = wram::u16(kScroll2Y);
 }
 
-void upload_sprites() { sprites::upload(kDmaChannel); }
-
 void clear_sprites() {
-    constexpr uint16_t kWramAddress = 0x2181, kWramBank = 0x2183;
-    constexpr uint8_t kFixedToOneRegister = 0x08, kWramPort = 0x80;
-    constexpr uint32_t kBelowTheScreen = 0xCC7809;     // (ROM) the byte every sprite is filled with
+    constexpr uint8_t kBelowTheScreen = 0xE0;
     constexpr uint16_t kBytes = 0x200;                 // (x bit 8 and the sizes stay)
-    hw::write16(kWramAddress, uint16_t(wram::addr::OamBuffer));
-    hw::write(kWramBank, uint8_t(wram::addr::OamBuffer >> 16));
-    hw::run({0, kFixedToOneRegister, kWramPort, kBelowTheScreen, kBytes});
+    std::memset(wram::ptr(wram::addr::OamBuffer), kBelowTheScreen, kBytes);
 }
 
 }  // namespace scene_screen
-
-// ---- adapters ----
-
-extern "C" {
-void SceneScreen_TurnOff(void) { scene_screen::turn_off(); Ret_RTL(); }
-void SceneScreen_ApplyFade(void) { scene_screen::apply_fade(); Ret_RTL(); }
-void SceneScreen_WriteScroll(void) { scene_screen::write_scroll(); Ret_RTL(); }
-void SceneScreen_UploadSprites(void) { scene_screen::upload_sprites(); Ret_RTL(); }
-void SceneScreen_ClearSprites(void) { scene_screen::clear_sprites(); Ret_RTL(); }
-}

@@ -107,24 +107,3 @@ void send_volume();               // CC:816F  (0, $18, $7E, 0)
 void send_fade();                 // CC:8182  (0, $12, 0, 0)
 
 }  // namespace sound
-
-// Hook adapters (for the fuzz).
-extern "C" {
-void Sound_QueuePush(void);     // C3:A4B5, command in [$40..$43]
-void Sound_QueuePump(void);     // C3:A436, called by the NMI body
-void Sound_UploadBoot(void);    // C3:A303
-void Sound_UploadPack(void);    // C3:A385, pack pointer in [$70..$72]
-void Sound_Cmd(void);           // CC:815D, A = effect
-void Sound_CmdRaw(void);        // CC:814E, A = command
-void Sound_CmdVolume(void);     // CC:816F
-void Sound_CmdFade(void);       // CC:8182
-void Sound_MenuMove(void);      // CC:819C and the other CC:8193-81DB one-effect entries
-void Sound_MenuConfirm(void);
-void Sound_PasswordRejected(void);
-void Sound_PasswordChecked(void);
-void Sound_CueRecordStart(void);
-void Sound_CuePasswordIdle(void);
-void Sound_CueAccepted(void);
-void Sound_CueCountdownEnd(void);
-void Sound_CueCountdown(void);
-}

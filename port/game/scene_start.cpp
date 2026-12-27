@@ -1,11 +1,16 @@
 // Between the play and its scenes: see scene_start.hpp.
 #include "scene_start.hpp"
 
+#include <cassert>
+
 #include "battle_settings.hpp"
-#include "frame_wait.hpp"
+#include "flow.hpp"
+#include "game_flow.hpp"
 #include "next_stage.hpp"
 #include "palette_fades.hpp"
+#include "scene_codes.hpp"
 #include "scene_graphics.hpp"
+#include "screen.hpp"
 #include "scene_loop.hpp"
 #include "scene_screen.hpp"
 #include "scene_tasks.hpp"
@@ -17,16 +22,6 @@ namespace {
 
 namespace addr = wram::addr;
 namespace settings = battle_settings;
-
-enum class At : uint32_t {
-    Title = 0xCC0157,
-    TitleScreenOff = 0xCC017F,
-    AfterStage = 0xCC273E,
-    AfterStageScreenOff = 0xCC277F,
-};
-constexpr uint32_t kTitleWait = 0xCC0177, kAfterStageWait = 0xCC2777;
-
-constexpr uint32_t kPlay = 0xC0FA82, kNextStage = 0xCC26E9, kStageAgain = 0xCC270F;   // (game_flow.cpp, this file)
 
 // The code of a screen's own task.
 constexpr uint32_t kScreenTask = 0x7F0000;
@@ -71,11 +66,22 @@ void clear_boss() {
 
 void clear_scenes() {
     scene_screen::turn_off();
-    scene_graphics::Loader::write_registers();
+    core::Screen::set_up_scene();
     scene_screen::clear_sprites();
     scene_task::TaskList::clear();
     palette_fades::reset();
 }
+
+// The scenes run in the game mode of the scenes; the mode that was played is put back and the play goes on: with the
+// next stage, or with the same stage or battle again (the picture is set up from the start for the last).
+void return_to_play(void (*go_on)(), bool set_up_picture) {
+    constexpr uint32_t kSetUpPicture = 0x7E5C40;
+    wram::u16(kSetUpPicture) = set_up_picture ? 1 : 0;
+    wram::u16(addr::GameModeFlags) = uint16_t(wram::u16(kModePlayed));
+    go_on();
+}
+
+}  // namespace
 
 // ---- the title ----
 
@@ -83,11 +89,10 @@ void open_title() {
     wram::u16(addr::GameModeFlags) = game_mode::Demo;
     wram::u16(addr::LogicDone) = 0;
     clear_boss();
-    core::begin_frame_wait(kTitleWait);
+    flow::next_frame(flow::Step::TitleScreenOff);
 }
 
 void show_title() {
-    core::end_frame_wait();
     clear_scenes();
     first_characters(settings::menu::kPicks);
     first_characters(settings::menu::kCharacters);
@@ -107,9 +112,10 @@ void leave_play() {
     wram::u16(settings::kPrize) = uint16_t(wram::u16(settings::menu::kPrize));
     wram::u16(settings::kChampion) = uint16_t(wram::u16(settings::menu::kChampion));
     wram::u16(addr::LogicDone) = 0;
-    core::begin_frame_wait(kAfterStageWait);
+    flow::next_frame(flow::Step::AfterPlayScreenOff);
 }
 
+namespace {
 void show_story() {
     const uint32_t entry = rom::kMapAfterWorld + 3u * ((wram::u16(addr::CurrentStage) & 0x70) >> 4);
     go_on_with(wram::rom24(entry));
@@ -120,7 +126,7 @@ void go_on_after_win() {
     const uint16_t world = wram::u16(addr::CurrentStage) & kWorld;
     wram::u16(addr::BossStageClear) = 0;
     stage::NextStage::advance();
-    if ((wram::u16(addr::CurrentStage) & kWorld) == world) return JumpLong(kNextStage);
+    if ((wram::u16(addr::CurrentStage) & kWorld) == world) return return_to_play(core::GameFlow::start_stage, false);
     show_story();
 }
 
@@ -132,17 +138,18 @@ void after_stage() {
     const bool left = wram::u16(kPlayerFlags) & kStageLeft;
     if (!left && (stage & kLevel) == kBossLevel) stage = uint16_t((stage & kWorld) | kLevelBeforeBoss);
     if (left) return go_on_after_win();
-    if (--wram::u16(addr::Lives)) return JumpLong(kNextStage);
+    if (--wram::u16(addr::Lives)) return return_to_play(core::GameFlow::start_stage, false);
     wram::u16(kContinues) = 0;
     go_on_with(kContinue);
 }
 
+}  // namespace
+
 void after_play() {
-    core::end_frame_wait();
     clear_boss();
     clear_scenes();
     const uint16_t mode = wram::u16(kModePlayed);
-    if (mode & game_mode::Demo) return JumpLong(kStageAgain);
+    if (mode & game_mode::Demo) return return_to_play(core::GameFlow::after_battle_scenes, true);
     if (!(mode & game_mode::Battle)) return after_stage();
     if (wram::u16(wram::addr::Winner) == settings::kNone) return go_on_with(kDraw);
     go_on_with(mode & game_mode::TeamBattle ? kResultsOfTeams : kResults);
@@ -150,9 +157,11 @@ void after_play() {
 
 // ---- into the play ----
 
+namespace {
+
 void start_play(uint16_t mode) {
     wram::u16(addr::GameModeFlags) = mode;
-    JumpLong(kPlay);
+    core::GameFlow::leave_scenes();
 }
 
 void start_demo() {
@@ -211,43 +220,19 @@ void start_battle() {
     start_play(teams ? game_mode::Battle | game_mode::TeamBattle : uint16_t(game_mode::Battle));
 }
 
-// ---- into the stage ----
-
-// CC:26E9, 26FC, 270F  The scenes run in the game mode of the scenes; the mode that was played is put back and
-// the stage code goes on: with the next stage, or with the same stage or battle again (the registers of the
-// picture chip are set up again for the last).
-constexpr uint32_t kStageNextCode = 0xC0FD7C, kStageAgainCode = 0xC0FBD1;
-constexpr uint32_t kRegistersSetUp = 0x7E5C40;
-
-void return_to_play(uint32_t code, bool set_up_registers) {
-    wram::u16(kRegistersSetUp) = set_up_registers ? 1 : 0;
-    wram::u16(addr::GameModeFlags) = uint16_t(wram::u16(kModePlayed));
-    JumpLong(code);
-}
-
 }  // namespace
-}  // namespace scene_start
 
-extern "C" {
-
-void SceneStart_Step(void) {
-    using namespace scene_start;
-    SetM8(0);
-    SetX8(0);
-    switch (At(g_entry_pc)) {
-    case At::Title: return open_title();
-    case At::TitleScreenOff: return show_title();
-    case At::AfterStage: return leave_play();
-    case At::AfterStageScreenOff: return after_play();
+void go_on_at(uint16_t scene) {
+    namespace to = scene::to;
+    switch (scene) {
+    case to::kRestart: return open_title();
+    case to::kDemo: return start_demo();
+    case to::kNewGame: return start_new_game();
+    case to::kBattle: return start_battle();
+    case to::kStageStart: return return_to_play(core::GameFlow::start_stage, false);
+    case to::kStageRestart: return return_to_play(core::GameFlow::after_battle_scenes, false);
     }
+    assert(false);
 }
 
-void SceneStart_Demo(void) { SetM8(0); SetX8(0); scene_start::start_demo(); }
-void SceneStart_NewGame(void) { SetM8(0); SetX8(0); scene_start::start_new_game(); }
-void SceneStart_Battle(void) { SetM8(0); SetX8(0); scene_start::start_battle(); }
-
-void Scenes_StageStart(void) { SetM8(0); SetX8(0); scene_start::return_to_play(scene_start::kStageNextCode, false); }
-void Scenes_StageRestart(void) { SetM8(0); SetX8(0); scene_start::return_to_play(scene_start::kStageAgainCode, false); }
-void Scenes_StageRestartSetup(void) { SetM8(0); SetX8(0); scene_start::return_to_play(scene_start::kStageAgainCode, true); }
-
-}
+}  // namespace scene_start

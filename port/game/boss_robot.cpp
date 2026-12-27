@@ -6,15 +6,12 @@
 #include "boss_blast.hpp"
 #include "boss_engine.hpp"
 #include "boss_shared.hpp"
+#include "boss_watch.hpp"
 #include "player.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
-
-extern "C" {
-#include "hook.h"
-}
 
 namespace {
 using namespace boss_shared;
@@ -44,7 +41,6 @@ constexpr uint16_t kRobotBombScript = 0xCDBD;    // (bank $CA)
 constexpr uint8_t kRobotBombLayer = 0x08, kRobotBombSheet = 0x1A;
 constexpr uint16_t kScorchTile = 0xD6;           // put on the empty cells beside a landed bomb
 constexpr uint16_t kRobotBombRange = 1;
-constexpr uint32_t kRobotSenseEntry = 0xCCC4B9;   // (the bot watches it like the flame sense at C:A266)
 // The arena's setup: five palettes and eleven tile blocks (each upload returns to the next step).
 constexpr Colours kRobotSceneColours[] = {{0xC9FC42, 0x2560}, {0xCAE334, 0x2580}, {0xCAE3B4, 0x25A0},
                                           {0xCAE454, 0x25E0}, {0xC1F67C, 0x25C0}};
@@ -52,8 +48,6 @@ constexpr TileBlock kRobotTileUploads[RobotArena::kTileBlocks] = {
     {0xCAA298, 0x7000}, {0xCAA69A, 0x7200}, {0xCAAA9C, 0x7400}, {0xCAAE9E, 0x7600}, {0xCAB1F8, 0x7800},
     {0xCAB51A, 0x7A00}, {0xCAB7CC, 0x7C00}, {0xCAD2F3, 0x6C00}, {0xCAD6F5, 0x6E00}, {0xC4F8C5, 0x6800},
     {0xC4FC57, 0x6A00}};
-constexpr uint32_t kRobotUploadReturn[RobotArena::kTileBlocks] = {
-    0xCCBEC0, 0xCCBED8, 0xCCBEF0, 0xCCBF08, 0xCCBF20, 0xCCBF38, 0xCCBF50, 0xCCBF68, 0xCCBF80, 0xCCBF98, 0xCCBFB0};
 }  // namespace
 
 void RobotArena::prepare() const {
@@ -62,9 +56,7 @@ void RobotArena::prepare() const {
     for (const Colours &c : kRobotSceneColours) copy_colours(0x7E0000 | c.to, c.from);
 }
 
-uint32_t RobotArena::upload_return(unsigned i) { return kRobotUploadReturn[i]; }
-
-void RobotArena::queue_tile_block(unsigned i) const { request(kRobotTileUploads[i]); }
+boss_shared::TileBlock RobotArena::tile_block(unsigned i) { return kRobotTileUploads[i]; }
 
 // The robot is a child of this record; the record itself does nothing from now on.
 Boss::Child RobotArena::begin() const {
@@ -122,7 +114,7 @@ void Robot::move_and_draw() const {
 
 // C:C4B9  A flame on the cell under its centre hurts it; a bomb there it swallows.
 void Robot::sense_flame_under_centre() const {
-    hook_observe(kRobotSenseEntry, record());
+    if (boss_watch::watcher) boss_watch::watcher->looks_for_flames(record());
     sense_flame_at(0, 0);
 }
 

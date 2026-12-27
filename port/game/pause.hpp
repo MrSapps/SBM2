@@ -6,7 +6,9 @@
 
 namespace pause {
 
-// C1:0971 up to its wait: looks at the pads, once a frame. True while the game is held.
-bool update();
+// Looks at the pads, once a frame. While the game is held the frame does not go on: it waits here.
+void check();
+// A frame of the pause.
+void go_on();
 
 }  // namespace pause

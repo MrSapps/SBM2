@@ -6,6 +6,12 @@
 
 namespace stage::intro {
 
+// The steps: nothing for a boss's stage, else everything set up behind a dark screen, then the frames until the
+// picture is gone and the screen dark again.
+void start();
+void prepare();
+void run_frame();
+
 // C1:0DE8  The picture's object.
 void place_picture();
 // C1:0EC8  The palette: the picture's colours, all else black.
@@ -16,11 +22,3 @@ void slide_picture();
 void draw_picture();
 
 }  // namespace stage::intro
-
-extern "C" {
-void StageIntro_Step(void);   // C1:0CE6, and where its waits end
-void StageIntro_PlacePicture(void);
-void StageIntro_LoadPalette(void);
-void StageIntro_SlidePicture(void);
-void StageIntro_DrawPicture(void);
-}

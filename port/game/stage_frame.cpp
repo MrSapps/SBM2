@@ -89,9 +89,3 @@ void update_player() {
 }
 
 }  // namespace stage_frame
-
-extern "C" void StageFrame_UpdatePlayer(void) {
-    stage_frame::update_player();
-    SetM8(0);
-    Ret_RTL();
-}

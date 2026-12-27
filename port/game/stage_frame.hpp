@@ -12,4 +12,3 @@ void update_player();
 }  // namespace stage_frame
 
 // Hook-table adapter (game.c).
-extern "C" void StageFrame_UpdatePlayer(void);

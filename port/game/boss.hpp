@@ -56,6 +56,7 @@ public:
         bool made() const { return record != kNoRecord; }
     };
     static constexpr uint16_t kNoRecord = 0x1800;
+    static constexpr uint16_t kNoNext = 1;            // (no record is at an odd place)
     static constexpr uint8_t kDefaultPriority = 0x80;
     Child insert_child(uint32_t state, uint8_t priority) const;
     Child spawn_child(uint32_t state) const { return insert_child(state, kDefaultPriority); }

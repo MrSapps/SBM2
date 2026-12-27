@@ -32,12 +32,3 @@ private:
 };
 
 }  // namespace stage
-
-// Hook-table adapters (game.c).
-extern "C" {
-void TileAnimation_Update(void);
-void TileAnimation_Tick(void);
-void TileAnimation_PrepareNext(void);
-void TileAnimation_Clear(void);
-void TileAnimation_Send(void);
-}

@@ -11,5 +11,3 @@ constexpr uint16_t kPull = 0x2C, kSpeed = 0x2E;
 void accelerate(Task t);
 
 }  // namespace scene
-
-extern "C" void Scene_Accelerate(void);

@@ -137,30 +137,3 @@ void update_exit_blocked() {
 }
 
 }  // namespace object_list
-
-// ---- hook adapters: the callers load their own registers next ----
-
-namespace {
-void leave() {
-    SetM8(0);
-    SetX8(0);
-    Ret_RTL();
-}
-}  // namespace
-
-extern "C" void ObjectList_Reset(void) { object_list::reset(); leave(); }                             // C0:1EB1
-extern "C" void ObjectList_CreateStageObjects(void) {   // C0:1D91
-    object_list::create_stage_objects();
-    leave();
-}
-extern "C" void ObjectList_Rebuild(void) { object_list::rebuild(); leave(); }                         // C1:540F
-extern "C" void ObjectList_RebuildForBattle(void) { object_list::rebuild_for_battle(); leave(); }     // C0:28F6
-extern "C" void ObjectList_NotePlayerHeadings(void) {   // C1:0592
-    object_list::note_player_headings();
-    leave();
-}
-extern "C" void ObjectList_NoteAllHeadings(void) { object_list::note_all_headings(); leave(); }       // C1:05F7
-extern "C" void ObjectList_NoteFirstPlayerHeading(void) {   // C1:0652
-    object_list::note_first_player_heading();
-    leave();
-}

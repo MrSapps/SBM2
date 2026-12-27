@@ -5,7 +5,6 @@
 #include "tiles.hpp"
 
 extern "C" {
-#include "hook.h"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
@@ -194,39 +193,4 @@ uint16_t Object::update_tile() const {
     if (cell != u16(Cell)) u16(PreviousCell) = u16(Cell);
     u16(Cell) = cell;
     return cell;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Hook adapters (game.c); the object is in [$6A].
-
-extern "C" void Object_TileUpdate(void) { Object(wram::u16(0x6A)).update_tile(); SetM8(0); Ret_RTL(); }
-
-extern "C" void Object_StartFrom(void) {   // C0:2196: the record's address in [$70]
-    Object(wram::u16(0x6A)).start_from(wram::ptr24(0x70), wram::u16(0x1C));
-    SetM8(0);
-    Ret_RTL();
-}
-
-extern "C" void Object_StopX(void) { Object(wram::u16(0x6A)).stop_x(); Ret_RTL(); }
-extern "C" void Object_StopY(void) { Object(wram::u16(0x6A)).stop_y(); Ret_RTL(); }
-
-// C1:9BFB  The answer is the carry; the tolerance is in $52.
-extern "C" void Object_NearCellCentre(void) {
-    SetFlag(FC, Object(wram::u16(0x6A)).near_cell_centre(wram::u16(0x52)));
-    Ret_RTL();
-}
-
-// C1:C6D6  The position is its cell's centre; C1:C6CE  and it stops there.
-static void snap(const Object &o) {
-    const stage::CellCentre at = stage::Map::centre(o.u16(Object::Cell));
-    o.u16(Object::X) = at.x;
-    o.u16(Object::Y) = at.y;
-}
-extern "C" void Object_SnapToCell(void) { snap(Object(wram::u16(0x6A))); Ret_RTL(); }
-extern "C" void Object_StopOnCell(void) {
-    const Object o(wram::u16(0x6A));
-    o.stop_y();
-    o.stop_x();
-    snap(o);
-    Ret_RTL();
 }

@@ -96,10 +96,3 @@ void step() {
 }
 
 }  // namespace palette_fades
-
-extern "C" {
-void PaletteFades_Reset(void) { palette_fades::reset(); Ret_RTL(); }      // CC:E95E
-void PaletteFades_Step(void) { palette_fades::step(); Ret_RTL(); }        // CC:E7AF
-// CC:E998  A: the palette, Y: the speed, [$6A]: the colours.
-void PaletteFades_Start(void) { palette_fades::start(uint8_t(g_cpu->a), wram::ptr24(0x6A), uint8_t(g_cpu->y)); Ret_RTL(); }
-}

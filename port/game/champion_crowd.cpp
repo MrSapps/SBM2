@@ -1,5 +1,6 @@
 // The champion screen's bombers and confetti (CC:56AC-5A60). The champion (a team battle: its team) cheers, the others
 // sulk facing it; confetti in the champion's colour falls and sways.
+#include "scene_steps.hpp"
 #include "champion_screen.hpp"
 
 #include "menu.hpp"
@@ -131,12 +132,15 @@ void confetti_fall(Task t) {
 
 }  // namespace
 
-extern "C" {
-void Scenes_ChampionCheer(void) { scene::run(cheer); }
-void Scenes_ChampionBomber1(void) { scene::run(bomber<0>); }
-void Scenes_ChampionBomber2(void) { scene::run(bomber<1>); }
-void Scenes_ChampionBomber3(void) { scene::run(bomber<2>); }
-void Scenes_ChampionBomber4(void) { scene::run(bomber<3>); }
-void Scenes_ConfettiOpen(void) { scene::run(confetti_open); }
-void Scenes_ConfettiFall(void) { scene::run(confetti_fall); }
-}
+namespace {
+constexpr scene::Step kSteps[] = {
+    {0x56AC, cheer},
+    {0x5727, bomber<0>},
+    {0x5762, bomber<1>},
+    {0x579B, bomber<2>},
+    {0x57D4, bomber<3>},
+    {0x5957, confetti_open},
+    {0x59F1, confetti_fall},
+};
+}  // namespace
+const scene::Steps scene::steps::kChampionCrowd(kSteps);

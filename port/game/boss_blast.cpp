@@ -6,10 +6,6 @@
 #include "sound.hpp"
 #include "wram.hpp"
 
-extern "C" {
-#include "hook.h"
-}
-
 namespace {
 using namespace boss_shared;
 

@@ -13,6 +13,3 @@ void find_light_switch();
 void clear_blast_map();
 
 }  // namespace stage
-
-extern "C" void Stage_FindSpecialCells(void);
-extern "C" void Stage_ClearBlastMap(void);

@@ -8,10 +8,6 @@
 #include "scene_random.hpp"
 #include "wram.hpp"
 
-extern "C" {
-#include "hook.h"
-}
-
 namespace {
 using namespace boss_shared;
 
@@ -51,8 +47,6 @@ constexpr TileBlock kTileUploads[SunBoss::kTileBlocks] = {
     {0xCA8910, 0x7000}, {0xCA865E, 0x7200}, {0xCA8A56, 0x7400}, {0xCAD2F3, 0x6C00}, {0xCAD6F5, 0x6E00},
     {0xCA8B80, 0x7A00}, {0xCA8F2E, 0x7C00}, {0xC39C0B, 0x7600}, {0xC39F2D, 0x7800}};
 // Where C:E3E1 returns to after each upload (the setup goes on from there).
-constexpr uint32_t kUploadReturn[SunBoss::kTileBlocks] = {0xCC98F3, 0xCC990B, 0xCC9923, 0xCC993B, 0xCC9953,
-                                                          0xCC996B, 0xCC9983, 0xCC999B, 0xCC99B3};
 // The parts, in the order the original makes them: flare, glow, right hand, right arm (outer
 // segment first), left hand, left arm.
 constexpr uint16_t kSunParts[] = {0x9FC0, 0x9F51, 0xA1A2, 0xA089, 0xA070, 0xA055, 0xA1C2, 0xA0D4, 0xA0BB, 0xA0A2};
@@ -214,9 +208,7 @@ void SunBoss::prepare() const {
     for (const Colours &c : kSceneColours) copy_colours(0x7E0000 | c.to, c.from);
 }
 
-uint32_t SunBoss::upload_return(unsigned i) { return kUploadReturn[i]; }
-
-void SunBoss::queue_tile_block(unsigned i) const { request(kTileUploads[i]); }
+boss_shared::TileBlock SunBoss::tile_block(unsigned i) { return kTileUploads[i]; }
 
 Boss::Child SunBoss::begin() const {
     Child last{kNoRecord, 0};

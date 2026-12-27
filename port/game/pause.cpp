@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-#include "frame_wait.hpp"
+#include "flow.hpp"
 #include "hud.hpp"
 #include "pads.hpp"
 #include "sound.hpp"
@@ -52,9 +52,8 @@ bool can_pause() {
         && !wram::u16(kPauseLock) && !wram::u16(wram::addr::PlayerCutsceneLock);
 }
 
-}  // namespace
-
-bool update() {
+// Looks at the pads. True while the game is held.
+bool is_held() {
     if (!can_pause()) return false;
     if (any_start_pressed()) {
         wram::u16(kLatch) ^= kHeld;
@@ -63,18 +62,16 @@ bool update() {
     return wram::u16(kLatch) & kHeld;
 }
 
-}  // namespace pause
+}  // namespace
 
-// C1:0971, and C1:09B0 after its wait.
-extern "C" void Pause_Update(void) {
-    constexpr uint32_t kWait = 0xC109A8, kAfterWait = 0xC109B0;
-    if (g_entry_pc == kAfterWait) {
-        core::end_frame_wait();
-        hud::PauseText::draw();
-        core::Pads::update();
-    }
-    const bool held = pause::update();
-    if (held) return core::begin_frame_wait(kWait);
-    SetM8(0);
-    Ret_RTL();
+void check() {
+    if (is_held()) flow::next_frame(flow::Step::Paused);
 }
+
+void go_on() {
+    hud::PauseText::draw();
+    core::Pads::update();
+    check();
+}
+
+}  // namespace pause

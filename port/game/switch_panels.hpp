@@ -19,11 +19,3 @@ public:
 };
 
 }  // namespace stage
-
-// Hook-table adapters (game.c).
-extern "C" {
-void SwitchPanels_Check(void);
-void SwitchPanels_CheckLit(void);
-void SwitchPanels_Finish(void);
-void SwitchPanels_StrikeAll(void);
-}

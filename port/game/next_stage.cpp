@@ -3,10 +3,6 @@
 
 #include "wram.hpp"
 
-extern "C" {
-#include "hook.h"
-}
-
 namespace stage {
 namespace {
 
@@ -23,5 +19,3 @@ void NextStage::advance() {
 }
 
 }  // namespace stage
-
-extern "C" void NextStage_Advance(void) { stage::NextStage::advance(); Ret_RTL(); }

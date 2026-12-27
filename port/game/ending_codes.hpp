@@ -20,6 +20,5 @@ constexpr uint32_t kTiles = 0xC7D906;
 // Mode 7 settings the plane is drawn with ($7F4010).
 constexpr uint16_t kPlaneSettings = 0xC0;
 // The sprite sizes of the ending's pictures and of its credits ($2101).
-constexpr uint8_t kBigObjects = 0x63, kSmallObjects = 0x03;
 
 }  // namespace ending

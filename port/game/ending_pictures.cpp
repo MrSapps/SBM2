@@ -4,10 +4,12 @@
 //   CC:400C photo open  CC:408C hold  CC:40CF fade         the photo, 256 frames
 //   CC:40F3 epilogue open  CC:4165 epilogue                the epilogue picture, scrolling for 256 frames
 //   CC:4181 mark open  CC:41BC mark                        the sprite that sinks a pixel every fourth frame
+#include "scene_steps.hpp"
 #include "ending_codes.hpp"
 #include "palette_fades.hpp"
 #include "scene.hpp"
 #include "scene_graphics.hpp"
+#include "screen.hpp"
 #include "scene_plane.hpp"
 #include "scene_screen.hpp"
 #include "scene_tasks.hpp"
@@ -66,7 +68,7 @@ constexpr uint16_t kPhotoFrames = 0x100;
 
 void photo_open(Task t) {
     scene_screen::turn_off();
-    scene_plane::set_sprite_sizes(ending::kBigObjects);
+    scene_plane::set_sprites(true);
     scene::load_graphics(kPhoto);
     t.start(scene::kFadeIn);
     t.u16(Task::Wait) = kPhotoFrames;
@@ -92,7 +94,7 @@ constexpr uint16_t kScrollSteps = 0x24, kUnread = 0x26, kScrollLength = 0x100, k
 
 void epilogue_open(Task t) {
     scene_screen::turn_off();
-    scene_graphics::Loader::write_registers();
+    core::Screen::set_up_scene();
     scene::load_graphics(kEpilogue);
     t.start(scene::kFadeIn);
     t.u16(kScrollSteps) = kScrollLength;
@@ -126,16 +128,19 @@ void mark(Task t) {
 
 }  // namespace
 
-extern "C" {
-void Scenes_BackdropScroll(void) { scene::run([](Task) { story_map::scroll_sky(); }); }
-void Scenes_EndingOpen(void) { scene::run(open); }
-void Scenes_EndingPictureHold(void) { scene::run(hold); }
-void Scenes_EndingPictureShimmer(void) { scene::run(shimmer); }
-void Scenes_EndingPhotoOpen(void) { scene::run(photo_open); }
-void Scenes_EndingPhotoHold(void) { scene::run(photo_hold); }
-void Scenes_EndingPhotoFade(void) { scene::run(photo_fade); }
-void Scenes_EndingEpilogueOpen(void) { scene::run(epilogue_open); }
-void Scenes_EndingEpilogue(void) { scene::run(epilogue); }
-void Scenes_EndingMarkOpen(void) { scene::run(mark_open); }
-void Scenes_EndingMark(void) { scene::run(mark); }
-}
+namespace {
+constexpr scene::Step kSteps[] = {
+    {0x37B5, [](Task) { story_map::scroll_sky(); }},
+    {0x37CB, open},
+    {code::kHold, hold},
+    {code::kShimmer, shimmer},
+    {0x400C, photo_open},
+    {code::kPhotoHold, photo_hold},
+    {code::kPhotoFade, photo_fade},
+    {code::kEpilogue, epilogue_open},
+    {code::kScroll, epilogue},
+    {code::kMark, mark_open},
+    {code::kMarkRun, mark},
+};
+}  // namespace
+const scene::Steps scene::steps::kEndingPictures(kSteps);

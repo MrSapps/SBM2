@@ -77,10 +77,3 @@ void clear_blast_map() {
 }
 
 }  // namespace stage
-
-extern "C" void Stage_FindSpecialCells(void) {   // C1:2451
-    stage::find_special_cells();
-    SetM8(0);
-    Ret_RTL();
-}
-extern "C" void Stage_ClearBlastMap(void) { stage::clear_blast_map(); SetM8(0); Ret_RTL(); }   // C1:226F

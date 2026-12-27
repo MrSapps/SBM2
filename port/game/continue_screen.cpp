@@ -2,6 +2,7 @@
 // whether to go on, counting down from 10. Start or A chooses, left and right move the cursor between continuing and
 // ending; when the count runs out the game is over. Continuing starts the stage again with four lives, ending goes
 // back to the start.
+#include "scene_steps.hpp"
 #include "menu.hpp"
 #include "menu_input.hpp"
 #include "password_screen.hpp"
@@ -143,13 +144,16 @@ void rise(Task t) {
 
 }  // namespace
 
-extern "C" {
-void Scenes_ContinueOpen(void) { scene::run(open); }
-void Scenes_ContinueChoose(void) { scene::run(choose); }
-void Scenes_ContinueFade(void) { scene::run(fade); }
-void Scenes_ContinueLeave(void) { scene::run(leave); }
-void Scenes_ContinueTitle(void) { scene::run(ask); }
-void Scenes_ContinueTitleWait(void) { scene::run(wait_for_answer); }
-void Scenes_ContinueAnswer(void) { scene::run(answer); }
-void Scenes_ContinueRise(void) { scene::run(rise); }
-}
+namespace {
+constexpr scene::Step kSteps[] = {
+    {0x41D5, open},
+    {code::kChoose, choose},
+    {code::kFade, fade},
+    {code::kLeave, leave},
+    {code::kTitle, ask},
+    {code::kTitleWait, wait_for_answer},
+    {code::kAnswerContinue, answer},
+    {code::kAnswerRise, rise},
+};
+}  // namespace
+const scene::Steps scene::steps::kContinueScreen(kSteps);

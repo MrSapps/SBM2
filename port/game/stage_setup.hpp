@@ -15,8 +15,3 @@ void load_background();
 void build_field();
 
 }  // namespace stage
-
-extern "C" void Stage_LoadObjectTiles(void);
-extern "C" void Stage_LoadIntroTiles(void);
-extern "C" void Stage_LoadBackground(void);
-extern "C" void Stage_BuildField(void);

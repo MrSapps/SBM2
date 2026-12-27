@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "boss.hpp"
+#include "boss_shared.hpp"
 
 // The 2-8 boss: a head that floats between spots on the screen and, every time it settles, lets
 // its mouth play a picture animation in which it throws bombs to the four sides. The bombs rise
@@ -23,9 +24,8 @@ public:
     // go to the video memory.
     static constexpr unsigned kTileBlocks = 6;
     static constexpr uint16_t kFirstState = 0xAB9C;
-    static uint32_t upload_return(unsigned i);
     void prepare() const;
-    void queue_tile_block(unsigned i) const;
+    static boss_shared::TileBlock tile_block(unsigned i);
     Child begin() const;
 
     void intro() const;

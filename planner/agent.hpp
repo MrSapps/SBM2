@@ -55,7 +55,7 @@ struct SimOut {
   std::vector<int16_t> btrace;  // wantBoss: per frame, per bossBase: world x, y
   std::vector<int16_t> blasts;  // where P1's bombs went off in the run (c | r << 8), in order
 };
-constexpr int kEnemySlots = 12;  // $8400..$8F00 (agent_api.h AG_ESLOTS)
+constexpr int kEnemySlots = 12;  // $8400..$8F00 (readings.h AG_ESLOTS)
 
 class Oracle {
  public:

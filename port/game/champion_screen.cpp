@@ -2,14 +2,16 @@
 // column a frame, confetti, and the four bombers cheering or sulking (champion_crowd.cpp). Then the lottery
 // (CC:5B0E, when $7E5C5C is set) or the battle menu (CC:1D6E) follows.
 //   CC:5213 open    CC:537E play (the backdrop's script)    CC:53CC show (the banner)    CC:5420 leave
+#include "scene_steps.hpp"
 #include "champion_screen.hpp"
 
 #include "character_colours.hpp"
-#include "core.hpp"
+#include "tile_memory.hpp"
 #include "menu.hpp"
 #include "scene.hpp"
 #include "scene_codes.hpp"
 #include "scene_graphics.hpp"
+#include "screen.hpp"
 #include "scene_screen.hpp"
 #include "sound.hpp"
 
@@ -60,8 +62,8 @@ void banner_step(Task t) {
             t.u16(kStep) = kStepDone;
             letter = wram::rom8(kLetters + uint16_t(row + column));
         }
-        core::Vram::seek(uint16_t((row << 1) + column + kBannerVram));
-        core::Vram::write_word(letter_tile(letter));
+        core::TileMemory::seek(uint16_t((row << 1) + column + kBannerVram));
+        core::TileMemory::put(letter_tile(letter));
     }
     t.u16(kRow) = 0;
     if (++t.u16(kStep) != 0) return;
@@ -76,9 +78,9 @@ void banner_step(Task t) {
 // row after it.
 void copy_tile_rows(uint32_t source, uint16_t vram, uint16_t bytes) {
     constexpr uint16_t kRowWords = 0x100, kRowBytes = 0x200;
-    core::Vram::copy_for_scene({vram, source, bytes});
+    core::TileMemory::copy({vram, source, bytes});
     const uint32_t second = (source & 0xFF0000) | uint16_t(source + kRowBytes);   // (stays in the bank)
-    core::Vram::copy_for_scene({uint16_t(vram + kRowWords), second, bytes});
+    core::TileMemory::copy({uint16_t(vram + kRowWords), second, bytes});
 }
 
 // The script's entries are three bytes: a word and a kind. Kind 0 waits that many frames, kind 1 starts it again,
@@ -171,20 +173,21 @@ void leave(Task t) {
     const bool lottery = wram::u16(kLotteryWon);
     scene_task::TaskList::clear();
     if (lottery) return t.go_on_at(scene::to::kLottery);
-    scene_graphics::Loader::write_registers();
+    core::Screen::set_up_scene();
     t.go_on_at(scene::to::kBattleMenu);
 }
 
 }  // namespace
 
-extern "C" {
-void Scenes_ChampionOpen(void) { scene::run(open); }
-void Scenes_ChampionPlay(void) { scene::run(play); }
-void Scenes_ChampionShow(void) { scene::run(show); }
-void Scenes_ChampionLeave(void) { scene::run(leave); }
-void Scenes_BannerStep(void) { scene::run(banner_step); }
-void Scenes_BackdropScriptStep(void) { scene::run(script_step); }
-void Scenes_CopyTileRows(void) {
-    scene::run([](Task) { copy_tile_rows(wram::ptr24(0x6A), wram::u16(0x42), wram::u16(0x44)); });
-}
-}
+namespace {
+constexpr scene::Step kSteps[] = {
+    {0x5213, open},
+    {0x537E, play},
+    {0x53CC, show},
+    {0x5420, leave},
+    {0x5466, banner_step},
+    {0x556B, script_step},
+    {0x55F4, [](Task) { copy_tile_rows(wram::ptr24(0x6A), wram::u16(0x42), wram::u16(0x44)); }},
+};
+}  // namespace
+const scene::Steps scene::steps::kChampionScreen(kSteps);

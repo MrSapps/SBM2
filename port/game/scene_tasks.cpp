@@ -1,7 +1,7 @@
 // The scenes' task records and animated sprites: see scene_tasks.hpp.
 #include "scene_tasks.hpp"
 
-#include "core.hpp"
+#include "tile_memory.hpp"
 #include "wram.hpp"
 
 // The tables in the ROM that only this file reads.
@@ -285,28 +285,3 @@ void Animation::draw_pieces() const {
 }
 
 }  // namespace scene_task
-
-// ---- hook adapters (for the fuzz) ----
-
-namespace {
-using scene_task::Animation;
-using scene_task::TaskList;
-constexpr uint32_t kDpPointer = 0x6A, kDpPriority = 0x40;    // where the original's callers put a script or a task's code
-constexpr uint16_t kNoRecord = 0x1000;   // (the length of the list)
-
-void answer(std::optional<uint16_t> record) {
-    g_cpu->a = record.value_or(kNoRecord);
-    SetFlag(FC, !record);
-    Ret_RTL();
-}
-}  // namespace
-
-extern "C" {
-void SceneTasks_AnimStart(void) { Animation(g_cpu->x).start(wram::ptr24(kDpPointer)); Ret_RTL(); }
-void SceneTasks_AnimDrawFrame(void) { SetFlag(FC, Animation(g_cpu->x).draw_frame()); Ret_RTL(); }
-void SceneTasks_AnimDrawPieces(void) { Animation(g_cpu->x).draw_pieces(); Ret_RTL(); }
-void SceneTasks_FindRecord(void) { answer(TaskList::find(wram::u16(kDpPointer))); }
-void SceneTasks_Insert(void) { answer(TaskList::insert(wram::ptr24(kDpPointer), wram::u8(kDpPriority), g_cpu->x)); }
-void SceneTasks_InsertDefault(void) { answer(TaskList::insert(wram::ptr24(kDpPointer), g_cpu->x)); }
-void SceneTasks_Clear(void) { TaskList::clear(); Ret_RTL(); }
-}

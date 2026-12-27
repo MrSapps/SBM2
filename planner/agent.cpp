@@ -9,7 +9,7 @@
 #include <functional>
 #include <queue>
 
-#include "agent_api.h"
+#include "readings.h"
 #include "blast.hpp"
 #include "capture.hpp"
 #include "enemies.hpp"
@@ -270,7 +270,7 @@ Live readLive(const uint8_t* w) {
   Live l;
   int t0 = w[0x1C000];
   bool hard = (t0 >= 0xC3 && t0 <= 0xCF) || (t0 >= 0xD0 && t0 <= 0xEF);
-  l.inStage = hard && !(rd16(w, 0xB9) & 0x8000) && w[0xBC] != 0 && (rd16(w, 0x8000) & 0xF000) == 0x9000;
+  l.inStage = hard && !(rd16(w, 0xB9) & 0x8000) && (rd16(w, 0x8000) & 0xF000) == 0x9000;
   l.locked = (rd16(w, 0x8052) & 1) || rd16(w, 0x5E38) != 0;  // (+ PlayerCutsceneLock: intros)
   l.px = uint16_t(sx16(rd16(w, 0x8010)) + sx16(rd16(w, 0x5F01)));
   l.py = uint16_t(sx16(rd16(w, 0x8018)) + sx16(rd16(w, 0x5EFB)));
@@ -2457,94 +2457,3 @@ void Agent::decide(const World& w0, const Live& live, Oracle& o) {
 static_assert(kEnemySlots == AG_ESLOTS, "enemy slots");
 
 }  // namespace sbm2
-
-// --- C glue ---
-namespace {
-struct CAgent {
-  sbm2::Agent agent;
-  std::string log, world;
-  explicit CAgent(const sbm2::Goal& g) : agent(g) {}
-};
-struct COracle : sbm2::Oracle {
-  AgSimFn fn;
-  void* ctx;
-  void run(const std::vector<sbm2::SimReq>& reqs, std::vector<sbm2::SimOut>& out) override {
-    size_t n = reqs.size();
-    std::vector<AgSimReq> rq(n);
-    std::vector<AgSimRes> rs(n);
-    out.assign(n, {});
-    for (size_t i = 0; i < n; i++) {
-      const sbm2::SimReq& r = reqs[i];
-      rq[i] = {r.pre.data(), int(r.pre.size()), r.path.data(), int(r.path.size() / 2), r.post.data(),
-               int(r.post.size()), r.path2.data(), int(r.path2.size() / 2), r.detEnd, r.frames, r.wantEnemies,
-               r.bossBase.data(), int(r.bossBase.size()), r.wantBoss, r.allowHit};
-      out[i].pads.assign(size_t(r.frames + 1), 0);
-      out[i].trace.assign(size_t(2 * (r.frames + 1)), 0);
-      if (r.wantEnemies) out[i].etrace.assign(size_t(AG_ESLOTS * (r.frames + 1)), -1);
-      rs[i] = {};
-      rs[i].pads = out[i].pads.data();
-      rs[i].trace = out[i].trace.data();
-      rs[i].etrace = r.wantEnemies ? out[i].etrace.data() : nullptr;
-      if (r.wantBoss) out[i].btrace.assign(size_t(2 * r.bossBase.size() * size_t(r.frames + 1)), 0);
-      rs[i].btrace = r.wantBoss && !r.bossBase.empty() ? out[i].btrace.data() : nullptr;
-      rs[i].cap = r.frames + 1;
-    }
-    fn(ctx, rq.data(), rs.data(), int(n));
-    for (size_t i = 0; i < n; i++) {
-      out[i].dead = rs[i].dead;
-      out[i].enemies = rs[i].enemies;
-      out[i].enemyMask = rs[i].enemyMask;
-      out[i].hp = rs[i].hp;
-      out[i].px = rs[i].px;
-      out[i].py = rs[i].py;
-      out[i].ph = rs[i].ph;
-      out[i].mapSig = rs[i].mapSig;
-      out[i].mapChanged = rs[i].mapChanged;
-      out[i].bossHp = rs[i].bossHp;
-      out[i].blasts.assign(rs[i].blasts, rs[i].blasts + std::min(rs[i].nblast, AG_BLASTS));
-    }
-  }
-};
-}  // namespace
-
-extern "C" {
-void* sbm2_agent_new(const char* goal) {
-  sbm2::Goal g;
-  if (!sbm2::Goal::parse(goal && *goal ? goal : "exit", g)) return nullptr;
-  CAgent* c = new CAgent(g);
-  const char* v = std::getenv("SBM2_AGVERBOSE");
-  c->agent.verbose = v && *v && *v != '0';
-  return c;
-}
-void sbm2_agent_free(void* a) { delete static_cast<CAgent*>(a); }
-uint16_t sbm2_agent_frame(void* a, const uint8_t* wram, int frame, const char* extra, AgSimFn sim, void* ctx) {
-  COracle o;
-  o.fn = sim;
-  o.ctx = ctx;
-  return static_cast<CAgent*>(a)->agent.frame(wram, frame, o, extra);
-}
-const char* sbm2_agent_log(void* a) {
-  CAgent* c = static_cast<CAgent*>(a);
-  c->log = c->agent.takeLog();
-  return c->log.c_str();
-}
-int sbm2_agent_plan(void* a, const uint16_t** pads, const int16_t** trace, int* at) {
-  const sbm2::Agent& g = static_cast<CAgent*>(a)->agent;
-  int n = int(std::min(g.pads().size(), g.trace().size() / 2));
-  *pads = g.pads().data();
-  *trace = g.trace().data();
-  *at = g.at();
-  return n;
-}
-const char* sbm2_agent_what(void* a) { return static_cast<CAgent*>(a)->agent.what().c_str(); }
-const char* sbm2_capture(const uint8_t* wram, int frame) {
-  static std::string text;
-  text = sbm2::encodeWorld(sbm2::captureWorld(wram, frame));
-  return text.c_str();
-}
-const char* sbm2_agent_world(void* a) {
-  CAgent* c = static_cast<CAgent*>(a);
-  c->world = c->agent.worldText();
-  return c->world.c_str();
-}
-}

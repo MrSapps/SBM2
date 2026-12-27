@@ -32,15 +32,3 @@ void play_intro_music();
 void play_battle_music();
 
 }  // namespace stage
-
-extern "C" {
-void Stage_ResetForStage(void);
-void Stage_ResetForBattle(void);
-void Stage_LoadWindow(void);
-void Stage_PlacePlayer(void);
-void Stage_PlacePlayersForBattle(void);
-void Stage_KeepKit(void);
-void Stage_PlayMusic(void);
-void Stage_PlayIntroMusic(void);
-void Stage_PlayBattleMusic(void);
-}

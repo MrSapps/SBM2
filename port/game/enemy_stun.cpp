@@ -5,10 +5,6 @@
 #include "objects.hpp"
 #include "wram.hpp"
 
-extern "C" {
-#include "hook.h"
-}
-
 namespace enemy {
 namespace {
 
@@ -60,9 +56,3 @@ void Stun::strike_partner() {
 }
 
 }  // namespace enemy
-
-extern "C" {
-void EnemyStun_Begin(void) { enemy::Stun::begin(); Ret_RTL(); }
-void EnemyStun_BeginUnlink(void) { enemy::Stun::begin_and_unlink(); Ret_RTL(); }
-void EnemyStun_StrikePartner(void) { enemy::Stun::strike_partner(); Ret_RTL(); }
-}

@@ -41,8 +41,3 @@ void play_intro_music() { play(rom::music_pack(rom::world_music(world())), Tune:
 void play_battle_music() { play(rom::music_pack(rom::battle_music(level())), Tune::First); }
 
 }  // namespace stage
-
-static void music_started() { SetM8(0); Ret_RTL(); }
-extern "C" void Stage_PlayMusic(void) { stage::play_stage_music(); music_started(); }            // C1:0319
-extern "C" void Stage_PlayIntroMusic(void) { stage::play_intro_music(); music_started(); }       // C1:0E8D
-extern "C" void Stage_PlayBattleMusic(void) { stage::play_battle_music(); music_started(); }     // C1:0399

@@ -138,8 +138,3 @@ void put_next() {
 }  // namespace field_items
 
 // C0:9615; the battle's frame loop takes no registers from it.
-extern "C" void FieldItems_PutNext(void) {
-    field_items::put_next();
-    SetM8(0);
-    Ret_RTL();
-}

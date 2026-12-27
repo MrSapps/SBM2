@@ -6,7 +6,6 @@
 #include "wram.hpp"
 
 extern "C" {
-#include "hook.h"
 
 // The tables in the ROM that only this file reads.
 namespace rom {
@@ -194,24 +193,3 @@ void Player::update_motion() const {
 }
 
 }  // namespace player
-
-// ---------------------------------------------------------------------------------------------
-// Hook adapters: the object is in [$6A]; the callers ignore the registers and flags.
-
-extern "C" void Player_MotionUpdate(void) {
-    player::Player(wram::u16(0x6A)).update_motion();
-    SetM8(0);
-    Ret_RTL();
-}
-
-extern "C" void Player_SaveMotion(void) {
-    player::Player(wram::u16(0x6A)).save_motion();
-    SetM8(0);
-    Ret_RTL();
-}
-
-extern "C" void Player_ApplyInput(void) {
-    player::Player(wram::u16(0x6A)).apply_input();
-    SetM8(0);
-    Ret_RTL();
-}

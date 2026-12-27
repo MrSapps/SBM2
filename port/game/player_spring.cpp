@@ -71,7 +71,6 @@ constexpr uint16_t kShadowRun = 1, kShadowRunFrac = 0x6000;
 struct Drift { uint16_t speed, fraction; };
 constexpr Drift kHalf{0, 0x8000}, kPlain{1, 0x3000}, kFaster{1, 0x9000}, kSlower{0, 0xD000};
 
-
 // A player on a spring and in the air: the steps only this file needs.
 class OnSpring : public Player {
 public:
@@ -323,16 +322,3 @@ void Player::fly_off_spring() const {
 }
 
 }  // namespace player
-
-// ---- hook adapters: the battle stages reach these through a table; the player is in [$6A] ----
-
-namespace {
-player::Player current() { return player::Player(wram::u16(0x6A)); }
-void leave() {
-    SetM8(0);
-    Ret_RTL();
-}
-}  // namespace
-
-extern "C" void Player_StandOnSpring(void) { current().stand_on_spring(); leave(); }   // C0:46E3
-extern "C" void Player_FlyOffSpring(void) { current().fly_off_spring(); leave(); }     // C0:5A73

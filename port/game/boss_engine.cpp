@@ -1,7 +1,9 @@
 #include "boss_engine.hpp"
 
-#include "core.hpp"
-#include "frame_wait.hpp"
+#include "boss_shared.hpp"
+#include "boss_states.hpp"
+#include "tile_memory.hpp"
+#include "flow.hpp"
 #include "palette_fades.hpp"
 #include "player.hpp"
 #include "tile_runs.hpp"
@@ -18,7 +20,7 @@ constexpr uint16_t kIdleState = 0xEB8E;                // an empty routine: the 
 constexpr uint8_t kHeadPriority = 0x00, kTailPriority = 0xFF;
 constexpr uint16_t kSpritesFrom = 0x2200;              // the first sprite of the buffer the bosses may take
 constexpr uint32_t kSpriteCursor = 0x001C8A;
-constexpr core::VramCopy kPicture = {0x5800, 0x7F1080, 0x03C0};
+constexpr core::TileCopy kPicture = {0x5800, 0x7F1080, 0x03C0};
 
 struct Record {
     uint32_t at;
@@ -104,54 +106,37 @@ void BossEngine::clear_picture() {
 }
 
 void BossEngine::upload_picture() {
-    if (Record(kController).state()) core::Vram::copy_for_boss(kPicture);
+    if (Record(kController).state()) core::TileMemory::copy(kPicture);
 }
 
-static void done() { SetM8(0); Ret_RTL(); }
-
-// CC:EAC4  A record's state can wait for a frame (a boss's setup does), so this is entered again at the returns of
-// its calls. X is the record that runs.
-extern "C" void BossEngine_RunFrame(void) {
-    constexpr uint32_t kControllerRan = 0xCCEB03, kRecordRan = 0xCCEB14;
-    SetM8(0);
-    SetX8(0);
-    uint32_t returns = kRecordRan;
-    switch (g_entry_pc) {
-    default:
-        if (!BossEngine::begin_frame()) return done();
-        g_cpu->x = kController;
-        returns = kControllerRan;
-        break;
-    case kControllerRan: g_cpu->x = BossEngine::after(kController); break;
-    case kRecordRan: g_cpu->x = BossEngine::after(g_cpu->x); break;
-    }
-    while (g_cpu->x != BossEngine::kNone) {
-        if (!CallLongC(wram::ptr24(g_cpu->x), returns)) return;
-        SetM8(0);
-        SetX8(0);
-        g_cpu->x = BossEngine::after(returns == kControllerRan ? kController : g_cpu->x);
-        returns = kRecordRan;
-    }
-    BossEngine::end_frame();
-    done();
+void BossEngine::run_frame() {
+    if (begin_frame()) run(kController);
 }
 
-// CC:E3E1  A block of 32 tiles from the ROM ([$6D]) to video memory ($73), in the next frame's blanking.
-extern "C" void BossEngine_UploadTiles(void) {
-    constexpr uint32_t kWait = 0xCCE3EC, kAfterWait = 0xCCE3F4;
-    constexpr uint32_t kTiles = 0x001840, kLineTables = 0x38, kLineTablesOn = 0x420C;
-    constexpr uint16_t kRows = 0x20, kBytes = 0x0400;
-    if (g_entry_pc != kAfterWait) {
-        tile_runs::expand_rows(wram::ptr24(0x6D), kTiles, kRows);
-        return core::begin_frame_wait(kWait);
-    }
-    core::end_frame_wait();
-    WriteLong8(kLineTablesOn, 0);
-    core::Vram::copy_for_boss({wram::u16(0x73), kTiles, kBytes});
-    WriteLong8(kLineTablesOn, wram::u8(kLineTables));
-    SetM8(1);
-    Ret_RTL();
+void BossEngine::run_after(uint16_t record) {
+    const uint16_t next = after(record);
+    if (next == kNone) return end_frame();
+    run(next);
 }
 
-extern "C" void BossEngine_UploadPicture(void) { BossEngine::upload_picture(); done(); }            // CC:E2AF
-extern "C" void BossEngine_EndInvulnerability(void) { BossEngine::end_invulnerability(); done(); }  // CC:2722
+void BossEngine::run(uint16_t record) {
+    flow::then(flow::Step::BossRecordRan, record);
+    boss_states::run(state_of(record), record);
+}
+
+uint16_t BossEngine::state_of(uint16_t record) { return Record(record).state(); }
+
+namespace {
+constexpr uint32_t kTiles = 0x001840;                  // unpacked, on their way to the video memory
+}
+
+void BossEngine::upload_tiles(const boss_shared::TileBlock &block) {
+    constexpr uint16_t kRows = 0x20;
+    tile_runs::expand_rows(block.from, kTiles, kRows);
+    flow::next_frame(flow::Step::BossTilesUpload, block.video);
+}
+
+void BossEngine::send_tiles(uint16_t video) {
+    constexpr uint16_t kBytes = 0x0400;
+    core::TileMemory::copy({video, kTiles, kBytes});
+}

@@ -6,10 +6,6 @@
 #include "tiles.hpp"
 #include "wram.hpp"
 
-extern "C" {
-#include "hook.h"
-}
-
 namespace bombs {
 namespace {
 
@@ -27,7 +23,3 @@ void LastingThrow::keep_fuse() {
 }
 
 }  // namespace bombs
-
-extern "C" {
-void LastingThrow_KeepFuse(void) { bombs::LastingThrow::keep_fuse(); Ret_RTL(); }
-}

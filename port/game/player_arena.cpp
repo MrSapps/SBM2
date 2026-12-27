@@ -83,7 +83,6 @@ uint16_t step_towards(uint16_t way) {
     }
 }
 
-
 // A player on what an arena does to it: the steps only this file needs.
 class OnArenaFloor : public Player {
 public:
@@ -749,17 +748,3 @@ void Player::go_on_in_arena() const {
 }
 
 }  // namespace player
-
-// ---- hook adapters: the battle's update loop has the object in [$6A] ----
-
-namespace {
-player::Player current() { return player::Player(wram::u16(0x6A)); }
-void leave() {
-    SetM8(0);
-    Ret_RTL();
-}
-}  // namespace
-
-extern "C" void Player_FeelArenaFloor(void) { current().feel_arena_floor(); leave(); }   // C0:4337
-extern "C" void Player_Jump(void) { current().jump(); leave(); }                         // C0:65F1
-extern "C" void Player_GoOnInArena(void) { current().go_on_in_arena(); leave(); }        // C0:5741

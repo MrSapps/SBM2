@@ -1,6 +1,7 @@
 // The variables of a stage's and a battle's frames as they start: see stage_start.hpp.
 #include "stage_start.hpp"
 
+#include "screen.hpp"
 #include "hud.hpp"
 #include "tiles.hpp"
 #include "wram.hpp"
@@ -87,16 +88,12 @@ void run_from_here() {
     wram::u16(addr::TimeNotUp) = 0xFFFF;
 }
 
-// No windows, no line effects, brightness 0.
+// No frame, brightness 0.
 void darken_screen() {
-    constexpr uint32_t kLineTables = 0x38, kLineTablesNext = 0x3A;
-    constexpr uint16_t kWindowRegisters[] = {0x2123, 0x2124, 0x2125, 0x212E, 0x212F};
-    constexpr uint16_t kLineDma = 0x420C;
-    for (uint16_t reg : kWindowRegisters) WriteLong8(reg, 0);
+    constexpr uint32_t kFramedNext = 0x3A;
+    core::Screen::unframe();
     wram::u8(wram::addr::Brightness) = 0;
-    wram::u8(kLineTables) = 0;
-    wram::u8(kLineTablesNext) = 0;
-    WriteLong8(kLineDma, 0);
+    wram::u8(kFramedNext) = 0;
 }
 
 void start_stage_clock() {
@@ -154,7 +151,3 @@ void reset_for_battle() {
 }
 
 }  // namespace stage
-
-static void reset_done() { SetM8(0); Ret_RTL(); }
-extern "C" void Stage_ResetForStage(void) { stage::reset_for_stage(); reset_done(); }      // C1:56EC
-extern "C" void Stage_ResetForBattle(void) { stage::reset_for_battle(); reset_done(); }    // C0:0D55

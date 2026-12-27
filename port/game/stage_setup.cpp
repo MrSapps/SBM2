@@ -3,7 +3,7 @@
 #include <cstdint>
 
 #include "blocks.hpp"
-#include "core.hpp"
+#include "tile_memory.hpp"
 #include "moved_data.hpp"
 #include "stage_items.hpp"
 #include "stage_start.hpp"
@@ -13,7 +13,7 @@
 #include "wram_names.hpp"
 
 namespace addr = wram::addr;
-using core::Vram;
+using core::TileMemory;
 
 namespace rom {
 namespace {
@@ -154,9 +154,9 @@ void build_maps() {
     constexpr uint16_t kLayer3Map = 0x5800, kLayer3Bytes = 0x800;
     const uint32_t header = rom::stage_header(in_battle(), current_stage());
     MapRecord(wram::rom24(header + 3)).build();
-    Vram::copy_blanked({kLayer3Map, addr::TileGfxMap, kLayer3Bytes});
+    TileMemory::copy_blanked({kLayer3Map, addr::TileGfxMap, kLayer3Bytes});
     MapRecord(wram::rom24(header)).build();
-    Vram::upload_stage_map();
+    TileMemory::load_stage_map();
 }
 
 // C0:F5D3
@@ -195,13 +195,13 @@ void load_object_tiles() {
     }
     wram::u16(kWorkOffset) = end;
     if (!in_battle()) take_stage_tiles();
-    Vram::upload_object_tiles();
+    TileMemory::load_object_tiles();
 }
 
 void load_intro_tiles() {
     wram::u16(kWorkOffset) = 0;
     tile_runs::expand_objects(rom::kIntroTiles, 0);
-    Vram::upload_object_tiles();
+    TileMemory::load_object_tiles();
 }
 
 void load_background() {
@@ -212,12 +212,12 @@ void load_background() {
     wram::u16(kWorkOffset) = kBlocks * tile_runs::kBackgroundBlock;
     lay_tiles_on_floor();
     keep_animated_tiles();
-    Vram::upload_stage_tiles();
-    Vram::upload_layer3_tiles();
+    TileMemory::load_stage_tiles();
+    TileMemory::load_layer3_tiles();
 }
 
 void build_field() {
-    Vram::upload_status_bar();
+    TileMemory::load_status_bar();
     build_maps();
     place_on_screen();
     note_cells();
@@ -229,9 +229,3 @@ void build_field() {
 }
 
 }  // namespace stage
-
-static void setup_done() { SetM8(0); Ret_RTL(); }
-extern "C" void Stage_LoadObjectTiles(void) { stage::load_object_tiles(); setup_done(); }     // C0:1EE8
-extern "C" void Stage_LoadIntroTiles(void) { stage::load_intro_tiles(); setup_done(); }       // C1:0EEE
-extern "C" void Stage_LoadBackground(void) { stage::load_background(); setup_done(); }        // C0:F1E0
-extern "C" void Stage_BuildField(void) { stage::build_field(); setup_done(); }                // C0:F3E4

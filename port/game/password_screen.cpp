@@ -1,7 +1,8 @@
 // The password screen: see password_screen.hpp.
+#include "scene_steps.hpp"
 #include "password_screen.hpp"
 
-#include "core.hpp"
+#include "tile_memory.hpp"
 #include "menu_input.hpp"
 #include "scene.hpp"
 #include "scene_screen.hpp"
@@ -47,8 +48,8 @@ wram::Ref<uint16_t> digit(unsigned place) { return wram::u16(kDigitWords + 2 * p
 wram::Ref<uint16_t> last_entered(unsigned place) { return wram::u16(kLastEntered + 2 * place); }
 
 void draw_cell(uint32_t cells, unsigned place, uint32_t picture) {
-    core::Vram::seek(wram::rom16(cells + 2 * place));
-    core::Vram::write_word(wram::rom16(rom::kTiles + 2u * wram::rom8(picture)));
+    core::TileMemory::seek(wram::rom16(cells + 2 * place));
+    core::TileMemory::put(wram::rom16(rom::kTiles + 2u * wram::rom8(picture)));
 }
 
 void draw_entry() { draw_digits(rom::kDigitCells, rom::kDigitTiles); }
@@ -56,7 +57,6 @@ void draw_entry() { draw_digits(rom::kDigitCells, rom::kDigitTiles); }
 // CC:1BD7  Under the digits; the one the cursor is on moves.
 void draw_cursor(uint16_t at) {
     constexpr uint16_t kPictures = 4, kAtRest = 4;
-    core::Vram::set_word_increment();
     for (unsigned place = 0; place < kDigits; place++)
         draw_cell(rom::kCursorCells, place, rom::kCursorTiles + (place == at ? scene::frame_count() / 8 % kPictures : kAtRest));
 }
@@ -207,26 +207,28 @@ void stay(Task t) { t.draw(); }
 }  // namespace
 
 void draw_digits(uint32_t cells, uint32_t tiles) {
-    core::Vram::set_word_increment();
     for (unsigned place = 0; place < kDigits; place++) draw_cell(cells, place, tiles + (digit(place) & 0x0F));
 }
 
 }  // namespace password_screen
 
-extern "C" {
+namespace {
 using namespace password_screen;
-void Password_Open(void) { scene::run(password_screen::open); }
-void Password_Begin(void) { scene::run(begin); }
-void Password_Enter(void) { scene::run(enter); }
-void Password_Accepted(void) { scene::run(accepted); }
-void Password_Secret(void) { scene::run(secret); }
-void Password_Leave(void) { scene::run(leave); }
-void Password_Sign1(void) { scene::run(place_sign<1>); }
-void Password_Sign2(void) { scene::run(place_sign<2>); }
-void Password_Sign3(void) { scene::run(place_sign<3>); }
-void Password_Sign4(void) { scene::run(place_sign<4>); }
-void Password_Sign(void) { scene::run(run_sign); }
-void Password_SignWrong(void) { scene::run(run_wrong); }
-void Password_SignRight(void) { scene::run(run_right); }
-void Password_SignStays(void) { scene::run(stay); }
-}
+constexpr scene::Step kSteps[] = {
+    {0x165C, password_screen::open},
+    {code::kBegin, begin},
+    {code::kEnter, enter},
+    {code::kAccepted, accepted},
+    {code::kSecret, secret},
+    {code::kLeave, leave},
+    {0x1C53, place_sign<1>},
+    {0x1C6D, place_sign<2>},
+    {0x1C87, place_sign<3>},
+    {0x1CA1, place_sign<4>},
+    {code::kSign, run_sign},
+    {code::kSignWrong, run_wrong},
+    {code::kSignRight, run_right},
+    {code::kSignStays, stay},
+};
+}  // namespace
+const scene::Steps scene::steps::kPasswordScreen(kSteps);

@@ -3,13 +3,17 @@
 //
 // Replaces CC:0157 - 03E0 and CC:26E9 - 28F5.
 #pragma once
+#include <cstdint>
 
-extern "C" {
-void SceneStart_Step(void);      // CC:0157 (the title), CC:273E (after a stage), and where their waits end
-void SceneStart_Demo(void);      // CC:0204
-void SceneStart_NewGame(void);   // CC:02B0
-void SceneStart_Battle(void);    // CC:02C4
-void Scenes_StageStart(void);          // CC:26E9  the next stage
-void Scenes_StageRestart(void);        // CC:26FC  the same stage or battle again
-void Scenes_StageRestartSetup(void);   // CC:270F  the same with the picture chip's registers set up again
-}
+namespace scene_start {
+
+// The title, behind a dark screen first.
+void open_title();
+void show_title();
+// The play is over: the scene that follows it.
+void leave_play();
+void after_play();
+// A task of a scene has asked for another scene, or for the play (scene_codes.hpp).
+void go_on_at(uint16_t scene);
+
+}  // namespace scene_start

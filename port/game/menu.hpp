@@ -124,17 +124,3 @@ private:
 };
 
 }  // namespace menu
-
-// Hook adapters (for the fuzz).
-extern "C" {
-void Menu_OptionFirst(void);          // CC:79CB
-void Menu_OptionSecond(void);         // CC:79FE
-void Menu_OptionThird(void);          // CC:7A31
-void Menu_OptionPointers(void);       // CC:7982
-void Menu_Pads(void);                 // CC:75EB
-void Menu_ListPlain(void);            // CC:7A64  (list in [$70])
-void Menu_ListSmall(void);            // CC:7B8B
-void Menu_MoveX(void);                // CC:7E88  (the task in X, the speed in $40)
-void Menu_MoveY(void);                // CC:7ED3
-void Menu_MoveXMirrored(void);        // CC:7E75
-}

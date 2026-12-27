@@ -5,11 +5,6 @@
 #include <cstdio>
 #include <cstdlib>
 
-
-extern "C" {
-#include "hook.h"
-}
-
 namespace sound {
 namespace {
 
@@ -160,7 +155,6 @@ void queue_reset_after_upload() {
     wram::u8(kUploading) = 0;
     wram::u8(kEchoEffect) = Apu::read(Port::Command) ^ kRepeatFlip;
     wram::u8(kEchoPortCommand) = Apu::read(Port::Data) ^ kRepeatFlip;
-    SetFlag(FI, 0);   // (the upload ends with interrupts enabled, whatever its caller had)
 }
 
 }  // namespace
@@ -212,7 +206,6 @@ void upload_boot() {
     wram::u16(kHead) = 0;
     Upload up(Upload::Start::Boot);
     send_parts(up, kBootPackList);
-    g_cpu->db = 0;
     up.finish_boot();
     queue_reset_after_upload();
 }
@@ -224,7 +217,6 @@ bool upload_music_pack(uint32_t pack) {
     wram::u16(kUploading) = 1;
     Upload up(Upload::Start::MusicPack);
     send_parts(up, pack);
-    g_cpu->db = 0;
     up.finish_music_pack();
     queue_reset_after_upload();
     return true;
@@ -237,40 +229,3 @@ void send_raw(uint8_t command) { Queue::push({command, 0, 0, 0}); }
 void send_volume() { Queue::push(Command::volume()); }
 void send_fade() { Queue::push(Command::fade()); }
 }  // namespace sound
-
-// --- hook adapters ---------------------------------------------------------------------------
-
-namespace {
-constexpr uint32_t kCommandBytes = 0x40;     // where the original's callers put a command: $40..$43
-constexpr uint32_t kPackPointer = 0x70;      // ... and a music pack: $70..$72
-constexpr uint8_t kEffectBias = 0x40;
-
-void queue_command_bytes() {
-    sound::Command c{wram::u8(kCommandBytes), wram::u8(kCommandBytes + 1), wram::u8(kCommandBytes + 2), wram::u8(kCommandBytes + 3)};
-    sound::Queue::push(c);
-}
-}  // namespace
-
-extern "C" {
-void Sound_QueuePush(void) { queue_command_bytes(); Ret_RTL(); }
-void Sound_Cmd(void) { sound::play(sound::Effect(uint8_t(g_cpu->a + kEffectBias))); Ret_RTL(); }
-void Sound_CmdRaw(void) { sound::send_raw(uint8_t(g_cpu->a)); Ret_RTL(); }
-void Sound_CmdVolume(void) { sound::send_volume(); Ret_RTL(); }
-void Sound_CmdFade(void) { sound::send_fade(); Ret_RTL(); }
-void Sound_QueuePump(void) { sound::Queue::pump(); Ret_RTL(); }
-void Sound_UploadBoot(void) { sound::upload_boot(); Ret_RTL(); }
-void Sound_UploadPack(void) { sound::upload_music_pack(wram::ptr24(kPackPointer)); Ret_RTL(); }
-// The one-effect entries CC:8193-81DB.
-#define EFFECT_HOOK(name, effect) \
-    void name(void) { sound::play(sound::Effect::effect); Ret_RTL(); }
-EFFECT_HOOK(Sound_MenuMove, MenuMove)
-EFFECT_HOOK(Sound_MenuConfirm, MenuConfirm)
-EFFECT_HOOK(Sound_PasswordRejected, PasswordRejected)
-EFFECT_HOOK(Sound_PasswordChecked, PasswordChecked)
-EFFECT_HOOK(Sound_CueRecordStart, CueRecordStart)
-EFFECT_HOOK(Sound_CuePasswordIdle, CuePasswordIdle)
-EFFECT_HOOK(Sound_CueAccepted, CueAccepted)
-EFFECT_HOOK(Sound_CueCountdownEnd, CueCountdownEnd)
-EFFECT_HOOK(Sound_CueCountdown, CueCountdown)
-#undef EFFECT_HOOK
-}

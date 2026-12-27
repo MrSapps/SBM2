@@ -15,4 +15,3 @@ public:
 }  // namespace stage
 
 // Hook-table adapter (game.c).
-extern "C" void NextStage_Advance(void);

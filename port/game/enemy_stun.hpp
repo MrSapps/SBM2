@@ -17,10 +17,3 @@ public:
 };
 
 }  // namespace enemy
-
-// Hook-table adapters (game.c).
-extern "C" {
-void EnemyStun_Begin(void);
-void EnemyStun_BeginUnlink(void);
-void EnemyStun_StrikePartner(void);
-}

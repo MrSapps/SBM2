@@ -1,5 +1,6 @@
 // What every boss does: see boss.hpp.
 #include "boss.hpp"
+#include "boss_watch.hpp"
 
 #include "bombs.hpp"
 #include "boss_engine.hpp"
@@ -12,9 +13,7 @@
 #include "wram.hpp"
 #include "shared_constants.hpp"
 
-extern "C" {
-#include "hook.h"
-}
+boss_watch::Watcher *boss_watch::watcher;
 
 namespace {
 using namespace boss_shared;
@@ -25,9 +24,6 @@ constexpr uint16_t kTouchMarkerChild = 0xA43C; // the child of a contact check
 constexpr uint16_t kMarkerBoxField = 0x30;     // ... it keeps the box it belongs to
 constexpr uint16_t kBoxBase = 0x1000;          // box words are offsets from this
 // ROM routines the bot watches (exec callbacks): the code that replaces them reports their entry.
-constexpr uint32_t kContactEntry = 0xCCA538, kFlameSenseEntry = 0xCCA266, kEatBombEntry = 0xCCA2C4;
-constexpr uint32_t kSensePoint = 0x4A;         // x, y of the point being sensed
-constexpr uint32_t kBoxPointer = 0x6D;         // the box a contact check takes
 // The record list at $001000 (docs/enemies.md section 6a): 32 records of 64 bytes; a free one has
 // a zero first word. The records are linked in the order the engine runs them (by priority).
 constexpr uint16_t kRecordsStart = 0x1000, kRecordSize = 0x40, kRecordsEnd = 0x1800;
@@ -125,12 +121,11 @@ bool Boss::box_has_player(uint16_t box) const { return player_in_box(rom(box)); 
 // $6D as its cursor) leaves $6D pointing at the last node it looked at, so on those frames the
 // contact test reads its box from there and not from the table.
 uint32_t Boss::touch_player(uint32_t box) const {
-    wram::u16(kBoxPointer) = uint16_t(box);       // (the callers pass the box in [$6D]; the bot reads it there)
-    wram::u8(kBoxPointer + 2) = uint8_t(box >> 16);
-    hook_observe(kContactEntry, record());
+    if (boss_watch::watcher) boss_watch::watcher->tests_contact(record(), box);
     uint32_t box_ptr = box;
     if (!(wram::u16(kBossFrameCount) & 1)) {
         Child marker = spawn_child(rom(kTouchMarkerChild));
+        if (marker.next == kNoNext) marker.next = uint16_t(box);
         box_ptr = marker.next;
         wram::u16(marker.record + kMarkerBoxField) = marker.next;
         wram::u8(marker.record + kMarkerBoxField + 2) = 0;
@@ -144,7 +139,7 @@ Boss::Child Boss::insert_child(uint32_t state, uint8_t priority) const {
     uint16_t slot = kRecordsStart;
     while (wram::u16(slot) != 0) {
         slot += kRecordSize;
-        if (slot == kRecordsEnd) return {kNoRecord, wram::u16(kBoxPointer)};
+        if (slot == kRecordsEnd) return {kNoRecord, kNoNext};
     }
     Boss child(slot);
     wram::u16(slot) = uint16_t(state);
@@ -242,7 +237,7 @@ void Boss::flash_palette(HurtFlash flash) const {
 
 // C:A266
 bool Boss::sense_flames(uint32_t points) const {
-    hook_observe(kFlameSenseEntry, record());
+    if (boss_watch::watcher) boss_watch::watcher->looks_for_flames(record());
     bool ate = false;
     if (hurt_timer()) return ate;
     for (; wram::rom16(points) != kSenseEnd; points += 4) ate = sense_flame_at(wram::rom16(points), wram::rom16(points + 2));
@@ -251,12 +246,10 @@ bool Boss::sense_flames(uint32_t points) const {
 
 bool Boss::sense_flame_at(uint16_t dx, uint16_t dy) const {
     uint16_t px = uint16_t(x() + dx), py = uint16_t(y() + dy);
-    wram::u16(kSensePoint) = px;                  // (the bot reads the point where it is eaten)
-    wram::u16(kSensePoint + 2) = py;
     uint16_t cell = stage::Map::cell_at(px, py);
     uint16_t tile = wram::tile(cell);
     if (tile == tile::Flame) hit() = 0xFFFF;
-    hook_observe(kEatBombEntry, record());
+    if (boss_watch::watcher) boss_watch::watcher->looks_at(px, py);
     return eat_bomb(cell, tile);
 }
 

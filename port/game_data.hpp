@@ -5,7 +5,7 @@ namespace audio { struct Library; }
 
 namespace game_data {
 
-// The folder of asset files (docs/assets.md), or the ROM itself. False, and a message on stderr, if that fails.
+// The folder of asset files (docs/assets.md). False, and a message on stderr, if that fails.
 // `sounds`: if they are wanted.
 bool load(const char *path, audio::Library *sounds = nullptr);
 

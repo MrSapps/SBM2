@@ -9,9 +9,9 @@
 #include <utility>
 #include <vector>
 
-#include "assets/addresses.hpp"
 #include "assets/pack.hpp"
 #include "assets/sound_book.hpp"
+#include "game/data.hpp"
 
 namespace game_data {
 namespace {
@@ -29,26 +29,18 @@ void take(assets::Image &image) {
     data::size = uint32_t(data.size());
 }
 
-// The ROM as it is. The checks use it; the game plays from the files.
-bool load_rom(const char *path, assets::Image &image, std::string &why) {
-    image.places.resize(data::kNames);
-    for (size_t i = 0; i < assets::kAddressCount; i++) image.places[size_t(assets::kAddresses[i].name)] = assets::kAddresses[i].at;
-    return assets::read_rom(path, image.data, why);
-}
-
 }  // namespace
 
 bool load(const char *path, audio::Library *sounds) {
-    struct stat info;
-    if (stat(path, &info)) return fail(std::string("no ") + path + ": make it with  assets ROM " + path);
     assets::Image image;
     std::string why;
-    const bool folder = S_ISDIR(info.st_mode);
-    if (!(folder ? assets::load(path, image, why) : load_rom(path, image, why))) return fail(why);
+    struct stat info;
+    if (stat(path, &info) || !S_ISDIR(info.st_mode)) return fail(std::string("no folder ") + path + ": make it with  assets ROM " + path);
+    if (!assets::load(path, image, why)) return fail(why);
     if (sounds) {
         assets::SoundBook book;
         std::vector<std::string> notes;
-        if (!(folder ? assets::read_sound_files(path, book, notes, why) : assets::sounds_from_rom(image.data, book))) return fail(why);
+        if (!assets::read_sound_files(path, book, notes, why)) return fail(why);
         for (const std::string &note : notes) std::fprintf(stderr, "note: %s\n", note.c_str());
         assets::fill_library(book, *sounds);
     }

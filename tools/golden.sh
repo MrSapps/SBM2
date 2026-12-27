@@ -3,12 +3,11 @@
 # has decided (port/golden.hpp) with references that do not depend on how the program is built inside.
 #   tools/golden.sh check  [RUN...]   compare with the references (all runs, or those whose name contains a RUN)
 #   tools/golden.sh record [RUN...]   make the references (only with a build that is known to be right)
-#   MEMORY=1 ...                      also the hash of all memory (as long as its layout is that of the references)
-# DATA = the ROM or the folder of asset files; BIN = the directory of sbm2; REFDIR/golden holds the references.
+# DATA = the folder of asset files; BIN = the directory of sbm2; REFDIR/golden holds the references.
 # bot/test/golden.md5 has their checksums, so that references made elsewhere can be trusted.
 cd "$(dirname "$0")/.." || exit 2
 MODE=${1:-check}; shift
-DATA=${DATA:-${ROM:-assets}}; BIN=${BIN:-build/port}
+DATA=${DATA:-assets}; BIN=${BIN:-build/port}
 REF=${REFDIR:-build/scratch/ref}/golden; OUT=${OUT:-build/scratch/golden}; SUMS=bot/test/golden.md5
 mkdir -p "$REF" "$OUT"
 # name, file, and how often the picture is drawn (odd: what blinks every other frame must not hide)
@@ -39,16 +38,6 @@ one() {
   return 1
 }
 
-memory() {
-  local name=$1 file=$2 to
-  [ "$MODE" = record ] && to=$REF/memory_$name || to=$OUT/memory_$name
-  SBM2_POISON=1 tools/heavy.sh "$BIN/sbm2" "$DATA" --replay "$file" --check > "$to" 2> "$OUT/memory_$name.err" ||
-    { echo "memory FAIL $name: $(tail -1 "$OUT/memory_$name.err")"; return 1; }
-  if [ "$MODE" = record ]; then echo "recorded    memory of $name"; return 0; fi
-  if [ -s "$REF/memory_$name" ] && cmp -s "$REF/memory_$name" "$to"; then echo "memory OK   $name"; return 0; fi
-  echo "memory FAIL $name: $(cmp "$REF/memory_$name" "$to" 2>&1 | tail -1)"; return 1
-}
-
 pids=(); fail=0
 for run in "${RUNS[@]}"; do
   read -r name file every <<< "$run"
@@ -56,7 +45,6 @@ for run in "${RUNS[@]}"; do
     wanted=0; for w in "$@"; do [[ $name == *$w* ]] && wanted=1; done
     [ $wanted = 1 ] || continue
   fi
-  [ -n "${MEMORY:-}" ] && { memory "$name" "$file" & pids+=($!); }
   one "$name" "$file" "$every" & pids+=($!)
 done
 for p in "${pids[@]}"; do wait "$p" || fail=1; done

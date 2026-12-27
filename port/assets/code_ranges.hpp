@@ -1,5 +1,4 @@
 // Where the original's code is (from the disassembly): not an asset, so not extracted.
-// Written by tools/sbm2/gen_code_ranges.py.
 #pragma once
 #include <cstdint>
 

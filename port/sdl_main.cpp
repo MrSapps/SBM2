@@ -1,10 +1,8 @@
 // The game for the PC: a window, sound, the keyboard and game controllers.
 //
 //   sbm2 [ASSETS]                   play; ASSETS is the folder build/port/assets made from the ROM (docs/assets.md),
-//                                   "assets" if none is given; the ROM itself will do too
+//                                   "assets" if none is given
 //   sbm2 ... --replay FILE          play a recorded game (recording.hpp) in the window
-//   sbm2 ... --replay FILE --check [-n N]
-//                                   no window: print "<frame> <hash of the memory>" for every frame
 //   sbm2 ... --replay FILE --golden [--every K]
 //                                   no window: a line a frame that tells nothing of the inside (golden.hpp); the
 //                                   picture is drawn every K-th frame
@@ -24,17 +22,15 @@
 #include <SDL2/SDL.h>
 
 #include "audio/engine.hpp"
-#include "dead_scratch.hpp"
-#include "old_layout.hpp"
 #include "game/game.hpp"
-#include "machine.hpp"
+#include "game/state.hpp"
 #include "game_data.hpp"
 #include "golden.hpp"
 #include "recording.hpp"
 
 namespace {
 
-Machine m;
+GameState state;
 video::Picture picture;
 uint32_t pixels[video::kWidth * video::kHeight];
 
@@ -55,30 +51,6 @@ void resample_frame(const int16_t *in, size_t n, int16_t *out)
         }
     }
     if (n) { last[0] = in[2 * (n - 1)]; last[1] = in[2 * (n - 1) + 1]; }
-}
-
-
-// All of the memory but the stack and what is known to be of no use.
-uint64_t wram_hash()
-{
-    constexpr size_t kStep = sizeof(uint64_t);
-    static uint8_t counts[sizeof m.wram];
-    if (!counts[0x2000])
-        for (uint32_t i = 0; i < sizeof counts; i++)     // (0x900: the sounds that wait)
-            counts[i] = (i >= 0x100 && i < 0x300) || (i >= 0x900 && i < 0x940) || dead_scratch(i) ? 0 : 0xFF;
-    static uint8_t memory[sizeof m.wram];
-    memcpy(memory, m.wram, sizeof memory);
-    write_old_layout(m.state, memory);
-    dump_memory(memory);
-    uint64_t h = 1469598103934665603ULL;
-    for (size_t i = 0; i < sizeof counts; i += kStep) {
-        uint64_t bytes, mask;
-        memcpy(&bytes, memory + i, kStep);
-        memcpy(&mask, counts + i, kStep);
-        h = (h ^ (bytes & mask)) * 1099511628211ULL;
-        h ^= h >> 32;
-    }
-    return h;
 }
 
 // --wav: the exact 48 kHz stereo frames handed to SDL, as a 16-bit PCM WAV (header patched at exit).
@@ -151,7 +123,7 @@ core::Input read_pads(const uint8_t *keys, SDL_GameController *const *controller
 
 struct Options {
     const char *data = nullptr, *replay = nullptr;
-    bool check = false, golden = false, uncapped = false, audio = true;
+    bool golden = false, uncapped = false, audio = true;
     const char *shot = nullptr;  // --shot PATH: the last picture as a BMP
     const char *wav = nullptr;   // --wav PATH: also write the 48 kHz stereo frames queued to SDL
     long frames = -1, every = 1;
@@ -166,7 +138,6 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         const char *s = argv[i];
         if (!strcmp(s, "--replay") && i + 1 < argc) o.replay = argv[++i];
-        else if (!strcmp(s, "--check")) o.check = true;
         else if (!strcmp(s, "--golden")) o.golden = true;
         else if (!strcmp(s, "--every") && i + 1 < argc) o.every = atol(argv[++i]);
         else if (!strcmp(s, "-u")) o.uncapped = true;
@@ -178,14 +149,14 @@ int main(int argc, char **argv)
         else if (s[0] != '-' && !o.data) o.data = s;
         else {
             fprintf(stderr, "bad option %s\n", s);
-            fprintf(stderr, "usage: sbm2 [ASSETS | ROM] [--replay run.inputs] [--check] [-n N] [-u] [--no-audio] [--wav PATH] [--shot PATH] [--scale K]\n");
+            fprintf(stderr, "usage: sbm2 [ASSETS] [--replay FILE] [--golden [--every K]] [-n N] [-u] [--no-audio] [--wav PATH] [--shot PATH] [--scale K]\n");
             return 2;
         }
     }
     if (!o.data) o.data = "assets";
-    if ((o.check || o.golden) && !o.replay) { fprintf(stderr, "--check and --golden need --replay\n"); return 2; }
+    if (o.golden && !o.replay) { fprintf(stderr, "--golden needs --replay\n"); return 2; }
     if (o.every < 1) o.every = 1;
-    const bool headless = o.check || o.golden || o.wav || o.shot;
+    const bool headless = o.golden || o.wav || o.shot;
     static audio::Library library;
     if (!game_data::load(o.data, o.wav || !headless ? &library : nullptr)) return 2;
 
@@ -194,7 +165,7 @@ int main(int argc, char **argv)
         if (!recording::load(o.replay, replay)) return 2;
         if (o.frames < 0) o.frames = long(replay.size());
     }
-    // --check and --wav run without SDL at all: no window, no audio device (a driver or display
+    // --golden and --wav run without SDL at all: no window, no audio device (a driver or display
     // connection that blocks would also swallow SIGTERM), no real-time pacing.
     static audio::Engine engine(library);
     static golden::Sounds heard;
@@ -230,7 +201,7 @@ int main(int argc, char **argv)
             sound = dev != 0;
         }
     }
-    game::use(m.state, picture, o.golden ? static_cast<audio::Player *>(&heard) : sound ? &engine : nullptr);
+    game::use(state, picture, o.golden ? static_cast<audio::Player *>(&heard) : sound ? &engine : nullptr);
     game::start();
     if (o.wav && !(wav = wav_open(o.wav))) { fprintf(stderr, "can't write %s\n", o.wav); return 2; }
 
@@ -269,14 +240,10 @@ int main(int argc, char **argv)
             if (o.replay) input = size_t(frames_done) < replay.size() ? replay[size_t(frames_done)] : 0;
             game::end_frame(input);
             frames_done++;
-            if (headless) {
-                if (o.golden) {
-                    const bool draw = frames_done % o.every == 0;
-                    if (draw) video::draw(picture, pixels);
-                    golden::print_frame(frames_done, m.state, draw ? pixels : nullptr);
-                }
-                if (o.check) printf("%ld %016llx\n", frames_done, (unsigned long long)wram_hash());
-                if (o.check) dead_scratch_poison(m.wram);
+            if (o.golden) {
+                const bool draw = frames_done % o.every == 0;
+                if (draw) video::draw(picture, pixels);
+                golden::print_frame(frames_done, state, draw ? pixels : nullptr);
             }
             if (sound) play_sound(frames_done);
         }
@@ -303,6 +270,5 @@ done:
     if (wav) wav_close(wav);
     if (dev) SDL_CloseAudioDevice(dev);
     if (!headless) SDL_Quit();
-    if (o.check) fprintf(stderr, "%ld logic frames\n", frames_done);
     return rc;
 }

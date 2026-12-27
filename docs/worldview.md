@@ -19,11 +19,9 @@ Rules:
 * **Semantic first, raw kept.** Each cell has a semantic class (one character), so the
   planner never needs stage numbers or tile codes. The raw tile code is kept beside it
   so the classification can be checked or redone.
-* **Map pixels.** All positions are map pixels: object x/y plus the stage origin
-  (`$5F01`/`$5EFB`). Cell = pixel // 16. The origin is in the header for repro only.
+* **Map pixels.** All positions are map pixels: object x/y plus the stage origin. Cell = pixel // 16. The origin is in the header for repro only.
 
-Producers: `bot/worldview.lua` (live in the bot, or offline from a WRAM image:
-`build/tools/lua bot/worldview.lua <file.wram>`). Consumer: `planner/world.cpp`.
+Written by `planner/capture.cpp` from the game's state, read by `planner/world.cpp`.
 
 ## Layout
 
@@ -34,11 +32,11 @@ Line-oriented. `#` starts a comment. Header lines are `key value...`. Object lin
 worldview 1
 stage 23                  # $1A: world<<4 | stage-1 (hex)
 frame 12345               # bot frame (logic frames since run start)
-time 150                  # stage time left, seconds ($5E10*60 + $5E12)
-origin 16 8               # $5F01 $5EFB (repro only)
+time 150                  # stage time left, seconds
+origin 16 8               # where the screen is in the stage (repro only)
 size 17 14                # cols rows of the playfield (cells outside are '#')
-light off                 # light switch $5AAC: on | off | none
-intro 1                   # mini-boss intro $5E48 on: $A4-$A8 can't be hurt (only when on)
+light off                 # light switch: on | off | none
+intro 1                   # mini-boss intro on: 0xA4-0xA8 can't be hurt (only when on)
 gate 9 4 open             # exit gate cell, open | closed
 player x=213 y=96 dir=r hearts=1 flash=0 bombs=3 maxbombs=5 e0=0 fire=9 pierce=0 remote=0 glove=0 softpass=0 lock=0000 ride=0
 bomb x=11 y=10 fuse=12 range=10 owner=p1 remote=0 pierce=0 magnet=0 slot=3
@@ -117,7 +115,7 @@ Positions wrap at 512 px, like the 32x32 TileMap (C0:BFE2 masks the cell index):
 world 2 stages an off-screen enemy in the top rooms reads `y` 32 rows too far down.
 2-8's falling boss bombs are `bomb` lines with `slot=-1`, `owner=enemy`, range 10, due when they land.
 
-Every live object in `$8400`-`$8F00`. The fields are raw, so models can be written and
+Every live enemy or machine. The fields are raw, so models can be written and
 tested against them: `f4` = `+4` (bit 15 dormant, 6 hidden, 5 flashing), `c0` = `+$C0`
 (bit 15 moving, 12 hurt), `d0` = `+$D0` (chaser state), `be`/`bc`/`ba` = type timers,
 `wait` = `+$4E`, `target` = `+$4C` as a cell, `step` = `+$4A` as `u d l r -`, `vx`/`vy`
@@ -126,15 +124,12 @@ signed px/frame. The `type` is the raw `+$7E` byte. A per-type behaviour table
 
 ## Bosses
 
-Boss-engine objects (`$1000`-`$17FF`, `docs/enemies.md` 8) that ran the boss code last
-frame. `x`/`y` are world pixels (`+$11`/`+$14` plus the origin; a blink frame's `+$100`
-on x is taken off), `hp` = `+$20`, `hurt` = `+$26` running (no flame sensed), `state` =
-the 24-bit routine at `+$00`. `box` is the contact box the object last tested P1 against
-(`BossContactP1` CC:A538; P1 is caught when `x+dx0 < p1x <= x+dx1-1`, the same for y);
-`sense` lists the `(dx,dy)` points it looks for flames under (`BossFlameSense` CC:A266):
-a flame there hurts it, a bomb there is eaten. Neither is in WRAM: the host's exec hooks
-on those routines see them (bot/boss.lua), so a boss line is written only where the host
-has them.
+Bosses, their parts and shots (`docs/enemies.md` 8) that ran in the last frame. `record` is which of the game's boss
+records it is, `does` what it is busy with, as far as the bot cares (planner/boss_state.hpp). `x`/`y` are world pixels
+(a blink frame's 256 on x is taken off), `hp` its hit points, `hurt` that it flashes and feels no flame. `box` is the
+contact box the object last tested P1 against (P1 is caught when `x+dx0 < p1x <= x+dx1-1`, the same for y); `sense`
+lists the `(dx,dy)` points it looks for flames under: a flame there hurts it, a bomb there is eaten. Neither is in the
+state: the game tells whoever watches (port/game/boss_watch.hpp, planner/play/boss_view.hpp).
 
 ## Versioning
 

@@ -16,7 +16,7 @@ using scene::Task;
 // The steps that others go on to.
 void wait(Task t), leave(Task t), turn(Task t), fly(Task t);
 
-constexpr data::Ref kSongs = data::Name::MenuMusic;
+constexpr sound::Music kSongs = sound::Music::Menus;
 constexpr int kTune = 1;
 constexpr scene::Graphics kGraphics = {data::Name::SceneBanksTie, data::Name::ScenePalettesTie, data::Name::SceneBlocksTie};
 template <unsigned n> void stand(Task t);

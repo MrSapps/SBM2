@@ -25,7 +25,7 @@ void show_players(Task t), pick_teams(Task t), open_rules(Task t), draw_pointers
 void show_rules(Task t), pick_rules(Task t);
 
 constexpr Task::State kArrows[] = {arena_select::start_blinking, arena_select::right_arrow, arena_select::left_arrow};
-constexpr data::Ref kSongs = data::Name::MenuMusic;
+constexpr sound::Music kSongs = sound::Music::Menus;
 constexpr int kTune = 2;
 constexpr scene::Graphics kGraphics = {data::Name::SceneBanksBattle, data::Name::ScenePalettesBattle, data::Name::SceneBlocksBattleMenu};
 constexpr data::Ref kSmallBlocks = data::Name::BattleMenuSmallBlocks;

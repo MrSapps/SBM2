@@ -65,7 +65,7 @@ constexpr uint16_t kPlayerScenePosition[2] = {0x80, 0xC5};    // and the player
 ObjectRecord &player_one() { return g_state->objects.records[0]; }
 constexpr data::Ref kBurstExplosionArea = data::Name::BossFinalBurstExplosionArea;
 constexpr uint16_t kBurstBlastFrames = 0x80;
-constexpr data::Ref kForm2MusicPack = data::Name::BossMusic;
+constexpr sound::Music kForm2MusicPack = sound::Music::Boss;
 constexpr int kForm2Tune = 0;
 constexpr uint16_t kForm2HitPoints = 6;
 constexpr Colours kForm2Colours = {data::Name::BossFinalForm2Colours, 3};

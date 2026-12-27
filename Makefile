@@ -12,7 +12,7 @@ SDL2_CONFIG ?= sdl2-config
 
 GAME_OBJ   := $(patsubst port/game/%.cpp,build/port/cxxobj/%.o,$(wildcard port/game/*.cpp))
 AUDIO_OBJ  := $(patsubst port/audio/%.cpp,build/port/audioobj/%.o,$(filter-out port/audio/test.cpp,$(wildcard port/audio/*.cpp)))
-ASSETS_OBJ := $(patsubst port/assets/%.cpp,build/port/assetobj/%.o,$(filter-out port/assets/main.cpp port/assets/test.cpp,$(wildcard port/assets/*.cpp)))
+ASSETS_OBJ := $(patsubst port/assets/%.cpp,build/port/assetobj/%.o,$(filter-out port/assets/main.cpp port/assets/test.cpp port/assets/sound_parts.cpp port/assets/sound_set.cpp,$(wildcard port/assets/*.cpp)))
 PLANNER_SRC := $(wildcard planner/*.cpp)
 HOST_OBJ   := $(patsubst %.cpp,build/port/botobj/%.o,port/game_data.cpp port/recording.cpp)
 VIDEO_OBJ  := build/port/botobj/port/video/draw.o

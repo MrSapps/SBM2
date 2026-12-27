@@ -23,7 +23,7 @@ using scene::Task;
 void run_castle(Task t), load_blast_tiles(Task t), start_blast(Task t), run_blast(Task t), run_way(Task t);
 void watch_first(Task t), watch_story(Task t), leave_first(Task t), leave_story(Task t), run_fire(Task t);
 
-constexpr data::Ref kOpeningSongs = data::Name::TitleMusic, kStorySongs = data::Name::MenuMusic;
+constexpr sound::Music kOpeningSongs = sound::Music::Title, kStorySongs = sound::Music::Menus;
 constexpr int kOpeningTune = 1, kStoryTune = 0;
 constexpr scene::Graphics kGraphics = {data::Name::SceneBanksStory, data::Name::ScenePalettesStory, data::Name::SceneBlocksStory};
 constexpr uint16_t kFirstFrames = 0x0100, kFrames = 0x0180, kFadeFrames = 0x40;

@@ -21,9 +21,9 @@ check_assets() {
     { "$BIN/assets" "$ROM" "$OUT/assets.$half" && tools/heavy.sh "$BIN/assets_test" "$OUT/assets.$half" $half; } \
       > "$OUT/assets.$half.log" 2>&1 & pids+=($!)
   done
-  { "$BIN/assets" "$ROM" "$OUT/assets.moved" && "$BIN/assets_test" "$OUT/assets.moved" move &&
-    DATA=$OUT/assets.moved OUT=$OUT/moved tools/golden.sh check battle1; } \
-    > "$OUT/assets.moved.log" 2>&1 & pids+=($!)
+  { "$BIN/assets" "$ROM" "$OUT/assets.grown" && "$BIN/assets_test" "$OUT/assets.grown" grow &&
+    DATA=$OUT/assets.grown OUT=$OUT/grown tools/golden.sh check; } \
+    > "$OUT/assets.grown.log" 2>&1 & pids+=($!)
   for half in "${pids[@]}"; do wait "$half" || ok=1; done
   say $ok assets "$(grep -h -m2 FAIL "$OUT"/assets.*.log)"
 }
@@ -36,7 +36,8 @@ check_game() {
 
 # Every tune and effect sounds as it did.
 check_sounds() {
-  tools/heavy.sh "$BIN/audio_test" "$ROM" > "$OUT/sounds.txt" 2>&1
+  "$BIN/assets" "$ROM" "$OUT/assets.played" > "$OUT/assets.played.log" 2>&1 || { say 1 sounds "$(tail -1 "$OUT/assets.played.log")"; return 1; }
+  tools/heavy.sh "$BIN/audio_test" "$OUT/assets.played" > "$OUT/sounds.txt" 2>&1
   cmp -s "$OUT/sounds.txt" bot/test/sounds.txt
   say $? sounds "$(diff "$OUT/sounds.txt" bot/test/sounds.txt | head -2 | tr '\n' ' ')"
 }

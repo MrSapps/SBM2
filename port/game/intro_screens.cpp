@@ -31,7 +31,7 @@ constexpr uint16_t kFallsAt = 0x80, kFadeFrames = 0x20;
 constexpr uint16_t kFirstFrames = 0x0240, kSecondFrames = 0x01C0, kBannerFrames = 0x0140, kShowFrames = 0x30;
 constexpr uint16_t kPaletteFadeEvery = 0x7F;           // the second scene starts a palette fade every 128 frames
 
-constexpr data::Ref kSongs = data::Name::IntroMusic;
+constexpr sound::Music kSongs = sound::Music::Intro;
 constexpr int kTune = 2;
 constexpr scene::Graphics kFirstGraphics = {data::Name::SceneBanksStory, data::Name::ScenePalettesIntro1, data::Name::SceneBlocksIntro1};
 constexpr scene::Graphics kSecondGraphics = {data::Name::SceneBanksIntro2, data::Name::ScenePalettesIntro2, data::Name::SceneBlocksIntro2};

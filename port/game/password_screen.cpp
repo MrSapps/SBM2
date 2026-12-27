@@ -22,7 +22,7 @@ void run_right(Task t), run_wrong(Task t);
 
 template <unsigned n> void place_sign(Task t);
 constexpr Task::State kSigns[] = {place_sign<1>, place_sign<2>, place_sign<3>, place_sign<4>};
-constexpr data::Ref kSongs = data::Name::MenuMusic;
+constexpr sound::Music kSongs = sound::Music::Menus;
 constexpr int kTune = 2;
 constexpr scene::Graphics kGraphics = {data::Name::SceneBanksPassword, data::Name::ScenePalettesPassword, data::Name::SceneBlocksPassword};
 

@@ -12,23 +12,6 @@
 namespace assets {
 namespace {
 
-// (Words nobody knows are left out.)
-void order_from_text(const std::string &text, Song &song) {
-    std::istringstream in(text);
-    std::string word;
-    if (!(in >> word) || word != "order") return;
-    while (in >> word) {
-        Song::Slot s{word[0], 0, {}};
-        if (s.what == 'x') {
-            for (size_t i = 1; i + 1 < word.size(); i += 2) s.spare.push_back(uint8_t(std::strtoul(word.substr(i, 2).c_str(), nullptr, 16)));
-        } else {
-            s.number = std::atoi(word.c_str() + 1) - (s.what == 'v');
-            if ((s.what != 'v' && s.what != 'p') || s.number < 0 || (s.what == 'v' && s.number >= kVoices)) continue;
-        }
-        song.order.push_back(std::move(s));
-    }
-}
-
 bool is_loop(const MidiEvent &e) { return e.kind == MidiEvent::Meta && (e.text == "loopStart" || e.text == "loopEnd"); }
 bool is_tempo(const MidiEvent &e) { return e.kind == MidiEvent::Meta && e.a == MidiEvent::Tempo; }
 
@@ -280,8 +263,6 @@ bool song_from_midi(const Bytes &midi, Song &song, std::string &why) {
     Voices voices{};
     std::vector<const MidiTrack *> others;
     if (!find_voices(file.tracks, voices, others, why)) return false;
-    song.order.clear();
-    for (const MidiTrack *t : others) for (const MidiEvent &e : t->events) if (e.kind == MidiEvent::Meta) order_from_text(e.text, song);
     share(voices, others);
     std::array<Steps, kVoices> steps;
     for (size_t v = 0; v < voices.size(); v++) {

@@ -20,6 +20,9 @@ extern const std::vector<Table> kTables;
 // The files that have a name of their own, by the address they start at.
 struct NamedFile { uint32_t from; const char *name; };
 extern const std::vector<NamedFile> kTableFiles;
+// Tables this game has no use for: its code does what they say, or nothing ever read them.
+struct Unused { uint32_t at, size; };
+extern const std::vector<Unused> kUnused;
 
 class TableFinder {
 public:

@@ -11,5 +11,6 @@ namespace assets {
 struct Address { data::Name name; uint32_t at; };
 extern const Address kAddresses[];
 extern const size_t kAddressCount;
+const char *name_text(data::Name name);
 
 }  // namespace assets

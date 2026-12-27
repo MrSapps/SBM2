@@ -58,6 +58,11 @@ enum class Effect : uint8_t {
     BlockFalls = 49,         // into the closing arena
 };
 
+// The tunes that are loaded together, in the order of sound/music.csv.
+enum class Music : uint8_t {
+    None, Title, Menus, World1, World2, World3, World4, Intro, World5, Battle1, Battle2, Battle3, MiniBoss, Boss, Prizes,
+};
+
 // Who plays it all from now on; null: nobody.
 void use(audio::Player *player);
 
@@ -71,8 +76,8 @@ void play_code(uint8_t code);
 
 // These are done at once, and the queue is empty after them.
 void reset();
-// The music at `pack`, unless it is there already.
-void load_music(uint32_t pack);
+// Unless it is there already.
+void load_music(Music music);
 // Once a frame: the player gets the next thing from the queue.
 void send_next();
 

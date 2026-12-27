@@ -21,8 +21,7 @@ constexpr uint16_t kColoursPerRow = 16, kRowBytes = 32;
 constexpr int kTextRow = 0, kPanelRow = 1, kStageRow = 2, kLevel7Row = 4, kStatusRow = 5, kBattleStageRow = 6;
 constexpr int kPlayerRow = 8, kStageSpriteRow = 12, kWorldSpriteRow = 13;
 
-// ROM colours. The tables hold 16-bit addresses in bank $C1.
-constexpr uint32_t kBank = 0xC10000;
+// The colours, and lists of them.
 constexpr data::Ref kTextColours = data::Name::PaletteTextColours, kStatusColours = data::Name::PaletteStatusColours;
 constexpr data::Ref kGoldenPanel = data::Name::PaletteGoldenPanel, kGoldenPlayer = data::Name::PaletteGoldenPlayer, kGoldenSick = data::Name::PaletteGoldenSick;
 constexpr data::Ref kCharacterPanels = data::Name::PaletteCharacterPanels, kCharacters = data::Name::PaletteCharacters, kSickCharacters = data::Name::PaletteSickCharacters;
@@ -55,8 +54,8 @@ void copy_rows(int row, uint32_t source, int rows = 1) {
     for (int i = 0; i < rows * kColoursPerRow; i++) colour(row * kColoursPerRow + i) = wram::rom16(source + i * 2u);
 }
 
-// Entry `index` of a table of addresses in bank $C1.
-uint32_t entry(uint32_t table, uint16_t index) { return kBank | wram::rom16(table + index * 2u); }
+// What entry `index` of a list is.
+uint32_t entry(uint32_t table, uint16_t index) { return data::beside(table, wram::rom16(table + index * 2u)); }
 
 bool in_battle() { return g_state->mode.flags & game_mode::Battle; }
 bool in_team_battle() { return g_state->mode.flags & kTeamBattle; }

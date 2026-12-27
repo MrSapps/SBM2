@@ -20,7 +20,7 @@ using scene::Task;
 void ask(Task t), choose(Task t), fade(Task t), leave(Task t), wait_for_answer(Task t), answer(Task t);
 void rise(Task t);
 
-constexpr data::Ref kSongs = data::Name::MenuMusic;
+constexpr sound::Music kSongs = sound::Music::Menus;
 constexpr int kTune = 3;
 constexpr scene::Graphics kGraphics = {data::Name::SceneBanksContinue, data::Name::ScenePalettesContinue, data::Name::SceneBlocksContinue};
 

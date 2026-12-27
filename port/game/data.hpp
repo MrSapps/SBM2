@@ -21,6 +21,9 @@ constexpr size_t kNames = 0
 extern uint32_t places[kNames];            // filled in by the loader
 inline uint32_t at(Name name) { return places[size_t(name)]; }
 
+// Some tables give places in 16 bits: they are in the same 64 KB as the table.
+inline uint32_t beside(uint32_t table, uint16_t place) { return (table & 0xFF0000) | place; }
+
 // A table, for constants and records that say which one they use.
 class Ref {
 public:

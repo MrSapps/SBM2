@@ -7,8 +7,8 @@
 #include <set>
 
 #include "code_ranges.hpp"
-#include "samples.hpp"
-#include "sound_parts.hpp"
+#include "labels.hpp"
+#include "sound_book.hpp"
 #include "tables.hpp"
 #include "tiles.hpp"
 
@@ -88,7 +88,6 @@ public:
         world_tiles();
         more_colours();
         add({Kind::Text, 0xCC81E4, 807, "credits.txt", {}, {}, {}});
-        sounds();
         fit_together();
         fill_gaps();
         return finish();
@@ -151,7 +150,8 @@ private:
     void map(uint32_t record, const std::string &name, Votes *votes) {
         if (!Rom::holds(record)) return;
         const auto part = [&](uint32_t n) { return (record & 0xFF0000) | rom_.u16(record + 2 * n); };
-        add({Kind::Bytes, record, 6, "", {}, {}, {}});      // (where the three are)
+        constexpr uint32_t kThreePlaces = 6, kMostPieces = 0x400;
+        add({Kind::Listing, record, kThreePlaces, "", {}, {}, {}, {{record, kThreePlaces, "map", name}}});
         const uint32_t runs = part(0), cells = uint32_t(rom_.u8(runs)) * rom_.u8(runs + 1);
         uint32_t at = runs, last = 0;
         std::set<uint32_t> pieces;
@@ -163,8 +163,10 @@ private:
             last = std::max<uint32_t>(last, word & 0x3FF);
         }
         add({Kind::MapRuns, runs, at + 2 - runs, "maps/" + name + ".csv", {}, {}, {}});
-        add({Kind::Grid16, part(1), 2 * (last + 1), "maps/" + name + "_pieces.csv", {16}, {}, {}});
-        add({Kind::Grid8, part(2), last + 1, "maps/" + name + "_types.csv", {16}, {}, {}});
+        // The tiles of all pieces, then the type of each: also of those that only come later, such as fire.
+        const uint32_t both = part(2) - part(1), all = both / 2 > last && both / 2 <= kMostPieces ? both / 2 : last + 1;
+        add({Kind::Grid16, part(1), 2 * all, "maps/" + name + "_pieces.csv", {16}, {}, {}});
+        add({Kind::Grid8, part(2), all, "maps/" + name + "_types.csv", {16}, {}, {}});
         if (votes) for (uint32_t piece : pieces) votes->add(rom_.u16(part(1) + 2 * piece));
     }
 
@@ -214,9 +216,11 @@ private:
 
     // The screens' lists: six tile blocks, sixteen palette rows, and the pictures made of 16 by 16 tiles.
     void scenes() {
-        // Several of them have these.
-        add({Kind::Grid8, 0xCB0000, 256, "maps/scenes/blank.csv", {16}, {}, {}});
-        add({Kind::Grid16, 0xC7C89A, 2, "maps/scenes/menu_pieces.csv", {16}, {}, {}});
+        // Several of them have these. The first is an empty picture, and a block of empty tiles.
+        add({Kind::Grid8, 0xCB0000, 1024, "maps/scenes/blank.csv", {16}, {}, {}});
+        // (Of these the pictures use only the first part: lines of text are made of the others.)
+        add({Kind::Grid16, 0xC7C89A, 166, "maps/scenes/menu_pieces.csv", {16}, {}, {}});
+        add({Kind::Grid16, 0xCBE9E2, 352, "maps/scenes/title_pieces.csv", {16}, {}, {}});
         struct Scene { const char *name; uint32_t banks, palettes, pictures; };
         for (const Scene &s : {Scene{"title", 0xCC6DAB, 0xCC6D7B, 0xCC6DBD}, {"battle_menu", 0xCC6EEA, 0xCC6EBA, 0xCC6DD2},
                                {"continue", 0xCC6F6E, 0xCC6F3E, 0xCC4667}, {"story_map", 0xCC70FD, 0xCC7069, 0xCC7024},
@@ -317,7 +321,7 @@ private:
                              {0xC1DF9C, 1, "world_sprites_00"}, {0xC1E07C, 1, "unused"}, {0xC1E4DC, 4, "players/teams"}, {0xC1E85C, 8, "battle/unused_1"},
                              {0xC1EA5C, 8, "battle/unused_2"}, {0xC1EC5C, 8, "battle/unused_3"}, {0xC1EDDC, 1, "battle/unused_4"},
                              {0xC1D886, 2, "stage_intro"}, {0xC4EF83, 1, "scenes/lottery_wheel"}, {0xC7888C, 3, "bosses/sun_hurt"}, {0xC79806, 3, "bosses/dropper_hurt"},
-                             {0xC7C43A, 3, "bosses/bouncer_hurt"}, {0xCAE314, 1, "bosses/robot_shield"}, {0xCAE354, 3, "bosses/robot_hurt"}, {0xCAE434, 1, "bosses/final_beam"},
+                             {0xC7C43A, 3, "bosses/bouncer_hurt"}, {0xCAE2F4, 1, "bosses/robot_angry"}, {0xCAE314, 1, "bosses/robot_shield"}, {0xCAE354, 3, "bosses/robot_hurt"}, {0xCAE434, 1, "bosses/final_beam"},
                              {0xCAE4D4, 1, "bosses/final_other"}, {0xC8F826, 6, "bosses/final_hurt"}, {0xC9FA82, 1, "bosses/sun_other"}, {0xC9FAC2, 3, "bosses/sun_glow"},
                              {0xC9FB42, 3, "bosses/sun_flare"}, {0xC9FC62, 1, "bosses/robot_walk"}, {0xCBE522, 6, "scenes/story_lights"}, {0xCCCCBE, 1, "scenes/ending_shimmer"},
                              {0xCD5A64, 1, "scenes/title_other"}, {0xCD5AA4, 3, "scenes/title_flash"}})
@@ -362,44 +366,6 @@ private:
         add({Kind::Grid16, 0xC33E19, 0xC0, "maps/status_bar_team.csv", {32}, {}, {}});
     }
 
-    // Lists of parts for the sound chip.
-    void sounds() {
-        constexpr uint32_t kLists = 0xC3A24F, kListsEnd = 0xC3A303;
-        for (uint32_t at = kLists; at < kListsEnd; at += 3) {
-            const uint32_t part = rom_.u24(at);
-            if (!Rom::holds(part) || !parts_.insert(part).second) continue;
-            const uint32_t size = sound_part_size(rom_.data(), part - kRomBase);
-            if (!size) continue;
-            const std::vector<Asset> files = sound_part_files(rom_.data(), part, size);
-            for (const Asset &a : files) {
-                if (&a == &files.front()) add(a);
-                else overlays_.push_back(a);
-            }
-            if (rom_.u16(part + 2) == kSampleDirectory) sample_bank(part);
-        }
-    }
-
-    void sample_bank(uint32_t part) {
-        const uint32_t entries = part + 4, count = rom_.u16(part) / 4u;
-        uint32_t data = part, to = 0;
-        while (const uint32_t size = rom_.u16(data)) {
-            to = rom_.u16(data + 2);
-            if (to > kSampleDirectory + 0x100u) break;
-            data += 4 + size;
-        }
-        const uint32_t end = data + 4 + rom_.u16(data);
-        std::set<uint32_t> seen;
-        for (uint32_t n = 0; n < count; n++) {
-            const uint32_t start = rom_.u16(entries + 4 * n), loop = rom_.u16(entries + 4 * n + 2);
-            const uint32_t at = data + 4 + start - to;
-            if (start == 0xFFFF || start < to || at >= end || !seen.insert(start).second) continue;
-            const size_t size = brr_size(rom_.data(), at - kRomBase);
-            if (!size) continue;
-            overlays_.push_back({Kind::Sample, at, uint32_t(size), "sound/" + sound_part_name(rom_.data(), part) + "/" + numbered("sample", int(n)) + ".wav",
-                                 {(loop - start) / uint32_t(kBrrBlock)}, {}, {}});
-        }
-    }
-
     // ---- the kinds ----
 
     void add(Asset a) {
@@ -436,7 +402,7 @@ private:
     }
 
     void packed(Kind kind, uint32_t at, uint32_t header, uint32_t rows, const std::string &file, const Look &look) {
-        if (Rom::holds(at)) add({kind, at, packed_size(at, header, rows, kRomBase + kRomSize), file, {header, rows, rows, rom_.u16(at)}, look.palette, look.rows});
+        if (Rom::holds(at)) add({kind, at, packed_size(at, header, rows, kRomBase + kRomSize), file, {header, rows, rows}, look.palette, look.rows});
     }
     void packed_tiles(uint32_t at, uint32_t header, uint32_t rows, const std::string &name, const Look &look) {
         packed(Kind::PackedTiles, at, header, rows, name + ".png", look);
@@ -482,6 +448,8 @@ private:
         std::vector<char> known(kRomSize, 0);
         for (const auto &a : found_) std::fill_n(known.begin() + (a.first - kRomBase), a.second.size, 1);
         for (const CodeRange &c : kCode) std::fill(known.begin() + (c.from - kRomBase), known.begin() + (c.to - kRomBase), 1);
+        for (const Unused &u : kUnused) std::fill_n(known.begin() + (u.at - kRomBase), u.size, 1);
+        for (const Stretch &s : sound_stretches(rom_.data())) std::fill(known.begin() + (s.from - kRomBase), known.begin() + (s.to - kRomBase), 1);
         for (uint32_t at = 0; at < kRomSize; at++) {
             if (known[at]) continue;
             const uint32_t from = at;
@@ -501,7 +469,7 @@ private:
         };
         const auto between = [&](uint32_t at, uint32_t end) {
             if (at < end && end - at > kFewBytes) { end_file(); unknown(at, end); return; }
-            for (; at < end; at += kInRow) file.push_back({at, std::min(kInRow, end - at)});
+            for (; at < end; at += kInRow) file.push_back({at, std::min(kInRow, end - at), "bytes", "", true});
         };
         uint32_t at = from;
         const std::vector<Row> rows = tables_.rows(from, to);
@@ -524,60 +492,49 @@ private:
     }
 
     void unknown(uint32_t from, uint32_t to) {
-        constexpr uint32_t kFewBytes = 16;
-        const uint8_t last = rom_.u8(to - 1);
-        uint32_t same = to;
-        while (same > from && rom_.u8(same - 1) == last) same--;
-        if (to - same >= kFewBytes) {
-            found_.emplace(same, Asset{Kind::Fill, same, to - same, "", {last}, {}, {}});
-            to = same;
-        }
-        if (from == to) return;
-        Asset a{Kind::Raw, from, to - from, "data/" + address_text(from) + ".bin", {}, {}, {}};
-        if (a.size <= kFewBytes) {
-            a.kind = Kind::Bytes;
-            a.file.clear();
-        }
-        found_.emplace(from, std::move(a));
+        found_.emplace(from, Asset{Kind::Raw, from, to - from, "data/" + address_text(from) + ".bin", {}, {}, {}});
     }
 
     std::vector<Asset> finish() {
         std::vector<Asset> all;
-        for (auto &a : found_) all.push_back(std::move(a.second));
-        for (Asset &a : all)
-            if (a.kind == Kind::Bytes) for (uint32_t i = 0; i < a.size; i++) a.args.push_back(rom_.u8(a.at + i));
-        // Names are for files: no two alike. (A tune is the same in every part that has it.)
-        std::set<std::string> names;
-        for (Asset &a : all) {
-            if (a.kind == Kind::Instruments || a.file.empty() || names.insert(a.file).second) continue;
-            const size_t dot = a.file.rfind('.');
-            a.file = a.file.substr(0, dot) + "_" + address_text(a.at) + a.file.substr(dot);
-            names.insert(a.file);
+        std::map<uint32_t, Asset> maps;                     // one table of maps in each 64 KB
+        for (auto &a : found_) {
+            if (a.second.kind != Kind::Listing || !a.second.file.empty()) { all.push_back(std::move(a.second)); continue; }
+            const auto table = maps.emplace(a.first >> 16, a.second).first;
+            if (table->second.at != a.first) table->second.rows.push_back(a.second.rows[0]);
         }
-        all.insert(all.end(), overlays_.begin(), overlays_.end());
+        int n = 0;
+        for (auto &table : maps) {
+            table.second.file = "tables/maps_" + std::to_string(++n) + ".csv";
+            all.push_back(std::move(table.second));
+        }
+        std::sort(all.begin(), all.end(), [](const Asset &a, const Asset &b) { return a.at < b.at; });
+        drop_unused(rom_.data(), all);
+        // Names are for files: no two alike.
+        std::map<std::string, int> names;
+        for (Asset &a : all) {
+            const int same = names[a.file]++;
+            if (same) a.file = label_of_file(a.file) + "_" + std::to_string(same + 1) + a.file.substr(a.file.rfind('.'));
+        }
         return all;
     }
 
     Rom rom_;
     TableFinder tables_;
     std::map<uint32_t, Asset> found_;
-    std::vector<Asset> overlays_;
-    std::set<uint32_t> parts_;
 };
 
 }  // namespace
 
 namespace {
-constexpr size_t kAnyArgs = SIZE_MAX;
 struct KindInfo { const char *name; size_t args; };
-constexpr KindInfo kKinds[] = {{"raw", 0}, {"tiles", 1}, {"packed_tiles", 4}, {"nibbles", 0}, {"colours", 0}, {"grid8", 1}, {"grid16", 1},
-                               {"packed_grid", 4}, {"map_runs", 1}, {"sample", 1}, {"instruments", 1}, {"song", 3}, {"effects", 2},
-                               {"text", 0}, {"listing", 0}, {"fill", 1}, {"bytes", kAnyArgs}};
-static_assert(std::size(kKinds) == size_t(Kind::Bytes) + 1, "a name for every kind");
+constexpr KindInfo kKinds[] = {{"raw", 0}, {"tiles", 2}, {"packed_tiles", 2}, {"nibbles", 1}, {"colours", 1}, {"grid8", 1}, {"grid16", 1},
+                               {"packed_grid", 2}, {"map_runs", 2}, {"text", 0}, {"listing", 0}};
+static_assert(std::size(kKinds) == size_t(Kind::Listing) + 1, "a name for every kind");
 }  // namespace
 
 const char *kind_name(Kind kind) { return kKinds[int(kind)].name; }
-bool has_kind_args(Kind kind, size_t count) { return kKinds[int(kind)].args == count || kKinds[int(kind)].args == kAnyArgs; }
+bool has_kind_args(Kind kind, size_t count) { return kKinds[int(kind)].args == count; }
 bool kind_from(const std::string &name, Kind &out) {
     for (size_t k = 0; k < std::size(kKinds); k++)
         if (name == kKinds[k].name) { out = Kind(k); return true; }

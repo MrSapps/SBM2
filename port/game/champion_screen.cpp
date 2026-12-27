@@ -22,7 +22,7 @@ using scene::Task;
 
 void play(Task t), show_banner(Task t), leave(Task t);
 
-constexpr data::Ref kSongs = data::Name::PrizeMusic;
+constexpr sound::Music kSongs = sound::Music::Prizes;
 constexpr int kTune = 0;
 constexpr data::Ref kBanks = data::Name::ChampionBanks, kMap = data::Name::ChampionMap, kPalettes = data::Name::ChampionPalettes, kBlocks = data::Name::ChampionBlocks;
 constexpr uint16_t kScroll = 8, kConfettiPerBatch = 12;

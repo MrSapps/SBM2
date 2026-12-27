@@ -76,7 +76,7 @@ void load_graphics(const Graphics &g);
 // The parts of it, for the screens that load them in another order.
 void load_banks(uint32_t list);
 void load_palettes(uint32_t list);
-void play_music(uint32_t song_pack, int tune);
+void play_music(sound::Music music, int tune);
 
 // ---- while it is there ----
 

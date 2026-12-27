@@ -17,7 +17,7 @@ constexpr uint16_t kBlastSkipBits = 0x06;       // frames with both of these bit
 constexpr uint16_t kBlastSoundMask = 0x0F;      // a sound every 16 frames
 constexpr uint16_t kBlastAreaOffsets[] = {0, 2, 4, 6};   // range x, offset x, range y, offset y
 constexpr uint16_t kFlashBlinkFrames = 0x40;
-constexpr data::Ref kBossMusicPack = data::Name::BossClearedMusic;
+constexpr sound::Music kBossMusicPack = sound::Music::World1;
 constexpr int kClearedTune = 1;
 }  // namespace
 

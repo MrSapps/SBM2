@@ -4,20 +4,22 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <cstring>
-#include <map>
 #include <sstream>
 #include <vector>
 
 namespace assets {
 namespace {
 
-constexpr int kEffectVoices = 4;
-constexpr uint32_t kFirstEffect = kEffectMemory + 6;     // after where the effects, instruments and priorities are
-constexpr uint8_t kFirstCommand = 0xD0, kStop = 0xD0, kLengthUnit = 0xD1, kInstrument = 0xDD, kRepeat = 0xE0, kRepeatEnd = 0xE1;
-constexpr size_t kInstrumentBytes = 4;
+using audio::EffectDo;
+using audio::EffectOp;
+using audio::kEffectVoices;
 
-// From $D0 on. A signed number is written with its sign.
+constexpr uint32_t kFirstEffect = kEffectMemory + 6;     // after where the effects, instruments and priorities are
+constexpr uint8_t kFirstCommand = 0xD0;
+constexpr uint32_t kInstrumentBytes = 4;
+constexpr size_t kEffects = 51;                          // the game plays them by number
+
+// From EffectDo::Stop on. A signed number is written with its sign.
 struct Word { const char *name; bool argument, is_signed; };
 constexpr Word kWords[] = {
     {"stop", false, false}, {"unit", true, false}, {"octave", true, false}, {"up", false, false}, {"down", false, false}, {"tie", false, false},
@@ -45,99 +47,32 @@ const char *use_of(int effect) {
 
 std::string number(int v) { return std::to_string(v); }
 
-class Writer {
-public:
-    // `named`: the effects are the ones the game plays by number.
-    Writer(const Bytes &b, bool named) : b_(b), named_(named) {}
+const Word &word_of(EffectDo what) { return kWords[size_t(what) - size_t(EffectDo::Stop)]; }
 
-    bool run(std::string &out) {
-        const uint32_t end = kEffectMemory + uint32_t(b_.size());
-        const uint32_t instruments = u16(kEffectMemory + 2), priorities = u16(kEffectMemory + 4);
-        if (u16(kEffectMemory) != kFirstEffect || instruments >= priorities || priorities >= end) return false;
-        std::vector<uint32_t> effects;
-        for (uint32_t p = kFirstEffect; effects.empty() || p < effects[0]; p += 2) effects.push_back(u16(p));
-        if (priorities + effects.size() != end || (priorities - instruments) % kInstrumentBytes) return false;
+bool alike(const audio::Effect &a, const audio::Effect &b) {
+    const auto same = [](const EffectOp &x, const EffectOp &y) { return x.what == y.what && x.pitch == y.pitch && x.value == y.value; };
+    for (size_t v = 0; v < a.voices.size(); v++)
+        if (!std::equal(a.voices[v].begin(), a.voices[v].end(), b.voices[v].begin(), b.voices[v].end(), same)) return false;
+    return true;
+}
 
-        text_ = "# instrument, its number: sample, attack and decay, sustain, release\n";
-        for (uint32_t at = instruments, n = 0; at < priorities; at += kInstrumentBytes, n++) {
-            text_ += "instrument " + number(int(n));
-            for (uint32_t i = 0; i < kInstrumentBytes; i++) text_ += " " + number(u8(at + i));
-            text_ += "\n";
-        }
-        text_ += "\n# A note is its name and its length (r is a rest). With `unit` the length counts in units, 1 to 16; before it, in ticks.\n";
-        uint32_t at = effects[0];
-        for (size_t n = 0; n < effects.size(); n++) {
-            const std::string head = "\neffect " + number(int(n)) + " priority " + number(u8(priorities + uint32_t(n)));
-            const char *use = named_ ? use_of(int(n)) : nullptr;
-            const auto first = std::find(effects.begin(), effects.end(), effects[n]);
-            const size_t like = size_t(first - effects.begin());
-            if (like != n) { text_ += head + " like " + number(int(like)) + (use ? std::string("    # ") + use : "") + "\n"; continue; }
-            if (effects[n] < at) return false;
-            spare(at, effects[n]);
-            text_ += head + (use ? std::string("    # ") + use : "") + "\n";
-            if (!effect(effects[n], instruments, at)) return false;
-        }
-        spare(at, instruments);
-        out = text_;
-        return true;
+std::string voice_to_text(const std::vector<EffectOp> &voice) {
+    std::string out = "   ";
+    for (const EffectOp &op : voice) {
+        if (op.what == EffectDo::Note) { out += std::string(" ") + kNotes[op.pitch] + ":" + number(op.value); continue; }
+        const Word &w = word_of(op.what);
+        out += std::string(" ") + w.name;
+        if (w.argument) out += " " + (w.is_signed ? (op.value < 128 ? "+" : "") + number(int8_t(op.value)) : number(op.value));
+        if (op.what == EffectDo::Repeat || op.what == EffectDo::RepeatEnd) out += "\n   ";
     }
-
-private:
-    uint8_t u8(uint32_t at) const { return at - kEffectMemory < b_.size() ? b_[at - kEffectMemory] : uint8_t(0); }
-    uint16_t u16(uint32_t at) const { return uint16_t(u8(at) | u8(at + 1) << 8); }
-
-    void spare(uint32_t from, uint32_t to) {
-        if (from == to) return;
-        text_ += "\n# (nothing plays these bytes)\nspare";
-        for (; from < to; from++) text_ += " " + number(u8(from));
-        text_ += "\n";
-    }
-
-    bool effect(uint32_t at, uint32_t limit, uint32_t &end) {
-        const uint8_t mask = u8(at++);
-        if (!mask || mask >> kEffectVoices) return false;
-        std::vector<std::pair<int, uint32_t>> voices;
-        for (int v = 0; v < kEffectVoices; v++) if (mask >> v & 1) { voices.emplace_back(v, u16(at)); at += 2; }
-        for (const auto &[v, from] : voices) {
-            if (from != at) return false;
-            text_ += "  voice " + number(v + 1) + "\n   ";
-            if (!script(at, limit)) return false;
-        }
-        end = at;
-        return true;
-    }
-
-    bool script(uint32_t &at, uint32_t limit) {
-        bool units = false;
-        while (at < limit) {
-            const uint8_t c = u8(at++);
-            if (c < kFirstCommand) {
-                if (!units && c & 15) return false;
-                text_ += std::string(" ") + kNotes[c >> 4] + ":" + number(units ? (c & 15) + 1 : u8(at++));
-                continue;
-            }
-            if (size_t(c - kFirstCommand) >= std::size(kWords)) return false;
-            const Word &w = kWords[c - kFirstCommand];
-            text_ += std::string(" ") + w.name;
-            if (w.argument) {
-                const uint8_t v = u8(at++);
-                text_ += " " + (w.is_signed ? (v < 128 ? "+" : "") + number(int8_t(v)) : number(v));
-                if (c == kLengthUnit) units = v;
-            }
-            if (c == kStop) { text_ += "\n"; return true; }
-            if (c == kRepeat || c == kRepeatEnd) text_ += "\n   ";
-        }
-        return false;
-    }
-
-    const Bytes &b_;
-    const bool named_;
-    std::string text_;
-};
+    return out + "\n";
+}
 
 class Reader {
 public:
-    bool run(const Bytes &file, size_t count, Bytes &out, std::string &why) {
+    explicit Reader(audio::Effects &out) : out_(out) {}
+
+    bool run(const Bytes &file, std::string &why) {
         std::istringstream in(text_of(file));
         int line_number = 0;
         for (std::string line; std::getline(in, line);) {
@@ -147,31 +82,22 @@ public:
                 if (line[i] == '#' && (!i || std::isspace(uint8_t(line[i - 1])))) line.resize(i);
             std::istringstream words(line);
             for (std::string w; words >> w;)
-                if (!word(w, words)) { why = "line " + std::to_string(line_number) + ": \"" + w + "\" is not right here"; return false; }
+                if (!word(w, words)) { why = "line " + number(line_number) + ": \"" + w + "\" is not right here"; return false; }
         }
-        if (in_voice_) { why = "the last voice has no stop"; return false; }
-        if (!complete(count, why)) return false;
-        out = assemble();
-        if (out.size() <= kEffectMemorySize) return true;
-        why = "is " + std::to_string(out.size()) + " bytes for the driver, which has room for " + std::to_string(kEffectMemorySize);
-        return false;
+        if (voice_) { why = "the last voice has no stop"; return false; }
+        return complete(why);
     }
 
 private:
-    struct Effect {
-        int priority = 0, like = -1;
-        std::vector<std::pair<int, Bytes>> voices;
-        Bytes spare;                 // before it
-    };
-
-    bool complete(size_t count, std::string &why) const {
-        if (effects_.size() < count) { why = "has " + number(int(effects_.size())) + " effects, the game plays " + number(int(count)); return false; }
-        for (size_t n = 0; n < effects_.size(); n++) {
-            if (!effects_[n].voices.empty() || effects_[n].like >= 0) continue;
+    bool complete(std::string &why) const {
+        if (out_.list.size() < kEffects) { why = "has " + number(int(out_.list.size())) + " effects, the game plays " + number(int(kEffects)); return false; }
+        for (size_t n = 0; n < out_.list.size(); n++) {
+            const auto &voices = out_.list[n].voices;
+            if (std::any_of(voices.begin(), voices.end(), [](const auto &v) { return !v.empty(); })) continue;
             why = "effect " + number(int(n)) + " has no voice";
             return false;
         }
-        if (most_instrument_ < int(instruments_.size() / kInstrumentBytes)) return true;
+        if (most_instrument_ < int(out_.instruments.size())) return true;
         why = "plays instrument " + number(most_instrument_) + ", which is not there";
         return false;
     }
@@ -180,108 +106,86 @@ private:
 
     bool word(const std::string &w, std::istringstream &in) {
         int v;
-        if (in_voice_) return script(w, in);
-        if (w == "spare") {
-            while (in >> v) spare_.push_back(uint8_t(v));
-            in.clear();
-            in.ignore(1 << 20);
-            return true;
-        }
-        if (w == "instrument") {
-            if (!value(in, 0, 63, v) || size_t(v) != instruments_.size() / kInstrumentBytes) return false;
-            for (size_t i = 0; i < kInstrumentBytes; i++) { if (!value(in, 0, 255, v)) return false; instruments_.push_back(uint8_t(v)); }
-            return true;
-        }
+        if (voice_) return step(w, in);
+        if (w == "instrument") return instrument(in);
         if (w == "effect") {
-            if (!value(in, 0, 126, v) || size_t(v) != effects_.size()) return false;
-            effects_.emplace_back();
-            effects_.back().spare.swap(spare_);
+            if (!value(in, 0, 126, v) || size_t(v) != out_.list.size()) return false;
+            out_.list.emplace_back();
             return true;
         }
-        if (effects_.empty()) return false;
-        if (w == "priority") return value(in, 0, 255, effects_.back().priority);
-        if (w == "like") return value(in, 0, int(effects_.size()) - 2, effects_.back().like);
-        if (w != "voice" || !value(in, 1, kEffectVoices, v)) return false;
-        auto &voices = effects_.back().voices;
-        if (!voices.empty() && voices.back().first >= v - 1) return false;
-        voices.emplace_back(v - 1, Bytes());
-        in_voice_ = true, units_ = false;
+        if (out_.list.empty()) return false;
+        audio::Effect &effect = out_.list.back();
+        if (w == "priority" && value(in, 0, 255, v)) { effect.priority = uint8_t(v); return true; }
+        if (w == "like" && value(in, 0, int(out_.list.size()) - 2, v)) { effect.voices = out_.list[size_t(v)].voices; return true; }
+        if (w != "voice" || !value(in, 1, kEffectVoices, v) || !effect.voices[size_t(v - 1)].empty()) return false;
+        voice_ = &effect.voices[size_t(v - 1)];
+        units_ = false;
         return true;
     }
 
-    bool script(const std::string &w, std::istringstream &in) {
-        Bytes &out = effects_.back().voices.back().second;
+    bool instrument(std::istringstream &in) {
+        int n, sample, attack_decay, sustain, release;
+        if (!value(in, 0, 63, n) || size_t(n) != out_.instruments.size()) return false;
+        if (!value(in, 0, 255, sample) || !value(in, 0, 255, attack_decay) || !value(in, 0, 255, sustain) || !value(in, 0, 31, release)) return false;
+        out_.instruments.push_back({uint8_t(sample), {uint8_t(attack_decay), uint8_t(sustain)}, uint8_t(release)});
+        return true;
+    }
+
+    bool step(const std::string &w, std::istringstream &in) {
         const size_t colon = w.find(':');
-        if (colon != std::string::npos) {
-            const std::string name = w.substr(0, colon);
-            const int length = std::atoi(w.c_str() + colon + 1);
-            for (size_t n = 0; n < std::size(kNotes); n++) {
-                if (name != kNotes[n]) continue;
-                if (length < 1 || length > (units_ ? 16 : 255)) return false;
-                out.push_back(uint8_t(n << 4 | size_t(units_ ? length - 1 : 0)));
-                if (!units_) out.push_back(uint8_t(length));
-                return true;
-            }
-            return false;
-        }
-        for (size_t c = 0; c < std::size(kWords); c++) {
-            if (w != kWords[c].name) continue;
-            const uint8_t code = uint8_t(kFirstCommand + c);
-            out.push_back(code);
+        if (colon != std::string::npos) return note(w.substr(0, colon), std::atoi(w.c_str() + colon + 1));
+        for (size_t n = 0; n < std::size(kWords); n++) {
+            if (w != kWords[n].name) continue;
             int v = 0;
-            if (kWords[c].argument) {
-                if (!value(in, kWords[c].is_signed ? -128 : 0, kWords[c].is_signed ? 127 : 255, v)) return false;
-                out.push_back(uint8_t(v));
-            }
-            if (code == kLengthUnit) units_ = v;
-            if (code == kInstrument) most_instrument_ = std::max(most_instrument_, v);
-            if (code == kStop) in_voice_ = false;
+            if (kWords[n].argument && !value(in, kWords[n].is_signed ? -128 : 0, kWords[n].is_signed ? 127 : 255, v)) return false;
+            const EffectDo what = EffectDo(size_t(EffectDo::Stop) + n);
+            voice_->push_back({what, 0, uint8_t(v)});
+            if (what == EffectDo::Unit) units_ = v;
+            if (what == EffectDo::Instrument) most_instrument_ = std::max(most_instrument_, v);
+            if (what == EffectDo::Stop) voice_ = nullptr;
             return true;
         }
         return false;
     }
 
-    Bytes assemble() const {
-        Bytes list, body;
-        std::vector<uint32_t> at;
-        const uint32_t first = kFirstEffect + 2 * uint32_t(effects_.size());
-        const auto here = [&] { return first + uint32_t(body.size()); };
-        for (const Effect &e : effects_) {
-            body.insert(body.end(), e.spare.begin(), e.spare.end());
-            at.push_back(e.like >= 0 ? at[size_t(e.like)] : here());
-            put_word(list, uint16_t(at.back()));
-            if (e.like >= 0) continue;
-            uint8_t mask = 0;
-            for (const auto &v : e.voices) mask |= uint8_t(1 << v.first);
-            body.push_back(mask);
-            uint32_t from = here() + 2 * uint32_t(e.voices.size());
-            for (const auto &v : e.voices) { put_word(body, uint16_t(from)); from += uint32_t(v.second.size()); }
-            for (const auto &v : e.voices) body.insert(body.end(), v.second.begin(), v.second.end());
-        }
-        body.insert(body.end(), spare_.begin(), spare_.end());
-        Bytes out;
-        put_word(out, uint16_t(kFirstEffect));
-        put_word(out, uint16_t(here()));
-        put_word(out, uint16_t(here() + instruments_.size()));
-        for (const Bytes *part : std::initializer_list<const Bytes *>{&list, &body, &instruments_}) out.insert(out.end(), part->begin(), part->end());
-        for (const Effect &e : effects_) out.push_back(uint8_t(e.priority));
-        return out;
+    bool note(const std::string &name, int length) {
+        if (length < 1 || length > (units_ ? 16 : 255)) return false;
+        for (size_t n = 0; n < std::size(kNotes); n++)
+            if (name == kNotes[n]) { voice_->push_back({EffectDo::Note, uint8_t(n), uint8_t(length)}); return true; }
+        return false;
     }
 
-    Bytes instruments_, spare_;
-    std::vector<Effect> effects_;
+    audio::Effects &out_;
+    std::vector<EffectOp> *voice_ = nullptr;     // the one that is read
     int most_instrument_ = -1;
-    bool in_voice_ = false, units_ = false;
+    bool units_ = false;
 };
 
 }  // namespace
 
-bool effects_to_text(const Bytes &block, bool named, std::string &out) { return Writer(block, named).run(out); }
-bool effects_from_text(const Bytes &file, size_t count, Bytes &out, std::string &why) { return Reader().run(file, count, out, why); }
-size_t effect_count(const Bytes &block) { return (word_at(block, 6) - kFirstEffect) / 2; }
+std::string effects_to_text(const audio::Effects &effects, bool named) {
+    std::string out = "# instrument, its number: sample, attack and decay, sustain, release\n";
+    int n = 0;
+    for (const audio::Instrument &i : effects.instruments)
+        out += "instrument " + number(n++) + " " + number(i.sample) + " " + number(i.envelope.attack_decay) + " " + number(i.envelope.sustain) + " " + number(i.release) + "\n";
+    out += "\n# A note is its name and its length (r is a rest). With `unit` the length counts in units, 1 to 16; before it, in ticks.\n";
+    n = 0;
+    for (const audio::Effect &e : effects.list) {
+        out += "\neffect " + number(n) + " priority " + number(e.priority);
+        const int like = int(std::find_if(effects.list.begin(), effects.list.end(), [&](const audio::Effect &o) { return alike(o, e); }) - effects.list.begin());
+        if (like != n) out += " like " + number(like);
+        const char *const use = named ? use_of(n) : nullptr;
+        out += (use ? std::string("    # ") + use : "") + "\n";
+        for (size_t v = 0; v < e.voices.size() && like == n; v++)
+            if (!e.voices[v].empty()) out += "  voice " + number(int(v) + 1) + "\n" + voice_to_text(e.voices[v]);
+        n++;
+    }
+    return out;
+}
+
+bool effects_from_text(const Bytes &file, audio::Effects &out, std::string &why) { return Reader(out).run(file, why); }
 
 void read_effects(const Bytes &memory, audio::Effects &out) {
-    using audio::EffectDo;
     const auto word = [&](uint32_t at) { return uint32_t(word_at(memory, at)); };
     const uint32_t instruments = word(kEffectMemory + 2), priorities = word(kEffectMemory + 4), end = word(kFirstEffect);
     for (uint32_t at = instruments; at < priorities; at += kInstrumentBytes)

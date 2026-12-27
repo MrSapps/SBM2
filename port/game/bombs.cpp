@@ -24,7 +24,7 @@ constexpr uint8_t kBlastEnd = 0xFF;
 // Flame graphics: per segment type a table of graphics codes, indexed by 2 * blast step.
 inline uint16_t flame_table(uint16_t segment) { return wram::rom16(data::at(data::Name::BombsFlameTable) + uint16_t(segment * 2u)); }   // (the index is a word that wraps)
 inline uint16_t flame_gfx(uint16_t table, uint16_t step_offset) {
-    return wram::rom16(0xC50000u + table + step_offset);   // ([dp],y: the add carries into the bank)
+    return wram::rom16(data::beside(data::at(data::Name::BombsFlameTable), table) + step_offset);
 }
 // Stage 5: cells whose flame plays a note ($FFFF ends the list).
 inline uint16_t stage5_note_cell(uint16_t i) { return wram::rom16(data::at(data::Name::BombsStage5NoteCell) + i * 2u); }

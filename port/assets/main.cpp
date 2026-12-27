@@ -15,5 +15,5 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "assets: %s\n", why.c_str());
         return 1;
     }
-    std::printf("%zu files in %s; they make the same %zu bytes again\n", done.files, argv[2], done.bytes);
+    std::printf("%zu files in %s; they say the same as the ROM\n", done.files, argv[2]);
 }

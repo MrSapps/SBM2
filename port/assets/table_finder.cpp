@@ -60,11 +60,14 @@ void TableFinder::objects() {
     for (uint32_t list : kNamedLists) script_list(list, "animations");
 }
 
-// Addresses in the bank, one a script; the first script starts where they end.
+// Addresses in the bank, one a script. The first script behind them starts where they end.
 void TableFinder::script_list(uint32_t at, const std::string &note) {
     if ((at & 0xFF0000) != kObjectBank || rows_.count(at)) return;
-    const uint32_t bytes = (kObjectBank | u16(at)) - at, count = bytes / 2;
-    if (bytes % 2 || !count || count > kMostPieces) return;
+    uint32_t end = at + 2 * kMostPieces + 1;
+    for (uint32_t entry = at; entry < end; entry += 2)
+        if (const uint32_t script = kObjectBank | u16(entry); script > at) end = std::min(end, script);
+    const uint32_t bytes = end - at, count = bytes / 2;
+    if (bytes % 2 || !count) return;
     add({at, bytes, "near", note});
     for (uint32_t n = 0; n < count; n++) script(kObjectBank | u16(at + 2 * n));
 }
@@ -189,7 +192,6 @@ void TableFinder::follow(std::map<uint32_t, Start> &starts, uint32_t from, uint3
             if (target > table) end = std::min(end, target);
             if (starts.count(target) || taken(target, 1)) continue;
             Start found = pointed_at(start, target, from, to);
-            found.note = "(from " + address_text(at) + ")";
             if (points(found.kind)) todo.push_back(target);
             starts[target] = std::move(found);
         }

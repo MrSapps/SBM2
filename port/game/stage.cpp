@@ -1,7 +1,6 @@
 // The stage's map: see stage.hpp.
 #include "stage.hpp"
 
-#include "moved_data.hpp"
 #include "shared_constants.hpp"
 #include "wram.hpp"
 
@@ -131,7 +130,7 @@ void Setup::list_soft_blocks() {
 }
 
 void Setup::unpack_runs(uint32_t source) {
-    Runs r(moved_data::where(source));
+    Runs r(source);
     const uint16_t marker = r.word();
     uint16_t *out = g_state->graphics.scene_tiles;
     for (uint16_t i = 0; i < kRows; i++)

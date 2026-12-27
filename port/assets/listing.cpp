@@ -2,6 +2,7 @@
 
 #include "csv.hpp"
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -10,8 +11,8 @@
 namespace assets {
 namespace {
 
-// A value: B, X a byte (decimal, hexadecimal), b a signed one; W, H, w words likewise; N a word that is an address
-// in the bank the row is in; P a 24-bit address (0x before those a spreadsheet could take for a number); T the ticks of a wait.
+// A value: B, X a byte (decimal, hexadecimal), b a signed one; W, H, w words likewise; N a reference to something
+// in the same group of files, in 16 bits; P one to anything, or a number, in 24 bits; T the ticks of a wait.
 struct Kind {
     const char *name;
     int opcode;                       // a word before the values that the name stands for; -1: none
@@ -23,13 +24,15 @@ constexpr Kind kKinds[] = {
     {"words", -1, "W", nullptr},
     {"signed", -1, "w", nullptr},
     {"hex", -1, "H", nullptr},
-    {"near", -1, "N", "addresses in the same bank"},
-    {"pointers", -1, "P", "addresses"},
-    {"pointers0", -1, "PB", "address, 0"},
-    {"paths", -1, "PB", "address of a path, or of more such addresses, 0"},
+    {"near", -1, "N", "places in the same group of files"},
+    {"pointers", -1, "P", "places"},
+    {"pointers0", -1, "PB", "a place, 0"},
+    {"paths", -1, "PB", "a path, or a list of paths, 0"},
     {"flight", -1, "Hww", "state bits, speed across, speed down"},
-    {"picture", -1, "PH", "address of its piece numbers, where it goes in the picture memory"},
-    {"hurt", -1, "BP", "up to so many hit points (0: any), address of its list of colours"},
+    {"picture", -1, "PH", "its piece numbers, where it goes in the picture memory"},
+    {"small", -1, "PPH", "the tile of each piece, its piece numbers, where it goes in the picture memory"},
+    {"hurt", -1, "BP", "up to so many hit points (0: any), its list of colours"},
+    {"map", -1, "NNN", "a map: its runs of pieces, the tile of each piece, the type of each piece"},
     {"show", kScriptShow, "N", "the picture"},
     {"wait", -1, "T", "frames"},
     {"goto", kScriptGoTo, "P", "the step that is next"},
@@ -48,7 +51,6 @@ const Kind *kind_named(const std::string &name) {
     return nullptr;
 }
 
-constexpr uint32_t kFirstLetters = 0xA00000;     // from here on an address starts with a letter
 constexpr long kLongestWait = kScriptStop - kScriptWait - 1;
 
 uint32_t width(char value) { return std::strchr("BXb", value) ? 1 : value == 'P' ? 3 : 2; }
@@ -59,33 +61,27 @@ std::string format(const char *how, unsigned v) {
     return b;
 }
 
-std::string show(char value, uint32_t v, uint32_t at) {
+bool refers(char value) { return value == 'N' || value == 'P'; }
+
+std::string show(char value, uint32_t v) {
     switch (value) {
     case 'b': return std::to_string(int8_t(v));
     case 'w': return std::to_string(int16_t(v));
     case 'X': return format("0x%02X", v);
     case 'H': return format("0x%04X", v);
-    case 'N': return address_text((at & 0xFF0000) | v);
-    case 'P': return (v < kFirstLetters ? "0x" : "") + address_text(v);
+    case 'N': case 'P': return v < 0x100000 ? std::to_string(v) : format("0x%06X", v);
     case 'T': return std::to_string(v - kScriptWait);
     default: return std::to_string(v);
     }
 }
 
-bool parse(char value, const std::string &text, uint32_t at, uint32_t &out) {
+bool parse(char value, const std::string &text, uint32_t &out) {
     long v;
-    if (value == 'N' || value == 'P') {
-        char *end;
-        v = std::strtol(text.c_str(), &end, 16);
-        if (text.empty() || *end) return false;
-    } else if (!csv_number(text, v)) {
-        return false;
-    }
+    if (!csv_number(text, v)) return false;
     out = uint32_t(v);
     switch (value) {
     case 'b': return v >= -128 && v <= 127;
     case 'w': return v >= -32768 && v <= 32767;
-    case 'N': return v >= 0 && (uint32_t(v) & 0xFF0000) == (at & 0xFF0000) && v <= 0xFFFFFF;
     case 'P': return v >= 0 && v <= 0xFFFFFF;
     case 'T': out += kScriptWait; return v >= 0 && v <= kLongestWait;
     default: return v >= 0 && v < (width(value) == 1 ? 0x100 : 0x10000);
@@ -106,25 +102,41 @@ uint32_t row_unit(const std::string &kind) {
     return n;
 }
 
-std::string rows_to_csv(const Bytes &bytes, const std::vector<Row> &rows) {
+std::vector<RowReference> row_references(const Bytes &rom, const Row &row) {
+    std::vector<RowReference> out;
+    const Kind &k = *kind_named(row.kind);
+    uint32_t at = k.opcode >= 0 ? 2 : 0;
+    while (*k.values && at < row.size) {
+        for (const char *v = k.values; *v; at += width(*v++)) {
+            if (!refers(*v)) continue;
+            uint32_t to = 0;
+            for (uint32_t i = 0; i < width(*v); i++) to |= uint32_t(rom[row.at - Layout::kBase + at + i]) << 8 * i;
+            out.push_back({at, width(*v), width(*v) == 2 ? (row.at & 0xFF0000) | to : to});
+        }
+    }
+    return out;
+}
+
+std::string rows_to_csv(const Bytes &rom, const std::vector<Row> &rows, const Names &names) {
     std::string out;
     std::set<std::string> said;
     for (const Row &r : rows) {
         const Kind *k = kind_named(r.kind);
         if (k->columns && *k->columns && said.insert(k->name).second) out += std::string("# ") + k->name + ": " + k->columns + "\n";
     }
-    size_t at = 0;
     for (const Row &r : rows) {
         const Kind &k = *kind_named(r.kind);
+        const std::vector<RowReference> references = row_references(rom, r);
+        auto next = references.begin();
         if (!r.note.empty()) out += "# " + r.note + "\n";
-        out += std::string(k.name) + "," + address_text(r.at);
-        const size_t end = at + r.size;
-        if (k.opcode >= 0) at += 2;
-        while (at < end) {
-            for (const char *v = k.values; *v; v++) {
+        out += std::string(k.name) + "," + names.label(r.at);
+        uint32_t at = k.opcode >= 0 ? 2 : 0;
+        while (at < r.size) {
+            for (const char *v = k.values; *v; at += width(*v++)) {
                 uint32_t n = 0;
-                for (uint32_t i = 0; i < width(*v); i++) n |= uint32_t(bytes[at++]) << 8 * i;
-                out += "," + show(*v, n, r.at);
+                for (uint32_t i = 0; i < width(*v); i++) n |= uint32_t(rom[r.at - Layout::kBase + at + i]) << 8 * i;
+                const std::string to = refers(*v) ? names.reference(next++->to) : "";
+                out += "," + (to.empty() ? show(*v, n) : to);
             }
         }
         out += "\n";
@@ -132,29 +144,28 @@ std::string rows_to_csv(const Bytes &bytes, const std::vector<Row> &rows) {
     return out;
 }
 
-bool rows_from_csv(const Bytes &file, uint32_t at, uint32_t size, Bytes &out, std::string &why) {
+bool rows_from_csv(const Bytes &file, Block &out, std::string &why) {
     CsvReader in(file);
-    out.clear();
     for (std::vector<std::string> row; in.next(row);) {
         const auto wrong = [&](const std::string &what) { why = "line " + std::to_string(in.line()) + ": " + what; return false; };
         const Kind *k = kind_named(row[0]);
         if (!k) return wrong("there is no kind \"" + row[0] + "\"");
-        const uint32_t here = at + uint32_t(out.size());
-        if (row.size() < 2 || std::strtoul(row[1].c_str(), nullptr, 16) != here)
-            return wrong("is to be at " + address_text(here) + ": rows can't move, or have more or fewer values");
-        if (k->opcode >= 0) put(out, uint32_t(k->opcode), 2);
+        if (row.size() > 1 && !row[1].empty()) {
+            if (row[1].find('+') != std::string::npos || std::isdigit(uint8_t(row[1][0]))) return wrong("\"" + row[1] + "\" can't be a label");
+            out.labels.push_back({row[1], uint32_t(out.bytes.size())});
+        }
+        if (k->opcode >= 0) put(out.bytes, uint32_t(k->opcode), 2);
         const size_t values = std::strlen(k->values);
-        if (values ? row.size() == 2 || (row.size() - 2) % values : row.size() != 2) return wrong("has too many or too few values");
+        if (values ? row.size() <= 2 || (row.size() - 2) % values : row.size() > 2) return wrong("has too many or too few values");
         for (size_t i = 2; i < row.size(); i++) {
             const char value = k->values[(i - 2) % values];
-            uint32_t v;
-            if (!parse(value, row[i], here, v)) return wrong("\"" + row[i] + "\" can't be there");
-            put(out, v, width(value));
+            uint32_t v = 0;
+            if (refers(value) && std::isalpha(uint8_t(row[i][0]))) out.references.push_back({uint32_t(out.bytes.size()), value == 'N', row[i], in.line()});
+            else if (!parse(value, row[i], v)) return wrong("\"" + row[i] + "\" can't be there");
+            put(out.bytes, v, width(value));
         }
     }
-    if (out.size() == size) return true;
-    why = "makes " + std::to_string(out.size()) + " bytes, has to make " + std::to_string(size);
-    return false;
+    return true;
 }
 
 }  // namespace assets

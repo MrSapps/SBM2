@@ -10,6 +10,8 @@
 #include "object_record.hpp"
 #include "scene_record.hpp"
 
+namespace sound { enum class Music : uint8_t; }
+
 constexpr int kMostPlayers = 4, kMostPads = 5;
 
 // A step of a computer's way: a heading (0: it waits) and the cells to go.
@@ -146,7 +148,7 @@ struct GameState {
         uint8_t waiting[16] = {};
         uint16_t head = 0;                 // the next one to be played
         uint16_t tail = 0;                 // the first free place
-        uint32_t music = 0;                // the tunes that are loaded
+        sound::Music music{};              // the tunes that are loaded
     } sounds;
     // How the game is played.
     struct {

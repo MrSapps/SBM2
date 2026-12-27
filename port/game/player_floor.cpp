@@ -36,7 +36,7 @@ constexpr uint16_t kExitTolerance = 4, kExitAnim = 4, kExitStatus = 0x0801, kExi
 constexpr uint16_t kTurnBits = 0x3000, kTurnMask = 0x3FFF;
 constexpr uint16_t kFramesToLeave = 0x100, kIsOver = 0x8000, kLocked = 0xFFFF;
 constexpr uint16_t kFirstBossStage = 6;           // of a world: from here on the tune comes in a pack of its own
-constexpr data::Ref kBossClearedPack = data::Name::BossClearedMusic;
+constexpr sound::Music kBossClearedPack = sound::Music::World1;
 constexpr int kClearedTune = 1;
 
 uint16_t opposite(uint16_t to) {

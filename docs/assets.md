@@ -7,8 +7,8 @@ The game needs no ROM to run: it plays from a folder of files, made from the ROM
     build/port/sbm2                            # plays from ./assets (or name another folder)
 
 The folder holds the original's pictures and sounds, so it is not in git (`/assets/` is ignored, and `tools/publish.sh`
-refuses it). Edit a file, start the game again, and it is in. The game prints which files are edited; one it
-can't use stops it with the file's name and the reason.
+refuses it). Edit a file, start the game again, and it is in. A file it can't
+use stops it with the file's name and the reason.
 
 ## What is in it
 
@@ -18,21 +18,20 @@ can't use stops it with the file's name and the reason.
 | `colours/` | JASC palettes, rows of 16 colours | a text editor, Aseprite, GIMP |
 | `maps/` | CSV: `*_field.csv` a stage's 64 x 64 pieces, `*_pieces.csv` the tile word of each piece, `*_types.csv` what it is (a tile code, docs/mechanics.md); the scenes' maps likewise | a spreadsheet or text editor |
 | `music/` | the 22 tunes as MIDI, each with a CSV of its instruments and drums | a sequencer, a spreadsheet |
-| `sound/` | `samples/sample_NN.wav` the instruments, 32 kHz mono (`samples_champion/` for the champion and lottery screens); `effects.txt` the sound effects as short scripts; `driver.bin` the sound chip's program | a sound editor, a text editor |
+| `sound/` | `music.csv` which samples, effects and tunes are loaded together; `samples.csv` the instruments' samples with their loops and tuning, `samples/` the WAV files (32 kHz mono); `effects.txt` the sound effects as short scripts; `echo_filters.csv`; the `_prizes` ones are for the champion and lottery screens | a sound editor, a text editor |
 | `tables/` | CSV: enemies, animations, sprite layouts (`sprites/`), what stands in a stage, menus, the bosses' and players' numbers | a spreadsheet or text editor |
-| `credits.txt` | the credits' text, not longer than it was | a text editor |
-| `data/` | what is left, by its address: 47 KB of which a whole game reads some 300 bytes; most of it is what is left of the original's own program, which nothing runs | |
+| `credits.txt` | the credits' text | a text editor |
 
-`index.txt` says where each file goes; the game reads only what it lists.
+`index.txt` lists the files, with the sizes the game counts on; the game reads only what it lists, and the sounds that
+`sound/music.csv` names. `group` starts files that have to fit in 64 KB together, because some tables refer to others in 16 bits.
 
 Things to know:
 
 * **Pictures keep their size and stay indexed.** What counts is the colour *number*: a tile has 16 colours, and the
   number's last four bits are used. The palette in a PNG is there for the eye (each tile is shown in the colours the game gives it,
   as far as the maps tell); to change colours in the game, edit `colours/`.
-* **A tile block may take more room than before.** The original leaves out tiles of one colour; if you paint those, the
-  block moves behind the rest of the data by itself. The same goes for maps.
-* **A few blocks end early.** The original reads past them into what comes next, so their PNG has fewer than 256 tiles.
+* **Files may grow or shrink**: things are found by name. Pictures and palettes keep their size.
+* **The last tiles of a few pictures are rubbish.** The original unpacks those blocks past their end, into whatever comes next. Nothing shows them.
 * **A tune is a MIDI file with a track per voice**, eight at most. A track is the voice its name says (`voice 3`), or that of its channel, or the
   next free one. The program number is the row of the instrument in the CSV, not General MIDI, so another player will pick the
   wrong sounds; the notes are right. Drums are on channel 10 from key 36.
@@ -40,50 +39,45 @@ Things to know:
   next slurs into it.
 * **`loopStart` and `loopEnd` are where a tune goes round**: markers in each voice, or once in a track without notes, for all.
   What comes after `loopEnd` is not played. The game says so when a tune that looped does not any more.
-* **The other markers** (`repeat`, `part`, ...) say which bars the original stores once; without them the tune takes more room. All tunes
-  the game loads together share 10.5 KB of the sound chip's memory; the loader says when they don't fit. `stage_start` and `stage_clear`
-  belong to every world.
-* The driver's own commands are controllers (`song_controllers.hpp`). One with several numbers keeps those that are not given.
-* **`effects.txt` needs all its effects**: the game plays them by number, and stops at one that is not there.
-* **A row of a table says what it is, where it is, and its values.** Values can change; rows can't move, come or go.
+* **The other markers** (`repeat`, `part`, ...) say which bars the original stores once; a tune sounds the same without them.
+  `stage_start` and `stage_clear` belong to every world.
+* The original's own commands are controllers (`song_controllers.hpp`). One with several numbers keeps those that are not given.
+* **`effects.txt` needs all its effects**: the game plays them by number, and one that is missing is refused.
+* **A row of a table says what it is, its label, and its values.** Only rows that something refers to have a label. A reference is a
+  label (`maps_1_4`, or `maps_1_4+12`: that many bytes further), or a whole file without its ending (`gfx/objects/set_01`); `0` is none.
+  Labels that begin with a capital are those the code uses (`port/game/data_names.def`); they have to be somewhere.
+  Rows can come and go, but many tables are read by number: put new rows at the end, or where a label starts something new.
   A comment above a row says what it is for and which file in `port/game` uses it, where the code tells. `#` lines are ignored.
 * **A spreadsheet** may save semicolons, quotes and empty cells. Open a table with its columns as text, though: anything that looks like a
   number may come back as another one.
-* **Samples keep their length**: a shorter WAV ends in silence, a longer one is cut. An untouched sample stays bit for
-  bit; an edited one is packed again as BRR. A sample's loop point stays.
+* **Samples and tunes may be as long as you like.** Where a sample loops is in `samples.csv`.
 * The player of the normal game is `colours/players/normal_game.pal`; `character_NN` are the ones to choose in a battle.
-
-To listen to a tune as the game plays it, `build/port/extract` renders `.spc` and WAV from the ROM.
 
 ## How it works
 
 `port/assets/`:
 
-* `catalogue` knows what is where: it follows the same tables in the ROM as the game (`stage_setup.cpp`, `palette.cpp`,
-  the scenes' lists), so it finds every block, not only those a playthrough shows. What is neither known nor code (`code_ranges.hpp`,
-  from the disassembly) comes out as tables, or as plain bytes, so nothing is missing.
-* `pack` writes the files, and makes an image of the data from them. The game's code names its data by the original's
-  addresses, so the image has everything at its old address; a block that has outgrown its place is found through
-  `port/game/moved_data.hpp`.
+* `catalogue` knows what is where in the ROM: it follows the same tables as the game (`stage_setup.cpp`, `palette.cpp`,
+  the scenes' lists), so it finds every block, not only those a playthrough shows. What is neither known nor code (`code_ranges.hpp`)
+  is tables. `addresses` says where the tables are that the game knows by name.
+* `labels` gives the rows their labels and leaves out what nothing refers to.
+* `pack` writes the files and reads them; `layout` puts what they become one after another in memory and fills in the references.
 * `table_finder` finds the tables: those the code names (`tables.cpp`), what they point to, and the animations and sprite
   scripts by walking them as the game does. `listing` is their CSV format.
 * `csv` reads the cells of all tables.
-* `song_code` reads and writes the sound driver's own notes, `song_play` plays them out into steps, `song_fold` finds the
-  repeats again, `song_midi` turns steps into MIDI, `song_from_midi` back (`song_controllers.hpp`: which controller is which command);
-  `song_instruments` is the table next to it. `effects` does the sound effects, `sound_parts` puts together what
-  the chip gets at once.
-* `png`, `tiles`, `samples`, `midi` are the formats.
-
-Of the original's code the game needs only the frame waits (eight bytes, `lda $36 / cmp $36 / beq`): the machine's frame
-clock looks for them. They are written by the loader, from the list in `index.txt`.
+* `sound_book` is all that is played, by name: `sound_rom` takes it from the ROM, `sound_files` writes it to files and reads them.
+* `song_code` reads the original's notes, `song_play` plays them out into steps, `song_fold` finds the repeats again,
+  `song_midi` turns steps into MIDI, `song_from_midi` back (`song_controllers.hpp`: which controller is which command);
+  `song_instruments` is the table next to it. `effects` does the sound effects.
+* `png`, `tiles`, `samples`, `midi`, `formats` are the formats.
 
 ## How it is checked
 
-* Extracting loads the folder again and compares every byte that is not code with the ROM.
+* Extracting loads the folder again and compares it with the ROM: every value, every reference, every tile. The sounds are read back
+  and have to make the same files again.
 * `build/port/assets_test FOLDER` edits files like a person would: every tile block repainted, a map, colours, samples, a note of
   every tune, every tune without its markers, tunes the way other programs write them, an effect, an enemy, the credits, and mistakes.
-  `pictures` or `sounds` behind the folder does half; `move` leaves the tunes without markers.
-* `tools/check_step.sh` does both and replays a battle (`full`: a whole game, 1-1 to the end of the credits) from the folder;
-  every frame has to be as from the ROM. It also plays a battle with tunes that have outgrown their place.
-* `build/port/romuse ROM OUT RUN` lists the bytes of the ROM a run reads and what reads them. Over a whole game, the battles and
-  the menus, none of them is code but the frame waits.
+  `pictures` or `sounds` behind the folder does half; `grow` leaves a row more in every table.
+* `tools/check.sh` does both, plays every tune and effect from the folder (`bot/test/sounds.txt` has what they sound like), and
+  replays the recorded games from it; every frame has to be as from the ROM. It replays them once more
+  with a row more in every table: a reference that nobody marked, or a table cut in two, would then show.

@@ -26,7 +26,7 @@ using scene::Task;
 // The steps that others go on to.
 void settle(Task t), hold(Task t), ready(Task t), run_menu(Task t), demo(Task t), leave(Task t);
 
-constexpr data::Ref kSongs = data::Name::TitleMusic;
+constexpr sound::Music kSongs = sound::Music::Title;
 constexpr int kTune = 0;
 constexpr scene::Graphics kGraphics = {data::Name::SceneBanksTitle, data::Name::ScenePalettesTitle, data::Name::SceneBlocksTitle};
 struct Title {

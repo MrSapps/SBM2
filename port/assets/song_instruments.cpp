@@ -28,10 +28,18 @@ bool set_quarter(const std::vector<std::string> &cells, Song &song) {
     return song.length_set >= 0;
 }
 
+bool set_loops(const std::vector<std::string> &cells, Song &song) {
+    long v;
+    if (cells.size() != 2 || !csv_number(cells[1], v) || v < 0 || v > 1) return false;
+    song.is_to_loop = v;
+    return true;
+}
+
 }  // namespace
 
 std::string instruments_to_csv(const Song &song) {
-    std::string out = "# quarter: the driver's ticks in a quarter note (48, 24 or 12)\nquarter," + std::to_string(song.quarter()) + "\n";
+    std::string out = "# quarter: the driver's ticks in a quarter note (48, 24 or 12)\nquarter," + std::to_string(song.quarter()) +
+                      "\n# loops: 1 if the tune is to start again at its end\nloops," + (song.loops() ? "1" : "0") + "\n";
     const auto table = [&](const char *name, const Bytes &b) {
         for (size_t i = 0; i + 3 < b.size(); i += 4) {
             out += name + std::string(",") + std::to_string(i / 4);
@@ -53,7 +61,7 @@ bool instruments_from_csv(const Bytes &file, Song &song, std::string &why) {
     song.length_set = -1;
     for (std::vector<std::string> cells; in.next(cells);) {
         const std::string &what = cells[0];
-        if (what == "quarter" ? set_quarter(cells, song) : what == "drum" ? add_entry(cells, song.drums) : what == "instrument" && add_entry(cells, song.instruments)) continue;
+        if (what == "quarter" ? set_quarter(cells, song) : what == "loops" ? set_loops(cells, song) : what == "drum" ? add_entry(cells, song.drums) : what == "instrument" && add_entry(cells, song.instruments)) continue;
         why = "line " + std::to_string(in.line()) + " (" + what + ") is not right";
         return false;
     }

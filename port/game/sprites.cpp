@@ -16,7 +16,7 @@ namespace sprites {
 namespace {
 
 constexpr int kSlots = 128;
-constexpr uint32_t kTileSource = 0xC50000;
+constexpr data::Ref kTileSource = data::Name::PlayerTiles;
 constexpr data::Ref kFirstSlots = data::Name::SpritesFirstSlots;            // of an enemy, by its slot group
 
 // Object fields.

@@ -8,7 +8,6 @@
 
 #include "blocks.hpp"
 #include "tile_memory.hpp"
-#include "moved_data.hpp"
 #include "stage_items.hpp"
 #include "stage_start.hpp"
 #include "tile_runs.hpp"
@@ -120,7 +119,7 @@ private:
     // The number of cells as a product of two bytes, then words: a length and a piece.
     void expand(std::vector<uint16_t> &pieces) const {
         constexpr int kLengthShift = 10;
-        uint32_t run = moved_data::where(part(0));
+        uint32_t run = part(0);
         const uint16_t size = wram::rom16(run);
         const int cells = (size & 0xFF) * (size >> 8);
         for (int cell = 0; cell < cells;) {

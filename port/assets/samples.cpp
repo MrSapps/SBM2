@@ -1,7 +1,6 @@
 #include "samples.hpp"
 
 #include <algorithm>
-#include <climits>
 #include <cstring>
 
 namespace assets {
@@ -45,37 +44,6 @@ void decode_block(const uint8_t *block, Memory &m, int16_t *out) {
     }
 }
 
-// The filter and shift with the smallest error, each sample to its nearest step.
-void encode_block(const int16_t *in, Memory &m, int filters, uint8_t flags, uint8_t *out) {
-    long long best = LLONG_MAX;
-    Memory after;
-    for (int filter = 0; filter < filters; filter++)
-        for (int shift = 0; shift <= kLargestShift; shift++) {
-            uint8_t block[kBrrBlock] = {uint8_t(shift << 4 | filter << 2 | flags)};
-            Memory now = m;
-            long long error = 0;
-            for (size_t i = 0; i < kBrrSamples && error < best; i++) {
-                const int wanted = in[i] >> 1, base = predict(filter, now.last, now.before);
-                int nearest = 0, got = 0, smallest = INT_MAX;
-                const int guess = shift ? (wanted - base) >> (shift - 1) : (wanted - base) * 2;
-                for (int n = std::max(-8, std::min(7, guess - 1)); n <= std::min(7, std::max(-8, guess + 1)); n++) {
-                    const int v = keep(step(n, shift) + base), off = std::abs(v - wanted);
-                    if (off < smallest) { smallest = off; nearest = n; got = v; }
-                }
-                error += (long long)smallest * smallest;
-                block[1 + i / 2] |= uint8_t((nearest & 0x0F) << (i % 2 ? 0 : 4));
-                now.before = now.last;
-                now.last = got;
-            }
-            if (error < best) {
-                best = error;
-                after = now;
-                std::memcpy(out, block, kBrrBlock);
-            }
-        }
-    m = after;
-}
-
 uint32_t get_le(const uint8_t *p, int bytes) {
     uint32_t v = 0;
     for (int i = 0; i < bytes; i++) v |= uint32_t(p[i]) << (8 * i);
@@ -101,32 +69,12 @@ std::vector<int16_t> decode_brr(const Bytes &brr) {
     return out;
 }
 
-Bytes encode_brr(const std::vector<int16_t> &samples, const Bytes &like, size_t loop_block) {
-    const size_t blocks = like.size() / kBrrBlock;
-    std::vector<int16_t> in(samples);
-    in.resize(blocks * kBrrSamples, 0);
-    Bytes out(blocks * kBrrBlock);
-    Memory m;
-    for (size_t b = 0; b < blocks; b++) {
-        // The first block, and the one a loop comes back to, must not lean on the samples before them.
-        const int filters = b == 0 || (brr_loops(like) && b == loop_block) ? 1 : kFilters;
-        encode_block(&in[b * kBrrSamples], m, filters, like[b * kBrrBlock] & (kEnd | kLoop), &out[b * kBrrBlock]);
-    }
-    return out;
-}
-
 Bytes to_wav(const Wave &w) {
-    const uint32_t data = uint32_t(w.samples.size() * 2), loop = w.loop_from >= 0 ? 68 : 0;
+    const uint32_t data = uint32_t(w.samples.size() * 2);
     Bytes b;
-    put_name(b, "RIFF"); put_le(b, 36 + data + loop, 4); put_name(b, "WAVE");
+    put_name(b, "RIFF"); put_le(b, 36 + data, 4); put_name(b, "WAVE");
     put_name(b, "fmt "); put_le(b, 16, 4); put_le(b, 1, 2); put_le(b, 1, 2);
     put_le(b, uint32_t(w.rate), 4); put_le(b, uint32_t(w.rate) * 2, 4); put_le(b, 2, 2); put_le(b, 16, 2);
-    if (loop) {
-        put_name(b, "smpl"); put_le(b, 60, 4);
-        for (uint32_t v : {0u, 0u, uint32_t(1000000000 / w.rate), 60u, 0u, 0u, 0u, 1u, 0u, 0u, 0u}) put_le(b, v, 4);
-        // (the last two begin the loop's record: its id and kind; then first and last sample, fraction, count)
-        put_le(b, uint32_t(w.loop_from), 4); put_le(b, uint32_t(w.samples.size() - 1), 4); put_le(b, 0, 4); put_le(b, 0, 4);
-    }
     put_name(b, "data"); put_le(b, data, 4);
     for (int16_t s : w.samples) put_le(b, uint16_t(s), 2);
     return b;

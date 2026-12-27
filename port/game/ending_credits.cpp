@@ -10,6 +10,7 @@
 #include "scene_screen.hpp"
 #include "scene_tasks.hpp"
 #include "menu.hpp"
+#include "sound.hpp"
 #include "wram.hpp"
 #include "data.hpp"
 
@@ -20,7 +21,7 @@ using scene::Task;
 // The steps that others go on to.
 void wait(Task t), type(Task t), zoom(Task t), zoom_fade(Task t);
 
-constexpr data::Ref kSongs = data::Name::TitleMusic;
+constexpr sound::Music kSongs = sound::Music::Title;
 constexpr int kTune = 2;
 constexpr data::Ref kBanks = data::Name::EndingCreditsBanks, kPalettes = data::Name::EndingCreditsPalettes, kBlocks = data::Name::EndingCreditsBlocks, kMap = data::Name::BannerMap, kText = data::Name::EndingCreditsText;
 

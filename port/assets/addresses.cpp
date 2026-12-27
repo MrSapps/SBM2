@@ -94,13 +94,6 @@ const Address kAddresses[] = {
     {data::Name::TileMemoryStatusBarTeam, 0xC33E19},
     {data::Name::BossSunTiles6, 0xC39C0B},
     {data::Name::BossSunTiles7, 0xC39F2D},
-    {data::Name::TitleMusic, 0xC3A25B},
-    {data::Name::MenuMusic, 0xC3A267},
-    {data::Name::BossClearedMusic, 0xC3A273},
-    {data::Name::IntroMusic, 0xC3A2A3},
-    {data::Name::MiniBossMusic, 0xC3A2DF},
-    {data::Name::BossMusic, 0xC3A2EB},
-    {data::Name::PrizeMusic, 0xC3A2F7},
     {data::Name::CharacterColoursFirstNames, 0xC47BC5},
     {data::Name::ChampionMap, 0xC4AAB3},
     {data::Name::LotteryTiles, 0xC4CB55},
@@ -109,6 +102,7 @@ const Address kAddresses[] = {
     {data::Name::BossDropperTiles4, 0xC4F4C3},
     {data::Name::BossRobotTiles8, 0xC4F8C5},
     {data::Name::BossRobotTiles9, 0xC4FC57},
+    {data::Name::PlayerTiles, 0xC50000},
     {data::Name::StageSetupIntroTiles, 0xC5A002},
     {data::Name::ThrowPaths, 0xC5C0B6},
     {data::Name::EnemyDamageCarriedTileTable, 0xC5C0BA},
@@ -122,7 +116,6 @@ const Address kAddresses[] = {
     {data::Name::EnemyExitKeepsKind, 0xC5D554},
     {data::Name::BattleMusic, 0xC5D560},
     {data::Name::WorldMusic, 0xC5D580},
-    {data::Name::StageMusicPacks, 0xC5D58C},
     {data::Name::PlayerStartPrizeField, 0xC5D5C2},
     {data::Name::StageItems, 0xC5D5DA},
     {data::Name::PlayerSpringRandomDirection, 0xC5D848},
@@ -608,5 +601,14 @@ const Address kAddresses[] = {
     {data::Name::EndingWheelMap, 0xCD731E},
 };
 const size_t kAddressCount = std::size(kAddresses);
+
+const char *name_text(data::Name name) {
+    static const char *const kTexts[] = {
+#define DATA(name) #name,
+#include "game/data_names.def"
+#undef DATA
+    };
+    return kTexts[size_t(name)];
+}
 
 }  // namespace assets

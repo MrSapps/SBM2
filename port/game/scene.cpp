@@ -94,8 +94,8 @@ void load_graphics(const Graphics &g) {
     scene_graphics::Loader::clear_scroll();
 }
 
-void play_music(uint32_t song_pack, int tune) {
-    sound::load_music(song_pack);
+void play_music(sound::Music music, int tune) {
+    sound::load_music(music);
     sound::play_tune(tune);
 }
 

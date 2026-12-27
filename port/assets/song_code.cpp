@@ -32,21 +32,6 @@ int size_of(uint8_t code, bool explicit_length) {
 
 bool is(const Op &op, Do d) { return op.code == uint8_t(d); }
 
-int size_of(const Code &code) {
-    int size = 0;
-    for (const Op &op : code) size += size_of(op.code, !(op.code & 7));
-    return size;
-}
-
-void put(Bytes &out, const Code &code, const std::vector<uint32_t> &part_at) {
-    for (const Op &op : code) {
-        out.push_back(op.code);
-        if (is(op, Do::Call)) put_word(out, uint16_t(part_at[size_t(op.part)]));
-        else for (int i = 1; i < size_of(op.code, !(op.code & 7)); i++) out.push_back(op.args[size_t(i - 1)]);
-    }
-    out.push_back(uint8_t(Do::End));
-}
-
 }  // namespace
 
 int argument_count(uint8_t command) {
@@ -137,52 +122,16 @@ bool read_song(const Bytes &memory, uint32_t base, uint32_t at, uint32_t size, S
         const bool is_part = called.count(p.at);
         if (voice != voice_at.end()) {
             if (is_part) return false;
-            out.order.push_back({'v', voice->second, {}});
             out.voices[size_t(voice->second)] = std::move(p.code);
             voice_at.erase(voice);
         } else if (is_part) {
             part_at[p.at] = int(out.parts.size());
-            out.order.push_back({'p', part_at[p.at], {}});
             out.parts.push_back(std::move(p.code));
-        } else {
-            const auto from = memory.begin() + ptrdiff_t(p.at - base);
-            out.order.push_back({'x', 0, Bytes(from, from + size_of(p.code) + 1)});
         }
     }
     if (!voice_at.empty()) return false;
     const auto resolve = [&](Code &code) { return resolve_calls(code, part_at); };
     return std::all_of(out.voices.begin(), out.voices.end(), resolve) && std::all_of(out.parts.begin(), out.parts.end(), resolve);
-}
-
-Bytes write_song(const Song &song, uint32_t at) {
-    std::vector<uint32_t> part_at(song.parts.size());
-    std::array<uint32_t, kVoices> voice_at{};
-    uint8_t mask = 0;
-    for (const Song::Slot &s : song.order) if (s.what == 'v') mask |= uint8_t(1 << s.number);
-    int voices = 0;
-    for (int v = 0; v < kVoices; v++) voices += mask >> v & 1;
-    uint32_t pos = at + 1 + uint32_t(2 * voices) + 7 + uint32_t(song.instruments.size() + song.drums.size());
-    for (const Song::Slot &s : song.order) {
-        if (s.what == 'x') { pos += uint32_t(s.spare.size()); continue; }
-        (s.what == 'v' ? voice_at[size_t(s.number)] : part_at[size_t(s.number)]) = pos;
-        pos += uint32_t(size_of(s.what == 'v' ? song.voices[size_t(s.number)] : song.parts[size_t(s.number)])) + 1;
-    }
-
-    Bytes out = {mask};
-    for (int v = 0; v < kVoices; v++) if (mask >> v & 1) put_word(out, uint16_t(voice_at[size_t(v)]));
-    out.push_back(LengthSet);
-    out.push_back(uint8_t(song.length_set));
-    for (const auto &[tag, table] : {std::pair<uint8_t, const Bytes &>(InstrumentTable, song.instruments), {DrumTable, song.drums}}) {
-        out.push_back(tag);
-        out.push_back(uint8_t(table.size()));
-        out.insert(out.end(), table.begin(), table.end());
-    }
-    out.push_back(HeaderEnd);
-    for (const Song::Slot &s : song.order) {
-        if (s.what == 'x') out.insert(out.end(), s.spare.begin(), s.spare.end());
-        else put(out, s.what == 'v' ? song.voices[size_t(s.number)] : song.parts[size_t(s.number)], part_at);
-    }
-    return out;
 }
 
 bool read_song_pack(const Bytes &block, std::vector<Song> &out) {
@@ -200,23 +149,6 @@ bool read_song_pack(const Bytes &block, std::vector<Song> &out) {
         if (!read_song(block, kSongMemory, at[i], at[i + 1] - at[i], out.back())) return false;
     }
     return true;
-}
-
-Bytes write_song_pack(const std::vector<Song> &songs) {
-    Bytes list, body;
-    const uint32_t first = kSongMemory + kHeaderPointers + 2 * uint32_t(songs.size());
-    for (const Song &s : songs) {
-        const uint32_t at = first + uint32_t(body.size());
-        put_word(list, uint16_t(at));
-        const Bytes one = write_song(s, at);
-        body.insert(body.end(), one.begin(), one.end());
-    }
-    Bytes out;
-    put_word(out, uint16_t(kSongMemory + kHeaderPointers));
-    for (int i = 0; i < 2; i++) put_word(out, uint16_t(first + body.size()));
-    out.insert(out.end(), list.begin(), list.end());
-    out.insert(out.end(), body.begin(), body.end());
-    return out;
 }
 
 }  // namespace assets

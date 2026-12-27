@@ -22,7 +22,7 @@ using scene::Task;
 void spin(Task t), prize_open(Task t), stop(Task t), arrow(Task t), buttons_open(Task t), wait(Task t);
 void roll(Task t), rolled(Task t), blink(Task t), leave(Task t), buttons(Task t), prize_lit(Task t);
 
-constexpr data::Ref kSongs = data::Name::PrizeMusic;
+constexpr sound::Music kSongs = sound::Music::Prizes;
 constexpr int kTune = 1;
 constexpr data::Ref kBanks = data::Name::LotteryBanks, kTiles = data::Name::LotteryTiles, kMap = data::Name::LotteryMap, kPalettes = data::Name::LotteryPalettes;
 constexpr data::Ref kStoppedColour = data::Name::LotteryStoppedColour;       // the backdrop's colour once the wheel stands

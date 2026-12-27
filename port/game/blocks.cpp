@@ -18,7 +18,8 @@ namespace rom {
 // Dissolving blocks: the pictures of a type, by byte offset; kDissolved ends them.
 constexpr uint16_t kDissolved = 0xFFFF;
 inline uint16_t dissolving_block_gfx(uint8_t type, uint8_t offset) {
-    return wram::rom16(0xC50000u + wram::rom16(data::at(data::Name::DissolvingBlockPictures) + uint8_t(type << 1)) + offset);
+    const uint32_t types = data::at(data::Name::DissolvingBlockPictures);
+    return wram::rom16(data::beside(types, wram::rom16(types + uint8_t(type << 1))) + offset);
 }
 // The picture of an item lying on the floor.
 inline uint16_t item_gfx(uint16_t item) { return wram::rom16(data::at(data::Name::ItemPictures) + uint16_t(item << 1)); }

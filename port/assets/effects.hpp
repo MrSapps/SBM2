@@ -8,16 +8,12 @@
 
 namespace assets {
 
-constexpr uint32_t kEffectMemory = 0x2200, kEffectMemorySize = 0x2E00 - kEffectMemory;
+// `named`: say what the game plays each effect for.
+std::string effects_to_text(const audio::Effects &effects, bool named);
+bool effects_from_text(const Bytes &file, audio::Effects &out, std::string &why);
 
-// `block`: what the driver gets at kEffectMemory; `named`: say what the game plays each effect for. False if it has something the text has no words for.
-// How many effects are in it.
-size_t effect_count(const Bytes &block);
-bool effects_to_text(const Bytes &block, bool named, std::string &out);
-// The game stops at an effect that is not there: it needs `count` of them.
-bool effects_from_text(const Bytes &file, size_t count, Bytes &out, std::string &why);
-
-// The same from the driver's whole memory, for the sound engine.
+// The original's, from the sound chip's memory.
+constexpr uint32_t kEffectMemory = 0x2200;
 void read_effects(const Bytes &memory, audio::Effects &out);
 
 }  // namespace assets

@@ -25,14 +25,11 @@ using audio::Op;
 int argument_count(uint8_t command);
 
 struct Song {
-    // Where the pieces are in the original's order: voices, parts, and bytes nothing plays.
-    struct Slot { char what; int number; Bytes spare; };
-
     int length_set = 0;               // which row of the driver's note lengths: a quarter is 48 >> it ticks
     Bytes instruments, drums;         // four bytes each
     std::array<Code, kVoices> voices;
     std::vector<Code> parts;
-    std::vector<Slot> order;
+    bool is_to_loop = false;          // says the table next to the tune
 
     int quarter() const { return 48 >> length_set; }
     // A voice starts again from its loop point.
@@ -59,7 +56,6 @@ using Steps = std::vector<Step>;
 
 // A song at `at` in the driver's memory, `size` bytes, where memory[0] is the byte at `base`.
 bool read_song(const Bytes &memory, uint32_t base, uint32_t at, uint32_t size, Song &out);
-Bytes write_song(const Song &song, uint32_t at);
 
 // What the voice plays; false if it does something this has no steps for.
 bool play_voice(const Song &song, int voice, Steps &out);
@@ -73,8 +69,7 @@ std::string instruments_to_csv(const Song &song);
 bool instruments_from_csv(const Bytes &file, Song &song, std::string &why);
 
 // The tunes of a music pack: what the game sends to the driver at once.
-constexpr uint32_t kSongMemory = 0x2E00, kSongMemorySize = 0x5800 - kSongMemory;
+constexpr uint32_t kSongMemory = 0x2E00;
 bool read_song_pack(const Bytes &block, std::vector<Song> &out);
-Bytes write_song_pack(const std::vector<Song> &songs);
 
 }  // namespace assets

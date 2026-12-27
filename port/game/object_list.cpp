@@ -15,7 +15,6 @@ namespace object_list {
 namespace {
 
 // What a stage starts with: a list of record numbers for each stage, and the records.
-constexpr data::Ref kRecordBank = data::Name::BattleStageObjectLists;
 constexpr data::Ref kBattleStageLists = data::Name::BattleStageObjectLists, kStageLists = data::Name::ObjectListStageLists, kRecords = data::Name::ObjectListRecords;
 constexpr uint8_t kEndOfStageList = 0x80;
 
@@ -68,11 +67,11 @@ void reset() {
 void create_stage_objects() {
     const bool battle = g_state->mode.flags & game_mode::Battle;
     const uint32_t lists = battle ? kBattleStageLists : kStageLists;
-    uint32_t at = kRecordBank | wram::rom16(lists + 2 * g_state->stage.number);
+    uint32_t at = data::beside(lists, wram::rom16(lists + 2 * g_state->stage.number));
     for (int n = 0;; n++, at++) {
         const uint8_t number = wram::rom8(at);
         if (number & kEndOfStageList) return;
-        slot(n).start_from(kRecordBank | wram::rom16(kRecords + 2 * number));
+        slot(n).start_from(data::beside(kRecords, wram::rom16(kRecords + 2 * number)));
     }
 }
 

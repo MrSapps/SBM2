@@ -207,21 +207,6 @@ bool write_voices(const std::array<Steps, kVoices> &steps, Song &song, std::stri
         why = "voice " + std::to_string(v + 1) + ": " + why;
         return false;
     }
-    // As the file says; what it does not name comes last.
-    std::vector<Song::Slot> order;
-    std::array<bool, kVoices> placed{};
-    std::vector<bool> part_placed(size_t(writer.parts()), false);
-    for (Song::Slot &s : song.order) {
-        if (s.what == 'v' && (steps[size_t(s.number)].empty() || std::exchange(placed[size_t(s.number)], true))) continue;
-        if (s.what == 'p') {
-            if (!writer.has_part(s.number) || part_placed[size_t(s.number)]) continue;
-            part_placed[size_t(s.number)] = true;
-        }
-        order.push_back(std::move(s));
-    }
-    for (int v = 0; v < kVoices; v++) if (!placed[size_t(v)] && !steps[size_t(v)].empty()) order.push_back({'v', v, {}});
-    for (int p = 0; p < writer.parts(); p++) if (writer.has_part(p) && !part_placed[size_t(p)]) order.push_back({'p', p, {}});
-    song.order = std::move(order);
     return true;
 }
 

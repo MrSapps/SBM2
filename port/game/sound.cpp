@@ -1,15 +1,12 @@
 #include "sound.hpp"
 
 #include "wram.hpp"
-#include "data.hpp"
 
 namespace sound {
 namespace {
 
 constexpr uint8_t kFirstTune = 0x01, kFirstEffect = 0x41, kFadeOutMusic = 0xFE, kStopEffects = 0xFF;
 
-constexpr data::Ref kFirstPack = data::Name::TitleMusic;
-constexpr uint32_t kPackBytes = 12;
 constexpr uint8_t kFadeSpeed = 0x7E;
 
 audio::Player *g_player;
@@ -51,10 +48,10 @@ void reset() {
     empty_queue();
 }
 
-void load_music(uint32_t pack) {
-    if (pack == g_state->sounds.music) return;
-    g_state->sounds.music = pack;
-    if (g_player) g_player->use_set(int((pack - kFirstPack) / kPackBytes));
+void load_music(Music music) {
+    if (music == g_state->sounds.music) return;
+    g_state->sounds.music = music;
+    if (g_player) g_player->use_set(int(music) - int(Music::Title));
     empty_queue();
 }
 

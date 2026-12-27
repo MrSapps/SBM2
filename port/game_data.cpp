@@ -5,13 +5,13 @@
 
 #include <cstdio>
 #include <string>
+#include <algorithm>
 #include <utility>
 #include <vector>
 
 #include "assets/addresses.hpp"
 #include "assets/pack.hpp"
-#include "assets/sound_set.hpp"
-#include "game/moved_data.hpp"
+#include "assets/sound_book.hpp"
 
 namespace game_data {
 namespace {
@@ -21,16 +21,18 @@ bool fail(const std::string &why) {
     return false;
 }
 
-bool take(assets::Image &image, Machine &machine, audio::Library *sounds) {
-    for (size_t i = 0; i < assets::kAddressCount; i++) data::places[size_t(assets::kAddresses[i].name)] = assets::kAddresses[i].at;
-    static std::vector<moved_data::Move> moves;
+void take(assets::Image &image, Machine &machine) {
     static std::vector<uint8_t> data;
-    for (const assets::Move &move : image.moved) moves.push_back({move.from, move.to});
-    moved_data::set(moves.data(), moves.size());
-    if (sounds && !assets::read_sounds(image.data, image.moved, *sounds)) return fail("the music can't be read");
+    std::copy(image.places.begin(), image.places.end(), data::places);
     data = std::move(image.data);
     machine.data = &data;
-    return true;
+}
+
+// The ROM as it is. The checks use it; the game plays from the files.
+bool load_rom(const char *path, assets::Image &image, std::string &why) {
+    image.places.resize(data::kNames);
+    for (size_t i = 0; i < assets::kAddressCount; i++) image.places[size_t(assets::kAddresses[i].name)] = assets::kAddresses[i].at;
+    return assets::read_rom(path, image.data, why);
 }
 
 }  // namespace
@@ -40,10 +42,17 @@ bool load(Machine &machine, const char *path, audio::Library *sounds) {
     if (stat(path, &info)) return fail(std::string("no ") + path + ": make it with  assets ROM " + path);
     assets::Image image;
     std::string why;
-    if (!(S_ISDIR(info.st_mode) ? assets::load(path, image, why) : assets::read_rom(path, image.data, why))) return fail(why);
-    for (const std::string &file : image.edited) std::fprintf(stderr, "edited: %s\n", file.c_str());
-    for (const std::string &note : image.notes) std::fprintf(stderr, "note: %s\n", note.c_str());
-    return take(image, machine, sounds);
+    const bool folder = S_ISDIR(info.st_mode);
+    if (!(folder ? assets::load(path, image, why) : load_rom(path, image, why))) return fail(why);
+    if (sounds) {
+        assets::SoundBook book;
+        std::vector<std::string> notes;
+        if (!(folder ? assets::read_sound_files(path, book, notes, why) : assets::sounds_from_rom(image.data, book))) return fail(why);
+        for (const std::string &note : notes) std::fprintf(stderr, "note: %s\n", note.c_str());
+        assets::fill_library(book, *sounds);
+    }
+    take(image, machine);
+    return true;
 }
 
 }  // namespace game_data

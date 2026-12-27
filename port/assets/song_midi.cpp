@@ -132,37 +132,17 @@ private:
     uint8_t key_channel_ = 0;
 };
 
-std::string order_to_text(const Song &song) {
-    std::string out = "order";
-    char hex[4];
-    for (const Song::Slot &s : song.order) {
-        out += std::string(" ") + s.what;
-        if (s.what != 'x') out += std::to_string(s.what == 'v' ? s.number + 1 : s.number);
-        for (uint8_t b : s.spare) { std::snprintf(hex, sizeof hex, "%02X", b); out += hex; }
-    }
-    return out;
-}
-
 }  // namespace
 
 bool song_to_midi(const Song &song, Bytes &out) {
     MidiFile file;
     file.division = kDivision;
-    file.tracks.emplace_back();
-    MidiEvent e;
-    e.a = MidiEvent::Text, e.text = order_to_text(song);
-    file.tracks[0].events.push_back(e);
-    for (const Song::Slot &s : song.order) {
-        if (s.what != 'v') continue;
-        file.tracks.emplace_back();
-    }
-    size_t track = 1;
     for (int v = 0; v < kVoices; v++) {
-        if (std::none_of(song.order.begin(), song.order.end(), [&](const Song::Slot &s) { return s.what == 'v' && s.number == v; })) continue;
+        if (song.voices[size_t(v)].empty()) continue;
         Steps steps;
-        if (!play_voice(song, v, steps) || !TrackMaker(file.tracks[track++], v, song.quarter()).run(steps)) return false;
+        file.tracks.emplace_back();
+        if (!play_voice(song, v, steps) || !TrackMaker(file.tracks.back(), v, song.quarter()).run(steps)) return false;
     }
-    for (const MidiTrack &t : file.tracks) file.tracks[0].end = std::max(file.tracks[0].end, t.end);
     out = to_midi(file);
     return true;
 }

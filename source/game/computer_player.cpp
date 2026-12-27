@@ -12,12 +12,12 @@
 namespace tables {
 // The players the game plays itself (computer_player.cpp), by their level: frames on one cell before the route
 // is given up, frames a bomb is held up, how near a rival it walks to, how near one may be for a bomb.
-inline uint16_t ai_patience(uint16_t level) { return data::word(data::Name::ComputerPatience, uint16_t(level * 2u)); }
-inline uint16_t ai_holds_bomb(uint16_t level) { return data::word(data::Name::ComputerHoldsBomb, uint16_t(level * 2u)); }
-inline uint16_t ai_closes_in_to(uint16_t level) { return data::word(data::Name::ComputerClosesInTo, uint16_t(level * 2u)); }
-inline uint16_t ai_bombs_within(uint16_t level) { return data::word(data::Name::ComputerBombsWithin, uint16_t(level * 2u)); }
+inline uint16_t ai_patience(uint16_t level) { return data::words(data::Name::ComputerPatience)[level]; }
+inline uint16_t ai_holds_bomb(uint16_t level) { return data::words(data::Name::ComputerHoldsBomb)[level]; }
+inline uint16_t ai_closes_in_to(uint16_t level) { return data::words(data::Name::ComputerClosesInTo)[level]; }
+inline uint16_t ai_bombs_within(uint16_t level) { return data::words(data::Name::ComputerBombsWithin)[level]; }
 // ... by its speed: how near the middle of a cell it turns.
-inline uint16_t ai_turns_within(uint16_t speed) { return data::word(data::Name::CentreTolerances, speed * 2u); }
+inline uint16_t ai_turns_within(uint16_t speed) { return data::words(data::Name::CentreTolerances)[speed]; }
 // ... by an even random number below 32: a way, the step to the cell there, and how many cells to go.
 inline uint16_t ai_random_way(uint16_t random) { return data::word(data::Name::ComputerRandomWay, random); }
 inline uint16_t ai_random_step(uint16_t random) { return data::word(data::Name::ComputerRandomStep, random); }

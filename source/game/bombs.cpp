@@ -15,19 +15,19 @@
 // The tables that only this file reads.
 namespace tables {
 // A bomb's animation: the frame table for an animation set (0-0x1F), or the alternate one.
-inline uint32_t bomb_anim_table(uint16_t set) { return data::place(data::Name::BombAnimTable, set * 4u); }
+inline uint32_t bomb_anim_table(uint16_t set) { return data::places_in(data::Name::BombAnimTable)[set]; }
 constexpr data::Ref kBombAnimAlt = data::Name::BombAnimAlt;
 inline uint16_t anim_frame(uint32_t table, uint8_t frame) { return data::word(table + frame * 2u); }
 // Frames a blast animation step lasts (0xFF ends it).
 inline uint8_t blast_step_length(uint8_t step) { return data::byte(data::Name::BombsBlastStepLength, step); }
 constexpr uint8_t kBlastEnd = 0xFF;
 // Flame graphics: per segment type a table of graphics codes, indexed by 2 * blast step.
-inline uint16_t flame_table(uint16_t segment) { return data::word(data::Name::BombsFlameTable, uint16_t(segment * 2u)); }   // (the index is a word that wraps)
+inline uint16_t flame_table(uint16_t segment) { return data::words(data::Name::BombsFlameTable)[segment & 0x7FFF]; }
 inline uint16_t flame_gfx(uint16_t table, uint16_t step_offset) {
     return data::word(data::beside(data::at(data::Name::BombsFlameTable), table) + step_offset);
 }
 // Stage 5: cells whose flame plays a note (0xFFFF ends the list).
-inline uint16_t stage5_note_cell(uint16_t i) { return data::word(data::Name::BombsStage5NoteCell, i * 2u); }
+inline uint16_t stage5_note_cell(uint16_t i) { return data::words(data::Name::BombsStage5NoteCell)[i]; }
 }  // namespace tables
 
 namespace bombs {

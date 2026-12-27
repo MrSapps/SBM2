@@ -39,8 +39,8 @@ inline uint16_t falling_block_gfx(uint16_t i) { return data::word(data::Name::Bl
 inline uint16_t arena_cell(uint16_t offset) { return data::word(data::Name::BlocksArenaCell, offset); }
 // Arena 2: which players belong together, by the pairs that touch: four bits a player, 0 alone, 1 or 2 its crowd.
 constexpr data::Ref kClosingFloorFrames = data::Name::BlocksClosingFloorFrames;
-inline uint16_t closing_floor_cell(uint16_t i) { return data::word(data::Name::BlocksClosingFloorCell, i * 2u); }
-inline uint16_t closing_floor_gfx(uint16_t i) { return data::word(data::Name::BlocksClosingFloorGfx, i * 2u); }
+inline uint16_t closing_floor_cell(uint16_t i) { return data::words(data::Name::BlocksClosingFloorCell)[i]; }
+inline uint16_t closing_floor_gfx(uint16_t i) { return data::words(data::Name::BlocksClosingFloorGfx)[i]; }
 }  // namespace tables
 
 namespace blocks {

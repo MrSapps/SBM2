@@ -13,7 +13,7 @@
 // The tables that only this file reads.
 namespace tables {
 // One of the four directions (pad bits), by a random number 0-3.
-inline uint16_t ember_data(uint16_t i) { return data::word(data::Name::ItemsEmberData, i * 2u); }
+inline uint16_t ember_data(uint16_t i) { return data::words(data::Name::ItemsEmberData)[i]; }
 }  // namespace tables
 
 namespace items {

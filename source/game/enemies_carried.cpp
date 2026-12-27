@@ -15,8 +15,8 @@
 namespace tables {
 // How a bomb shakes once a magnet has it, a frame at a time (0x8000 ends it): up / right,
 // down / left.
-inline uint16_t magnet_wobble(uint16_t step) { return data::word(data::Name::EnemiesCarriedMagnetWobble, uint16_t(step * 2)); }
-inline uint16_t magnet_wobble_back(uint16_t step) { return data::word(data::Name::EnemiesCarriedMagnetWobbleBack, uint16_t(step * 2)); }
+inline uint16_t magnet_wobble(uint16_t step) { return data::words(data::Name::EnemiesCarriedMagnetWobble)[step]; }
+inline uint16_t magnet_wobble_back(uint16_t step) { return data::words(data::Name::EnemiesCarriedMagnetWobbleBack)[step]; }
 // The flight path of a hop of one cell towards `heading` (bits).
 inline uint32_t hop_path(uint16_t heading) { return data::place(data::place(data::Name::ThrowPaths) + uint16_t(heading * 4)); }
 }  // namespace tables

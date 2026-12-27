@@ -46,7 +46,7 @@ constexpr uint16_t kPaletteBits = 0x1C00, kPaletteShift = 10;
 constexpr uint16_t kBannerDone = 0xFFFF;               // as its wait: longer than the screen is there
 
 uint16_t letter_tile(uint8_t letter) {
-    const uint16_t tile = data::word(kLetterTiles + 2u * letter) & ~kPaletteBits;
+    const uint16_t tile = data::words(kLetterTiles)[letter] & ~kPaletteBits;
     return uint16_t(tile | (((g_state->battle.winner & 3) + 1) << kPaletteShift));
 }
 

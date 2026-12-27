@@ -19,7 +19,7 @@ inline uint32_t object_properties(uint16_t kind) { return data::place(data::Name
 inline uint32_t object_animations(uint16_t kind) { return data::place(data::Name::ObjectAnimations, 3u * kind); }
 inline uint32_t tile_set(uint16_t set) { return data::place(data::Name::StageObjectsTileSet, 3u * set); }
 inline uint32_t palette(uint16_t id) { return data::at(data::Name::StageObjectsPalette) + 0x20u * id; }
-inline uint16_t gate_animation(uint16_t world) { return data::word(data::Name::GateAnimations, 2u * world); }
+inline uint16_t gate_animation(uint16_t world) { return data::words(data::Name::GateAnimations)[world]; }
 constexpr data::Ref kGateAnimation = data::Name::GateAnimation, kFirstAnimation = data::Name::ObjectPictures;
 }  // namespace
 }  // namespace tables

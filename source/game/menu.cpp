@@ -10,22 +10,22 @@
 namespace tables {
 // The menus and scenes: the tile words their pictures are made of, by tile number
 // (one table for the menus, one for the continue screen and the others).
-inline uint16_t menu_tile(uint8_t index) { return data::word(data::Name::MenuTiles, 2u * index); }
-inline uint16_t scene_tile(uint8_t index) { return data::word(data::Name::SceneTiles, 2u * index); }
+inline uint16_t menu_tile(uint8_t index) { return data::words(data::Name::MenuTiles)[index]; }
+inline uint16_t scene_tile(uint8_t index) { return data::words(data::Name::SceneTiles)[index]; }
 // The four pointers of a menu or a list: the tile memory word of each row's cell, and the two tile
 // numbers of the pointer's picture (pictures 0-3 animate, 4 is the pointer at rest).
 inline uint8_t pointer_tile(uint8_t picture, unsigned half) { return data::byte(data::Name::MenuPointerTile, 2u * picture + half); }
 // The count screen: the count's tile by its value, the cells of its two arrows and the
 // tile of each arrow by the picture it is in.
 inline uint8_t count_tile(uint8_t count) { return data::byte(data::Name::MenuCountTile, count); }
-inline uint16_t count_arrow_cell(unsigned arrow) { return data::word(data::Name::MenuCountArrowCell, 2u * arrow); }
+inline uint16_t count_arrow_cell(unsigned arrow) { return data::words(data::Name::MenuCountArrowCell)[arrow]; }
 inline uint8_t count_arrow_tile(uint16_t index) { return data::byte(data::Name::MenuCountArrowTile, index); }
 // The option rows: the tile memory word of each row's cell on the first and second screen.
-inline uint16_t option_cell(unsigned row) { return data::word(data::Name::MenuOptionCell, 2u * row); }
-inline uint16_t option_cell_shifted(unsigned row) { return data::word(data::Name::MenuOptionCellShifted, 2u * row); }
+inline uint16_t option_cell(unsigned row) { return data::words(data::Name::MenuOptionCell)[row]; }
+inline uint16_t option_cell_shifted(unsigned row) { return data::words(data::Name::MenuOptionCellShifted)[row]; }
 // The continue screen: the tile memory word of each choice, its tile by row and picture (8 to a
 // row), and the countdown's tiles by the pair the seconds pick.
-inline uint16_t choice_cell(unsigned row) { return data::word(data::Name::MenuChoiceCell, 2u * row); }
+inline uint16_t choice_cell(unsigned row) { return data::words(data::Name::MenuChoiceCell)[row]; }
 inline uint8_t choice_tile(unsigned row, uint8_t picture) { return data::byte(data::Name::MenuChoiceTile, 8u * row + picture); }
 inline uint8_t countdown_tile(uint16_t index) { return data::byte(data::Name::MenuCountdownTile, index); }
 }  // namespace tables

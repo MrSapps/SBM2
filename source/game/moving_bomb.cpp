@@ -18,15 +18,15 @@
 namespace tables {
 // ... of a bomb that bounces off a player or jumps again, and of an item that flies off.
 inline uint32_t bounce_path(uint16_t distance, uint16_t direction) {
-    return data::place(data::place(data::Name::BouncePaths, uint16_t(distance * 4u)) + uint16_t(direction * 2u));
+    return data::place(data::places_in(data::Name::BouncePaths)[distance] + uint16_t(direction * 2u));
 }
 inline uint32_t item_path(uint16_t distance, uint16_t direction) {
-    return data::place(data::place(data::Name::ThrowPaths, distance * 4u) + direction * 2u);
+    return data::place(data::places_in(data::Name::ThrowPaths)[distance] + direction * 2u);
 }
 // A random distance for them (by a random even number), and the ways back: of a rolling bomb, off a
 // player, off a wall that sends things back.
 inline uint16_t flight_distance(uint16_t random) { return data::word(data::Name::MovingBombFlightDistance, random); }
-inline uint16_t turned_back(uint16_t direction) { return data::word(data::Name::MovingBombTurnedBack, uint16_t(direction * 2u)); }
+inline uint16_t turned_back(uint16_t direction) { return data::words(data::Name::MovingBombTurnedBack)[direction]; }
 inline uint16_t opposite(uint16_t direction) { return data::word(data::Name::MovingBombOpposite, direction); }
 inline uint16_t sent_back(uint16_t direction) { return data::word(data::Name::OppositeDirections, direction); }
 // The animation of a bomb (by its kind) or an item that falls into a pit.

@@ -461,7 +461,7 @@ void FinalBoss::silence() const {
 void FinalBoss::pick_run_direction() const {
     uint16_t pick = scene_random::next();
     for (;;) {
-        r_->run_direction = data::word(kRunDirections + uint16_t((pick & 7) * 2));
+        r_->run_direction = data::words(kRunDirections)[pick & 7];
         uint16_t px = player_one().x, py = player_one().y;
         uint16_t refused;
         if (px < kArenaNear) refused = kRunLeft;

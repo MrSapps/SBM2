@@ -35,8 +35,8 @@ inline FlungOut flung_out(uint16_t facing) {
     return {data::word(entry), data::word(entry + 2), data::word(entry + 4), data::word(entry + 6)};
 }
 // ... the teleports: graphics index and the cell one arrives on. The holes' cells by a random even number.
-inline uint16_t teleport_gfx(int i) { return data::word(data::Name::PlayerArenaTeleportGfx, i * 2u); }
-inline uint16_t teleport_cell(int i) { return data::word(data::Name::PlayerArenaTeleportCell, i * 2u); }
+inline uint16_t teleport_gfx(int i) { return data::words(data::Name::PlayerArenaTeleportGfx)[i]; }
+inline uint16_t teleport_cell(int i) { return data::words(data::Name::PlayerArenaTeleportCell)[i]; }
 inline uint16_t hole_cell(uint16_t random) { return data::word(data::Name::PlayerArenaHoleCell, random); }
 // ... the speed floor: the speed level each picture stands for (8: it holds the player), and the next picture.
 inline uint16_t speed_of_picture(uint16_t picture) {

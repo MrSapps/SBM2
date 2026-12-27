@@ -9,8 +9,8 @@
 
 namespace tables {
 namespace {
-inline uint16_t stage_minutes(uint16_t stage) { return data::word(data::Name::StageMinutes, 2u * stage); }
-inline uint16_t battle_minutes(uint16_t option) { return data::word(data::Name::BattleMinutes, 2u * option); }
+inline uint16_t stage_minutes(uint16_t stage) { return data::words(data::Name::StageMinutes)[stage]; }
+inline uint16_t battle_minutes(uint16_t option) { return data::words(data::Name::BattleMinutes)[option]; }
 }  // namespace
 }  // namespace tables
 

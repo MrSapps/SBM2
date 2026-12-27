@@ -16,16 +16,16 @@
 namespace tables {
 // A track cart, by the side it came from: its picture in the open and on tile 0x66
 //, and the player's on it.
-inline uint16_t cart_tunnel_anim(uint16_t side) { return data::word(data::Name::EnemiesGadgetsCartTunnelAnim, uint16_t(side * 2)); }
-inline uint16_t cart_anim(uint16_t side) { return data::word(data::Name::EnemiesGadgetsCartAnim, uint16_t(side * 2)); }
-inline uint16_t cart_player_sprite(uint16_t side) { return data::word(data::Name::EnemiesGadgetsCartPlayerSprite, uint16_t(side * 2)); }
+inline uint16_t cart_tunnel_anim(uint16_t side) { return data::words(data::Name::EnemiesGadgetsCartTunnelAnim)[side]; }
+inline uint16_t cart_anim(uint16_t side) { return data::words(data::Name::EnemiesGadgetsCartAnim)[side]; }
+inline uint16_t cart_player_sprite(uint16_t side) { return data::words(data::Name::EnemiesGadgetsCartPlayerSprite)[side]; }
 // The shuttle platform, by the heading (bits) it came with: the pad direction that boards it (the
 // way back), the player's `state` bits on the way aboard and ashore.
-inline uint16_t boarding_direction(uint16_t heading) { return data::word(data::Name::FlungOutPads, uint16_t(heading * 2)); }
-inline uint16_t boarding_state(uint16_t heading) { return data::word(data::Name::EnemiesGadgetsBoardingState, uint16_t(heading * 2)); }
-inline uint16_t leaving_state(uint16_t heading) { return data::word(data::Name::EnemiesGadgetsLeavingState, uint16_t(heading * 2)); }
+inline uint16_t boarding_direction(uint16_t heading) { return data::words(data::Name::FlungOutPads)[heading]; }
+inline uint16_t boarding_state(uint16_t heading) { return data::words(data::Name::EnemiesGadgetsBoardingState)[heading]; }
+inline uint16_t leaving_state(uint16_t heading) { return data::words(data::Name::EnemiesGadgetsLeavingState)[heading]; }
 // A pushed block, by the side it goes to (0 right, 1 left, 2 down, 3 up): State bits, speeds.
-inline uint16_t push_state(uint16_t side) { return data::word(data::Name::EnemiesGadgetsPushState, uint16_t(side * 2)); }
+inline uint16_t push_state(uint16_t side) { return data::words(data::Name::EnemiesGadgetsPushState)[side]; }
 inline uint16_t push_speed_x(uint16_t side) { return data::word(data::Name::EnemiesGadgetsPushSpeedX, uint16_t(side * 4)); }
 inline uint16_t push_speed_y(uint16_t side) { return data::word(data::Name::EnemiesGadgetsPushSpeedY, uint16_t(side * 4)); }
 }  // namespace tables

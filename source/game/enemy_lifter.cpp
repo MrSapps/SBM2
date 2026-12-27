@@ -25,7 +25,7 @@ constexpr uint8_t kLiftFuse = 2;                // a bomb with fewer fuse ticks 
 // What a mini-boss throws is dropped with the graphics rows of the distance (3-5 cells; any other: 3).
 uint32_t thrown_tile_table(uint16_t distance) {
     uint16_t entry = distance >= 3 && distance < 6 ? distance : 3;
-    return data::place(data::Name::ThrowPaths, entry * 4u);
+    return data::places_in(data::Name::ThrowPaths)[entry];
 }
 uint16_t throw_step(Heading h) {
     switch (h) {

@@ -24,8 +24,8 @@ constexpr data::Ref kIntroTiles = data::Name::StageSetupIntroTiles;
 inline uint32_t object_tiles(bool battle, uint16_t stage) { return data::place((battle ? data::at(data::Name::BattleObjectTiles) : data::at(data::Name::StageObjectTiles)) + 3u * stage); }
 inline uint32_t background_tiles(bool battle, uint16_t stage) { return data::place((battle ? data::at(data::Name::BattleBackgroundTiles) : data::at(data::Name::StageBackgroundTiles)) + 3u * stage); }
 // Tiles of the world in the place of some of the common ones.
-inline uint32_t world_tiles_upper(uint16_t world) { return data::place(data::Name::StageSetupWorldTilesUpper, 4u * world); }
-inline uint32_t world_tiles_lower(uint16_t world) { return data::place(data::Name::StageSetupWorldTilesLower, 4u * world); }
+inline uint32_t world_tiles_upper(uint16_t world) { return data::places_in(data::Name::StageSetupWorldTilesUpper)[world]; }
+inline uint32_t world_tiles_lower(uint16_t world) { return data::places_in(data::Name::StageSetupWorldTilesLower)[world]; }
 constexpr data::Ref kCommonTiles = data::Name::CommonTiles;
 // The field's map, the third layer's, and one nobody reads.
 inline uint32_t stage_header(bool battle, uint16_t stage) { return data::place((battle ? data::at(data::Name::BattleStageHeaders) : data::at(data::Name::StageHeaders)) + 3u * stage); }

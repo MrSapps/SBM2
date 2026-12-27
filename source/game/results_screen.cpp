@@ -55,7 +55,7 @@ unsigned winner() { return g_state->battle.winner & 3; }
 
 void draw_tally_pair(uint16_t to, uint8_t tile) {
     core::TileMemory::seek(to);
-    core::TileMemory::put(data::word(kTallyTiles + 2u * tile));
+    core::TileMemory::put(data::words(kTallyTiles)[tile]);
     core::TileMemory::put(data::word(kTallyTiles + 2u * uint8_t(tile + 1)));
 }
 

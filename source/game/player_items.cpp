@@ -21,7 +21,7 @@ inline uint8_t disease_without_speed(uint16_t random) { return data::byte(data::
 inline uint8_t disease_with_heart(uint16_t random) { return data::byte(data::Name::PlayerItemsDiseaseWithHeart, random); }
 // What a player who is knocked down loses: how many things, and the sort (Player::lose_one) a turn takes.
 inline uint8_t losses(uint16_t turn) { return data::byte(data::Name::PlayerItemsLosses, turn) & 0x0F; }
-inline uint16_t loss_sort(uint16_t turn) { return data::word(data::Name::PlayerItemsLossSort, turn * 2u) / 4; }
+inline uint16_t loss_sort(uint16_t turn) { return data::words(data::Name::PlayerItemsLossSort)[turn] / 4; }
 }  // namespace tables
 
 namespace player {

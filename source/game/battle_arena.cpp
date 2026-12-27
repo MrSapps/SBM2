@@ -100,7 +100,7 @@ void move_door(const DoorPictures &door, StepCounter &counter) {
     constexpr data::Ref kFramesOfStep = data::Name::BattleArenaFramesOfStep, kPictureCodes = data::Name::DoorPictures;
     if (idle(counter)) return;
     const uint16_t step = counter.step;
-    if (!step_is_due(counter.frames_left, data::word(kFramesOfStep + step * 2u))) return;
+    if (!step_is_due(counter.frames_left, data::words(kFramesOfStep)[step])) return;
     uint32_t picture = data::place(door.pictures + step * 4u);
     for (uint32_t cell = door.cells; !(data::word(cell) & 0x8000); cell += 2, picture += 2)
         cells::picture(data::word(cell)) = data::word(kPictureCodes + uint16_t(data::word(picture) * 2));

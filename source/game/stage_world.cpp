@@ -17,7 +17,7 @@
 // The tables that only this file reads.
 namespace tables {
 // The cell of world 4 where the second shuttle appears.
-inline uint16_t second_shuttle_cell(uint16_t number) { return data::word(data::Name::StageWorldSecondShuttleCell, number * 2u); }
+inline uint16_t second_shuttle_cell(uint16_t number) { return data::words(data::Name::StageWorldSecondShuttleCell)[number]; }
 }  // namespace tables
 
 namespace stage_world {

@@ -16,7 +16,7 @@
 // The tables that only this file reads.
 namespace tables {
 // Arena 2: which players belong together, by the pairs that touch: four bits a player, 0 alone, 1 or 2 its crowd.
-inline uint16_t crowds(uint16_t contacts) { return data::word(data::Name::CrowdOrders, contacts * 2u); }
+inline uint16_t crowds(uint16_t contacts) { return data::words(data::Name::CrowdOrders)[contacts]; }
 }  // namespace tables
 
 namespace crowd {

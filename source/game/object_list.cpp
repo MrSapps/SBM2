@@ -71,7 +71,7 @@ void create_stage_objects() {
     for (int n = 0;; n++, at++) {
         const uint8_t number = data::byte(at);
         if (number & kEndOfStageList) return;
-        slot(n).start_from(data::beside(kRecords, data::word(kRecords + 2 * number)));
+        slot(n).start_from(data::beside(kRecords, data::words(kRecords)[number]));
     }
 }
 

@@ -11,9 +11,9 @@ namespace {
 // The state bits (the low byte of `state`) of a player a jump pad throws: [0] a right pad, [1] a left one
 // and its motion words (along y, along x): [0] the speed, [1] its
 // fraction, [2] / [3] what changes them each frame.
-uint16_t throw_state(uint16_t i) { return data::word(data::Name::EnemyJumpPadThrowState, i * 2u); }
-uint16_t throw_y(uint16_t i) { return data::word(data::Name::EnemyJumpPadThrowY, i * 2u); }
-uint16_t throw_x(uint16_t i) { return data::word(data::Name::EnemyJumpPadThrowX, i * 2u); }
+uint16_t throw_state(uint16_t i) { return data::words(data::Name::EnemyJumpPadThrowState)[i]; }
+uint16_t throw_y(uint16_t i) { return data::words(data::Name::EnemyJumpPadThrowY)[i]; }
+uint16_t throw_x(uint16_t i) { return data::words(data::Name::EnemyJumpPadThrowX)[i]; }
 
 constexpr uint16_t kPadFlying = 0x8000;           // `move`: it threw the player
 constexpr uint16_t kPadHolding = 0x0001;          // `move`: it holds the player

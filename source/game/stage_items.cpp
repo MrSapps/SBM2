@@ -11,10 +11,10 @@
 
 namespace tables {
 namespace {
-inline uint16_t blocks_to_remove(uint16_t arena) { return data::word(data::Name::StageItemsBlocksToRemove, 2u * arena); }
+inline uint16_t blocks_to_remove(uint16_t arena) { return data::words(data::Name::StageItemsBlocksToRemove)[arena]; }
 // Of an arena: how many of each kind of item its blocks hide, negative after the last kind.
-inline uint32_t item_counts(uint16_t arena) { return data::place(data::Name::StageItemCounts, 4u * arena); }
-inline uint16_t item_of_kind(uint16_t kind) { return data::word(data::Name::ItemPictures, 2u * kind); }
+inline uint32_t item_counts(uint16_t arena) { return data::places_in(data::Name::StageItemCounts)[arena]; }
+inline uint16_t item_of_kind(uint16_t kind) { return data::words(data::Name::ItemPictures)[kind]; }
 // Of a stage: the items its blocks hide, up to 0xFFFF.
 inline uint32_t stage_items(uint16_t stage) { return data::place(data::Name::StageItems, 3u * stage); }
 }  // namespace

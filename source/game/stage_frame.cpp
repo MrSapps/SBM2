@@ -13,7 +13,7 @@
 namespace tables {
 // Stages: the frames the player waits before stage x-7 lets it go, by world; the cell of world 4 where the
 // second shuttle appears.
-inline uint16_t entrance_frames(uint16_t world) { return data::word(data::Name::StageFrameEntranceFrames, world * 2u); }
+inline uint16_t entrance_frames(uint16_t world) { return data::words(data::Name::StageFrameEntranceFrames)[world]; }
 }  // namespace tables
 
 namespace stage_frame {

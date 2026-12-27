@@ -9,8 +9,8 @@
 namespace tables {
 // An object's animation number: the table of frame pointers it plays from, and the table of
 // offsets into it per animation set.
-inline uint32_t animation_frames(uint16_t anim) { return data::place(data::Name::ObjectsAnimationFrames, anim * 4u); }
-inline uint32_t animation_sets(uint16_t anim) { return data::place(data::Name::ObjectsAnimationSets, anim * 4u); }
+inline uint32_t animation_frames(uint16_t anim) { return data::places_in(data::Name::ObjectsAnimationFrames)[anim]; }
+inline uint32_t animation_sets(uint16_t anim) { return data::places_in(data::Name::ObjectsAnimationSets)[anim]; }
 }  // namespace tables
 
 namespace {

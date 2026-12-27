@@ -21,7 +21,7 @@ inline uint16_t spinning_again_sprite(uint16_t facing) { return data::word(data:
 constexpr data::Ref kSpringFrames = data::Name::PlayerSpringFrames, kSpringFramesInBattle = data::Name::PlayerSpringFramesInBattle;
 constexpr data::Ref kShadowRecord = data::Name::PlayerSpringShadowRecord;
 // One of the four directions (pad bits), by a random number 0-3.
-inline uint16_t random_direction(uint16_t random) { return data::word(data::Name::PlayerSpringRandomDirection, random * 2u); }
+inline uint16_t random_direction(uint16_t random) { return data::words(data::Name::PlayerSpringRandomDirection)[random]; }
 }  // namespace tables
 
 namespace player {

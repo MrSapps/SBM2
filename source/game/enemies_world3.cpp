@@ -17,7 +17,7 @@ inline uint16_t mount_anim(uint16_t facing) { return data::word(data::Name::Enem
 // is): its x speed and fraction, y speed, and the fraction added to the y speed each frame;
 // and its `state` bits.
 inline uint16_t rider_flight(uint16_t side, uint16_t i) { return data::word(data::Name::EnemiesWorld3RiderFlight, uint16_t(side * 8 + i * 2)); }
-inline uint16_t rider_flight_state(uint16_t side) { return data::word(data::Name::EnemiesWorld3RiderFlightState, uint16_t(side * 2)); }
+inline uint16_t rider_flight_state(uint16_t side) { return data::words(data::Name::EnemiesWorld3RiderFlightState)[side]; }
 }  // namespace tables
 
 namespace enemy {

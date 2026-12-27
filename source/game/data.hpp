@@ -32,6 +32,20 @@ inline uint8_t byte(Name table, uint32_t offset = 0) { return byte(at(table) + o
 inline uint16_t word(Name table, uint32_t offset = 0) { return word(at(table) + offset); }
 inline uint32_t place(Name table, uint32_t offset = 0) { return place(at(table) + offset); }
 
+// A table of words, or of places that take four bytes each, by number.
+struct Words {
+    uint32_t first;
+    uint16_t operator[](uint32_t n) const { return word(first + 2 * n); }
+};
+struct Places {
+    uint32_t first;
+    uint32_t operator[](uint32_t n) const { return place(first + 4 * n); }
+};
+inline Words words(uint32_t table) { return {table}; }
+inline Words words(Name table) { return {at(table)}; }
+inline Places places_in(uint32_t table) { return {table}; }
+inline Places places_in(Name table) { return {at(table)}; }
+
 // Some tables give places in 16 bits: they are in the same 64 KB as the table.
 inline uint32_t beside(uint32_t table, uint16_t place) { return (table & 0xFF0000) | place; }
 

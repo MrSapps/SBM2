@@ -9,8 +9,8 @@ namespace tables {
 namespace {
 // The tables count from the title's.
 inline sound::Music music(uint16_t n) { return sound::Music(int(sound::Music::Title) + n); }
-inline sound::Music battle_music(uint16_t arena) { return music(data::word(data::Name::BattleMusic, 2u * arena)); }
-inline sound::Music world_music(uint16_t world) { return music(data::word(data::Name::WorldMusic, 2u * world)); }
+inline sound::Music battle_music(uint16_t arena) { return music(data::words(data::Name::BattleMusic)[arena]); }
+inline sound::Music world_music(uint16_t world) { return music(data::words(data::Name::WorldMusic)[world]); }
 }  // namespace
 }  // namespace tables
 

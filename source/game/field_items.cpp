@@ -17,7 +17,7 @@ namespace tables {
 // them (0: none, kReturningEnd: no more) and their picture.
 constexpr uint8_t kReturningEnd = 0x80;
 inline uint8_t returning_field(uint16_t number) { return data::byte(data::Name::ItemReturningField, number); }
-inline uint16_t returning_picture(uint16_t number) { return data::word(data::Name::ItemPictures, number * 2u); }
+inline uint16_t returning_picture(uint16_t number) { return data::words(data::Name::ItemPictures)[number]; }
 }  // namespace tables
 
 namespace field_items {

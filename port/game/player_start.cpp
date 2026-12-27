@@ -113,7 +113,6 @@ void give_battle_kit(const Player &p) {
     const bool power = current_stage() == kPowerArena;
     if (power) give(p, 2, 6, 6);
     else give(p, 1, 1, 1);
-    p->kit.unused_3 = 0;
     p->kit.bomb_kind = 0;
     if (power) {
         p->kit.gloves = 1;

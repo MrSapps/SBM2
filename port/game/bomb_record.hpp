@@ -27,6 +27,5 @@ struct BombRecord {
     uint8_t frame;                              // ... that step
     uint16_t cell;
     uint16_t attributes;                        // of its picture; the high byte of a picture's code
-    uint8_t unused_E[2];
     Flame flames[kSides][kLongestFlame];        // by bombs::Side
 };

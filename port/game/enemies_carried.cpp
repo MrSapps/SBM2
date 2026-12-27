@@ -288,7 +288,7 @@ void MovingBomb::follow_flight_path() const {
     r_->state = uint16_t((r_->state & 0xFFF0) | bits);
     r_->x_speed = data::word(path + 2);
     r_->y_speed = data::word(path + 4);
-    r_->flight.skip(kPathEntry);
+    r_->flight += kPathEntry;
 }
 
 void MovingBomb::come_down() const {

@@ -5,10 +5,9 @@
 
 struct PlayerKit {
     // How many of each it has collected.
-    uint8_t speeds, bombs, flames, unused_3;
+    uint8_t speeds, bombs, flames;
     uint8_t flames_kept;                        // the flames, while full ones cover them
     uint8_t pierce_bombs, remote_bombs, power_bombs, jelly_bombs, skulls;
-    uint8_t unused_A[4];
     uint8_t jump_pause;                         // of a computer player
     uint8_t hearts;                             // 0x80 and up: endless
 
@@ -28,6 +27,25 @@ struct PlayerKit {
 
     using Count = uint8_t PlayerKit::*;
     // By the number the tables of prizes and of things that turn up again use.
-    static constexpr uint8_t kFirst = 0xE0;
-    uint8_t &numbered(uint8_t number) { return reinterpret_cast<uint8_t *>(this)[number - kFirst]; }
+    uint8_t &numbered(uint8_t number) {
+        switch (number) {
+        case 0xE0: return speeds;
+        case 0xE1: return bombs;
+        case 0xE2: return flames;
+        case 0xE5: return pierce_bombs;
+        case 0xE6: return remote_bombs;
+        case 0xE7: return power_bombs;
+        case 0xE8: return jelly_bombs;
+        case 0xEF: return hearts;
+        case 0xF0: return level;
+        case 0xF1: return bombs_left;
+        case 0xF4: return full_flames;
+        case 0xFA: return bomb_pass;
+        case 0xFB: return block_pass;
+        case 0xFE: return gloves;
+        case 0xFF: return kicks;
+        default: return nothing;
+        }
+    }
+    uint8_t nothing;                            // (a table named something else)
 };

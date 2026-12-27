@@ -157,11 +157,11 @@ void stand(const Object &o, uint16_t cell_x, uint16_t cell_y, uint16_t kind) {
     if (kind == Kind::Rider || kind == Kind::Embers || kind == Kind::PushBlock) o->state = 0;
 }
 
-// Its routines, one 24-bit pointer after the other.
-void take_routines(const Object &o, uint16_t kind) {
-    AssetAddress *routine = o->animations;
+// Its animations, one place after the other.
+void take_animations(const Object &o, uint16_t kind) {
+    uint32_t *animation = o->animations;
     for (uint32_t at = tables::object_animations(kind); data::word(at) != kListEnd; at += 3)
-        *routine++ = data::place(at);
+        *animation++ = data::place(at);
 }
 
 // Speeds, hit points and the like, most of them twice: as they are and as they were.
@@ -179,7 +179,7 @@ void take_properties(const Object &o, uint16_t kind) {
     o->kit.speeds = o->kit.level = byte(8);
     o->kit.bombs = o->kit.bombs_left = byte(9);
     o->kit.flames = o->kit.range = byte(10);
-    o->kit.unused_3 = o->kit.bomb_kind = byte(11);
+    o->kit.bomb_kind = byte(11);
     o->bomb_interval = o->bomb_countdown = data::word(record + 12);
 }
 
@@ -194,7 +194,7 @@ void spawn_level_objects() {
         const uint16_t kind = data::word(at + 4);
         o->clear();
         stand(*o, data::word(at), data::word(at + 2), kind);
-        take_routines(*o, kind);
+        take_animations(*o, kind);
         take_properties(*o, kind);
         const uint16_t tile = loader.tiles((*o)->tile_set), palette = loader.palette((*o)->palette_id);
         (*o)->base_tile = tile;

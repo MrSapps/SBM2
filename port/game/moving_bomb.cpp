@@ -143,7 +143,7 @@ bool Thrown::follow_path() const {
     r_->state = uint16_t((r_->state & ~kFlightState) | bits);
     r_->x_speed = data::word(path + 2);
     r_->y_speed = data::word(path + 4);
-    r_->path.skip(kPathEntry);
+    r_->path += kPathEntry;
     return true;
 }
 

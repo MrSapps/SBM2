@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "asset_address.hpp"
 #include "player_kit.hpp"
 
 struct ObjectRecord {
@@ -23,7 +22,6 @@ struct ObjectRecord {
         uint16_t started;                       // it has just been made
         uint16_t flight_time;                   // of a thrown thing: a frame of its path
     };
-    uint16_t : 16;
     uint16_t timer;                             // of the animation; kAnimationOver at its end
     union { uint16_t control, picture_flags; };
 
@@ -53,7 +51,7 @@ struct ObjectRecord {
         struct {
             uint16_t bomb;                      // the bomb it stands for, or lifts
             uint8_t bomb_kind;                  // of that bomb, or of the last one placed
-            AssetAddress path;                  // of a thrown thing: how it flies
+            uint32_t path;                      // of a thrown thing: how it flies
         };
     };
     union {
@@ -71,7 +69,7 @@ struct ObjectRecord {
     union { uint16_t status, engaged; };        // see player::status
     union {
         uint16_t x_held;
-        struct { uint8_t unused_54, home_hit_points; };
+        struct { uint8_t : 8, home_hit_points; };   // (the high byte of x_held)
     };
     union { uint16_t animation_frame, home_speed; };
     union { uint16_t y_drive, home_speed_fraction; };
@@ -80,26 +78,21 @@ struct ObjectRecord {
     uint16_t facing;                            // 2 right, 4 left, 8 down, 0x10 up
     uint16_t mount;                             // bit 15: it rides something
     uint16_t louie;                             // ... that object
-    uint16_t unused_64;
     uint16_t kept_animation;                    // the walking animation while it is hurt or lifts
     uint16_t animation_flags;                   // bit 15: it runs; bit 1: dying; bit 0: hurt
     union { uint16_t animation_number, animation_set; };   // in its list; the set of a player's pictures
     union { uint16_t heading, shown_direction; };
     uint16_t pad;                               // the buttons of its pad, or what a computer player presses
 
-    AssetAddress script;                        // the animation's next step
-    uint8_t unused_73[3];
-    AssetAddress frames;
-    AssetAddress picture;                       // its pieces
-    uint8_t unused_7C[2];
+    uint32_t script;                        // the animation's next step
+    uint32_t frames;
+    uint32_t picture;                       // its pieces
     uint16_t kind;
-    uint8_t unused_80[8];
     union {
         uint16_t picture_tiles[9];              // of a player: the tiles of its picture, negative after the last
         struct {
             uint16_t base_tile, base_tile_kept; // of an enemy
-            uint16_t unused_8C[2];
-            AssetAddress animations[8];         // by `animation`
+            uint32_t animations[8];         // by `animation`
         };
         struct {
             uint16_t unused_88[9];
@@ -111,7 +104,7 @@ struct ObjectRecord {
     uint16_t cell;
     uint16_t place;                             // the number of the cell's picture
     union {
-        AssetAddress flight;                    // of a bomb a magnet or an enemy moves
+        uint32_t flight;                    // of a bomb a magnet or an enemy moves
         struct { uint16_t y_held, x_saved_direction; };
     };
     // The tiles seen at its corners, under it, and to its sides.
@@ -216,16 +209,11 @@ struct ObjectRecord {
         };
     };
 
-    union {
-        PlayerKit kit;
-        uint8_t owner_copy;                     // of a bomb on a belt
-        struct {
-            uint16_t unused_E0[5];
-            uint16_t bomb_interval;             // of an enemy that places bombs
-            union { uint16_t bomb_countdown, stuck_frames, pull_count, bitten_tile; };
-            uint16_t bitten_cell;
-        };
-    };
+    PlayerKit kit;
+    uint8_t owner_copy;                         // of a bomb on a belt
+    uint16_t bomb_interval;                     // of an enemy that places bombs
+    union { uint16_t bomb_countdown, stuck_frames, pull_count, bitten_tile; };
+    uint16_t bitten_cell;
 
     // Zeroes the fields from one to another, both included.
     void clear(Word first, Word last) {

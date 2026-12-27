@@ -12,8 +12,9 @@ namespace assets {
 namespace {
 
 // A value: B, X a byte (decimal, hexadecimal), b a signed one; W, H, w words likewise; N a reference to something
-// in the same group of files, in 16 bits; P one to anything, or a number, in 24 bits; T the ticks of a wait; R a row of the palette and S a tile of
-// the scene's, both kept as the original's places for them.
+// in the same group of files, in 16 bits; P one to anything, or a number, in 24 bits; T the ticks of a wait; K a thing
+// a player has, by name (k: in 16 bits); R a row of the palette and S a tile of the scene's, both kept as the
+// original's places for them.
 struct Kind {
     const char *name;
     int opcode;                       // a word before the values that the name stands for; -1: none
@@ -36,6 +37,8 @@ constexpr Kind kKinds[] = {
     {"small", -1, "PPH", "the tile of each piece, its piece numbers, where it goes in the picture memory"},
     {"hurt", -1, "BP", "up to so many hit points (0: any), its list of colours"},
     {"hurt_colours", -1, "RP", "a row of the palette, its colours", 3},
+    {"kit", -1, "K", "things a player has (listing.cpp has the names), none, or end"},
+    {"prize", -1, "kk", "what a player gets, twice"},
     {"map", -1, "NNN", "a map: its runs of pieces, the tile of each piece, the type of each piece"},
     {"show", kScriptShow, "N", "the picture"},
     {"wait", -1, "T", "frames"},
@@ -57,7 +60,15 @@ const Kind *kind_named(const std::string &name) {
 
 constexpr long kLongestWait = kScriptStop - kScriptWait - 1;
 
-uint32_t width(char value) { return std::strchr("BXb", value) ? 1 : std::strchr("PRS", value) ? 3 : 2; }
+uint32_t width(char value) { return std::strchr("BXbK", value) ? 1 : std::strchr("PRS", value) ? 3 : 2; }
+
+// What a player has (PlayerKit::numbered).
+constexpr struct { uint8_t number; const char *name; } kKit[] = {
+    {0xE0, "speeds"}, {0xE1, "bombs"}, {0xE2, "flames"}, {0xE5, "pierce_bombs"}, {0xE6, "remote_bombs"},
+    {0xE7, "power_bombs"}, {0xE8, "jelly_bombs"}, {0xEF, "hearts"}, {0xF0, "level"}, {0xF1, "bombs_left"},
+    {0xF4, "full_flames"}, {0xFA, "bomb_pass"}, {0xFB, "block_pass"}, {0xFE, "gloves"}, {0xFF, "kicks"},
+    {0, "none"}, {0x80, "end"},
+};
 
 // Where the original had them.
 constexpr uint32_t kPaletteRows = 0x7E2420, kPaletteRowBytes = 32, kSceneTiles = 0x7F2000, kTileBytes = 32;
@@ -78,6 +89,9 @@ std::string show(char value, uint32_t v) {
     case 'H': return format("0x%04X", v);
     case 'N': case 'P': return v < 0x100000 ? std::to_string(v) : format("0x%06X", v);
     case 'T': return std::to_string(v - kScriptWait);
+    case 'K': case 'k':
+        for (const auto &k : kKit) if (k.number == v) return k.name;
+        return std::to_string(v);
     case 'R': return std::to_string((v - kPaletteRows) / kPaletteRowBytes);
     case 'S': return std::to_string((v - kSceneTiles) / kTileBytes);
     default: return std::to_string(v);
@@ -85,6 +99,8 @@ std::string show(char value, uint32_t v) {
 }
 
 bool parse(char value, const std::string &text, uint32_t &out) {
+    if (value == 'K' || value == 'k')
+        for (const auto &k : kKit) if (text == k.name) { out = k.number; return true; }
     long v;
     if (!csv_number(text, v)) return false;
     out = uint32_t(v);

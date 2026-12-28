@@ -274,7 +274,7 @@ private:
         }
     }
 
-    // The hit points of an enemy.
+    // An enemy's hit points, another enemy in a stage, and one there is none of.
     void tables() {
         constexpr int kHitPoints = 3;
         const std::string file = "tables/enemies.csv";
@@ -288,6 +288,16 @@ private:
         int changed = 0;
         for (size_t i = 0; ok && i < before_.data.size(); i++) changed += image.data[i] != before_.data[i];
         check(ok && image.data.size() == before_.data.size() && changed == 1, "an enemy's hit points " + why);
+
+        const auto with_kind = [&](const std::string &kind) {
+            std::string stage = text_in("tables/stage_objects_and_windows.csv");
+            const size_t end = stage.find('\n', stage.find("\nobject,") + 1), from = stage.rfind(',', end) + 1;
+            stage.replace(from, end - from, kind);
+            Image other;
+            return with("tables/stage_objects_and_windows.csv", Bytes(stage.begin(), stage.end()), other, why);
+        };
+        check(with_kind("dasher"), "another enemy in a stage " + why);
+        check(!with_kind("dragon"), "an enemy there is none of is refused: " + why);
     }
 
     std::string text_in(const std::string &file) const {

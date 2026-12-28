@@ -75,7 +75,8 @@ Labels::Labels(const Bytes &rom, const std::vector<Asset> &all) {
     for (const Asset &a : all) {
         const std::string stem = label_of_file(a.file).substr(a.file.rfind('/') + 1);
         int n = 0;
-        for (const Row &row : a.rows) if (labelled.count(row.at)) labels_.emplace(row.at, stem + "_" + std::to_string(++n));
+        for (const Row &row : a.rows)
+            if (labelled.count(row.at)) labels_.emplace(row.at, row.label.empty() ? stem + "_" + std::to_string(++n) : row.label);
     }
     for (const auto &[name, at] : others) names_.push_back(name + " " + reference(at));
 }

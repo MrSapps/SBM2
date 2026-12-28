@@ -16,7 +16,12 @@ struct Row {
     const char *kind = "bytes";       // one of listing.cpp's
     std::string note{};               // a comment above it
     bool unknown = false;             // nobody knows what it is: left out, unless something refers to it
+    std::string label{};              // if something refers to it; empty: the file's name and a number
 };
+
+// The enemies and things of a stage, by kind.
+constexpr int kObjectKindCount = 47;
+extern const char *const kObjectKinds[kObjectKindCount];      // (tables.cpp)
 
 // The bytes one value (or one group of values) of the kind takes; 0 for an unknown kind.
 uint32_t row_unit(const std::string &kind);

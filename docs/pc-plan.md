@@ -8,7 +8,7 @@ sound chip, no ROM addresses. The game plays exactly as before, and so does the 
 
 | What | Where |
 | --- | --- |
-| Tables are read as numbers from one block of bytes (`data::words`, `data::Reader`) instead of as typed records | source/game/data.hpp |
+| The tables of bosses, stages and menus are read as numbers from one block of bytes (`data::words`, `data::Reader`) instead of as typed records; those of the enemies are done (enemy_tables.hpp) | source/game/data.hpp |
 | A few fields of an object's record have a name for each kind of object that uses them | source/game/object_record.hpp |
 | Flags without a name: plain numbers such as `state = 0x9000` | source/game |
 

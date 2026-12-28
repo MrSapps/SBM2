@@ -48,6 +48,10 @@ Things to know:
   Labels that begin with a capital are those the code uses (`source/game/data_names.def`); they have to be somewhere.
   Rows can come and go, but many tables are read by number: put new rows at the end, or where a label starts something new.
   A comment above a row says what it is for and which file in `source/game` uses it, where the code tells. `#` lines are ignored.
+* **An enemy is a row of `tables/enemies.csv`**: hit points, speed in pixels a frame (`0.5`; it is rounded to a 256th), score and so on. The
+  `bomber` row below a mini boss is what it bombs with. Its label is the name of its kind, and `object` rows in
+  `tables/stage_objects_and_windows.csv` put enemies into a stage by that name: `object,,80,160,dasher`. The names are in
+  `source/assets/tables.cpp`. A kind only looks right where its pictures fit into the memory for a stage's tiles.
 * **A spreadsheet** may save semicolons, quotes and empty cells. Open a table with its columns as text, though: anything that looks like a
   number may come back as another one.
 * **Samples and tunes may be as long as you like.** Where a sample loops is in `samples.csv`.

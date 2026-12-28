@@ -10,9 +10,10 @@ namespace {
 constexpr uint32_t kObjectBank = 0xC20000;
 constexpr uint32_t kFrameLists = 0xC201A5;             // the players' animations; 4 bytes each
 constexpr int kFrameListCount = 10;
-constexpr uint32_t kObjectRoutines = 0xC5D9D0;         // by kind: a list of routines and animation lists
-constexpr int kObjectKinds = 47;
-constexpr uint32_t kMostRoutines = 16;                 // (a kind without a list would go on for ever)
+constexpr uint32_t kObjectRows = 0xC2DAC6, kObjectAnimations = 0xC5D9D0;       // by kind: its row, its list of animations
+constexpr uint32_t kMostAnimations = 16;               // (a kind without a list would go on for ever)
+constexpr uint32_t kEnemyBytes = 8, kBomberBytes = 6;
+constexpr int kFirstBomber = 36, kLastBomber = 40;     // the mini bosses
 constexpr uint32_t kStageIntros = 0xC1D056;            // by stage
 constexpr int kIntros = 0x57;
 // Animation lists the code names itself: appearing things and the last blocks' dust, embers and riders, gates.
@@ -50,14 +51,21 @@ bool TableFinder::taken(uint32_t at, uint32_t size) const {
 
 void TableFinder::objects() {
     for (int n = 0; n < kFrameListCount; n++) script_list(u24(kFrameLists + 4 * uint32_t(n)), "a player's animations, list " + std::to_string(n));
-    for (int kind = 1; kind < kObjectKinds; kind++) {
-        const uint32_t list = u24(kObjectRoutines + 3 * uint32_t(kind));
-        if (!in_rom(list)) continue;
-        for (uint32_t n = 0; n < kMostRoutines && u16(list + 3 * n) != kListEnd; n++)
-            script_list(u24(list + 3 * n), "animations of the objects of kind " + std::to_string(kind));
-    }
+    for (int kind = 0; kind < kObjectKindCount; kind++) object_kind(kind);
     for (int stage = 0; stage < kIntros; stage++) script_list(u24(kStageIntros + 3 * uint32_t(stage)), "animations before a stage");
     for (uint32_t list : kNamedLists) script_list(list, "animations");
+}
+
+// What an enemy or thing of a kind is like. (Some kinds share a row.)
+void TableFinder::object_kind(int kind) {
+    const std::string name = kObjectKinds[kind];
+    const uint32_t row = u24(kObjectRows + 3 * uint32_t(kind)), list = u24(kObjectAnimations + 3 * uint32_t(kind));
+    if (in_rom(row) && add({row, kEnemyBytes, "enemy", "kind " + std::to_string(kind), false, name}) && kind >= kFirstBomber && kind <= kLastBomber)
+        add({row + kEnemyBytes, kBomberBytes, "bomber"});
+    if (!in_rom(list)) return;
+    uint32_t n = 0;
+    for (; n < kMostAnimations && u16(list + 3 * n) != kListEnd; n++) script_list(u24(list + 3 * n), "animations: " + name);
+    add({list, 3 * (n + 1), "pointers", "", false, name + "_animations"});
 }
 
 // Addresses in the bank, one a script. The first script behind them starts where they end.

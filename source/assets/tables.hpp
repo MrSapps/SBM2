@@ -42,6 +42,7 @@ private:
 
     // Object animations: scripts of steps, pictures of pieces.
     void objects();
+    void object_kind(int kind);
     void script_list(uint32_t at, const std::string &note);
     void script(uint32_t at);
     void picture(uint32_t at);

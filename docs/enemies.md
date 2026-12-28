@@ -26,20 +26,25 @@ the code.
   random enemy choices read it (or `numbers[1]`). Several enemies that decide on the same frame therefore see the
   same random value.
 
-### Spawn record
+### What the asset files say of an enemy
 
-`stage::spawn_level_objects` (stage_objects.cpp) makes the objects of a stage from a list of `{x, y, kind}` records.
-`take_properties` copies the property record of the kind (table `object_properties`) into the object:
+`enemy::read_tables` (enemy_tables.cpp) reads the enemy tables once, when the asset files are loaded, into `enemy::Tables`; the
+game stops with a message if something in them makes no sense. `Tables::stages` has what stands in each stage
+(`enemy::Placed`: x, y, kind), `Tables::kinds` what the enemies of a kind have in common (`enemy::Traits`).
+`stage::spawn_level_objects` (stage_objects.cpp) makes the objects from them:
 
-| record byte | field | meaning |
+| `Traits` | object field | meaning |
 |---|---|---|
-| 0 | `tile_set` | the tile set the object loads |
-| 1 | `burst_sound` | bit 7 = harmless (skipped by the contact test) |
-| 2 | `palette_id` | the palette it loads |
-| 3 | `hit_points` (also `home_hit_points`) | hit points (`& 0x7F` == 0x7F = immune) |
-| 4-5 | `kind_index` | the index in the tables of scores and animations |
-| 6 | `speed` (also `home_speed`) | speed, integer px/frame |
-| 7 | `speed_fraction` (high byte) | speed, fraction |
+| `tile_set` | `tile_set` | the tile set the object loads |
+| `burst_sound` | `burst_sound` | bit 7 = harmless (skipped by the contact test) |
+| `palette` | `palette_id` | the palette it loads |
+| `hit_points` | `hit_points`, `home_hit_points` | hit points (`& 0x7F` == 0x7F = immune) |
+| `score_class` | `score_class` | its score and the animation it dies with (`Tables::deaths`) |
+| `speed` | `speed`, `speed_fraction`, and the `home_` ones | pixels a frame |
+| `animations` | `animations` | its lists of animations, by `action` |
+| `bomber` | `kit`, `bomb_interval` | of a mini boss: what it has, and the frames between two bombs |
+
+To change them, edit `tables/enemies.csv` and `tables/stage_objects_and_windows.csv` (assets.md).
 
 Defaults: almost every type has speed 0.5 px/f and 1 or 2 hp. Exceptions: 0x8A/0x97 1.25, 0x86 2.5, 0x85 1.5, and
 0xDC 0.406. 0x8F starts with hp 0xFF.

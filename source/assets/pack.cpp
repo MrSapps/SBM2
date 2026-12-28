@@ -14,7 +14,7 @@
 namespace assets {
 namespace {
 
-constexpr char kFirstLine[] = "sbm2 assets 3";
+constexpr char kFirstLine[] = "sbm2 assets 4";
 constexpr uint32_t kMapWidth = 64, kGridWidth = 32;
 
 Bytes part_of(const Bytes &b, uint32_t at, size_t size) {

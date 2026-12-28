@@ -13,7 +13,7 @@ namespace {
 
 // A value: B, X a byte (decimal, hexadecimal), b a signed one; W, H, w words likewise; N a reference to something
 // in the same group of files, in 16 bits; P one to anything, or a number, in 24 bits; T the ticks of a wait; K a thing
-// a player has, by name (k: in 16 bits); R a row of the palette and S a tile of the scene's, both kept as the
+// a player has, by name (k: in 16 bits); E a kind of enemy, by name; C twice the number; D whole and 256ths, as a decimal; R a row of the palette and S a tile of the scene's, both kept as the
 // original's places for them.
 struct Kind {
     const char *name;
@@ -49,8 +49,9 @@ constexpr Kind kKinds[] = {
     {"sprite", -1, "bbXX", "x, y, tile, attributes"},
     {"frame", -1, "PB", "its sprites, frames"},
     {"look", -1, "PWB", "its map or script, frames, 0"},
-    {"object", -1, "WWW", "x, y, kind"},
-    {"enemy", -1, "BBBBBBBB", "tile set, burst sound (0 to 2), palette, hit points, score class (2), speed in pixels, and in 256ths"},
+    {"object", -1, "WWE", "x, y, kind"},
+    {"enemy", -1, "BBBBCD", "tile set, burst sound (0 to 2), palette, hit points (255: flames do nothing), score class (0 to 7), pixels a frame"},
+    {"bomber", -1, "BBBBW", "what the mini boss in the row above has: speeds, bombs, flames, bomb kind, frames between two bombs"},
 };
 
 const Kind *kind_named(const std::string &name) {
@@ -79,6 +80,25 @@ std::string format(const char *how, unsigned v) {
     return b;
 }
 
+// 256ths, all of their digits.
+std::string decimal(uint32_t v) {
+    std::string out = std::to_string(v / 256);
+    v %= 256;
+    if (v) out += '.';
+    for (; v; v = v * 10 % 256) out += char('0' + v * 10 / 256);
+    return out;
+}
+
+// The nearest 256th; the first byte is the whole part.
+bool parse_decimal(const std::string &text, uint32_t &out) {
+    char *end;
+    const double v = std::strtod(text.c_str(), &end);
+    if (text.empty() || *end || !(v >= 0 && v < 255.998)) return false;
+    const uint32_t parts = uint32_t(v * 256 + 0.5);
+    out = parts / 256 | parts % 256 << 8;
+    return true;
+}
+
 bool refers(char value) { return value == 'N' || value == 'P'; }
 
 std::string show(char value, uint32_t v) {
@@ -92,6 +112,9 @@ std::string show(char value, uint32_t v) {
     case 'K': case 'k':
         for (const auto &k : kKit) if (k.number == v) return k.name;
         return std::to_string(v);
+    case 'E': return v < uint32_t(kObjectKindCount) ? kObjectKinds[v] : std::to_string(v);
+    case 'C': return std::to_string(v / 2);
+    case 'D': return decimal((v & 0xFF) * 256 + (v >> 8));
     case 'R': return std::to_string((v - kPaletteRows) / kPaletteRowBytes);
     case 'S': return std::to_string((v - kSceneTiles) / kTileBytes);
     default: return std::to_string(v);
@@ -101,6 +124,9 @@ std::string show(char value, uint32_t v) {
 bool parse(char value, const std::string &text, uint32_t &out) {
     if (value == 'K' || value == 'k')
         for (const auto &k : kKit) if (text == k.name) { out = k.number; return true; }
+    if (value == 'E')
+        for (int kind = 0; kind < kObjectKindCount; kind++) if (text == kObjectKinds[kind]) { out = uint32_t(kind); return true; }
+    if (value == 'D') return parse_decimal(text, out);
     long v;
     if (!csv_number(text, v)) return false;
     out = uint32_t(v);
@@ -108,6 +134,8 @@ bool parse(char value, const std::string &text, uint32_t &out) {
     case 'b': return v >= -128 && v <= 127;
     case 'w': return v >= -32768 && v <= 32767;
     case 'P': return v >= 0 && v <= 0xFFFFFF;
+    case 'E': return v >= 0 && v < kObjectKindCount;
+    case 'C': out *= 2; return v >= 0 && v < 8;
     case 'T': out += kScriptWait; return v >= 0 && v <= kLongestWait;
     case 'R': out = kPaletteRows + out * kPaletteRowBytes; return v >= 0 && v < 15;
     case 'S': out = kSceneTiles + out * kTileBytes; return v >= 0 && v < 256;

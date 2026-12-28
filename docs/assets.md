@@ -55,6 +55,11 @@ Things to know:
 * **The bosses' numbers are in `tables/boss_*.csv`**: `box` rows say where one hurts or is hurt (edges in pixels from its place), `speed` rows how
   fast it goes (pixels a frame, right and down), `point` rows the places it goes to and where it feels flames. Hit points and
   timers are constants in `source/game/boss_*.cpp`.
+* **A stage** has a `window` row (the player's first cell and the part that is shown) above its `object` rows, and an `items` row in
+  `tables/stage_item_lists.csv` with what its blocks hide, by name: `items,...,speed,bomb,flame,end`. Its clock is in `tables/stage_rules.csv`.
+  What an arena hides is a `counts` row in `tables/items_and_arena_item_counts.csv`, 63 items at most. The passwords are in
+  `tables/passwords.csv`, the stages they start at (`3-1`) in `tables/password_stages.csv`.
+* **The game reads the tables once, when it starts,** and refuses a folder that makes no sense with a message that says where.
 * **A spreadsheet** may save semicolons, quotes and empty cells. Open a table with its columns as text, though: anything that looks like a
   number may come back as another one.
 * **Samples and tunes may be as long as you like.** Where a sample loops is in `samples.csv`.

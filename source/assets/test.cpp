@@ -326,6 +326,21 @@ private:
         check(with_speed("-1.5"), "a faster boss");
         const bool too_fast = with_speed("200");
         check(!too_fast, "a boss that is too fast is refused: " + why);
+
+        // With another first value in the first row of a kind.
+        const auto with_value = [&](const std::string &name, const std::string &kind, const std::string &value) {
+            std::string table = text_in(name);
+            const size_t from = table.find(',', table.find("\n" + kind + ",") + kind.size() + 2) + 1;
+            table.replace(from, table.find_first_of(",\n", from) - from, value);
+            Image other;
+            return with(name, Bytes(table.begin(), table.end()), other, why);
+        };
+        check(with_value("tables/stage_item_lists.csv", "items", "heart"), "another item in a stage");
+        const bool cake = with_value("tables/stage_item_lists.csv", "items", "cake");
+        check(!cake, "an item there is none of is refused: " + why);
+        check(with_value("tables/password_stages.csv", "stages", "3-4"), "a password that leads to another stage");
+        const bool world_9 = with_value("tables/password_stages.csv", "stages", "9-1");
+        check(!world_9, "a stage there is none of is refused: " + why);
     }
 
     std::string text_in(const std::string &file) const {

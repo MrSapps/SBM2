@@ -134,7 +134,8 @@ void stages(Tables &t, Reading &r) {
     const data::Words minutes = data::words(Name::StageMinutes), grow_back = data::words(Name::BlocksGrowBack),
                       intro_numbers = data::words(Name::StageIntroNumbers), shuttles = data::words(Name::StageWorldSecondShuttleCell);
     constexpr int kShuttleWorld = 4;
-    for (int number = 0; number < kStageNumbers; number++) {
+    for (int i = 0; i < kStageNumbers; i++) {
+        const int number = (i + kNumbersOfWorld) % kStageNumbers;       // (the row before world 1 repeats some of the others: it comes last)
         const int level = number % kNumbersOfWorld;
         if (level >= kLevels) continue;
         const uint32_t n = uint32_t(number);

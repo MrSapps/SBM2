@@ -108,16 +108,21 @@ void TableFinder::picture(uint32_t at) {
 
 // ---- stages ----
 
-// What stands in a stage, and the part of it that is shown.
+// What stands in a stage, the part of it that is shown, and what its blocks hide.
 void TableFinder::stages() {
-    constexpr uint32_t kObjects = 0xC5DB84, kWindows = 0xC5DE21, kObjectBytes = 6, kWindowBytes = 16;
+    constexpr uint32_t kObjects = 0xC5DB84, kWindows = 0xC5DE21, kItems = 0xC5D5DA, kObjectBytes = 6, kWindowBytes = 16;
     constexpr int kMostObjects = 64, kWorlds = 5, kLevels = 8;     // (the first row of both is the arenas', which use the stages')
     for (int n = 0; n < kWorlds * kLevels; n++) {
         const int world = n / kLevels + 1, level = n % kLevels;
         const uint32_t stage = uint32_t(world << 4 | level);
         const std::string name = std::to_string(world) + "-" + std::to_string(level + 1);
         const uint32_t window = u24(kWindows + 3 * stage);
-        if (in_rom(window)) add({window, kWindowBytes, "words", "the part of " + name + " that is shown"});
+        if (in_rom(window)) add({window, kWindowBytes, "window", "the part of " + name + " that is shown"});
+        if (const uint32_t items = u24(kItems + 3 * stage); in_rom(items)) {
+            uint32_t end = items;
+            while (u16(end) != kListEnd) end += 2;
+            add({items, end + 2 - items, "items", "what the blocks of " + name + " hide"});
+        }
         uint32_t at = u24(kObjects + 3 * stage);
         if (!in_rom(at) || rows_.count(at)) continue;
         std::string note = "what stands in " + name;

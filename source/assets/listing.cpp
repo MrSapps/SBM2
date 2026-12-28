@@ -15,7 +15,7 @@ namespace {
 // A value: B, X a byte (decimal, hexadecimal), b a signed one; W, H, w words likewise; N a reference to something
 // in the same group of files, in 16 bits; P one to anything, or a number, in 24 bits; T the ticks of a wait; K a thing
 // a player has, by name (k: in 16 bits); E a kind of enemy, by name; C twice the number; D whole and 256ths, as a decimal; V a
-// speed in 256ths, signed, likewise; O a distance with 4096 added; R a row of the palette and S a tile of the scene's, both kept as the
+// speed in 256ths, signed, likewise; I an item, by name, or the end of a list; L a number or the end of a list; G a stage; O a distance with 4096 added; R a row of the palette and S a tile of the scene's, both kept as the
 // original's places for them.
 struct Kind {
     const char *name;
@@ -56,6 +56,10 @@ constexpr Kind kKinds[] = {
     {"speed", -1, "VV", "pixels a frame, to the right and down"},
     {"area", -1, "wwww", "how wide, how far to the left it starts, how high, how far above it starts, in pixels"},
     {"object", -1, "WWE", "x, y, kind"},
+    {"window", -1, "wwwwwwww", "the player's first cell: x, y; where the view starts: x, y; the part of the stage that is shown: left, top, width, height; all in pixels"},
+    {"items", -1, "I", "items by name (listing.cpp has the names), end"},
+    {"counts", -1, "L", "how many of each: bomb, pierce_bomb, flame, full_flame, speed, remote_bomb, skull, glove, kick, power_bomb, jelly_bomb, heart, block_pass, bomb_pass, bonus, big_bonus; end"},
+    {"stages", -1, "G", "world-number"},
     {"enemy", -1, "BBBBCD", "tile set, burst sound (0 to 2), palette, hit points (255: flames do nothing), score class (0 to 7), pixels a frame"},
     {"bomber", -1, "BBBBW", "what the mini boss in the row above has: speeds, bombs, flames, bomb kind, frames between two bombs"},
 };
@@ -77,6 +81,14 @@ constexpr struct { uint8_t number; const char *name; } kKit[] = {
     {0xF4, "full_flames"}, {0xFA, "bomb_pass"}, {0xFB, "block_pass"}, {0xFE, "gloves"}, {0xFF, "kicks"},
     {0, "none"}, {0x80, "end"},
 };
+
+// The items by number, as their pictures show them (item_picture in source/game/tiles.hpp).
+constexpr const char *kItems[] = {
+    "bomb", "pierce_bomb", "flame", "full_flame", "speed", "remote_bomb", "skull", "glove", "kick", "power_bomb", "jelly_bomb",
+    "heart", "block_pass", "bomb_pass", "bonus", "big_bonus",
+};
+constexpr uint32_t kItemCount = sizeof kItems / sizeof *kItems, kListEnd = 0xFFFF;
+constexpr const char *kEnd = "end";
 
 // Where the original had them.
 constexpr uint32_t kPaletteRows = 0x7E2420, kPaletteRowBytes = 32, kSceneTiles = 0x7F2000, kTileBytes = 32;
@@ -120,6 +132,13 @@ bool parse_speed(const std::string &text, uint32_t &out) {
     return true;
 }
 
+// "3-1": the world in the high digit, the number from 0 in the low one.
+bool parse_stage(const std::string &text, uint32_t &out) {
+    if (text.size() != 3 || text[1] != '-' || text[0] < '1' || text[0] > '5' || text[2] < '1' || text[2] > '8') return false;
+    out = uint32_t((text[0] - '0') << 4 | (text[2] - '1'));
+    return true;
+}
+
 bool refers(char value) { return value == 'N' || value == 'P'; }
 
 std::string show(char value, uint32_t v) {
@@ -134,6 +153,9 @@ std::string show(char value, uint32_t v) {
         for (const auto &k : kKit) if (k.number == v) return k.name;
         return std::to_string(v);
     case 'E': return v < uint32_t(kObjectKindCount) ? kObjectKinds[v] : std::to_string(v);
+    case 'I': return v == kListEnd ? kEnd : v < kItemCount ? kItems[v] : std::to_string(v);
+    case 'L': return v == kListEnd ? kEnd : std::to_string(v);
+    case 'G': return std::to_string(v >> 4) + "-" + std::to_string((v & 15) + 1);
     case 'C': return std::to_string(v / 2);
     case 'D': return decimal((v & 0xFF) * 256 + (v >> 8));
     case 'V': return int16_t(v) < 0 ? "-" + decimal(uint32_t(-int16_t(v))) : decimal(v);
@@ -149,6 +171,10 @@ bool parse(char value, const std::string &text, uint32_t &out) {
         for (const auto &k : kKit) if (text == k.name) { out = k.number; return true; }
     if (value == 'E')
         for (int kind = 0; kind < kObjectKindCount; kind++) if (text == kObjectKinds[kind]) { out = uint32_t(kind); return true; }
+    if ((value == 'I' || value == 'L') && text == kEnd) { out = kListEnd; return true; }
+    if (value == 'I')
+        for (uint32_t item = 0; item < kItemCount; item++) if (text == kItems[item]) { out = item; return true; }
+    if (value == 'G') return parse_stage(text, out);
     if (value == 'D') return parse_decimal(text, out);
     if (value == 'V') return parse_speed(text, out);
     long v;
@@ -159,6 +185,7 @@ bool parse(char value, const std::string &text, uint32_t &out) {
     case 'w': return v >= -32768 && v <= 32767;
     case 'P': return v >= 0 && v <= 0xFFFFFF;
     case 'E': return v >= 0 && v < kObjectKindCount;
+    case 'I': return v >= 0 && v < long(kItemCount);
     case 'O': out += kEdgeBase; return v >= -kEdgeBase && v < kEdgeBase;
     case 'C': out *= 2; return v >= 0 && v < 8;
     case 'T': out += kScriptWait; return v >= 0 && v <= kLongestWait;

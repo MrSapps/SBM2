@@ -6,8 +6,7 @@
 #include "data.hpp"
 
 // The death blast every boss starts when it is beaten: for a while it makes sparks at random
-// spots round the body, within the area its `blast_area` table names (four words: the range and the
-// offset of x, then of y).
+// spots round the body, within its `blast_area`.
 class Explosion : public Boss {
 public:
     using Boss::Boss;

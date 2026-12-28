@@ -12,7 +12,6 @@ namespace boss_shared {
 inline constexpr uint16_t kIntroFlickerAbove = 0xC0;  // the intro flickers while this many frames are left
 inline constexpr uint16_t kFlickerX = 0x100;          // x bit toggled by the flicker (on / off screen)
 inline constexpr uint16_t kOffScreenX = 0x180;
-inline constexpr data::Ref kFlameSenseList = data::Name::BossFlameSenseList;   // 5x5 grid of sense points
 inline constexpr uint16_t kBossController = 0;   // the place of the boss itself (or what controls it)
 inline constexpr uint16_t kSplitFrames = 0x40;
 void add_score(uint16_t hundreds);
@@ -21,7 +20,7 @@ void add_score(uint16_t hundreds);
 // the tile blocks are uploaded to tile memory.
 struct Colours { data::Ref from; int row; };
 inline constexpr data::Ref kSceneMap = data::Name::BossSharedSceneMap, kSceneMapWords = data::Name::BossSharedSceneMapWords;
-inline constexpr uint16_t kSceneRows = 8, kSceneColumns = 16, kSceneRowStride = 32, kSceneRecord = 6;
+inline constexpr uint16_t kSceneRows = 8, kSceneColumns = 16, kSceneRowStride = 32;
 struct TileBlock { data::Ref from; uint16_t video; };   // for BossEngine::upload_tiles
 inline constexpr uint16_t kSunFirstPosition[2] = {0x0180, 0x0040};
 void expand_scene_map(uint32_t map, uint32_t words);
@@ -33,7 +32,6 @@ inline constexpr uint16_t kLandedBombKind = 0x02;
 bombs::Bomb put_down_bomb(uint16_t cell, uint16_t gfx);
 // What the boss bombs do once it is down: its blast is worked out like a placed bomb's.
 void set_off_put_down_bomb(bombs::Bomb bomb);
-inline constexpr data::Ref kHeadingSpeeds = data::Name::BossHeadingSpeeds;
 inline constexpr uint16_t kChaseTurnFrames = 0x10;
 
 }  // namespace boss_shared

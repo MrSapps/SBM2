@@ -22,6 +22,7 @@
 namespace {
 using namespace boss_shared;
 
+const boss_tables::Final &numbers() { return boss_tables::all().final; }
 constexpr uint16_t kFinalFirstPosition[2] = {0x0180, 0x0050};
 constexpr uint8_t kFinalFacingLeft = 0x80;
 constexpr uint16_t kFinalHitPoints = 0x1C, kFinalAppearFrames = 0x100, kFinalSlamCooldown = 0x20;
@@ -35,16 +36,9 @@ constexpr Colours kFinalSceneColours[] = {{data::Name::BossFinalColours4, 10}, {
 constexpr TileBlock kFinalTileUploads[FinalBoss::kTileBlocks] = {
     {data::Name::BossFinalTiles1, 0x7000}, {data::Name::BossFinalTiles2, 0x7200}, {data::Name::BossFinalTiles3, 0x7400}, {data::Name::BossBlastTilesUpper, 0x6C00},
     {data::Name::BossBlastTilesLower, 0x6E00}, {data::Name::BossFinalTiles4, 0x7A00}, {data::Name::BossFinalTiles5, 0x7C00}, {data::Name::BossFinalTiles6, 0x7E00}};
-// Form 1's picture animations: from the start, below 21 and below 13 hit points, and at 0.
-constexpr data::Ref kForm1Scenes[] = {data::Name::BossFinalForm1Scene1, data::Name::BossFinalForm1Scene2, data::Name::BossFinalForm1Scene3, data::Name::BossFinalForm1Scene4};
+// Form 1 has another picture from the start, below 21 and below 13 hit points, and at 0.
 constexpr uint16_t kForm1HitPointSteps[] = {0x15, 0x0D};
 constexpr data::Ref kForm1BrokenMap = data::Name::BossFinalForm1BrokenMap;   // the picture when it is beaten
-constexpr data::Ref kForm1HurtFlashTable = data::Name::BossFinalForm1HurtFlashTable, kForm1HurtFlashRepeat = data::Name::BossFinalForm1HurtFlashRepeat;
-constexpr data::Ref kForm1Box = data::Name::BossFinalForm1Box;           // contact with the player
-constexpr data::Ref kForm1ThrownBombBox = data::Name::BossFinalForm1ThrownBombBox; // thrown bombs that hit it
-constexpr data::Ref kForm1SenseList = data::Name::BossFinalForm1SenseList;     // the 5 x 5 sense points
-constexpr data::Ref kForm1SlamBox = data::Name::BossFinalForm1SlamBox;       // the player below it: it slams
-constexpr data::Ref kForm1ExplosionArea = data::Name::BossFinalForm1ExplosionArea;
 constexpr uint16_t kForm1Speed = 0x100;          // 1 px/frame (8.8)
 constexpr uint16_t kSweepFrames = 0xD8, kSweepMovesFrom = 0x50, kFirstSweepFrames = 0x94;
 constexpr uint16_t kFirstVolleyWait = 0x40, kVolleyWait = 0x200, kVolleyFrames = 0xE0;
@@ -63,7 +57,6 @@ constexpr uint16_t kBurstFrames = 0x80, kVanishBlinkBelow = 0x40, kReformFrames 
 constexpr uint16_t kBreakdownPosition[2] = {0x80, 0x48};      // where the body stands for the scene
 constexpr uint16_t kPlayerScenePosition[2] = {0x80, 0xC5};    // and the player
 ObjectRecord &player_one() { return g_state->objects.records[0]; }
-constexpr data::Ref kBurstExplosionArea = data::Name::BossFinalBurstExplosionArea;
 constexpr uint16_t kBurstBlastFrames = 0x80;
 constexpr sound::Music kForm2MusicPack = sound::Music::Boss;
 constexpr int kForm2Tune = 0;
@@ -81,23 +74,13 @@ constexpr PaletteFade kFadeInPalettes[] = {
     {7, data::Name::BossFinalColours9}, {0x0A, data::Name::BossFinalColours4}, {0x0B, data::Name::BossFinalColours5}, {0x0E, data::Name::BossBlastColours}, {8, data::Name::BossFinalColours10}};
 // The map's bombs (0x43) all turn to flames (0x01) while the body breaks down.
 // Form 2.
-constexpr data::Ref kForm2Scene = data::Name::BossFinalForm2Scene;          // its picture animation
 constexpr uint16_t kForm2Anchor = 0x20;           // its sprites are drawn from
-constexpr data::Ref kForm2SenseList = data::Name::BossFinalForm2SenseList;      // the sense points (flames do not hurt it: the hit is cleared)
-constexpr data::Ref kForm2Box = data::Name::BossFinalForm2Box;            // contact with the player
-constexpr data::Ref kForm2ThrownBombBox = data::Name::BossFinalForm2ThrownBombBox;
-constexpr data::Ref kForm2HurtFlashTable = data::Name::BossFinalForm2HurtFlashTable, kForm2HurtFlashRepeat = data::Name::BossFinalForm2HurtFlashRepeat;
 constexpr uint16_t kForm2AppearBlinkFrom = 0xA0;
-constexpr data::Ref kWaypoints = data::Name::BossFinalWaypoints;           // 16 (x, y) words
-constexpr data::Ref kWaypointBox = data::Name::BossFinalWaypointBox;         // this near the waypoint: a new one
 constexpr uint16_t kAimEvery = 0x0F;              // it re-aims when the boss frame count & this is 0
-constexpr data::Ref kForm2Speeds[] = {data::Name::BossFinalForm2Speed1, data::Name::BossFinalForm2Speed2, data::Name::BossFinalForm2Speed3};   // 16 (x, y) speeds: at 5+, 3-4, 0-2 hit points
 constexpr uint16_t kForm2FastBelow = 5, kForm2FasterBelow = 3;
-constexpr data::Ref kForm2ExplosionArea = data::Name::BossFinalForm2ExplosionArea;
 constexpr uint16_t kForm2DeathFrames = 0x140, kForm2BlinkBelow = 0x40;
 constexpr uint16_t kFinalDeathScore = 800;        // in hundreds
 constexpr uint16_t kSilenceFrames = 0x80, kEscapeFrames = 0x280, kEscapeFadeAt = 0x40;
-constexpr data::Ref kRunDirections = data::Name::BossFinalRunDirections;       // 8 words of pad bits
 constexpr uint16_t kRunFramesMin = 8, kRunFramesMask = 0x0F, kBlastsMin = 2, kBlastsMask = 7;
 constexpr uint16_t kBlastsCrackle = 4;            // a crackle goes with the blasts when this bit is set
 constexpr uint16_t kRunRight = 0x0100, kRunLeft = 0x0200, kRunDown = 0x0400, kRunUp = 0x0800;   // pad bits
@@ -139,21 +122,18 @@ void FinalBoss::begin() const {
 }
 
 void FinalBoss::animate_by_hit_points() const {
-    data::Ref scene = kForm1Scenes[3];
-    if (r_->hit_points) {
-        scene = kForm1Scenes[2];
-        if (r_->hit_points >= kForm1HitPointSteps[1]) scene = r_->hit_points >= kForm1HitPointSteps[0] ? kForm1Scenes[0] : kForm1Scenes[1];
-    }
-    animate_scene(scene, kFinalSceneWords);
+    const uint16_t left = r_->hit_points;
+    const int scene = left >= kForm1HitPointSteps[0] ? 0 : left >= kForm1HitPointSteps[1] ? 1 : left ? 2 : 3;
+    animate_scene(numbers().first_scenes[scene], kFinalSceneWords);
 }
 
 void FinalBoss::anchor() const { anchor_sprites(kFinalAnchor[0], kFinalAnchor[1]); }
 
-void FinalBoss::touch() const { touch_player(kForm1Box); }
+void FinalBoss::touch() const { touch_player(numbers().first.touch); }
 
 void FinalBoss::sense_hits() const {
-    sense_thrown_bombs(kForm1ThrownBombBox);
-    sense_flames(kForm1SenseList);
+    sense_thrown_bombs(numbers().first.bombs);
+    sense_flames(numbers().first_points);
 }
 
 // It flickers in (its x alternates between two places) while the player is frozen.
@@ -172,7 +152,7 @@ void FinalBoss::appear() const {
 // then it turns. While it moves the volley comes nearer; when it is due (and the body is on a
 // column) the volley starts, else a slam once the cooldown is over and the player is below it.
 void FinalBoss::patrol() const {
-    hurt_tick_splitting({kForm1HurtFlashTable, kForm1HurtFlashRepeat});
+    hurt_tick_splitting(numbers().first.hurt);
     animate_by_hit_points();
     if (r_->sweep_timer >= kSweepMovesFrom) {
         move_along_facing(kForm1Speed);
@@ -203,14 +183,14 @@ void FinalBoss::patrol() const {
         if (r_->sweep_timer >= kSweepMovesFrom) --r_->slam_cooldown;
         return;
     }
-    if (!box_has_player(kForm1SlamBox)) return;
+    if (!box_has_player(numbers().slam)) return;
     r_->slam_timer = kSlamFrames;
     enter(state<&FinalBoss::slam>);
 }
 
 // Holds, drops 3 px a frame, holds again and rises 1 px a frame.
 void FinalBoss::slam() const {
-    hurt_tick_splitting({kForm1HurtFlashTable, kForm1HurtFlashRepeat});
+    hurt_tick_splitting(numbers().first.hurt);
     animate_by_hit_points();
     if (r_->slam_timer < kSlamRiseBelow) move_vertically(kSlamRiseSpeed);
     else if (r_->slam_timer >= kSlamDropFrom) move_vertically(kSlamDropSpeed);
@@ -230,7 +210,7 @@ void FinalBoss::slam() const {
 // Stands while the arm drops the balls. Only in the middle of the volley do hits count (and a hit
 // starts the picture over); at its ends they are forgotten.
 void FinalBoss::volley() const {
-    hurt_tick_splitting({kForm1HurtFlashTable, kForm1HurtFlashRepeat});
+    hurt_tick_splitting(numbers().first.hurt);
     animate_by_hit_points();
     anchor();
     sense_hits();
@@ -257,7 +237,7 @@ void FinalBoss::collapse() const {
     r_->rest_x = r_->x;
     expand_scene_map(kForm1BrokenMap, kFinalSceneWords);
     BossRecord &blast = spawn_child(state<&Explosion::start>);
-    blast.blast_area = kForm1ExplosionArea;
+    blast.blast_area = &numbers().first.blast;
     r_->sweep_timer = kCollapseFrames;
     g_state->player.held = 0xFFFF;
     enter(state<&FinalBoss::collapse_scene>);
@@ -341,7 +321,7 @@ void FinalBoss::burst() const {
     for (int i = 0; i < 2; ++i) {
         BossRecord &blast = spawn_child(state<&Explosion::burst>);
         blast.countdown = kBurstBlastFrames;
-        blast.blast_area = kBurstExplosionArea;
+        blast.blast_area = &numbers().second.blast;
     }
     r_->scene_timer = kBurstFrames;
     enter(state<&FinalBoss::vanish_form1>);
@@ -374,10 +354,10 @@ void FinalBoss::fight_resumes() const {
 // point is eaten), the hit does not count.
 void FinalBoss::reform() const {
     g_state->stage.wait = 0;
-    animate_scene(kForm2Scene, kFinalSceneWords);
+    animate_scene(numbers().second_scene, kFinalSceneWords);
     if (r_->scene_timer >= kForm2AppearBlinkFrom && !(r_->scene_timer & 1)) r_->x ^= kFlickerOffX;
     anchor_form2();
-    sense_flames(kForm2SenseList);
+    sense_flames(numbers().second_points);
     if (--r_->scene_timer != 0) return;
     g_state->stage.wait = kStageWaitRuns;
     r_->scene_timer = 1;
@@ -389,11 +369,11 @@ void FinalBoss::reform() const {
 // Every 16 frames it aims at its waypoint (the player's position stands in for it while the angle
 // and the box are worked out); within the box of the waypoint it picks another at random.
 void FinalBoss::aim() const {
-    const data::Pair waypoint = data::pairs(kWaypoints)[r_->waypoint & 0xF];
+    const boss_tables::Point waypoint = numbers().waypoints[r_->waypoint & 0xF];
     uint16_t player_x = player_one().x, player_y = player_one().y;
-    player_one().x = waypoint.x;
-    player_one().y = waypoint.y;
-    if (box_has_player(kWaypointBox)) r_->waypoint = scene_random::next() & 0xF;
+    player_one().x = uint16_t(waypoint.x);
+    player_one().y = uint16_t(waypoint.y);
+    if (box_has_player(numbers().waypoint_reached)) r_->waypoint = scene_random::next() & 0xF;
     r_->heading = uint8_t(direction_to_player());
     player_one().y = player_y;
     player_one().x = player_x;
@@ -403,15 +383,14 @@ void FinalBoss::aim() const {
 // only a thrown bomb hurts it.
 void FinalBoss::fly() const {
     if (!(g_state->boss.frames & kAimEvery)) aim();
-    data::Ref speeds = r_->hit_points < kForm2FasterBelow ? kForm2Speeds[2]
-                      : r_->hit_points < kForm2FastBelow ? kForm2Speeds[1] : kForm2Speeds[0];
-    move_by(data::pairs(speeds)[r_->heading & 0xF]);
-    animate_scene(kForm2Scene, kFinalSceneWords);
+    const int speed = r_->hit_points < kForm2FasterBelow ? 2 : r_->hit_points < kForm2FastBelow ? 1 : 0;
+    move_by(numbers().second_speeds[speed][r_->heading & 0xF]);
+    animate_scene(numbers().second_scene, kFinalSceneWords);
     anchor_form2();
-    sense_flames(kForm2SenseList);
-    touch_player(kForm2Box);
+    sense_flames(numbers().second_points);
+    touch_player(numbers().second.touch);
     r_->hit = 0;
-    sense_thrown_bombs(kForm2ThrownBombBox);
+    sense_thrown_bombs(numbers().second.bombs);
     if (!r_->hit) return;
     save_state();
     enter(state<&FinalBoss::hurt>);
@@ -419,8 +398,8 @@ void FinalBoss::fly() const {
 
 void FinalBoss::hurt() const {
     anchor_form2();
-    hurt_tick({kForm2HurtFlashTable, kForm2HurtFlashRepeat});
-    touch_player(kForm2Box);
+    hurt_tick(numbers().second.hurt);
+    touch_player(numbers().second.touch);
     keep_alive_while_player_dies();
     if (!r_->hit_points) {
         start_dying();
@@ -431,7 +410,7 @@ void FinalBoss::hurt() const {
 }
 
 void FinalBoss::start_dying() const {
-    begin_dying(kForm2ExplosionArea, kForm2DeathFrames);
+    begin_dying(numbers().second.blast, kForm2DeathFrames);
     enter(state<&FinalBoss::dying>);
 }
 
@@ -459,7 +438,7 @@ void FinalBoss::silence() const {
 void FinalBoss::pick_run_direction() const {
     uint16_t pick = scene_random::next();
     for (;;) {
-        r_->run_direction = data::words(kRunDirections)[pick & 7];
+        r_->run_direction = numbers().run_directions[pick & 7];
         uint16_t px = player_one().x, py = player_one().y;
         uint16_t refused;
         if (px < kArenaNear) refused = kRunLeft;

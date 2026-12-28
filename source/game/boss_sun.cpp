@@ -29,14 +29,7 @@ constexpr uint16_t kFastSparkHitPoints = 3;    // ... every 8 frames below this,
 constexpr uint16_t kSparkPriority = 0x60;
 constexpr uint16_t kSparkSpread = 0x40;        // a spark lands within +-0x20 of the body
 constexpr uint8_t kSparkAnimSet = 0x1A, kSparkAnimLayer = 0x08;
-// Boxes and lists in the data, as the checks below take them (all relative to the body; box words
-// are offsets + 0x1000: x1, x2, y1, y2).
-constexpr data::Ref kBombBox = data::Name::BossSunBombBox;          // thrown bombs that hit the body
-constexpr data::Ref kBodyBox = data::Name::BossSunBodyBox;          // contact with the player
-constexpr data::Ref kHurtFlashTable = data::Name::BossSunHurtFlashTable;   // the hurt flash: palette scripts by hit points ...
-constexpr data::Ref kHurtFlashRepeat = data::Name::BossSunHurtFlashRepeat;  // ... and the one played on the frames between
-constexpr data::Ref kSightBoxLeft = data::Name::BossSunSightBoxLeft, kSightBoxRight = data::Name::BossSunSightBoxRight;   // where the player is "beside" it
-constexpr data::Ref kSunExplosionArea = data::Name::BossSunExplosionArea;
+const boss_tables::Sun &numbers() { return boss_tables::all().sun; }
 constexpr data::Ref kSparkScript = data::Name::BossSunSparkScript;      // animation script
 constexpr DeathFlashLook kSunFlashLook = {0x0A, 0x16, data::Name::BossSunFlashScript1, data::Name::BossSunFlashScript2, true};
 constexpr Colours kSetupColours[] = {{data::Name::BossSunSetupColours, 2}};
@@ -101,8 +94,8 @@ void SunBoss::strike() const {
 void SunBoss::hurt() const {
     anchor_sprites();
     spawn_sparks();
-    hurt_tick({kHurtFlashTable, kHurtFlashRepeat});
-    touch_player(kBodyBox);
+    hurt_tick(numbers().body.hurt);
+    touch_player(numbers().body.touch);
     keep_alive_while_player_dies();
     if (r_->hit_points) {
         if (!r_->hurt_timer) restore_state();
@@ -131,9 +124,9 @@ void SunBoss::fading() const {
 bool SunBoss::checks() const {
     anchor_sprites();
     spawn_sparks();
-    sense_thrown_bombs(kBombBox);
-    sense_flames(kFlameSenseList);
-    touch_player(kBodyBox);
+    sense_thrown_bombs(numbers().body.bombs);
+    sense_flames(boss_tables::all().flame_points);
+    touch_player(numbers().body.touch);
     return r_->hit != 0;
 }
 
@@ -145,7 +138,7 @@ void SunBoss::take_hit() const {
 
 // Hit points gone: the player is frozen, the body stays where it is and the blast child starts.
 void SunBoss::start_dying() const {
-    begin_dying(kSunExplosionArea, kDeathFrames);
+    begin_dying(numbers().body.blast, kDeathFrames);
     enter(state<&SunBoss::dying>);
 }
 
@@ -162,8 +155,8 @@ void SunBoss::watch_for_player() const {
 
 // Two boxes beside the body (right first); the side the player is on is noted.
 bool SunBoss::sees_player() const {
-    for (auto [box, side] : {std::pair{kSightBoxRight, uint16_t(2)}, std::pair{kSightBoxLeft, uint16_t(1)}}) {
-        if (box_has_player(box)) {
+    for (auto [box, side] : {std::pair{&numbers().beside_right, uint16_t(2)}, std::pair{&numbers().beside_left, uint16_t(1)}}) {
+        if (box_has_player(*box)) {
             r_->seen_side |= side;
             return true;
         }

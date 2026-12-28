@@ -3,6 +3,7 @@
 #include <cstdint>
 
 struct DeathFlashLook;
+namespace boss_tables { struct BlastArea; }
 
 struct BossRecord {
     // What it does in a frame (Boss::enter); none: the record is free.
@@ -49,7 +50,7 @@ struct BossRecord {
     uint16_t walk_timer, strike_timer, strike_cooldown, seen_side;              // the sun
     uint16_t charge_timer, side, reach, segment, contact_x, contact_y;          // its flare, arms and hands
 
-    uint32_t blast_area;               // of an explosion: the table of where its sparks appear
+    const boss_tables::BlastArea *blast_area;      // of an explosion: where its sparks appear
     const DeathFlashLook *look;        // of a white-out
 };
 

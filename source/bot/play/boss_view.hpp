@@ -15,7 +15,7 @@ class BossView : public boss_watch::Watcher {
  public:
   explicit BossView(const GameState& g) : g_(g) {}
 
-  void tests_contact(uint16_t place, uint32_t box) override;
+  void tests_contact(uint16_t place, const boss_tables::Box &box) override;
   void looks_for_flames(uint16_t place) override;
   void looks_at(int16_t dx, int16_t dy, bool hurt) override;
 

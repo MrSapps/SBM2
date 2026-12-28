@@ -18,13 +18,9 @@
 namespace {
 using namespace boss_shared;
 
-constexpr data::Ref kRobotHurtFlashTable = data::Name::BossRobotHurtFlashTable, kRobotHurtFlashRepeat = data::Name::BossRobotHurtFlashRepeat;
-constexpr data::Ref kRobotBox = data::Name::BossRobotBox;           // contact with the player
-constexpr data::Ref kRobotSightBox = data::Name::BossRobotSightBox;      // the player this near: a bomb is put down
-constexpr data::Ref kRobotThrownBombBox = data::Name::BossRobotThrownBombBox; // thrown bombs that hit it
-constexpr data::Ref kRobotExplosionArea = data::Name::BossRobotExplosionArea;
 constexpr uint16_t kRobotHitPoints = 8, kRobotFirstPosition[2] = {0x180, 0x68};
 constexpr uint8_t kRobotLayer = 0x04, kRobotSheet = 0x10;
+const boss_tables::Robot &numbers() { return boss_tables::all().robot; }
 constexpr data::Ref kRobotScript = data::Name::BossRobotScript;
 constexpr uint16_t kRobotArrival = 0x100, kRobotFlickerFrom = 0xC0, kRobotFlickerX = 0x100;
 constexpr uint16_t kRobotFirstDirection = 2, kRobotStepFrames = 0x2A;
@@ -35,7 +31,6 @@ constexpr uint16_t kRobotDeathScore = 500;       // in hundreds
 // the direction is picked from the angle to the player (16 steps of the circle), each direction has
 // a walking animation (24-bit script pointers) and a speed (x, y words, 8.8 fixed point).
 constexpr uint16_t kGridMask = 0xFFE0, kGridHalf = 0x10, kGridCentre = 0x08;
-constexpr data::Ref kRobotDirections = data::Name::BossRobotDirections, kRobotScripts = data::Name::BossRobotScripts, kRobotSpeeds = data::Name::BossRobotSpeeds;
 constexpr uint16_t kRobotStepFrameFirst = 1, kRobotStepFrameSecond = 5;   // the animation frames its feet land on
 constexpr data::Ref kRobotBombScript = data::Name::BossRobotBombScript;
 constexpr uint8_t kRobotBombLayer = 0x08, kRobotBombSheet = 0x1A;
@@ -91,15 +86,15 @@ void Robot::step_on_grid() const {
     r_->step_timer = kRobotStepFrames;
     r_->x = uint16_t((r_->x + kGridHalf) & kGridMask);
     r_->y = uint16_t(((r_->y + kGridHalf) & kGridMask) + kGridCentre);
-    r_->direction = data::words(kRobotDirections)[direction_to_player()];
-    uint32_t script = data::packed_places(kRobotScripts)[r_->direction & 3];
+    r_->direction = numbers().directions[direction_to_player()];
+    uint32_t script = numbers().animations[r_->direction & 3];
     if (!plays(script)) start_animation(script);
 }
 
 // It walks one step along its direction, draws, and its feet make a sound on two frames of the
 // animation.
 void Robot::move_and_draw() const {
-    move_by(data::pairs(kRobotSpeeds)[r_->direction & 0x3FFF]);
+    move_by(numbers().speeds.at(r_->direction));
     draw_around_player();
 }
 
@@ -110,13 +105,13 @@ void Robot::sense_flame_under_centre() const {
 }
 
 void Robot::walk() const {
-    hurt_tick({kRobotHurtFlashTable, kRobotHurtFlashRepeat});
+    hurt_tick(numbers().body.hurt);
     if (!r_->step_timer) step_on_grid();
     move_and_draw();
     --r_->step_timer;
-    sense_thrown_bombs(kRobotThrownBombBox);
+    sense_thrown_bombs(numbers().body.bombs);
     sense_flame_under_centre();
-    touch_player(kRobotBox);
+    touch_player(numbers().body.touch);
     keep_alive_while_player_dies();
     if (!r_->hit_points) {
         begin_death();
@@ -126,7 +121,7 @@ void Robot::walk() const {
         --r_->bomb_wait;
         return;
     }
-    if (box_has_player(kRobotSightBox)) drop_bomb();
+    if (box_has_player(numbers().sight)) drop_bomb();
 }
 
 // The player is near: a bomb is made on the spot (it is on the map only when its fuse is out), and
@@ -137,7 +132,7 @@ void Robot::drop_bomb() const {
 }
 
 void Robot::begin_death() const {
-    begin_dying(kRobotExplosionArea, kRobotBlastFrames);
+    begin_dying(numbers().body.blast, kRobotBlastFrames);
     enter(state<&Robot::dying>);
 }
 

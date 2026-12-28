@@ -16,8 +16,6 @@ constexpr size_t kMostAnimations = 7, kMostPlaced = 64;
 
 Tables g_tables;
 
-bool is_somewhere(uint32_t place) { return place >= data::kFirst && place - data::kFirst < data::size; }
-
 template <size_t N>
 void read(std::array<uint16_t, N> &out, Name table) {
     data::Reader from(data::at(table));
@@ -28,7 +26,7 @@ void read(std::array<uint16_t, N> &out, Name table) {
 std::vector<uint16_t> list(Name table) {
     std::vector<uint16_t> out;
     data::Reader from(data::at(table));
-    for (uint16_t value; is_somewhere(from.at()) && !((value = from.word()) & 0x8000);) out.push_back(value);
+    for (uint16_t value; data::holds(from.at()) && !((value = from.word()) & 0x8000);) out.push_back(value);
     return out;
 }
 
@@ -36,7 +34,7 @@ std::vector<int16_t> wobble(Name table) {
     constexpr uint16_t kEnd = 0x8000;
     std::vector<int16_t> out;
     data::Reader from(data::at(table));
-    for (uint16_t value; is_somewhere(from.at()) && (value = from.word()) != kEnd;) out.push_back(int16_t(value));
+    for (uint16_t value; data::holds(from.at()) && (value = from.word()) != kEnd;) out.push_back(int16_t(value));
     return out;
 }
 
@@ -53,7 +51,7 @@ public:
         for (int kind = 0; kind < kKinds; kind++) {
             Traits &traits = t.kinds[kind];
             const uint32_t row = data::packed_places(Name::ObjectProperties)[kind];
-            if (is_somewhere(row) && !properties(traits, kind, row)) return false;
+            if (data::holds(row) && !properties(traits, kind, row)) return false;
             if (!animations(traits, kind)) return false;
         }
         return true;
@@ -62,7 +60,7 @@ public:
     bool stages(Tables &t) const {
         for (int stage = 0; stage < kStageNumbers; stage++) {
             const uint32_t list = data::packed_places(Name::LevelObjects)[stage];
-            if (is_somewhere(list) && !placed(t.stages[stage], stage, list)) return false;
+            if (data::holds(list) && !placed(t.stages[stage], stage, list)) return false;
         }
         return true;
     }
@@ -100,9 +98,9 @@ private:
 
     bool animations(Traits &traits, int kind) const {
         const uint32_t list = data::packed_places(Name::ObjectAnimations)[kind];
-        if (!is_somewhere(list)) return true;
+        if (!data::holds(list)) return true;
         for (data::Reader from(list); data::word(from.at()) != kListEnd;) {
-            if (traits.animations.size() == kMostAnimations || !is_somewhere(from.at()))
+            if (traits.animations.size() == kMostAnimations || !data::holds(from.at()))
                 return fail("the enemies of kind " + std::to_string(kind) + " have too many lists of animations");
             traits.animations.push_back(from.place());
         }
@@ -112,7 +110,7 @@ private:
     bool placed(std::vector<Placed> &out, int stage, uint32_t list) const {
         const std::string name = "stage " + std::to_string(stage >> 4) + "-" + std::to_string((stage & 15) + 1);
         for (data::Reader from(list); data::word(from.at()) != kListEnd;) {
-            if (out.size() == kMostPlaced || !is_somewhere(from.at())) return fail("too much stands in " + name);
+            if (out.size() == kMostPlaced || !data::holds(from.at())) return fail("too much stands in " + name);
             const data::Pair at = from.pair();
             const uint16_t kind = from.word();
             if (kind >= kKinds || is_missing(kind)) return fail("a thing in " + name + " has a kind that is not there");
@@ -122,7 +120,7 @@ private:
     }
 
     // Some numbers have no row.
-    static bool is_missing(uint16_t kind) { return !is_somewhere(data::packed_places(Name::ObjectProperties)[kind]); }
+    static bool is_missing(uint16_t kind) { return !data::holds(data::packed_places(Name::ObjectProperties)[kind]); }
 
     std::string &why_;
 };

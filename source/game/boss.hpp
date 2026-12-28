@@ -4,7 +4,7 @@
 #include <cstdint>
 
 #include "boss_record.hpp"
-#include "data.hpp"
+#include "boss_tables.hpp"
 #include "state.hpp"
 
 class Boss {
@@ -26,19 +26,18 @@ public:
     void move_horizontally(uint16_t speed) const;
     // Move down by the signed `speed` (the same fixed point).
     void move_vertically(uint16_t speed) const;
-    void move_by(data::Pair speed) const { move_horizontally(speed.x); move_vertically(speed.y); }
+    void move_by(boss_tables::Speed speed) const { move_horizontally(uint16_t(speed.x)); move_vertically(uint16_t(speed.y)); }
     // The draw offsets of the sprites round the body: the sprite offsets
     // are set to (anchor - position).
     void anchor_sprites(uint16_t anchor_x = 0x30, uint16_t anchor_y = 0x30) const;
-    // The player's position is inside `box` (4 words x1, x2, y1, y2 relative to the body,
-    // offset by 0x1000) around the body.
-    bool box_has_player(uint32_t box) const;
+    // The player's position is inside `box` around the body.
+    bool box_has_player(const boss_tables::Box &box) const;
     // The way to the player in sixteenths of the circle, and the `heading` a step towards it.
     uint8_t direction_to_player() const;
     void turn_towards(uint8_t direction) const;
     // Contact with the player: touching sets
     // `boss.touches_player` (the player dies).
-    void touch_player(uint32_t box) const;
+    void touch_player(const boss_tables::Box &box) const;
 
     // A record the boss makes beside itself (a spark, an explosion), where it is itself: it does `state` and runs
     // after all of the same `priority`. When every record is taken it is one that nothing comes of.
@@ -52,34 +51,25 @@ public:
     // stage is not won by a boss that dies together with the player.
     void keep_alive_while_player_dies() const;
 
-    // The hurt flash is a palette script (records of a destination and a source, 16 colours each,
-    // ended by a zero word). `by_hit_points` is a table of 4-byte entries (hit points, script
-    // pointer) from which the flash picks the script of the first entry that has at least as
-    // many hit points as the boss; `repeat` is the script run on the frame after.
-    struct HurtFlash {
-        uint32_t by_hit_points;
-        uint32_t repeat;
-    };
     // What a hurt tick did: nothing, counted a flash down, or started one (the body was hit).
     enum class Hurt : uint8_t { None, Flashing, Struck };
     // Counts the flash down (the boss loses a hit point when it ends) or, when the body
     // was hit, starts one.
-    Hurt hurt_tick(HurtFlash flash) const;
+    Hurt hurt_tick(const boss_tables::HurtFlash &flash) const;
     // The same for the final boss: an explosion follows it when it has lost a part.
-    void hurt_tick_splitting(HurtFlash flash) const;
+    void hurt_tick_splitting(const boss_tables::HurtFlash &flash) const;
 
-    // Looks at the map under each of the points (x, y offsets from the body, ended by
-    // 0x8000): a flame on one hurts the boss, and a lit bomb is eaten.
-    void sense_flames(uint32_t points) const;
+    // Looks at the map under each of the points (from the body): a flame on one hurts the boss, and a lit bomb is eaten.
+    void sense_flames(const std::vector<boss_tables::Point> &points) const;
     // One point of the list (offsets from the body).
     void sense_flame_at(uint16_t dx, uint16_t dy) const;
     // A bomb that has been thrown into `box` hurts the boss (and is gone).
-    void sense_thrown_bombs(uint32_t box) const;
+    void sense_thrown_bombs(const boss_tables::Box &box) const;
     // Whether a point is in a box.
-    bool inside(uint32_t box, uint16_t px, uint16_t py) const;
+    bool inside(const boss_tables::Box &box, uint16_t px, uint16_t py) const;
 
 protected:
-    bool player_in_box(uint32_t box) const;
+    bool player_in_box(const boss_tables::Box &box) const;
     // The sprite layer and sheet the record's animation draws on.
     void set_sprites(uint8_t layer, uint8_t sheet) const;
     // Draw the current animation frame; true when the animation has run out.
@@ -90,9 +80,8 @@ protected:
     void remove() const;
     // Take the position of the boss controller (the first record, the body).
     void follow_controller() const;
-    // The death every boss shares. `explosion_area` is the table the blasts of the dying body
-    // are scattered by (see Explosion); the body stays where it died (0x1A), the player is frozen.
-    void begin_dying(uint32_t explosion_area, uint16_t frames) const;
+    // The death every boss shares. The blasts of the dying body are scattered over `area` (see Explosion); the body stays where it died (0x1A), the player is frozen.
+    void begin_dying(const boss_tables::BlastArea &area, uint16_t frames) const;
     // While it dies the body stays at its rest position; `blink_below` frames before the end it
     // starts to blink off screen, a sound goes at that moment.
     void dying_blink(uint16_t blink_below) const;
@@ -100,9 +89,8 @@ protected:
     void vanish(const DeathFlashLook &look, uint16_t fade_frames) const;
     // The fade-out is over: the stage ends.
     void end_stage() const;
-    // The animated picture in the scene buffer: `script` (records of a map and its frames)
-    // is played through `words`. The step and the frames left of it are in the record.
-    void animate_scene(uint32_t script, uint32_t words) const;
+    // The animated picture in the scene buffer: its maps are looked up in the table `words`. The step and the frames left of it are in the record.
+    void animate_scene(const boss_tables::Scene &scene, uint32_t words) const;
     void enter(BossRecord::State state) const { r_->state = state; }
     // For a while it does something else (it is hurt), then it goes on.
     void save_state() const { r_->interrupted = r_->state; }
@@ -116,7 +104,7 @@ private:
     template <auto what> static void run(uint16_t place) { run_member(what, place); }
     template <class B> static void run_member(void (B::*what)() const, uint16_t place) { (B(place).*what)(); }
 
-    void flash_palette(HurtFlash flash) const;
+    void flash_palette(const boss_tables::HurtFlash &flash) const;
     void eat_bomb(uint16_t cell, uint16_t tile) const;
 
     uint16_t place_;

@@ -33,11 +33,11 @@ void Explosion::burst() const {
     if ((left & kBlastSkipBits) == kBlastSkipBits) return;
     if (!(left & kBlastSoundMask)) sound::play(sound::Effect::BlastCrackle);
     BossRecord &spark = insert_child(state<&ExplosionSpark::appear>, kBlastSparkPriority);
-    const data::Words area = data::words(r_->blast_area);      // across: how wide, from where; down: the same
-    uint16_t at_x = scene_random::below(area[0]);
-    spark.x = uint16_t(at_x - area[1] + r_->x);
-    uint16_t at_y = scene_random::below(area[2]);
-    spark.y = uint16_t(at_y - area[3] + r_->y);
+    const boss_tables::BlastArea &area = *r_->blast_area;
+    uint16_t at_x = scene_random::below(area.width);
+    spark.x = uint16_t(at_x - area.left + r_->x);
+    uint16_t at_y = scene_random::below(area.height);
+    spark.y = uint16_t(at_y - area.above + r_->y);
     spark.layer = kBlastSparkLayer;
 }
 

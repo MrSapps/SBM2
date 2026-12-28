@@ -18,6 +18,9 @@
 #include "cells.hpp"
 #include "shared_constants.hpp"
 
+using boss_tables::Box;
+using boss_tables::HurtFlash;
+
 boss_watch::Watcher *boss_watch::watcher;
 
 namespace {
@@ -25,19 +28,15 @@ using namespace boss_shared;
 
 constexpr uint16_t kDeathScore = 300;          // in hundreds of points... as ScoreHundreds counts
 constexpr uint16_t kGameModeStageEnd = 0x4000; // GameModeFlags: the stage is over
-constexpr uint16_t kBoxBase = 0x1000;          // box words are offsets from this
+constexpr uint16_t kBoxBase = 0x1000;          // added to both sides, so that nothing compared is negative
 constexpr uint8_t kNewRecordDepth = 0x30;       // in front of all
 // The hurt flash.
 constexpr uint16_t kHurtFlashFrames = 0x3F;
 constexpr uint16_t kFlashPhaseMask = 3;        // the script is picked on frames with 0, replayed on 1
 constexpr uint8_t kFlashPick = 0, kFlashReplay = 1;
-constexpr uint16_t kFlashScriptRecord = 6;     // destination (24 bit), source (24 bit)
-constexpr uint16_t kFlashTableEntry = 4;       // hit points (8 bit), script (24 bit)
 // At these hit points the final boss loses a part: where the explosion is.
 constexpr uint16_t kHitPointsFirstSplit = 0x15, kHitPointsSecondSplit = 0x0D;
-constexpr data::Ref kFirstSplitArea = data::Name::BossFinalSplitArea1, kSecondSplitArea = data::Name::BossFinalSplitArea2;
 // The sense lists and thrown bomb checks.
-constexpr uint16_t kSenseEnd = 0x8000;
 constexpr int kFirstEnemyEntry = 5;           // of the listed objects
 constexpr uint16_t kBombObjectType = 0x0100;   // the `kind` of a bomb in the object list
 constexpr uint16_t kKindFlying = 0x30;         // `status` bits 4 / 5: thrown / rolling
@@ -67,26 +66,24 @@ void Boss::anchor_sprites(uint16_t anchor_x, uint16_t anchor_y) const {
     g_state->scroll.layer1_y = uint16_t(anchor_y - r_->y);
 }
 
-// A point against a box of 4 words (x1, x2, y1, y2: relative to the body, offset by
-// 0x1000), read from a 24-bit pointer: a table of the data, normally.
-bool Boss::inside(uint32_t box, uint16_t px, uint16_t py) const {
-    auto edge = [&](uint16_t i) { return data::words(box)[i]; };
+bool Boss::inside(const Box &box, uint16_t px, uint16_t py) const {
+    const uint16_t x = r_->x + kBoxBase, y = r_->y + kBoxBase;
     px += kBoxBase;
     py += kBoxBase;
-    return uint16_t(r_->x + edge(0)) < px && uint16_t(r_->x + edge(1) - 1) >= px
-        && uint16_t(r_->y + edge(2)) < py && uint16_t(r_->y + edge(3) - 1) >= py;
+    return uint16_t(x + box.left) < px && uint16_t(x + box.right - 1) >= px
+        && uint16_t(y + box.top) < py && uint16_t(y + box.bottom - 1) >= py;
 }
 
-bool Boss::player_in_box(uint32_t box) const {
+bool Boss::player_in_box(const Box &box) const {
     return inside(box, g_state->objects.records[0].x, g_state->objects.records[0].y);
 }
 
-bool Boss::box_has_player(uint32_t box) const { return player_in_box(box); }
+bool Boss::box_has_player(const Box &box) const { return player_in_box(box); }
 
 // Only every other frame. In the others it makes a record that does nothing (the original meant to look
 // at the box from there): it takes a place, so what is made next gets another one, and with it what the last
 // user of that place left behind.
-void Boss::touch_player(uint32_t box) const {
+void Boss::touch_player(const Box &box) const {
     if (boss_watch::watcher) boss_watch::watcher->tests_contact(place(), box);
     if (!(g_state->boss.frames & 1)) spawn_child(BossEngine::remove);
     else if (player_in_box(box)) g_state->boss.touches_player = 0xFFFF;
@@ -115,7 +112,7 @@ void Boss::keep_alive_while_player_dies() const {
     if ((g_state->objects.records[0].state & kPlayerDying) && r_->hit_points == 0) r_->hit_points = 1;
 }
 
-Boss::Hurt Boss::hurt_tick(HurtFlash flash) const {
+Boss::Hurt Boss::hurt_tick(const HurtFlash &flash) const {
     if (r_->hurt_timer) {
         r_->hit = 0;
         --r_->hurt_timer;
@@ -130,49 +127,38 @@ Boss::Hurt Boss::hurt_tick(HurtFlash flash) const {
     return Hurt::Struck;
 }
 
-void Boss::hurt_tick_splitting(HurtFlash flash) const {
+void Boss::hurt_tick_splitting(const HurtFlash &flash) const {
     if (hurt_tick(flash) != Hurt::Struck) return;
-    uint32_t area;
-    if (r_->hit_points == kHitPointsSecondSplit) area = kSecondSplitArea;
-    else if (r_->hit_points == kHitPointsFirstSplit) area = kFirstSplitArea;
-    else return;
+    if (r_->hit_points != kHitPointsFirstSplit && r_->hit_points != kHitPointsSecondSplit) return;
     r_->rest_x = r_->x;
     BossRecord &blast = spawn_child(state<&Explosion::follow>);
-    blast.blast_area = area;
+    blast.blast_area = &boss_tables::all().final.splits[r_->hit_points == kHitPointsFirstSplit ? 0 : 1];
     blast.countdown = kSplitFrames;
 }
 
-// Every 4th frame of the flash the palette script for the boss's hit points is picked, and
-// one frame in between the repeat script is played: each record copies 16 colours.
-void Boss::flash_palette(HurtFlash flash) const {
-    uint32_t script;
+// Every 4th frame of the flash shows the colours for the boss's hit points, and one frame in between the others.
+void Boss::flash_palette(const HurtFlash &flash) const {
+    const std::vector<boss_tables::RowColours> *rows;
     switch (r_->hurt_timer & kFlashPhaseMask) {
     case kFlashPick: {
-        uint32_t entry = flash.by_hit_points;
-        for (uint8_t limit; (limit = data::byte(entry)) != 0 && limit < r_->hit_points;) entry += kFlashTableEntry;
-        script = data::place(entry + 1);
+        auto look = flash.looks.begin();
+        while (look->hit_points && look->hit_points < r_->hit_points) look++;
+        rows = &look->rows;
         break;
     }
     case kFlashReplay:
-        script = flash.repeat;
+        rows = &flash.between;
         break;
     default:
         return;
     }
-    for (; data::word(script) != 0; script += kFlashScriptRecord) {
-        constexpr uint16_t kFirstRow = 0x2420, kRowBytes = 32;     // (it says where the row lay in the original)
-        core::Palette::set_row((data::word(script) - kFirstRow) / kRowBytes, data::place(script + 3));
-    }
+    for (const boss_tables::RowColours &row : *rows) core::Palette::set_row(row.row, row.colours);
 }
 
-void Boss::sense_flames(uint32_t points) const {
+void Boss::sense_flames(const std::vector<boss_tables::Point> &points) const {
     if (boss_watch::watcher) boss_watch::watcher->looks_for_flames(place());
     if (r_->hurt_timer) return;
-    data::Reader list(points);
-    while (data::word(list.at()) != kSenseEnd) {
-        const data::Pair point = list.pair();
-        sense_flame_at(point.x, point.y);
-    }
+    for (const boss_tables::Point &point : points) sense_flame_at(uint16_t(point.x), uint16_t(point.y));
 }
 
 void Boss::sense_flame_at(uint16_t dx, uint16_t dy) const {
@@ -198,7 +184,7 @@ void Boss::eat_bomb(uint16_t cell, uint16_t tile) const {
 }
 
 // The first bomb that is on its way (or rolls) into the box is gone, and with it its object.
-void Boss::sense_thrown_bombs(uint32_t box) const {
+void Boss::sense_thrown_bombs(const Box &box) const {
     if (r_->hurt_timer) return;
     for (const Object &o : object_list::from(kFirstEnemyEntry)) {
         if (o->kind != kBombObjectType || !(o->status & kKindFlying) || !inside(box, o->x, o->y)) continue;
@@ -231,13 +217,12 @@ void Boss::set_sprites(uint8_t layer, uint8_t sheet) const {
 
 void Boss::remove() const { BossEngine::remove(place()); }
 
-// The shared death: the player is frozen, the body keeps where it is, and the blast child (its
-// `blast_area` names the table of areas the blasts land in) starts.
-void Boss::begin_dying(uint32_t explosion_area, uint16_t frames) const {
+// The shared death: the player is frozen, the body keeps where it is, and the blast child starts.
+void Boss::begin_dying(const boss_tables::BlastArea &area, uint16_t frames) const {
     defeated();
     r_->countdown = frames;
     r_->rest_x = r_->x;
-    spawn_child(state<&Explosion::start>).blast_area = explosion_area;
+    spawn_child(state<&Explosion::start>).blast_area = &area;
     g_state->player.held = 0xFFFF;
 }
 
@@ -262,18 +247,17 @@ void Boss::end_stage() const {
     g_state->boss.beaten = 0xFFFF;
 }
 
-// A picture of the scene buffer that changes: `script` is a list of records (the
-// map, 24 bits, and the frames it shows, ended by a zero map); each record shows its map for its
-// frames. A frame after the countdown ran out the next record is read (back to the first at the
-// end of the list) and its map drawn on the frame after. (Its offsets are 16 bits.)
-void Boss::animate_scene(uint32_t script, uint32_t words) const {
+// Each step shows its map for its frames. A frame after they ran out the next step is taken (the first one again
+// at the end) and its map drawn on the frame after.
+void Boss::animate_scene(const boss_tables::Scene &scene, uint32_t words) const {
     if (r_->scene_delay) {
         if (--r_->scene_delay) return;
         ++r_->scene_step;
-        if (!data::place(script + uint16_t(r_->scene_step * kSceneRecord))) r_->scene_step = 0;
+        if (r_->scene_step >= scene.size()) r_->scene_step = 0;
         return;
     }
-    uint32_t record = script + uint16_t(r_->scene_step * kSceneRecord);
-    r_->scene_delay = data::word(record + 3);
-    expand_scene_map(data::place(record), words);
+    if (r_->scene_step >= scene.size()) r_->scene_step = 0;     // (it was another, longer one's)
+    const boss_tables::SceneStep &step = scene[r_->scene_step];
+    r_->scene_delay = step.frames;
+    expand_scene_map(step.map, words);
 }

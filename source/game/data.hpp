@@ -26,6 +26,7 @@ inline uint32_t at(Name name) { return places[size_t(name)]; }
 constexpr uint32_t kFirst = 0xC00000;
 extern const uint8_t *bytes;               // (set by the loader too)
 extern uint32_t size;
+inline bool holds(uint32_t place) { return place >= kFirst && place - kFirst < size; }
 inline uint8_t byte(uint32_t at) { return at - kFirst < size ? bytes[at - kFirst] : uint8_t(0); }
 inline uint16_t word(uint32_t at) { return uint16_t(byte(at) | byte(at + 1) << 8); }
 inline uint32_t place(uint32_t at) { return word(at) | uint32_t(byte(at + 2)) << 16; }     // of something else

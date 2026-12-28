@@ -17,20 +17,15 @@
 namespace {
 using namespace boss_shared;
 
-constexpr data::Ref kDropperBox = data::Name::BossDropperBox;        // contact with the player
-constexpr data::Ref kDropperBombBox = data::Name::BossDropperBombBox;    // thrown bombs that hit the head
-constexpr data::Ref kDropperExplosionArea = data::Name::BossDropperExplosionArea;
-constexpr data::Ref kDropperHurtFlashTable = data::Name::BossDropperHurtFlashTable, kDropperHurtFlashRepeat = data::Name::BossDropperHurtFlashRepeat;
+const boss_tables::Dropper &numbers() { return boss_tables::all().dropper; }
 constexpr DeathFlashLook kDropperFlashLook = {0x0A, 0x1E, data::Name::BossDropperFlashScript1, data::Name::BossDropperFlashScript2, true};
 constexpr uint16_t kDropperHitPoints = 0x0A, kDropperIntroFrames = 0x0100;
 constexpr uint16_t kDropperDeathBlinkBelow = 0x80, kDropperFadeFrames = 0x220;
 constexpr uint16_t kDropperTravelFrames = 0x80;
 // Where the head may settle: 16 pairs of x, y (the original picks one with a random number & 0x3C).
-constexpr data::Ref kDropperSpots = data::Name::BossDropperSpots;
 constexpr uint16_t kDropperSpotMask = 0x3C;
 // The picture animation of its mouth: records of 6 bytes (a map in a 24-bit pointer, the frames
 // it stays, a pad byte); the table the map's bytes are looked up in.
-constexpr data::Ref kMouthScript = data::Name::BossDropperMouthScript;
 constexpr data::Ref kMouthMapWords = data::Name::BossDropperMouthMapWords;
 constexpr uint16_t kMouthThrowDelay = 6;        // records with this delay throw a bomb (steps 1, 5, 9 and 13)
 constexpr uint16_t kMouthDone = 0x8000;         // a delay from this on: the animation is over
@@ -46,7 +41,6 @@ constexpr uint8_t kBombLayer = 0x08, kBombSheet = 0x10;
 constexpr uint16_t kRiseSpeed = 0xFF00, kClimbSpeed = 0xFC00, kFallSpeed = 0x0200;   // 8.8 fixed
 // The cells it may come down on: offsets from the player (x, y), 4 pairs of words; the choice is
 // random or the one the head says.
-constexpr data::Ref kLandingOffsets = data::Name::BossDropperLandingOffsets;
 constexpr uint16_t kLandingRandomMask = 0x000C;
 constexpr uint16_t kLandingCellMask = 0xFFF0;
 constexpr uint16_t kMarkerDrop = 8;             // the marker sits a little below the cell's top
@@ -96,7 +90,7 @@ void BombDropper::intro() const {
 // worked out so that it arrives after `kDropperTravelFrames`.
 void BombDropper::pick_spot() const {
     for (;;) {
-        const data::Pair spot = data::pairs(kDropperSpots)[(scene_random::next() & kDropperSpotMask) / 4];
+        const boss_tables::Point spot = numbers().spots[(scene_random::next() & kDropperSpotMask) / 4];
         r_->speed_x = uint16_t((spot.x - r_->x) * 2);
         r_->speed_y = uint16_t((spot.y - r_->y) * 2);
         if (r_->speed_x | r_->speed_y) break;
@@ -108,9 +102,9 @@ void BombDropper::pick_spot() const {
 // What the head does every frame it is not hurt: draw offsets, thrown bombs, flames, the player
 // touching it. True when it was hit.
 bool BombDropper::checks() const {
-    sense_thrown_bombs(kDropperBombBox);
-    sense_flames(kFlameSenseList);
-    touch_player(kDropperBox);
+    sense_thrown_bombs(numbers().body.bombs);
+    sense_flames(boss_tables::all().flame_points);
+    touch_player(numbers().body.touch);
     return r_->hit != 0;
 }
 
@@ -132,7 +126,7 @@ void BombDropper::travel() const {
     enter(state<&BombDropper::drop>);
 }
 
-void BombDropper::animate_mouth() const { animate_scene(kMouthScript, kMouthMapWords); }
+void BombDropper::animate_mouth() const { animate_scene(numbers().mouth, kMouthMapWords); }
 
 void BombDropper::drop() const {
     animate_mouth();
@@ -162,14 +156,14 @@ void BombDropper::throw_bomb() const {
 
 void BombDropper::hurt() const {
     anchor_sprites();
-    hurt_tick({kDropperHurtFlashTable, kDropperHurtFlashRepeat});
-    touch_player(kDropperBox);
+    hurt_tick(numbers().body.hurt);
+    touch_player(numbers().body.touch);
     keep_alive_while_player_dies();
     if (r_->hit_points) {
         if (!r_->hurt_timer) restore_state();
         return;
     }
-    begin_dying(kDropperExplosionArea, kBlastFrames);
+    begin_dying(numbers().body.blast, kBlastFrames);
     enter(state<&BombDropper::dying>);
 }
 
@@ -222,7 +216,7 @@ void DroppedBomb::pick_cell() const {
     uint16_t pick = r_->offset_pick ? r_->offset_pick : uint16_t(scene_random::next() & kLandingRandomMask);
     for (;;) {
         // (`pick` counts bytes, and the next tries go on by one: as in the original, they read across the pairs.)
-        const data::Pair offset = data::pair(kLandingOffsets + pick);
+        const boss_tables::Point offset = numbers().landing[pick % numbers().landing.size()];
         r_->x = uint16_t(offset.x + g_state->objects.records[0].x) & kLandingCellMask;
         r_->y = uint16_t(offset.y + g_state->objects.records[0].y) & kLandingCellMask;
         uint16_t tile = cells::tile(stage::Map::cell_at(r_->x, r_->y));

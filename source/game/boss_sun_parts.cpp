@@ -21,7 +21,6 @@ constexpr uint8_t kFlareLayer = 0x04, kFlareSheet = 0x10;
 constexpr uint8_t kLimbLayer = 0x06, kLimbSheet = 0x12;
 constexpr uint16_t kHandReach = 3, kHandDrop = 0x24, kHandSpan = 0x1C;
 constexpr data::Ref kHandScript[] = {data::Name::BossSunHandScript1, data::Name::BossSunHandScript2};             // right, left
-constexpr data::Ref kHandBox = data::Name::BossSunHandBox;
 // How far a limb swings down while the sun strikes: by the frames of the strike left.
 constexpr uint16_t kSwingSoundAt = 0x70, kSwingFallingBelow = 0x70, kSwingPlateauBelow = 0x5A;
 constexpr uint16_t kSwingHoldBelow = 0x26, kSwingStartBelow = 0x10, kSwingHold = 0x16;
@@ -124,7 +123,7 @@ void SunHand::strike() const {
     uint16_t home_x = r_->x, home_y = r_->y;
     r_->x = uint16_t(home_x + r_->contact_x);
     r_->y = uint16_t(home_y + r_->contact_y);
-    touch_player(kHandBox);
+    touch_player(boss_tables::all().sun.hand);
     r_->x = home_x;
     r_->y = home_y;
 }

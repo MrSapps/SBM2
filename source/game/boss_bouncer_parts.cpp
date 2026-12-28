@@ -11,9 +11,9 @@
 namespace {
 using namespace boss_shared;
 
-constexpr data::Ref kPartBox = data::Name::BossBouncerPartBox;            // contact with the player (shots and seekers)
 // The screen a part may be on: x and y from -0x10 to 0xFF (tested with 0x1000 added).
 constexpr uint16_t kScreenBias = 0x1000, kScreenFrom = 0x0FF0, kScreenTo = 0x1100;
+const boss_tables::Bouncer &numbers() { return boss_tables::all().bouncer; }
 constexpr uint8_t kShotLayer = 0x04, kShotSheet = 0x10;
 constexpr data::Ref kShotScript = data::Name::BossBouncerShotScript;
 constexpr uint16_t kShotOffsetX = 0x10;
@@ -26,14 +26,12 @@ constexpr uint16_t kChaseFrames = 0x180;          // the body's chase a burst se
 constexpr uint8_t kEyeLayer = 0x08, kEyeSheet = 0x14, kEyeDrawFlags = 0x20;
 constexpr data::Ref kEyeScript = data::Name::BossBouncerEyeScript;
 constexpr uint16_t kEyeOpenFrames = 0x180;
-// While it opens, from 0x60 frames before the end, every 8 frames the next of its looks (24-bit
-// script pointers).
-constexpr data::Ref kEyeOpening = data::Name::BossBouncerEyeOpening;
+// While it opens, from 0x60 frames before the end, every 8 frames the next of its looks.
 constexpr uint16_t kEyeOpeningFrom = 0x61, kEyeOpeningStep = 7, kEyeOpeningMask = 0x78;
 // It looks at the player every 16 frames (by its frame counter): 8 looks by the angle, from
 // one table or (the body chases) the other; the hurt look while the body flashes.
 constexpr uint16_t kEyeLookEvery = 0x0F;
-constexpr data::Ref kEyeLooks = data::Name::BossBouncerEyeLooks, kEyeChaseLooks = data::Name::BossBouncerEyeChaseLooks, kEyeHurtScript = data::Name::BossBouncerEyeHurtScript;
+constexpr data::Ref kEyeHurtScript = data::Name::BossBouncerEyeHurtScript;
 constexpr uint16_t kAngleRound = 8, kAngleEighths = 0x0E;
 }  // namespace
 
@@ -53,7 +51,7 @@ void BouncerShot::fly() const {
     move_horizontally(r_->speed_x);
     move_vertically(r_->speed_y);
     draw();
-    touch_player(kPartBox);
+    touch_player(numbers().part);
     if (left_screen()) remove();
 }
 
@@ -74,7 +72,7 @@ void BouncerSeeker::seek() const {
         r_->turn_timer = kSeekerTurnFrames;
         turn_towards(direction_to_player());
     }
-    move_by(data::pairs(kHeadingSpeeds)[r_->heading & 0xF]);
+    move_by(boss_tables::all().heading_speeds[r_->heading & 0xF]);
     draw();
     if (stage::Map::tile_under(r_->x, r_->y).tile == tile::Flame) {
         start_animation(kSeekerBurstScript);
@@ -108,7 +106,7 @@ void BouncerEye::open() const {
     uint16_t left = r_->open_timer;
     if (left < kEyeOpeningFrom && !(left & kEyeOpeningStep)) {
         uint16_t step = (left & kEyeOpeningMask) >> 3;
-        uint32_t script = data::packed_places(kEyeOpening)[step];
+        uint32_t script = numbers().eye_opening[step];
         start_animation(script);
     }
     draw();
@@ -119,8 +117,8 @@ void BouncerEye::open() const {
 void BouncerEye::watch() const {
     if (!(g_state->frame.count & kEyeLookEvery)) {
         uint16_t look = uint16_t(direction_to_player() + kAngleRound) & kAngleEighths;
-        const data::Ref looks = Boss(kBossController).does(state<&Bouncer::chase>) ? kEyeChaseLooks : kEyeLooks;
-        uint32_t script = data::packed_places(looks)[look / 2];
+        const auto &looks = Boss(kBossController).does(state<&Bouncer::chase>) ? numbers().eye_chase_looks : numbers().eye_looks;
+        uint32_t script = looks[look / 2];
         start_animation(script);
     }
     if (Boss(kBossController)->hurt_timer && !plays(kEyeHurtScript)) start_animation(kEyeHurtScript);

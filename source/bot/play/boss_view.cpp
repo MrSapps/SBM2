@@ -4,7 +4,7 @@
 #include <cstdio>
 
 #include "boss_state.hpp"
-#include "game/data.hpp"
+#include "game/boss_tables.hpp"
 #include "readings.hpp"
 
 namespace sbm2 {
@@ -21,10 +21,10 @@ BossView::Part* BossView::part(int record) {
   return &now_.back();
 }
 
-void BossView::tests_contact(uint16_t place, uint32_t box) {
+void BossView::tests_contact(uint16_t place, const boss_tables::Box &box) {
   Part* p = part(place);
   if (!p) return;
-  for (unsigned k = 0; k < 4; k++) p->box[k] = int16_t(data::word(box + 2 * k)) - 0x1000;
+  p->box = {box.left, box.right, box.top, box.bottom};
   p->hasBox = true;
 }
 

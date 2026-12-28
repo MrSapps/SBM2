@@ -11,6 +11,7 @@
 
 #include "assets/pack.hpp"
 #include "assets/sound_book.hpp"
+#include "game/boss_tables.hpp"
 #include "game/data.hpp"
 #include "game/enemy_tables.hpp"
 
@@ -46,7 +47,7 @@ bool load(const char *path, audio::Library *sounds) {
         assets::fill_library(book, *sounds);
     }
     take(image);
-    return enemy::read_tables(why) || fail(std::string(path) + ": " + why);
+    return (enemy::read_tables(why) && boss_tables::read(why)) || fail(std::string(path) + ": " + why);
 }
 
 }  // namespace game_data

@@ -34,19 +34,14 @@ constexpr uint16_t kBallColumn = 0xFFE0;
 constexpr uint8_t kBallTakeOverPriority = 0xA0;
 constexpr uint8_t kBallBlinkOrigin[] = {0x10, 0x30};   // the origin on even / odd frames of the blink
 constexpr uint16_t kBallFieldsFrom = 0x20, kBallFieldWords = 0x10;
-constexpr data::Ref kBallSpeeds = data::Name::BossFinalBallSpeeds;          // (x, y) by direction
-constexpr data::Ref kBallAhead = data::Name::BossFinalBallAhead;           // the point looked at ahead, by direction
-constexpr data::Ref kBallLanes = data::Name::BossFinalBallLanes;           // 3 boxes by direction: ahead, to its right, to its left
-constexpr uint16_t kBallLaneBoxes = 24, kBallBox = 8;
-constexpr data::Ref kBallScripts = data::Name::BossFinalBallScripts;         // a 24-bit animation by direction
-constexpr data::Ref kBallTouchBox = data::Name::BossFinalBallTouchBox;
 constexpr uint16_t kBallAimFrames = 0x20, kBallTurnAt = 0x10, kBallTurns = 4;
 constexpr uint16_t kBallFlickerBelow = 0x20, kBallFlickerBit = 2, kBallHurryFrom = 0x40, kBallHurried = 0x3C;
 constexpr uint16_t kBallStuck = 0xFFFF;
 constexpr uint16_t kHardBlockTiles[] = {0xC6, 0xC5};
 bool final_boss_does(BossRecord::State what) { return Boss(kBossController).does(what); }
 uint16_t volley_left() { return Boss(kBossController)->volley_timer; }
-uint32_t ball_script(uint16_t direction) { return data::packed_places(kBallScripts)[direction & 3]; }
+const boss_tables::Ball &numbers() { return boss_tables::all().final.ball; }
+uint32_t ball_script(uint16_t direction) { return numbers().animations[direction & 3]; }
 }  // namespace
 
 void FinalBossArm::appear() const {
@@ -254,7 +249,7 @@ void FinalBall::take_over() const {
 }
 
 void FinalBall::move() const {
-    move_by(data::pairs(kBallSpeeds)[r_->direction & 3]);
+    move_by(numbers().speeds[r_->direction & 3]);
 }
 
 // The tile under the point is a lit bomb or a hard block.
@@ -269,7 +264,7 @@ void FinalBall::avoid_obstacles() const {
     r_->turns_left = kBallTurns;
     for (;;) {
         uint16_t keep_x = r_->x, keep_y = r_->y;
-        const data::Pair ahead = data::pairs(kBallAhead)[r_->direction & 3];
+        const boss_tables::Point ahead = numbers().ahead[r_->direction & 3];
         r_->x += ahead.x;
         r_->y += ahead.y;
         bool blocked = blocked_ahead();
@@ -288,10 +283,10 @@ void FinalBall::avoid_obstacles() const {
 // player is in, else go any way.
 void FinalBall::aim() const {
     r_->aim_timer = kBallAimFrames;
-    uint32_t lanes = kBallLanes + (r_->direction & 3) * kBallLaneBoxes;
-    if (!box_has_player(lanes)) {
-        if (box_has_player(lanes + kBallBox)) r_->direction = (r_->direction + 1) & 3;
-        else if (box_has_player(lanes + 2 * kBallBox)) r_->direction = (r_->direction - 1) & 3;
+    const boss_tables::Ball::Lanes &lanes = numbers().lanes[r_->direction & 3];
+    if (!box_has_player(lanes.ahead)) {
+        if (box_has_player(lanes.to_its_right)) r_->direction = (r_->direction + 1) & 3;
+        else if (box_has_player(lanes.to_its_left)) r_->direction = (r_->direction - 1) & 3;
         else r_->direction = scene_random::next() & 3;
     }
     avoid_obstacles();
@@ -309,7 +304,7 @@ void FinalBall::steer() const {
 // Drawn (blinking at the end of its life), deadly to touch; once form 1 is beaten it hurries.
 void FinalBall::draw_and_age(bool in_front) const {
     if (r_->life >= kBallFlickerBelow || (r_->life & kBallFlickerBit)) in_front ? draw() : draw_around_player();
-    touch_player(kBallTouchBox);
+    touch_player(numbers().touch);
     if (final_boss_does(state<&FinalBoss::collapse_scene>) && r_->life >= kBallHurryFrom) r_->life = kBallHurried;
     if (--r_->life == 0) remove();
 }

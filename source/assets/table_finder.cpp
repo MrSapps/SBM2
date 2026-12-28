@@ -19,6 +19,7 @@ constexpr int kIntros = 0x57;
 // Animation lists the code names itself: appearing things and the last blocks' dust, embers and riders, gates.
 constexpr uint32_t kNamedLists[] = {0xC22C80, 0xC286B6, 0xC29124};
 constexpr uint16_t kListEnd = 0xFFFF;
+constexpr uint32_t kPlaceBytes = 4;                    // an address and a 0
 constexpr uint32_t kPieceBytes = 5, kSpriteBytes = 4, kFrameBytes = 4, kMostPieces = 64;
 
 struct Stretch { uint32_t from, to; };
@@ -26,7 +27,8 @@ constexpr Stretch kSceneSprites[] = {{0xC6EAA0, 0xC6F311}, {0xC77222, 0xC77335},
                                      {0xCAC5D2, 0xCAD2F3}, {0xCADA6B, 0xCADB83}, {0xCAE1FF, 0xCAE2F4}};
 
 bool is_kind(const char *kind, const char *name) { return !std::strcmp(kind, name); }
-bool points(const char *kind) { return is_kind(kind, "pointers") || is_kind(kind, "pointers0") || is_kind(kind, "paths"); }
+bool flights(const char *kind) { return is_kind(kind, "flights") || is_kind(kind, "flights_by_way"); }
+bool points(const char *kind) { return is_kind(kind, "pointers") || is_kind(kind, "pointers0") || flights(kind); }
 bool in_rom(uint32_t a) { return a >= kRomBase && a < kRomBase + kRomSize; }
 
 }  // namespace
@@ -182,9 +184,8 @@ uint32_t TableFinder::path_size(uint32_t at, uint32_t last) const {
 TableFinder::Start TableFinder::pointed_at(const Start &from, uint32_t at, uint32_t first, uint32_t last) const {
     constexpr uint32_t kMostWords = 512;
     const uint32_t next = u24(at);
-    const bool paths = is_kind(from.kind, "paths");
-    if (next >= first && next < last && !u8(at + 3)) return {paths ? "paths" : "pointers0", from.in_row, 0, ""};
-    if (paths) return {"flight", 1, path_size(at, last), ""};
+    if (next >= first && next < last && !u8(at + 3)) return {flights(from.kind) ? "flights_by_way" : "pointers0", from.in_row, 0, ""};
+    if (flights(from.kind)) return {"flight", 1, path_size(at, last), ""};
     return {is_kind(from.kind, "pointers") && in_rom(next) ? "pointers" : "words", 8, kMostWords, ""};
 }
 
@@ -196,7 +197,7 @@ void TableFinder::follow(std::map<uint32_t, Start> &starts, uint32_t from, uint3
         const uint32_t table = todo.back();
         todo.pop_back();
         const Start start = starts.at(table);
-        const uint32_t entry = row_unit(start.kind);
+        const uint32_t entry = is_kind(start.kind, "flights_by_way") ? kPlaceBytes : row_unit(start.kind);
         uint32_t end = start.size ? table + start.size : to;
         for (uint32_t at = table; at + entry <= end; at += entry) {
             const uint32_t target = u24(at);

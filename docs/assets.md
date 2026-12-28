@@ -59,6 +59,13 @@ Things to know:
   `tables/stage_item_lists.csv` with what its blocks hide, by name: `items,...,speed,bomb,flame,end`. Its clock is in `tables/stage_rules.csv`.
   What an arena hides is a `counts` row in `tables/items_and_arena_item_counts.csv`, 63 items at most. The passwords are in
   `tables/passwords.csv`, the stages they start at (`3-1`) in `tables/password_stages.csv`.
+* **The players' numbers** are in `tables/player_speeds_and_flights.csv` (`player_speed` rows, one a speed level, in pixels a frame) and
+  `tables/player_items_and_poses.csv` (what a skull gives, by name; what a dead player loses and in which order; `presses` rows with
+  the rhythm in which a disease drops bombs: `hold 3,rest 6`). The computer's are in `tables/computer_player.csv` and
+  `tables/computer_player_walks.csv`, a value for each level, the best first.
+* **A thrown bomb** follows the rows of `tables/flight_paths.csv`: a `flights` row for each distance, there a flight for each way
+  (`flights_by_way`), and there a `flight` row a frame. Rows that end in `by_way` have values for right, left, down and up, in this order;
+  some start with one for no way at all. `cells` rows name cells of a stage by column and row, from 0: `c4r6`.
 * **The game reads the tables once, when it starts,** and refuses a folder that makes no sense with a message that says where.
 * **A spreadsheet** may save semicolons, quotes and empty cells. Open a table with its columns as text, though: anything that looks like a
   number may come back as another one.
@@ -75,7 +82,7 @@ Things to know:
 * `labels` gives the rows their labels and leaves out what nothing refers to.
 * `pack` writes the files and reads them; `layout` puts what they become one after another in memory and fills in the references.
 * `table_finder` finds the tables: those the code names (`tables.cpp`), what they point to, and the animations and sprite
-  scripts by walking them as the game does. `listing` is their CSV format.
+  scripts by walking them as the game does. `listing` is their CSV format: what kinds of rows there are; `cell` is how a value is written in one.
 * `csv` reads the cells of all tables.
 * `sound_book` is all that is played, by name: `sound_rom` takes it from the ROM, `sound_files` writes it to files and reads them.
 * `song_code` reads the original's notes, `song_play` plays them out into steps, `song_fold` finds the repeats again,

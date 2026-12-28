@@ -1,22 +1,18 @@
 #include "listing.hpp"
 
+#include "cell.hpp"
 #include "csv.hpp"
 
+#include <algorithm>
 #include <cctype>
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <set>
 
 namespace assets {
 namespace {
 
-// A value: B, X a byte (decimal, hexadecimal), b a signed one; W, H, w words likewise; N a reference to something
-// in the same group of files, in 16 bits; P one to anything, or a number, in 24 bits; T the ticks of a wait; K a thing
-// a player has, by name (k: in 16 bits); E a kind of enemy, by name; C twice the number; D whole and 256ths, as a decimal; V a
-// speed in 256ths, signed, likewise; I an item, by name, or the end of a list; L a number or the end of a list; G a stage; O a distance with 4096 added; R a row of the palette and S a tile of the scene's, both kept as the
-// original's places for them.
+// The letters of `values`: cell.hpp. Some bytes have no cell: '_' is a word of 0, '.' a byte of 0, and '^' says again where
+// the first cell of the row says it is.
 struct Kind {
     const char *name;
     int opcode;                       // a word before the values that the name stands for; -1: none
@@ -31,15 +27,16 @@ constexpr Kind kKinds[] = {
     {"hex", -1, "H", nullptr},
     {"near", -1, "N", "places in the same group of files"},
     {"pointers", -1, "P", "places"},
-    {"pointers0", -1, "PB", "a place, 0"},
-    {"paths", -1, "PB", "a path, or a list of paths, 0"},
+    {"pointers0", -1, "P.", "a place"},
+    {"flights", -1, "P.", "the flights over 0 to 5 cells"},
+    {"flights_by_way", -1, "P.P.P.^.P.^.^.^.P.", "the flight to nowhere, to the right, left, down and up"},
     {"flight", -1, "Hww", "state bits, speed across, speed down"},
     {"picture", -1, "PH", "its piece numbers, where it goes in the picture memory"},
     {"scene_tiles", -1, "SH", "the first of its tiles in the scene's, where it goes in the picture memory"},
     {"small", -1, "PPH", "the tile of each piece, its piece numbers, where it goes in the picture memory"},
     {"hurt", -1, "BP", "up to so many hit points (0: any), its list of colours"},
     {"hurt_colours", -1, "RP", "a row of the palette, its colours", 3},
-    {"kit", -1, "K", "things a player has (listing.cpp has the names), none, or end"},
+    {"kit", -1, "K", "things a player has (cell.cpp has the names), none, or end"},
     {"prize", -1, "kk", "what a player gets, twice"},
     {"map", -1, "NNN", "a map: its runs of pieces, the tile of each piece, the type of each piece"},
     {"show", kScriptShow, "N", "the picture"},
@@ -57,9 +54,23 @@ constexpr Kind kKinds[] = {
     {"area", -1, "wwww", "how wide, how far to the left it starts, how high, how far above it starts, in pixels"},
     {"object", -1, "WWE", "x, y, kind"},
     {"window", -1, "wwwwwwww", "the player's first cell: x, y; where the view starts: x, y; the part of the stage that is shown: left, top, width, height; all in pixels"},
-    {"items", -1, "I", "items by name (listing.cpp has the names), end"},
+    {"items", -1, "I", "items by name (cell.cpp has the names), end"},
     {"counts", -1, "L", "how many of each: bomb, pierce_bomb, flame, full_flame, speed, remote_bomb, skull, glove, kick, power_bomb, jelly_bomb, heart, block_pass, bomb_pass, bonus, big_bonus; end"},
     {"stages", -1, "G", "world-number"},
+    {"cells", -1, "c", "cells of the stage by column and row, both from 0; end"},
+    {"pads", -1, "A", "right, left, down or up"},
+    {"ways", -1, "F", "right, left, down or up"},
+    {"pads_by_way", -1, "_AA_A___A", "a way each for right, left, down and up"},
+    {"by_way", -1, "WWW_W___W", "a number each for no way, right, left, down and up"},
+    {"motion_by_way", -1, "_HH_H___H", "bits for right, left, down and up: 1 runs left, 2 runs up, 4 and 8 slows down across and down"},
+    {"push_by_way", -1, "........BXB.....BXB.............BXB.............................BXB.", "for right, left, down and up: pixels a frame across, bits of the motion (1 left, 2 up), pixels a frame down"},
+    {"flung_by_way", -1, "____WQWQWQWQ____WQWQ____________WQWQ", "for right, left, down and up: pixels a frame across, how much slower each frame, the same down"},
+    {"player_speed", -1, "M", "pixels a frame"},
+    {"ice", -1, "QQ", "pixels a frame: what the pad adds, and the rest"},
+    {"speed_floor", -1, "HW", "picture, speed level"},
+    {"presses", -1, "j", "hold or rest, frames; end"},
+    {"diseases", -1, "d", "diseases by name (cell.cpp has the names)"},
+    {"things", -1, "t", "what a player has, by name (cell.cpp has the names); end"},
     {"enemy", -1, "BBBBCD", "tile set, burst sound (0 to 2), palette, hit points (255: flames do nothing), score class (0 to 7), pixels a frame"},
     {"bomber", -1, "BBBBW", "what the mini boss in the row above has: speeds, bombs, flames, bomb kind, frames between two bombs"},
 };
@@ -69,131 +80,9 @@ const Kind *kind_named(const std::string &name) {
     return nullptr;
 }
 
-constexpr int kEdgeBase = 4096;
-constexpr long kLongestWait = kScriptStop - kScriptWait - 1;
-
-uint32_t width(char value) { return std::strchr("BXbK", value) ? 1 : std::strchr("PRS", value) ? 3 : 2; }
-
-// What a player has (PlayerKit::numbered).
-constexpr struct { uint8_t number; const char *name; } kKit[] = {
-    {0xE0, "speeds"}, {0xE1, "bombs"}, {0xE2, "flames"}, {0xE5, "pierce_bombs"}, {0xE6, "remote_bombs"},
-    {0xE7, "power_bombs"}, {0xE8, "jelly_bombs"}, {0xEF, "hearts"}, {0xF0, "level"}, {0xF1, "bombs_left"},
-    {0xF4, "full_flames"}, {0xFA, "bomb_pass"}, {0xFB, "block_pass"}, {0xFE, "gloves"}, {0xFF, "kicks"},
-    {0, "none"}, {0x80, "end"},
-};
-
-// The items by number, as their pictures show them (item_picture in source/game/tiles.hpp).
-constexpr const char *kItems[] = {
-    "bomb", "pierce_bomb", "flame", "full_flame", "speed", "remote_bomb", "skull", "glove", "kick", "power_bomb", "jelly_bomb",
-    "heart", "block_pass", "bomb_pass", "bonus", "big_bonus",
-};
-constexpr uint32_t kItemCount = sizeof kItems / sizeof *kItems, kListEnd = 0xFFFF;
-constexpr const char *kEnd = "end";
-
-// Where the original had them.
-constexpr uint32_t kPaletteRows = 0x7E2420, kPaletteRowBytes = 32, kSceneTiles = 0x7F2000, kTileBytes = 32;
-
-std::string format(const char *how, unsigned v) {
-    char b[16];
-    std::snprintf(b, sizeof b, how, v);
-    return b;
-}
-
-// 256ths, all of their digits.
-std::string decimal(uint32_t v) {
-    std::string out = std::to_string(v / 256);
-    v %= 256;
-    if (v) out += '.';
-    for (; v; v = v * 10 % 256) out += char('0' + v * 10 / 256);
-    return out;
-}
-
-// The nearest 256th.
-bool parse_256ths(const std::string &text, long &out) {
-    char *end;
-    const double v = std::strtod(text.c_str(), &end);
-    if (text.empty() || *end || !(v > -1000 && v < 1000)) return false;
-    out = std::lround(v * 256);
-    return true;
-}
-
-// The first byte is the whole part.
-bool parse_decimal(const std::string &text, uint32_t &out) {
-    long parts;
-    if (!parse_256ths(text, parts) || parts < 0 || parts > 0xFFFF) return false;
-    out = uint32_t(parts / 256 | parts % 256 << 8);
-    return true;
-}
-
-bool parse_speed(const std::string &text, uint32_t &out) {
-    long parts;
-    if (!parse_256ths(text, parts) || parts < -0x8000 || parts > 0x7FFF) return false;
-    out = uint32_t(parts);
-    return true;
-}
-
-// "3-1": the world in the high digit, the number from 0 in the low one.
-bool parse_stage(const std::string &text, uint32_t &out) {
-    if (text.size() != 3 || text[1] != '-' || text[0] < '1' || text[0] > '5' || text[2] < '1' || text[2] > '8') return false;
-    out = uint32_t((text[0] - '0') << 4 | (text[2] - '1'));
-    return true;
-}
-
-bool refers(char value) { return value == 'N' || value == 'P'; }
-
-std::string show(char value, uint32_t v) {
-    switch (value) {
-    case 'b': return std::to_string(int8_t(v));
-    case 'w': return std::to_string(int16_t(v));
-    case 'X': return format("0x%02X", v);
-    case 'H': return format("0x%04X", v);
-    case 'N': case 'P': return v < 0x100000 ? std::to_string(v) : format("0x%06X", v);
-    case 'T': return std::to_string(v - kScriptWait);
-    case 'K': case 'k':
-        for (const auto &k : kKit) if (k.number == v) return k.name;
-        return std::to_string(v);
-    case 'E': return v < uint32_t(kObjectKindCount) ? kObjectKinds[v] : std::to_string(v);
-    case 'I': return v == kListEnd ? kEnd : v < kItemCount ? kItems[v] : std::to_string(v);
-    case 'L': return v == kListEnd ? kEnd : std::to_string(v);
-    case 'G': return std::to_string(v >> 4) + "-" + std::to_string((v & 15) + 1);
-    case 'C': return std::to_string(v / 2);
-    case 'D': return decimal((v & 0xFF) * 256 + (v >> 8));
-    case 'V': return int16_t(v) < 0 ? "-" + decimal(uint32_t(-int16_t(v))) : decimal(v);
-    case 'O': return std::to_string(int(v) - kEdgeBase);
-    case 'R': return std::to_string((v - kPaletteRows) / kPaletteRowBytes);
-    case 'S': return std::to_string((v - kSceneTiles) / kTileBytes);
-    default: return std::to_string(v);
-    }
-}
-
-bool parse(char value, const std::string &text, uint32_t &out) {
-    if (value == 'K' || value == 'k')
-        for (const auto &k : kKit) if (text == k.name) { out = k.number; return true; }
-    if (value == 'E')
-        for (int kind = 0; kind < kObjectKindCount; kind++) if (text == kObjectKinds[kind]) { out = uint32_t(kind); return true; }
-    if ((value == 'I' || value == 'L') && text == kEnd) { out = kListEnd; return true; }
-    if (value == 'I')
-        for (uint32_t item = 0; item < kItemCount; item++) if (text == kItems[item]) { out = item; return true; }
-    if (value == 'G') return parse_stage(text, out);
-    if (value == 'D') return parse_decimal(text, out);
-    if (value == 'V') return parse_speed(text, out);
-    long v;
-    if (!csv_number(text, v)) return false;
-    out = uint32_t(v);
-    switch (value) {
-    case 'b': return v >= -128 && v <= 127;
-    case 'w': return v >= -32768 && v <= 32767;
-    case 'P': return v >= 0 && v <= 0xFFFFFF;
-    case 'E': return v >= 0 && v < kObjectKindCount;
-    case 'I': return v >= 0 && v < long(kItemCount);
-    case 'O': out += kEdgeBase; return v >= -kEdgeBase && v < kEdgeBase;
-    case 'C': out *= 2; return v >= 0 && v < 8;
-    case 'T': out += kScriptWait; return v >= 0 && v <= kLongestWait;
-    case 'R': out = kPaletteRows + out * kPaletteRowBytes; return v >= 0 && v < 15;
-    case 'S': out = kSceneTiles + out * kTileBytes; return v >= 0 && v < 256;
-    default: return v >= 0 && v < (width(value) == 1 ? 0x100 : 0x10000);
-    }
-}
+constexpr char kAgain = '^';
+bool has_cell(char value) { return !std::strchr("_.^", value); }
+uint32_t width(char value) { return value == '_' ? 2 : value == '.' ? 1 : value == '^' ? 3 : cell_bytes(value); }
 
 void put(Bytes &out, uint32_t v, uint32_t bytes) {
     for (; bytes; bytes--, v >>= 8) out.push_back(uint8_t(v));
@@ -217,7 +106,7 @@ std::vector<RowReference> row_references(const Bytes &rom, const Row &row) {
     uint32_t at = k.opcode >= 0 ? 2 : 0;
     while (*k.values && at + k.end < row.size) {
         for (const char *v = k.values; *v; at += width(*v++)) {
-            if (!refers(*v)) continue;
+            if (!refers(*v) && *v != kAgain) continue;
             uint32_t to = 0;
             for (uint32_t i = 0; i < width(*v); i++) to |= uint32_t(rom[row.at - Layout::kBase + at + i]) << 8 * i;
             out.push_back({at, width(*v), width(*v) == 2 ? (row.at & 0xFF0000) | to : to});
@@ -244,8 +133,10 @@ std::string rows_to_csv(const Bytes &rom, const std::vector<Row> &rows, const Na
             for (const char *v = k.values; *v; at += width(*v++)) {
                 uint32_t n = 0;
                 for (uint32_t i = 0; i < width(*v); i++) n |= uint32_t(rom[r.at - Layout::kBase + at + i]) << 8 * i;
+                if (*v == kAgain) ++next;
+                if (!has_cell(*v)) continue;
                 const std::string to = refers(*v) ? names.reference(next++->to) : "";
-                out += "," + (to.empty() ? show(*v, n) : to);
+                out += "," + (to.empty() ? show_cell(*v, n) : to);
             }
         }
         out += "\n";
@@ -264,14 +155,19 @@ bool rows_from_csv(const Bytes &file, Block &out, std::string &why) {
             out.labels.push_back({row[1], uint32_t(out.bytes.size())});
         }
         if (k->opcode >= 0) put(out.bytes, uint32_t(k->opcode), 2);
-        const size_t values = std::strlen(k->values);
-        if (values ? row.size() <= 2 || (row.size() - 2) % values : row.size() > 2) return wrong("has too many or too few values");
-        for (size_t i = 2; i < row.size(); i++) {
-            const char value = k->values[(i - 2) % values];
-            uint32_t v = 0;
-            if (refers(value) && std::isalpha(uint8_t(row[i][0]))) out.references.push_back({uint32_t(out.bytes.size()), value == 'N', row[i], in.line()});
-            else if (!parse(value, row[i], v)) return wrong("\"" + row[i] + "\" can't be there");
-            put(out.bytes, v, width(value));
+        const std::string values = k->values;
+        const size_t cells = size_t(std::count_if(values.begin(), values.end(), has_cell));
+        if (cells ? row.size() <= 2 || (row.size() - 2) % cells : row.size() > 2) return wrong("has too many or too few values");
+        for (size_t next = 2; next < row.size();) {
+            for (const char value : values) {
+                uint32_t n = 0;
+                if (has_cell(value) || value == kAgain) {
+                    const std::string &cell = row[value == kAgain ? 2 : next++];
+                    if (value == kAgain || (refers(value) && std::isalpha(uint8_t(cell[0])))) out.references.push_back({uint32_t(out.bytes.size()), value == 'N', cell, in.line()});
+                    else if (!parse_cell(value, cell, n)) return wrong("\"" + cell + "\" can't be there");
+                }
+                put(out.bytes, n, width(value));
+            }
         }
         put(out.bytes, 0, k->end);
     }

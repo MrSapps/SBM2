@@ -341,6 +341,27 @@ private:
         check(with_value("tables/password_stages.csv", "stages", "3-4"), "a password that leads to another stage");
         const bool world_9 = with_value("tables/password_stages.csv", "stages", "9-1");
         check(!world_9, "a stage there is none of is refused: " + why);
+        players(with_value);
+    }
+
+    // The players' and bombs' rows: another value is read, one that makes no sense is not.
+    template <class WithValue>
+    void players(const WithValue &with_value) {
+        constexpr struct { const char *file, *kind, *good, *bad; } kCases[] = {
+            {"player_speeds_and_flights", "player_speed", "1.75", "-1"},
+            {"player_items_and_poses", "things", "kick", "hat"},
+            {"player_items_and_poses", "diseases", "slow", "flu"},
+            {"player_items_and_poses", "presses", "hold 12", "press 12"},
+            {"arena_teleport_cells", "cells", "c5r7", "c64r0"},
+            {"arena_pushes_and_pipe_directions", "ways", "up", "north"},
+            {"computer_player", "pads", "left", "2"},
+        };
+        for (const auto &c : kCases) {
+            const std::string file = std::string("tables/") + c.file + ".csv";
+            check(with_value(file, c.kind, c.good), std::string(c.good) + " in a row of " + c.kind);
+            const bool taken = with_value(file, c.kind, c.bad);
+            check(!taken, std::string(c.bad) + " in a row of " + c.kind + " is refused");
+        }
     }
 
     std::string text_in(const std::string &file) const {

@@ -1,4 +1,5 @@
 # 3-7 entry from unaided seed-2 run Q (a1e3ba5): 10+ deaths, a loop of "other" deaths ~160 frames apart
+# (run R, 3e5e0ce, came to the same: an $A7 bomb with P1 boxed in by its own, +1395, then the loop)
 stage 3-7
 carries speeds 1, bombs 9, flames 9
 lives 2

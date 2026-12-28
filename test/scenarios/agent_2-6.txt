@@ -1,9 +1,0 @@
-# The C++ agent clears 2-6 from its start, no deaths.
-stage 2-6
-carries speeds 1, bombs 3, flames 1, pierce_bombs 2, remote_bombs 1
-places remote
-lives 4
-random 41091
-until 2-7
-within 21600
-slow

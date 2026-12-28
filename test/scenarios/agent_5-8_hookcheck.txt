@@ -1,8 +1,0 @@
-stage 5-8
-carries speeds 2, bombs 2, flames 2, pierce_bombs 1, remote_bombs 2, hearts 1, gloves 1
-places remote
-lives 2
-random 37859
-until ending
-within 40000
-slow

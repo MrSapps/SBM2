@@ -1,7 +1,0 @@
-# 3-7 first arrival from unaided seed-2 run R (3e5e0ce, full kit): first death +1395 (an $A7 bomb with P1 boxed in by its own), then the 19-death loop
-stage 3-7
-carries speeds 1, bombs 9, flames 9
-lives 2
-random 1953
-until 3-8
-within 21600

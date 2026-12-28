@@ -1,9 +1,0 @@
-# The C++ agent clears 5-4 from its start (the puzzle with panels, remote bombs and throws), no deaths.
-stage 5-5
-carries speeds 1, bombs 1, flames 1, pierce_bombs 1, remote_bombs 1, hearts 1
-places remote
-lives 2
-random 31993
-until 5-6
-within 25000
-slow

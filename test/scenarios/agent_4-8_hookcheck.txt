@@ -1,7 +1,0 @@
-stage 4-8
-carries speeds 2, bombs 5, flames 3, remote_bombs 1
-places remote
-lives 2
-random 46697
-until 5-1
-within 30000

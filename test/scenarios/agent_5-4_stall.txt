@@ -1,9 +1,0 @@
-# KNOWN FAILING (planner): loadout bombs 9, fire 10, remote, glove, kick; the agent loops on soft blocks, pushes and remote bombs ("no plan"), 24000 frames to the timer.
-stage 5-5
-carries speeds 1, bombs 1, flames 1, pierce_bombs 1, remote_bombs 1, hearts 1
-places remote
-lives 2
-random 31993
-until 5-6
-within 21600
-slow

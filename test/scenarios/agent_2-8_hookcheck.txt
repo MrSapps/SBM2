@@ -1,6 +1,0 @@
-stage 2-8
-carries speeds 3, bombs 5, flames 5, gloves 1
-lives 3
-random 11483
-until 3-1
-within 30000

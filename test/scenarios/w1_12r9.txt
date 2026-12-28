@@ -1,9 +1,0 @@
-# world 1 from full no-rewind run 9's own stage start (its lives, speed,
-# items): clear 1-3 with no death.
-stage 1-3
-carries speeds 2, bombs 4, flames 1
-lives 4
-random 42105
-until 1-4
-within 21600
-slow

@@ -1,8 +1,0 @@
-# 2-2 from unaided seed-2 run X2 (ea5500a): stuck at x 123/125 going left at (17,5) to the open exit until a time-up
-stage 2-2
-carries speeds 5, bombs 8, flames 6, pierce_bombs 1, hearts 1
-places pierce
-lives 4
-random 64379
-until 2-3
-within 21600

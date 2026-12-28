@@ -1,10 +1,9 @@
 # 2-1 from run fullKA s0, from the stage start (1 heart). At 40662 the heart
 # went to an $8D: P1 stood ("dodge -") at (12,4) for 34 frames, then dodged
 # left into it as it came along row 4.
-start 20r78
-budget 8000
-seed 0
-pass STAGE 21
-fail DEATH|GAME OVER|hearts 0[1-9] -> 00 at px\([1-9]
-env SBM2_NOREWIND=1
-pads
+stage 2-1
+carries speeds 3, bombs 5, flames 6, hearts 1, gloves 1
+lives 4
+random 42635
+until 2-2
+within 21600

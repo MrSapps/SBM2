@@ -1,9 +1,8 @@
 # 2-3 first arrival from unaided seed-0 run V2 (bd82281)
-start 23r54
-budget 23000
-pass STAGE 24
-fail DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-seed 0
-pads
+stage 2-4
+carries speeds 2, bombs 7, flames 9, pierce_bombs 2, remote_bombs 1, hearts 1
+places pierce
+lives 3
+random 13491
+until 2-5
+within 23000

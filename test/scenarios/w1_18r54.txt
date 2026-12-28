@@ -1,8 +1,7 @@
 # 1-8 from unaided seed-0 run V2 (bd82281): boss death at +1930 (other)
-start 17r54
-budget 21600
-pass STAGE 20
-fail DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-pads
+stage 1-8
+carries speeds 3, bombs 5, flames 7, gloves 1
+lives 4
+random 53019
+until 2-1
+within 21600

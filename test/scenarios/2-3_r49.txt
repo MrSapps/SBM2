@@ -1,8 +1,8 @@
 # 2-3 entry from unaided seed-0 run Y (in its death loop: 109 deaths)
-start 23r49
-budget 20000
-pass STAGE 24
-fail DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-pads
+stage 2-4
+carries speeds 1, bombs 8, flames 9, remote_bombs 1
+places remote
+lives 1
+random 21483
+until 2-5
+within 21600

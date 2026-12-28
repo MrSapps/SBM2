@@ -1,9 +1,10 @@
 # 4-2 first arrival from unaided seed-1 run V2 (bd82281): stalls with 8 panels left, time-ups (14 deaths, 2 game overs)
-start 41r54
-budget 17000
-pass STAGE 42
-fail DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-seed 1
-pads
+stage 4-2
+carries speeds 5, bombs 9, flames 9, pierce_bombs 1, remote_bombs 1, hearts 1, bomb_pass 1, block_pass 1, gloves 4, kicks 2
+places remote
+lives 5
+random 58265
+until 4-3
+within 21600
+lost
+slow

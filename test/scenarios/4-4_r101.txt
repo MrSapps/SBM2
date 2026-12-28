@@ -2,10 +2,10 @@
 # at (2,10) P1 went up column 2 into the (2,5) dead end; soft blocks then sat at (2,6) and (2,7)
 # and the heart-spending stall breaker found nothing ("1 tries ... none"): wedged 20000 frames,
 # time-up at 187856.
-start 43r101
-budget 24000
-pass STAGE 44
-fail DEATH|GAME OVER
-env SBM2_NOREWIND=1
-seed 1
-pads
+stage 4-4
+carries speeds 5, bombs 9, flames 9, pierce_bombs 1, remote_bombs 1, hearts 4, block_pass 1, gloves 4, kicks 2
+places remote
+lives 4
+random 51345
+until 4-5
+within 24000

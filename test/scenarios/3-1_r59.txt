@@ -1,8 +1,7 @@
 # 3-1 from unaided run A3 s1 (89f6c3a): a $98 meets P1 at (5,3) ~1827 frames in; the same on every continue (game-over loop)
-start 30r59
-budget 21600
-seed 1
-pass STAGE 31
-fail DEATH
-env SBM2_NOREWIND=1
-pads
+stage 3-1
+carries speeds 1, bombs 9, flames 9
+lives 1
+random 47921
+until 3-2
+within 21600

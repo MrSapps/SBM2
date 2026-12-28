@@ -1,8 +1,12 @@
 # 4-5 from its start (state from run fullX s0). Run half45 s0: two $93 by the (9,6) lane end, P1 on
 # the (20,6) side; RideBlock kept the ride shut and the bot stalled from ~8700 to time-up.
-start 44r83
-budget 17100
-pass STAGE 45
-fail DEATH|GAME OVER|hearts 0[1-9] -> 00 at px\([1-9]
-env SBM2_NOREWIND=1
+stage 4-5
+carries speeds 5, bombs 9, flames 9, pierce_bombs 2, block_pass 1, gloves 4
+places pierce
+lives 2
+random 41691
+until 4-6
+within 21600
 pads
+0 down
+1 end

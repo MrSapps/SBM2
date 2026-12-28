@@ -15,8 +15,7 @@ constexpr int kLifeGoesWithin = 1200;  // frames after a death that was seen
 int Referee::hearts() const { return playerOne(g_).kit.hearts; }
 
 bool Referee::newStage() {
-  const bool in = (playerOne(g_).state & 0xF000) == 0x9000;
-  if (!in || g_.stage.number == stage_) return false;
+  if (!plays() || g_.stage.number == stage_) return false;
   stage_ = g_.stage.number;
   return true;
 }

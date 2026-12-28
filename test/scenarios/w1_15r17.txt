@@ -1,8 +1,7 @@
 # from full no-rewind run 17's own stage start: clear 1-6 with no death.
-start 15r17
-budget 21600
-pass STAGE 16
-fail  DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-pads
+stage 1-6
+carries speeds 3, bombs 5, flames 6, gloves 1
+lives 4
+random 15635
+until 1-7
+within 21600

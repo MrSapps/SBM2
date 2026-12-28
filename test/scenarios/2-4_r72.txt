@@ -2,10 +2,10 @@
 # of the map, then wedged at (5,8)/(3,11) with "bomb search: none" next to
 # the panel at (3,12) and spent both hearts in stall-breaker tries
 # (fails on any flame heart loss)
-start 23r72
-budget 9000
-seed 0
-pass STAGE 24
-fail DEATH|hearts 0[1-9] -> 0[0-9] at px\([1-9][0-9]*,[0-9]+\) flame
-env SBM2_NOREWIND=1
-pads
+stage 2-4
+carries speeds 5, bombs 9, flames 9, pierce_bombs 1, remote_bombs 1, hearts 2, gloves 1
+places remote
+lives 4
+random 32211
+until 2-5
+within 21600

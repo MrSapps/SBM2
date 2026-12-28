@@ -1,10 +1,10 @@
 # 4-2 from run fullJA s0, from the stage start (5 hearts). Time-up death at
 # 153880: from 141479 the bot stood at (18,10) for 12000 frames, "panel
 # plan: none", plan none, bomb search none.
-start 41r77
-budget 15000
-seed 0
-pass STAGE 42
-fail DEATH|GAME OVER
-env SBM2_NOREWIND=1
-pads
+stage 4-2
+carries speeds 5, bombs 9, flames 9, pierce_bombs 3, remote_bombs 2, hearts 5, block_pass 1, gloves 4, kicks 2
+places pierce
+lives 5
+random 61561
+until 4-3
+within 21600

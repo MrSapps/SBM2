@@ -2,10 +2,10 @@
 # side (panel (24,5) undone, gate (17,3) shut); wedged in the left area by
 # turns at (3,8), (12,9), (5,6), (3,10); "no ride came" at (12,9) by the
 # parked $DC at (13,9); timed out
-start 41r66
-budget 24000
-seed 0
-env SBM2_NOREWIND=1
-pass STAGE 42
-fail DEATH
-pads
+stage 4-2
+carries speeds 5, bombs 9, flames 9, pierce_bombs 3, remote_bombs 2, bomb_pass 1, block_pass 1, gloves 2, kicks 2
+places pierce
+lives 4
+random 22449
+until 4-3
+within 24000

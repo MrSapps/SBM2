@@ -2,10 +2,10 @@
 # 3 hearts: 7 mode-1 panels left at (15,12) (1,8) (9,9) (1,10) (15,10)
 # (1,12) (15,8), no parity plan ("plan: none"); wedged at (15,10) and
 # "stalled; exploring" for 30k frames
-start 30r67
-budget 12000
-seed 0
-env SBM2_NOREWIND=1
-pass STAGE 31
-fail DEATH
-pads
+stage 3-1
+carries speeds 5, bombs 9, flames 9, pierce_bombs 2, remote_bombs 1, hearts 3, gloves 3
+places remote
+lives 4
+random 32281
+until 3-2
+within 21600

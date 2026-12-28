@@ -2,10 +2,10 @@
 # dodge stepped down into an $87 coming up column 12 (px 97,95) at frame
 # 136387; replays then sealed P1 in at (11,10) (an $87 soft block). Fails on
 # a death (a stall breaker heart is allowed)
-start 41r73
-budget 18000
-seed 0
-pass STAGE 42
-fail DEATH|GAME OVER
-env SBM2_NOREWIND=1
-pads
+stage 4-2
+carries speeds 5, bombs 9, flames 9, pierce_bombs 2, remote_bombs 2, hearts 3, bomb_pass 1, gloves 3, kicks 1
+places pierce
+lives 4
+random 42081
+until 4-3
+within 21600

@@ -1,10 +1,9 @@
 # 5-8 form 1 from the stage start (entered with the glove from 5-7): HP 28 down to 22 or less within 9000 frames (28 hits are needed; the stage timer is 10:00).
-# cut from build/t56/56 at frame 30
-start 57g
-budget 9000
-pass bosses 1000@\S+\([^)]*hp2[0-2] 
-pads
-7 0001,0000
-1 0001,0000,0002
-8 0001
-14 0001,0000
+stage 5-8
+carries speeds 2, bombs 2, flames 2, pierce_bombs 1, remote_bombs 2, hearts 1, gloves 1
+places remote
+lives 2
+random 37859
+until ending
+within 21600
+slow

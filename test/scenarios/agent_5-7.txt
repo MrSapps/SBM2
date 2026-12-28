@@ -1,7 +1,11 @@
 # The C++ agent clears 5-7 from its start, no deaths.
-start 56
-agent 1
-budget 20000
-pass STAGE 57
-fail DEATH|agent error
-env SBM2_STOPAT=57
+stage 5-7
+carries speeds 1, bombs 1, flames 1, pierce_bombs 1, remote_bombs 1
+places remote
+lives 2
+random 3585
+until 5-8
+within 21600
+pads
+0 none
+1 end

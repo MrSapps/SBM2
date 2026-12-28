@@ -1,7 +1,9 @@
 # The C++ agent beats the 5-8 final boss from its start (glove carried in), no deaths.
-start 57g
-agent 1
-budget 40000
-pass STAGE 60
-fail DEATH|agent error
-env SBM2_STOPAT=60
+stage 5-8
+carries speeds 2, bombs 2, flames 2, pierce_bombs 1, remote_bombs 2, hearts 1, gloves 1
+places remote
+lives 2
+random 37859
+until ending
+within 40000
+slow

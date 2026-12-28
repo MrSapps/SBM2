@@ -13,6 +13,8 @@ class Referee {
   using Say = std::function<void(const std::string&)>;
   Referee(const GameState& g, Say say) : g_(g), say_(std::move(say)) {}
 
+  // P1 is on the field of a stage.
+  bool plays() const { return (playerOne(g_).state & 0xF000) == 0x9000; }
   // True when P1 is in a stage other than the last one it was in.
   bool newStage();
   int stage() const { return stage_; }

@@ -1,8 +1,8 @@
 # from full no-rewind run 22's own stage start: clear 3-1 with no death (run 22 hunted a $98 mount by the open gate until time ran out).
-start 30r26
-budget 21600
-pass STAGE 31
-fail  DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-pads
+stage 3-1
+carries speeds 5, bombs 7, flames 9, pierce_bombs 2, remote_bombs 1, hearts 1, bomb_pass 1, gloves 1
+places remote
+lives 2
+random 62641
+until 3-2
+within 21600

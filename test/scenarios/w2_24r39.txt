@@ -1,8 +1,8 @@
 # stage 23 from full run 39's arrival (deaths there in runs 37-39 alike)
-start 23r39
-budget 21600
-pass STAGE 24
-fail DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-pads
+stage 2-4
+carries speeds 5, bombs 8, flames 7, pierce_bombs 1, hearts 1, gloves 1
+places pierce
+lives 3
+random 47505
+until 2-5
+within 21600

@@ -1,7 +1,8 @@
 # The C++ agent clears 4-2 from its start, no deaths.
-start 41
-agent 1
-budget 20000
-pass STAGE 42
-fail DEATH|agent error
-env SBM2_STOPAT=42
+stage 4-2
+carries speeds 2, bombs 2, gloves 1
+lives 4
+random 15035
+until 4-3
+within 21600
+slow

@@ -1,7 +1,8 @@
 # The C++ agent beats the 4-8 boss from its start, no deaths.
-start 47
-agent 1
-budget 30000
-pass STAGE 50
-fail DEATH|agent error
-env SBM2_STOPAT=50
+stage 4-8
+carries speeds 2, bombs 5, flames 3, remote_bombs 1
+places remote
+lives 2
+random 46697
+until 5-1
+within 30000

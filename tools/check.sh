@@ -56,6 +56,12 @@ check_views() {
   say $? views ""
 }
 
+# The bot gets through the moments that beat it once. (Not the slow ones: tools/scenarios.sh all.)
+check_scenarios() {
+  DATA=$OUT/assets OUT=$OUT/scenarios tools/scenarios.sh > "$OUT/scenarios.log" 2>&1
+  say $? scenarios "$(grep -E 'FAIL|passed' "$OUT/scenarios.log" | tail -3 | tr '\n' ';')"
+}
+
 check_planner() {
   "$BIN/bot_test" test/bot/worlds > "$OUT/planner.log" 2>&1
   say $? planner "$(tail -1 "$OUT/planner.log")"
@@ -63,7 +69,7 @@ check_planner() {
 
 "$BIN/assets" "$ROM" "$OUT/assets" > "$OUT/assets.log" 2>&1 || { say 1 assets "$(tail -1 "$OUT/assets.log")"; exit 1; }
 pids=(); fail=0
-for part in game assets sounds bot views planner; do check_$part & pids+=($!); done
+for part in game assets sounds bot views planner scenarios; do check_$part & pids+=($!); done
 for p in "${pids[@]}"; do wait "$p" || fail=1; done
 [ $fail = 0 ] && echo "ALL GREEN ($MODE)" || echo "FAILED ($MODE)"
 exit $fail

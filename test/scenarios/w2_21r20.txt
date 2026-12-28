@@ -1,8 +1,8 @@
 # from full no-rewind run 20's own stage start: clear 2-2 with no death (run 20 was run down by a $86 dash at ~260 frames, twice: a game over).
-start 21r20
-budget 21600
-pass STAGE 22
-fail  DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-pads
+stage 2-2
+carries speeds 4, bombs 8, flames 6, gloves 1
+lives 2
+random 55947
+until 2-3
+within 21600
+slow

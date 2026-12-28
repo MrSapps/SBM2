@@ -1,8 +1,9 @@
 # from full no-rewind run 16's own stage start: clear 2-6 with no death.
-start 25r16
-budget 21600
-pass STAGE 26
-fail  DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-pads
+stage 2-6
+carries speeds 2, bombs 4, flames 9, pierce_bombs 2
+places pierce
+lives 2
+random 25585
+until 2-7
+within 21600
+slow

@@ -1,9 +1,8 @@
 # world 1 boss from full no-rewind run 17's own stage start (speed 3, range 8):
 # beat 1-8 with no death.
-start 17r17
-budget 21600
-pass STAGE 20
-fail  DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-pads
+stage 1-8
+carries speeds 3, bombs 5, flames 7
+lives 3
+random 59475
+until 2-1
+within 21600

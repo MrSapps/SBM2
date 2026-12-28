@@ -1,8 +1,8 @@
 # from full no-rewind run 27's own stage start: clear 3-6 with no death.
-start 35cA
-budget 21600
-pass STAGE 36
-fail  DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-pads
+stage 3-6
+carries speeds 1, bombs 9, flames 9, block_pass 1
+lives 1
+random 64155
+until 3-7
+within 21600
+slow

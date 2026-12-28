@@ -1,8 +1,10 @@
 # 2-4 from run fullBRK s0 (seed 0, lookahead, stall breaker): the planner made bomb(13,8) 60
 # times (its blast undone each time), never the push of (3,10) into the hole for panel (3,12); time-up
-start 23r64
-budget 24000
-seed 0
-pass STAGE 24
-fail DEATH
-env SBM2_NOREWIND=1
+stage 2-4
+carries speeds 5, bombs 6, flames 6, pierce_bombs 2, remote_bombs 1, gloves 1
+places remote
+lives 4
+random 49827
+until 2-5
+within 24000
+slow

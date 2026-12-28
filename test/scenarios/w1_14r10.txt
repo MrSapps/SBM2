@@ -1,9 +1,9 @@
 # world 1 from full no-rewind run 10's own stage start (its lives, speed,
 # items): clear 1-5 with no death.
-start 14r10
-budget 21600
-pass STAGE 15
-fail  DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-pads
+stage 1-5
+carries speeds 2, bombs 4, flames 3
+lives 1
+random 17497
+until 1-6
+within 21600
+slow

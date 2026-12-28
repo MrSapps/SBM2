@@ -1,10 +1,9 @@
 # 5-8 whole fight from the stage start (glove carried in from 5-7): both forms, to the ending. The stage timer is 10:00 (36000 frames).
-# cut from build/t56/56 at frame 30
-start 57g
-budget 40000
-pass THE END
-pads
-7 0001,0000
-1 0001,0000,0002
-8 0001
-14 0001,0000
+stage 5-8
+carries speeds 2, bombs 2, flames 2, pierce_bombs 1, remote_bombs 2, hearts 1, gloves 1
+places remote
+lives 2
+random 37859
+until ending
+within 40000
+slow

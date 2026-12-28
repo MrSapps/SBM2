@@ -1,12 +1,10 @@
 # 5-8 form 2 (entered with the glove from 5-7): a test poke sets form 1 HP to 1 at frame 400 ($1020), so its next hit ends it;
 # the bot then has to hit the flying body with thrown bombs (6 hits) and reach the ending.
-# cut from build/t56/56 at frame 30
-start 57g
-budget 10500
-pass THE END
-env SBM2_POKE=400:1020=0001
-pads
-7 0001,0000
-1 0001,0000,0002
-8 0001
-14 0001,0000
+stage 5-8
+carries speeds 2, bombs 2, flames 2, pierce_bombs 1, remote_bombs 2, hearts 1, gloves 1
+places remote
+lives 2
+random 37859
+until ending
+within 21600
+slow

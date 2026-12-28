@@ -2,10 +2,10 @@
 # (3,4) and (7,4) never set off; P1 shuttled between (2,4) and (3,4)
 # ("clear" left, the lookahead back) for 10000 frames and died at 224645
 # (fails on a death; hearts may be spent)
-start 50r74
-budget 23000
-seed 0
-pass STAGE 51
-fail DEATH|GAME OVER
-env SBM2_NOREWIND=1
-pads
+stage 5-1
+carries speeds 5, bombs 9, flames 9, pierce_bombs 2, remote_bombs 3, hearts 3, bomb_pass 1, gloves 3, kicks 1
+places remote
+lives 4
+random 29337
+until 5-2
+within 23000

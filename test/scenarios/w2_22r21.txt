@@ -1,8 +1,9 @@
 # from full no-rewind run 21's own stage start: clear 2-3 with no death (run 21: a $92 walked into P1 waiting at (4,5)).
-start 22r21
-budget 21600
-pass STAGE 23
-fail  DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-pads
+stage 2-3
+carries speeds 2, bombs 9, flames 4, pierce_bombs 2, remote_bombs 1, gloves 1
+places pierce
+lives 4
+random 59393
+until 2-4
+within 21600
+slow

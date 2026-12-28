@@ -16,12 +16,15 @@
 #include "app/recording.hpp"
 #include "referee.hpp"
 #include "run_ahead.hpp"
+#include "scenario.hpp"
 
 namespace {
 
 const char kUsage[] =
     "bot ASSETS --after RECORDING [--take N] [options]\n"
+    "bot ASSETS --scenario FILE [options]\n"
     "Plays on from where a recorded game (or its first N frames) ends. The bot does not know the menus.\n"
+    "Or plays a scenario (test/README.md): one stage, or more, from a moment in it. It has to get through without a death.\n"
     "  --frames N        at most that many frames (3600)\n"
     "  --until XX        until the stage with this number (hex) begins\n"
     "  --stop-early      until the next stage or a death\n"
@@ -32,10 +35,10 @@ const char kUsage[] =
     "  --expect FILE     stop at the first pad that is not that of this recording, with status 1\n"
     "  --views N         do not play: print what the bot would see, every N frames of the recording\n"
     "  --verbose         say what the oracle answers\n"
-    "Status 0: done; 1: a death with --stop-early, or a pad that was not expected; 2: bad use.\n";
+    "Status 0: done; 1: a death with --stop-early or in a scenario, or a pad that was not expected; 2: bad use.\n";
 
 struct Options {
-  const char *data = nullptr, *after = nullptr, *record = nullptr, *expect = nullptr, *goal = "powerups+exit";
+  const char *data = nullptr, *after = nullptr, *scenario = nullptr, *record = nullptr, *expect = nullptr, *goal = "powerups+exit";
   long take = -1;
   int frames = 3600, until = -1, tail = 0, seed = 0, views = 0;
   bool stopEarly = false, verbose = false;
@@ -54,6 +57,7 @@ bool parse(int argc, char** argv, Options& o) {
     }
     if (!value) return false;
     if (a == "--after") o.after = value;
+    else if (a == "--scenario") o.scenario = value;
     else if (a == "--take") o.take = std::atol(value);
     else if (a == "--frames") o.frames = std::atoi(value);
     else if (a == "--until") o.until = int(std::strtol(value, nullptr, 16));
@@ -66,7 +70,7 @@ bool parse(int argc, char** argv, Options& o) {
     else return false;
     i++;
   }
-  return o.data && o.after;
+  return o.data && !o.after != !o.scenario;
 }
 
 using recording::Pads;
@@ -109,15 +113,49 @@ class Player {
       game::end_frame(pad);
     }
     boss_watch::watcher = &bosses_;
+    game::run_logic();
+    return playOn(std::move(pads), expected);
+  }
+
+  // A scenario, then the bot. Its status: 0 if it got to where it had to.
+  int play(const sbm2::Scenario& scenario) {
+    game::use(state_, picture_);
+    game::start();
+    game::run_logic();
+    scenario.enter(state_);
+    boss_watch::watcher = &bosses_;
+    game::run_logic();
+    while (!referee_.plays()) skip(0);
+    for (size_t frame = 0; frame < scenario.pads.size(); frame++) {
+      if (scenario.isLate(frame)) ++state_.frame.shown;
+      skip(scenario.pads[frame]);
+    }
+    const int status = playOn({}, {});
+    return status ? status : referee_.stage() == o_.until ? 0 : 1;
+  }
+
+ private:
+  void next(uint16_t pad) {
+    game::end_frame(pad);
+    game::run_logic();
+  }
+
+  // A frame before the bot's.
+  void skip(uint16_t pad) {
+    bosses_.nextFrame();
+    next(pad);
+  }
+
+  // The bot plays, from the pad of this frame on; `pads` are those of the game so far.
+  int playOn(Pads pads, const Pads& expected) {
     int status = -1;
     while (status < 0) {
-      game::run_logic();
       const uint16_t pad = choose(status);
       if (status >= 0) break;
       pads.push_back(pad);
       if (!expected.empty()) status = compare(pads, expected);
-      game::end_frame(pad);
       std::fflush(stdout);
+      if (status < 0) next(pad);
     }
     if (o_.record) recording::save(o_.record, pads);
     say("END deaths " + std::to_string(referee_.deaths()) + ", " + std::to_string(ahead_.runs()) + " runs ahead of " +
@@ -125,7 +163,6 @@ class Player {
     return status;
   }
 
- private:
   static sbm2::Goal goal(const char* text) {
     sbm2::Goal g;
     if (!sbm2::Goal::parse(text, g)) {
@@ -203,6 +240,16 @@ int main(int argc, char** argv) {
     return 2;
   }
   static GameState state;
+  if (o.scenario) {
+    sbm2::Scenario scenario;
+    std::string why;
+    if (!game_data::load(o.data)) return 2;
+    if (!scenario.load(o.scenario, why)) return std::fprintf(stderr, "%s\n", why.c_str()), 2;
+    o.frames = scenario.frames;
+    o.until = scenario.until;
+    o.stopEarly = true;
+    return Player(o, state).play(scenario);
+  }
   Pads pads, expected;
   if (!game_data::load(o.data) || !recording::load(o.after, pads) || (o.expect && !recording::load(o.expect, expected))) return 2;
   if (o.take >= 0 && size_t(o.take) < pads.size()) pads.resize(size_t(o.take));

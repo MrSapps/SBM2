@@ -3,7 +3,8 @@
 
 #include <cstdio>
 #include <cstring>
-#include <memory>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 #include "game/input.hpp"
@@ -17,8 +18,6 @@ constexpr Name kNames[] = {
     {"a", core::kA}, {"b", core::kB}, {"x", core::kX}, {"y", core::kY}, {"l", core::kL}, {"r", core::kR},
     {"start", core::kStart}, {"select", core::kSelect},
 };
-
-using File = std::unique_ptr<FILE, int (*)(FILE *)>;
 
 uint16_t buttons(std::string text) {
     uint16_t held = 0;
@@ -37,21 +36,27 @@ std::string text(uint16_t held) {
 
 }  // namespace
 
+bool read(std::istream &in, Pads &pads) {
+    uint16_t held = 0;
+    for (std::string line; std::getline(in, line);) {
+        std::istringstream words(line);
+        size_t frame;
+        std::string what;
+        if (!(words >> frame >> what)) continue;                    // (a comment)
+        if (frame > pads.size()) pads.resize(frame, held);
+        if (what == "end") return true;
+        held = buttons(what);
+    }
+    return false;
+}
+
 bool load(const char *path, Pads &pads) {
-    const File file(std::fopen(path, "r"), std::fclose);
+    std::ifstream file(path);
     if (!file) {
         std::fprintf(stderr, "can't read %s\n", path);
         return false;
     }
-    char line[256], what[200];
-    uint16_t held = 0;
-    while (std::fgets(line, sizeof line, file.get())) {
-        unsigned long frame;
-        if (std::sscanf(line, "%lu %199s", &frame, what) != 2) continue;   // (a comment)
-        if (frame > pads.size()) pads.resize(frame, held);
-        if (!std::strcmp(what, "end")) break;
-        held = buttons(what);
-    }
+    read(file, pads);
     return true;
 }
 

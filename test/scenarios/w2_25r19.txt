@@ -1,8 +1,9 @@
 # from full no-rewind run 19's own stage start: clear 2-6 with no death (run 19 died to a $82 while waiting at (4,5)).
-start 25r19
-budget 21600
-pass STAGE 26
-fail  DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-pads
+stage 2-6
+carries speeds 3, bombs 9, flames 8, pierce_bombs 2, bomb_pass 1, gloves 1
+places pierce
+lives 1
+random 35243
+until 2-7
+within 21600
+slow

@@ -1,8 +1,7 @@
 # 4-3 from seed-0 run S: time-up (whole track barred by the $DD avoid rule)
-start 42r45b
-budget 17000
-pass STAGE 43
-fail DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-pads
+stage 4-3
+carries speeds 1, bombs 9, flames 9, hearts 1, kicks 1
+lives 2
+random 44545
+until 4-4
+within 21600

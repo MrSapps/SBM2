@@ -1,8 +1,7 @@
 # 1-2 from the unaided seed-2 run Y (restart after a time-up at ~19700 frames: enemies not killed in time)
-start 11r49
-budget 21000
-pass STAGE 12
-fail DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-pads
+stage 1-2
+carries speeds 2, bombs 3, flames 1
+lives 4
+random 3633
+until 1-3
+within 21600

@@ -1,9 +1,9 @@
 # 4-5 first arrival from unaided seed-2 run W2 (4f63795): time-ups, 52 deaths, 9 game overs
-start 44r55
-budget 30000
-pass STAGE 45
-fail DEATH
-env SBM2_NOREWIND=1
-env SBM2_STOPEARLY=1
-seed 2
-pads
+stage 4-5
+carries speeds 3, bombs 9, flames 9, pierce_bombs 1, hearts 2
+places pierce
+lives 1
+random 24481
+until 4-6
+within 30000
+slow

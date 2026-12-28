@@ -3,7 +3,6 @@
 #include "enemies.hpp"
 #include "enemy_fields.hpp"
 #include "enemy_tables.hpp"
-#include "tables.hpp"
 #include "sound.hpp"
 #include "tiles.hpp"
 #include "cells.hpp"

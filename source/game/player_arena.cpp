@@ -15,40 +15,7 @@
 #include "thrown.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
-#include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// The arenas: the way a pipe's junction sends a player by a random even number, and the way it came from by
-// the one it faces (2 right, 4 left, 8 down, 0x10 up; so everywhere here).
-inline uint16_t pipe_direction(uint16_t random) { return data::words(data::Name::PlayerArenaPipeDirection)[random / 2]; }
-inline uint16_t way_back(uint16_t facing) { return data::words(data::Name::PlayerArenaWayBack)[facing / 2]; }
-// ... how a door flings it out: the pad it seems to hold, its pictures, its speeds and brakes, their signs and
-// the way it faces then.
-struct FlungOut { uint16_t speed_x, brake_x, speed_y, brake_y; };
-inline uint16_t flung_out_facing(uint16_t facing) { return data::words(data::Name::PlayerArenaFlungOutFacing)[facing / 2]; }
-inline uint16_t flung_out_pad(uint16_t facing) { return data::words(data::Name::FlungOutPads)[facing / 2]; }
-inline uint16_t flung_out_sprite(uint16_t facing) { return data::words(data::Name::PlayerArenaFlungOutSprite)[facing / 2]; }
-inline uint16_t flung_out_flags(uint16_t facing) { return data::words(data::Name::PlayerArenaFlungOutFlags)[facing / 2]; }
-inline FlungOut flung_out(uint16_t facing) {
-    const data::Words of = data::words(data::Name::FlungOutSpeeds);
-    const uint32_t n = 2u * facing;
-    return {of[n], of[n + 1], of[n + 2], of[n + 3]};
-}
-// ... the teleports: graphics index and the cell one arrives on. The holes' cells by a random even number.
-inline uint16_t teleport_gfx(int i) { return data::words(data::Name::PlayerArenaTeleportGfx)[i]; }
-inline uint16_t teleport_cell(int i) { return data::words(data::Name::PlayerArenaTeleportCell)[i]; }
-inline uint16_t hole_cell(uint16_t random) { return data::words(data::Name::PlayerArenaHoleCell)[random / 2]; }
-// ... the speed floor: the speed level each picture stands for (8: it holds the player), and the next picture.
-inline uint16_t speed_of_picture(uint16_t picture) {
-    const data::Pairs pictures = data::pairs(data::Name::SpeedFloorPictures);
-    uint32_t n = 0;
-    while (pictures[n].x != picture) n++;
-    return pictures[n].y;
-}
-inline uint16_t speed_floor_picture(uint16_t random) { return data::words(data::Name::PlayerArenaSpeedFloorPicture)[random / 2]; }
-inline uint16_t jumping_sprite(uint16_t facing) { return data::words(data::Name::PlayerArenaJumpingSprite)[facing / 2]; }
-}  // namespace tables
+#include "player_tables.hpp"
 
 namespace player {
 namespace {
@@ -217,8 +184,9 @@ void OnArenaFloor::turn_at_junction() const {
     r_->status |= status::AtJunction;
     stop_in_cell();
     const uint16_t facing = r_->facing;
-    uint16_t way = tables::pipe_direction(g_state->random.numbers[3] & kRandomMask);
-    if (way == tables::way_back(facing)) way = tables::pipe_direction(facing + 2);
+    const auto &ways = player_tables::all().pipe_directions;
+    uint16_t way = ways[(g_state->random.numbers[3] & kRandomMask) / 2];
+    if (way == thrown::opposite(facing)) way = ways.at(facing / 2 + 1);
     run_in_pipe(way == thrown::Left || way == thrown::Down || way == thrown::Up ? way : uint16_t(thrown::Right));
 }
 
@@ -393,17 +361,17 @@ void OnArenaFloor::fling_out() const {
     const uint16_t way = r_->facing;
     pose(status::Stunned, kSpecialAnim);
     restart_animation();
-    r_->pad = tables::flung_out_pad(way);
-    r_->animation_set = tables::flung_out_sprite(way);
-    const tables::FlungOut flight = tables::flung_out(way);
+    const player_tables::FlungOut &flight = player_tables::all().flung_out[way];
+    r_->pad = flight.pad;
+    r_->animation_set = flight.pose;
     r_->x_speed_fraction = 0;
     r_->y_speed_fraction = 0;
-    r_->x_speed = flight.speed_x;
-    r_->x_acceleration_fraction = flight.brake_x;
-    r_->y_speed = flight.speed_y;
-    r_->y_acceleration_fraction = flight.brake_y;
-    r_->state = (r_->state & ~kMotionFlags) | tables::flung_out_flags(way) | state::Offstage;
-    r_->facing = tables::flung_out_facing(way);
+    r_->x_speed = flight.x_speed;
+    r_->x_acceleration_fraction = flight.x_brake;
+    r_->y_speed = flight.y_speed;
+    r_->y_acceleration_fraction = flight.y_brake;
+    r_->state = (r_->state & ~kMotionFlags) | flight.motion | state::Offstage;
+    r_->facing = thrown::opposite(way);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -411,14 +379,12 @@ void OnArenaFloor::fling_out() const {
 
 // A teleport takes it to another one with the same picture.
 void OnArenaFloor::use_teleport() const {
-    constexpr int kTeleports = 4;
     if (r_->flags & flag::Teleported) return;
     if (!acts_on_cell()) return;
     const uint16_t here = r_->place, picture = cells::picture(here);
-    for (int i = 0; i < kTeleports; i++) {
-        const uint16_t there = tables::teleport_gfx(i);
-        if (cells::first_picture(there) != picture || there == here) continue;
-        arrive_at(tables::teleport_cell(i));
+    for (const player_tables::Teleport &there : player_tables::all().teleports) {
+        if (cells::first_picture(there.place) != picture || there.place == here) continue;
+        arrive_at(there.cell);
         return;
     }
 }
@@ -446,15 +412,23 @@ bool OnArenaFloor::a_bomb_jumps_onto(uint16_t cell) const {
     return false;
 }
 
+// The speed level that a picture of the floor stands for.
+constexpr uint16_t kHolds = 8;                        // (it holds the player instead)
+uint16_t speed_of_floor(uint16_t picture) {
+    for (const player_tables::SpeedFloor &floor : player_tables::all().speed_floors)
+        if (floor.picture == picture) return floor.level;
+    return kHolds;
+}
+
 // The picture on the cell gives it a speed, or holds it; then the cell shows another one.
 void OnArenaFloor::step_on_speed_floor() const {
-    constexpr uint16_t kHolds = 8, kFramesHeld = 0x80, kPlainPicture = 0x1C4A, kPictureMask = 0x0E;
+    constexpr uint16_t kFramesHeld = 0x80, kPlainPicture = 0x1C4A, kPictureMask = 0x0E;
     if (r_->control & ctrl::OnSpeedFloor) return;
     if (!acts_on_cell()) return;
     r_->control |= ctrl::OnSpeedFloor;
     const uint16_t gfx = r_->place;
     if (!(r_->kind & kGroup)) {
-        const uint16_t speed = tables::speed_of_picture(cells::picture(gfx));
+        const uint16_t speed = speed_of_floor(cells::picture(gfx));
         if (speed == kHolds) {
             r_->control |= ctrl::HeldByFloor;
             r_->held_frames = kFramesHeld;
@@ -466,7 +440,7 @@ void OnArenaFloor::step_on_speed_floor() const {
         }
     }
     if (cells::picture(gfx) == kPlainPicture) return;
-    const uint16_t next = tables::speed_floor_picture(g_state->random.numbers[0] & kPictureMask);
+    const uint16_t next = player_tables::all().next_speed_floors[(g_state->random.numbers[0] & kPictureMask) / 2];
     cells::picture(gfx) = next;
     cells::first_picture(gfx) = next;
 }
@@ -517,9 +491,9 @@ void OnArenaFloor::come_out_of_hole() const {
     if (!(r_->mode & mode::InHole) || (r_->mode & mode::OutOfHole)) return;
     if (r_->timer != kIsDown) return;
     r_->timer = 1;
-    const uint16_t random = g_state->random.numbers[0] & kRandomMask;
-    uint16_t cell = tables::hole_cell(random);
-    if (cell == r_->cell) cell = tables::hole_cell(random + 2);
+    const auto &holes = player_tables::all().holes;
+    const size_t n = (g_state->random.numbers[0] & kRandomMask) / 2;
+    const uint16_t cell = holes[n] == r_->cell ? holes[n + 1] : holes[n];
     r_->cell = cell;
     stop_in_cell();
     r_->mode |= mode::OutOfHole;
@@ -610,7 +584,7 @@ void OnArenaFloor::start_jump() const {
     drop_carried_bomb();
     pose(status::OutOfReach | status::Stunned, kSpecialAnim);
     r_->mode |= mode::Jumps;
-    r_->animation_set = tables::jumping_sprite(r_->facing);
+    r_->animation_set = player_tables::all().poses.jumps[r_->facing];
     restart_animation();
 
     r_->y_speed = kThrust;
@@ -657,7 +631,7 @@ void OnArenaFloor::steer_jump() const {
         const uint16_t way = held & heading::Right ? thrown::Right : held & heading::Left ? thrown::Left : held & heading::Down ? thrown::Down : thrown::Up;
         r_->sent_to = way;
         r_->facing = way;
-        r_->animation_set = tables::jumping_sprite(way);
+        r_->animation_set = player_tables::all().poses.jumps[way];
         restart_animation();
     }
     const Object shadow(r_->shadow);

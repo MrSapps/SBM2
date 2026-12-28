@@ -4,20 +4,10 @@
 #include <iterator>
 
 #include "object_list.hpp"
-#include "tables.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "cells.hpp"
-#include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// Magnets: for each facing (0, 2, 4, 6 = word index) the gfx index, the tile (0x5C) and the cell
-// step of the scan.
-inline uint16_t magnet_gfx(uint16_t facing) { return data::words(data::Name::MagnetGfx)[facing / 2]; }
-inline uint16_t magnet_tile(uint16_t facing) { return data::words(data::Name::MagnetTile)[facing / 2]; }
-inline uint16_t magnet_scan_step(uint16_t facing) { return data::words(data::Name::MagnetScanStep)[facing / 2]; }
-}  // namespace tables
+#include "bomb_tables.hpp"
 
 namespace {
 
@@ -44,18 +34,18 @@ std::optional<Magnet> Magnet::slot(int i) {
 
 void Magnet::find_all() {
     constexpr uint16_t kFree = 0xFFFF;
-    constexpr uint16_t kTiles[] = {0xD2, 0xD5, 0xE0, 0xE1};   // by the way they face
+    const auto &looks = bomb_tables::all().magnets;
     auto &magnets = g_state->field.magnets;
     for (MagnetRecord &magnet : magnets) magnet.state = kFree;
-    for (uint16_t tile : kTiles) {
+    for (const bomb_tables::MagnetLook &look : looks) {
         CellPlaces found;
-        stage::Map::find(stage::Layer::Floor, tile, found);
+        stage::Map::find(stage::Layer::Floor, look.tile, found);
         for (const CellPlace &place : found) {
             MagnetRecord *free = std::find_if(std::begin(magnets), std::end(magnets), [](const MagnetRecord &m) { return m.is_none(); });
             if (free == std::end(magnets)) return;
             const uint16_t shown = cells::tile(place.cell);
             uint16_t facing = 0;                  // (what the map shows there decides; anything else faces left)
-            while (facing < kSlots - 1 && kTiles[facing] != shown) facing++;
+            while (facing < kSlots - 1 && looks[facing].tile != shown) facing++;
             *free = {0, place.cell, place.picture, shown, uint16_t(facing * 2)};
         }
     }
@@ -85,17 +75,17 @@ std::optional<Magnet> Magnet::hit_by_blast(uint16_t cell, uint16_t type) {
 void Magnet::turn_by_blast() const {
     uint16_t facing = (this->facing() + 2) & 7;
     r_.facing = facing;
-    uint16_t tile = tables::magnet_tile(facing);
-    r_.tile = tile;
-    cells::tile(cell()) = tile;
-    cells::picture(r_.picture) = tables::magnet_gfx(facing);
+    const bomb_tables::MagnetLook &look = bomb_tables::all().magnets[facing / 2];
+    r_.tile = look.tile;
+    cells::tile(cell()) = look.tile;
+    cells::picture(r_.picture) = look.picture;
     r_.state = 0;
 }
 
 void Magnet::update() const {
     uint16_t cell = this->cell();
     for (int seen = 0; seen < kScanCells; seen++) {
-        cell += tables::magnet_scan_step(facing());
+        cell += bomb_tables::all().magnets[facing() / 2].step;
         g_state->stage.magnet_target = cell;
         uint16_t t = cells::tile(cell);
         if (t == tile::BombTicking) { pull_bomb_at(cell); return; }
@@ -127,7 +117,7 @@ void Magnet::pull_bomb_at(uint16_t target) const {
         stage::Map::restore(target, b->gfx());
         uint16_t set = b->state() & bombs::state::AnimSet;
         (*carrier)->carried_set = set;
-        (*carrier)->animation_set = tables::carried_bomb_sprite(set);
+        (*carrier)->animation_set = bomb_tables::kind(set).sprite;
         return;
     }
 }

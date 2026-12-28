@@ -9,14 +9,7 @@
 #include "cells.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
-#include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// What a player does with a bomb it throws: its pose by facing, and the one for picking it up.
-inline uint16_t throw_pose(uint16_t facing) { return data::words(data::Name::PlayerThrowPose)[facing / 2]; }
-inline uint16_t lift_pose(uint16_t facing) { return data::words(data::Name::PlayerLiftPose)[facing / 2]; }
-}  // namespace tables
+#include "player_tables.hpp"
 
 namespace player {
 namespace {
@@ -193,7 +186,7 @@ std::optional<bombs::Bomb> Bomber::place_bomb() const {
 // The bomb button of a player in a special move: it throws its bomb.
 void Player::special_move() const {
     r_->status = status::Stunned;
-    r_->animation_set = tables::throw_pose(r_->facing);
+    r_->animation_set = player_tables::all().poses.throws[r_->facing];
     r_->animation_frame = r_->animation - 1;
     r_->control = (r_->control | ctrl::NewAnimation) & ctrl::Mask;
     thrown::Thrown::throw_from(Object(ptr()));
@@ -219,7 +212,7 @@ void Player::pick_up_bomb() const {
         r_->bomb = b.ptr();
         r_->bomb_kind = uint8_t(b.state() & bombs::state::AnimSet);
         r_->status = r_->status | status::Stunned | status::CarriesBomb;
-        r_->animation_set = tables::lift_pose(r_->facing);
+        r_->animation_set = player_tables::all().poses.lifts[r_->facing];
         r_->animation = r_->animation + 1;
         r_->animation_frame = r_->animation;
         r_->control = (r_->control | ctrl::NewAnimation) & ctrl::Mask;

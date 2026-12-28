@@ -3,11 +3,11 @@
 #include "enemies.hpp"
 #include "enemy_fields.hpp"
 #include "object_list.hpp"
-#include "tables.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
 #include "cells.hpp"
+#include "enemy_tables.hpp"
 
 namespace enemy {
 namespace {
@@ -170,7 +170,7 @@ Reach Enemy::reach() const {
     uint16_t tile = cells::tile(target);
     if (tile == tile::BombTicking || (tile & tile::Solid)) return Reach::Blocked;
     if (r_->cell != target) return Reach::NotThere;
-    if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return Reach::NotCentred;
+    if (!near_cell_centre(enemy::turns_within(r_->speed))) return Reach::NotCentred;
     return Reach::Centred;
 }
 

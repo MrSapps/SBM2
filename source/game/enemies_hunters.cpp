@@ -6,11 +6,11 @@
 #include "bombs.hpp"
 #include "enemies_hunters.hpp"
 #include "enemy_fields.hpp"
-#include "tables.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "cells.hpp"
+#include "enemy_tables.hpp"
 
 namespace enemy {
 namespace {
@@ -114,7 +114,7 @@ void Hunter::seek_bomb() const {
         eat_bomb();
         return;
     }
-    if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return;
+    if (!near_cell_centre(enemy::turns_within(r_->speed))) return;
     smell(Heading::Right, r_->bomb_distance_right, r_->bomb_right);
     smell(Heading::Left, r_->bomb_distance_left, r_->bomb_left);
     smell(Heading::Up, r_->bomb_distance_up, r_->bomb_up);
@@ -127,7 +127,7 @@ void Hunter::step_over_bombs() const {
     keep_to_lane();
     if (!(cells::tile(target_cell()) & tile::Solid)) {
         if (r_->cell != target_cell()) return;
-        if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return;
+        if (!near_cell_centre(enemy::turns_within(r_->speed))) return;
         uint16_t next = uint16_t(r_->cell + r_->step);
         g_state->objects.last_cell_tested = next;
         if (!(cells::tile(next) & tile::Solid) && !cell_taken(next)) {
@@ -164,7 +164,7 @@ void Hunter::start_igniting(Heading heading) const {
 
 bool Hunter::look_to_ignite() const {
     if (Object(kPlayerOne)->state & player::state::Dying) return false;
-    if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return false;
+    if (!near_cell_centre(enemy::turns_within(r_->speed))) return false;
     for (Heading heading : kLookOrder)
         if (player_ahead(heading, kAttackReach)) {
             start_igniting(heading);

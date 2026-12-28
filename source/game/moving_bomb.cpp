@@ -5,34 +5,14 @@
 #include "enemies_carried.hpp"
 #include "object_list.hpp"
 #include "player.hpp"
-#include "tables.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
 #include "cells.hpp"
+#include "bomb_tables.hpp"
 #include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// ... of a bomb that bounces off a player or jumps again, and of an item that flies off.
-inline uint32_t bounce_path(uint16_t distance, uint16_t direction) {
-    return data::places_in(data::places_in(data::Name::BouncePaths)[distance])[direction / 2];
-}
-inline uint32_t item_path(uint16_t distance, uint16_t direction) {
-    return data::places_in(data::places_in(data::Name::ThrowPaths)[distance])[direction / 2];
-}
-// A random distance for them (by a random even number), and the ways back: of a rolling bomb, off a
-// player, off a wall that sends things back.
-inline uint16_t flight_distance(uint16_t random) { return data::words(data::Name::MovingBombFlightDistance)[random / 2]; }
-inline uint16_t turned_back(uint16_t direction) { return data::words(data::Name::MovingBombTurnedBack)[direction]; }
-inline uint16_t opposite(uint16_t direction) { return data::words(data::Name::MovingBombOpposite)[direction / 2]; }
-inline uint16_t sent_back(uint16_t direction) { return data::words(data::Name::OppositeDirections)[direction / 2]; }
-// The animation of a bomb (by its kind) or an item that falls into a pit.
-inline uint16_t falling_bomb(uint8_t kind) { return data::words(data::Name::MovingBombFallingBomb)[kind & 0x7F]; }
-inline uint16_t falling_item() { return data::word(data::Name::MovingBombFallingItem); }
-}  // namespace tables
 
 namespace thrown {
 namespace {
@@ -131,20 +111,14 @@ bool any_listed(int first, Visit visit) {
 // ---------------------------------------------------------------------------------------------
 // The flight path
 
-void Thrown::set_path(uint32_t path) const {
-    r_->path = path;
-}
-
 // One frame of it: {state bits, x speed, y speed}. False: the path is over.
 bool Thrown::follow_path() const {
-    constexpr uint16_t kPathEnd = 0xFFFF;
-    data::Reader path(r_->path);
-    const uint16_t bits = path.word();
-    if (bits == kPathEnd) return false;
-    r_->state = uint16_t((r_->state & ~kFlightState) | bits);
-    r_->x_speed = path.word();
-    r_->y_speed = path.word();
-    r_->path = path.at();
+    const bomb_tables::FlightStep &step = bomb_tables::all().flight_steps.at(r_->path);
+    if (step.motion == bomb_tables::kLanded) return false;
+    r_->state = uint16_t((r_->state & ~kFlightState) | step.motion);
+    r_->x_speed = step.x_speed;
+    r_->y_speed = step.y_speed;
+    ++r_->path;
     return true;
 }
 
@@ -283,7 +257,7 @@ void Thrown::roll_off_belt(uint16_t cell, uint16_t direction) const {
     r_->x_pull = r_->x_pull_fraction = 0;
     r_->y_pull = r_->y_pull_fraction = 0;
     r_->pulled_to = 0;
-    r_->state = (r_->state & kStateKept) | tables::flight_flags(direction) | kRollingState;
+    r_->state = (r_->state & kStateKept) | bomb_tables::all().flight_motions[direction] | kRollingState;
     r_->facing = direction;
     (direction == Right || direction == Left ? r_->x_speed : r_->y_speed) = kRollSpeed;
 }
@@ -344,7 +318,7 @@ void Thrown::turn_back() const {
     r_->x = centre.x;
     r_->y = centre.y;
     r_->state ^= kFlightState;
-    uint16_t direction = tables::turned_back(r_->facing);
+    uint16_t direction = opposite(r_->facing);
     r_->facing = direction;
     if (direction == Right) g_state->objects.last_step = 2;
     r_->cell_step = step_along(direction);
@@ -356,11 +330,11 @@ void Thrown::hop_over() const {
     r_->y -= kHopLift;
     stop_x();
     stop_y();
-    set_path(tables::throw_path(1, r_->facing));
+    r_->path = bomb_tables::all().throws[1][r_->facing];
     // (Not its own kind: that of the bomb kicked last.)
     const uint8_t kind = bombs::Bomb(g_state->bombs.last_kicked).state() & kKindMask;
     r_->bomb_kind = kind;
-    r_->animation_set = tables::bomb_sprite(kind);
+    r_->animation_set = bomb_tables::kind(kind).sprite;
 }
 
 // An arrow on the floor turns it, once.
@@ -425,7 +399,7 @@ void Thrown::roll() const {
 void Thrown::turn_at_wall() const {
     if ((r_->mode & kTurnedRound) || r_->tile != kSendsBack) return;
     r_->mode |= kTurnedRound;
-    r_->facing = tables::sent_back(r_->facing);
+    r_->facing = opposite(r_->facing);
     r_->state ^= kSigns;
 }
 
@@ -433,7 +407,7 @@ void Thrown::turn_at_wall() const {
 void Thrown::fall_into_pit() const {
     if ((r_->mode & kFalls) || r_->tile != kPit) return;
     r_->mode |= kFalls;
-    uint16_t animation = r_->kind == kDebris ? tables::falling_item() : tables::falling_bomb(r_->bomb_kind);
+    uint16_t animation = r_->kind == kDebris ? bomb_tables::all().falling_item : bomb_tables::kind(r_->bomb_kind).falling_sprite;
     r_->animation_set = animation;
     r_->pad = animation;
     r_->control = uint16_t((r_->control | kStartsAnew) & player::ctrl::Mask);
@@ -476,7 +450,7 @@ void Thrown::hop_on() const {
     stop_x();
     stop_y();
     r_->distance = 0;
-    set_path(tables::throw_path(0, r_->facing));
+    r_->path = bomb_tables::all().throws[0][r_->facing];
     if (!in_battle()) {
         turn_at_wall();
         fall_into_pit();
@@ -485,9 +459,9 @@ void Thrown::hop_on() const {
 }
 
 void Thrown::face_anywhere() const {
-    uint16_t direction = tables::scatter_direction(g_state->random.numbers[4] & kRandomMask);
+    uint16_t direction = bomb_tables::all().scatter_directions[(g_state->random.numbers[4] & kRandomMask) / 2];
     r_->facing = direction;
-    r_->state = uint16_t((r_->state & kStateKept) | tables::flight_flags(direction));
+    r_->state = uint16_t((r_->state & kStateKept) | bomb_tables::all().flight_motions[direction]);
 }
 
 // Somebody or something is where it comes down.
@@ -501,7 +475,8 @@ void Thrown::jump_again() const {
     face_anywhere();
     stop_x();
     stop_y();
-    set_path(tables::bounce_path(tables::flight_distance(g_state->random.numbers[2] & kRandomMask), r_->facing));
+    const bomb_tables::Tables &t = bomb_tables::all();
+    r_->path = t.bounces[t.scatter_distances[(g_state->random.numbers[2] & kRandomMask) / 2]][r_->facing];
     stage::CellCentre centre = stage::Map::centre(r_->cell);
     r_->x = centre.x;
     r_->y = centre.y & g_state->stage.y_mask;
@@ -514,8 +489,8 @@ void Thrown::bounce_off_player(Object who) const {
     stop_x();
     stop_y();
     uint16_t direction = r_->facing;
-    set_path(tables::bounce_path(r_->distance, direction));
-    r_->facing = tables::opposite(direction);
+    r_->path = bomb_tables::all().bounces.at(r_->distance)[direction];
+    r_->facing = opposite(direction);
 }
 
 // The players on its cell.
@@ -659,18 +634,19 @@ void Thrown::update_debris() const {
 }
 
 std::optional<Thrown> Thrown::item_from(Object loser, uint16_t picture, uint16_t count) {
-    auto spawned = Object::spawn_from(tables::kDebrisRecord);
+    auto spawned = Object::spawn_from(data::at(data::Name::DebrisRecord));
     if (!spawned) return std::nullopt;
     Thrown t(*spawned);
     t->x = loser->x;
     t->y = uint16_t(loser->y - kItemLift) & g_state->stage.y_mask;
     t->debris_code = picture;
     t.stop_new();
-    uint16_t random = g_state->random.numbers[count] & kRandomMask;
-    uint16_t direction = tables::scatter_direction(random);
+    const bomb_tables::Tables &tables = bomb_tables::all();
+    const size_t random = (g_state->random.numbers[count] & kRandomMask) / 2;
+    const uint16_t direction = tables.scatter_directions[random];
     t->facing = direction;
-    t->state |= tables::flight_flags(direction);
-    t.set_path(tables::item_path(tables::flight_distance(random), direction));
+    t->state |= tables.flight_motions[direction];
+    t->path = tables.item_flights[tables.scatter_distances[random]][direction];
     t->animation_set = spin(direction);
     return t;
 }

@@ -17,7 +17,6 @@ const std::vector<Table> kTables = {
     {0xC1CDF0, 18, "words", 9, "computer players, by level 0 (best) to 8: frames a lifted bomb is held before it is thrown", "computer_player"},
     {0xC1CE02, 18, "words", 9, "computer players, by level 0 (best) to 8: frames on one cell before the route is given up", "computer_player"},
     {0xC1CE14, 32, "hex", 4, "computer players, random walk: pad direction, picked by chance (256 right, 512 left, 1024 down, 2048 up)", "computer_player"},
-    {0xC1CE34, 32, "signed", 4, "computer players, random walk: step to the next cell that way (128 a row, 2 a column)", "computer_player"},
     {0xC1CE54, 32, "words", 8, "computer players, random walk: how many cells to go, picked by chance (16)", "computer_player"},
     {0xC1CE74, 32, "words", 8, "computer players, random walk in battle arena 6 (stage code 5): the shorter lengths, one of 16 by chance", "computer_player"},
     {0xC1CE94, 18, "words", 9, "computer players, by level 0 (best) to 8: how near a rival they walk, in pixels", "computer_player"},
@@ -142,7 +141,6 @@ const std::vector<Table> kTables = {
     {0xC5E3F4, 8, "hex", 4, "pictures of arena 10's direction lever in the other position; 65535 ends", "battle_arena"},
     {0xC5E3FC, 8, "hex", 4, "pictures of arena 10's speed lever in one position; 65535 ends", "battle_arena"},
     {0xC5E404, 8, "hex", 4, "pictures of arena 10's speed lever in the other position; 65535 ends", "battle_arena"},
-    {0xC5E40C, 18, "words", 9, "way a player faces when a pipe flings him out, by the way he faced (2 right, 4 left, 8 down, 16 up)", "player_arena"},
     {0xC5E41E, 18, "hex", 9, "pad direction a player flung out of a pipe or boarding a cart moves in, by facing or heading", "enemies_gadgets"},
     {0xC5E430, 18, "words", 9, "sprite of a player flung out of a pipe, by facing", "player_arena"},
     {0xC5E442, 72, "words", 4, "flight out of a pipe, at index facing x 4: speed across, braking across, speed down, braking down", "player_arena"},
@@ -169,8 +167,8 @@ const std::vector<Table> kTables = {
     {0xC5E817, 18, "words", 9, "sprite of a player jumping in arena 12, by the way he faces (2 right, 4 left, 8 down, 16 up)", "player_arena"},
     {0xC5E859, 24, "hex", 2, "arena 9's speed floor, a row a step: picture, speed level; a picture of 8 holds", "player_arena"},
     {0xC5E871, 16, "hex", 8, "pictures of arena 9's speed floor, picked by chance", "player_arena"},
-    {0xC5E881, 48, "hex", 8, "where arena 8's four teleports are drawn in the picture memory (first four words; the rest is not read)", "player_arena"},
-    {0xC5E8B1, 48, "hex", 8, "cells of arena 8's four teleports (first four words; the rest is not read)", "player_arena"},
+    {0xC5E881, 8, "hex", 4, "where arena 8's four teleports are drawn in the picture memory", "player_arena"},
+    {0xC5E8B1, 8, "hex", 4, "cells of arena 8's four teleports", "player_arena"},
     {0xC5E8E1, 146, "hex", 4, "a spring in a battle arena, a row a step: picture, frames, tile code, 0; 65535 ends", "player_spring"},
     {0xC5E973, 146, "hex", 4, "a spring in the story, a row a step: picture, frames, tile code, 0; 65535 ends", "player_spring"},
     {0xC5EA05, 18, "words", 9, "sprite of a player flying off a spring, by the way he faces (2 right, 4 left, 8 down, 16 up)", "player_spring"},
@@ -180,11 +178,8 @@ const std::vector<Table> kTables = {
     {0xC5EA4D, 24, "words", 12, "how many blocks are taken out of a battle arena when it is laid, by arena", "stage_items"},
     {0xC5EA65, 128, "hex", 8, "what a crowd of things on one cell does, by the bits of who touches (64 entries); the code names no values", "crowd"},
     {0xC5EAE5, 18, "words", 9, "sprite of a player pushed off his cell, by direction (2 right, 4 left, 8 down, 16 up)", "player_pushed_off"},
-    {0xC5EAF7, 18, "words", 9, "direction a bomb in flight is turned to or sent back in, by its direction", "moving_bomb"},
     {0xC5EB09, 68, "bytes", 4, "a player pushed off, at index direction x 4: speed across, sign bits, speed down, 0", "player_pushed_off"},
     {0xC5EB4D, 32, "words", 8, "direction a pipe of arena 2 or 3 sends the player in, picked by chance (16)", "player_arena"},
-    {0xC5EB6D, 18, "words", 9, "the way back for a player in a pipe, by the way he faces (2 right, 4 left, 8 down, 16 up)", "player_arena"},
-    {0xC5ECBF, 34, "words", 17, "direction a bomb in flight turns back in, at index direction x 2", "moving_bomb"},
     {0xC5EDDD, 34, "hex", 17, "order in which a dead player's items are thrown out, by turn (the value / 4 is used); 65535 ends", "player_items"},
     {0xC5EDFF, 16, "bytes", 16, "how many items a dead player loses, by turn (low four bits)", "player_items"},
     {0xC5EE0F, 32, "words", 8, "how many cells a bomb or item flies, picked by chance (16)", "moving_bomb"},
@@ -231,15 +226,13 @@ const std::vector<Table> kTables = {
     {0xC5F98B, 90, "pointers", 5, "lists of background tiles the stages use: five addresses each", "stage_setup"},
     {0xC5F9E5, 36, "pointers", 12, "where the header of a battle arena is, by arena", "stage_setup"},
     {0xC5FA09, 108, "pointers", 3, "a battle arena's maps: field, third layer, and one that nothing reads", "stage_setup"},
-    {0xC5FAB5, 18, "words", 9, "the opposite direction, by direction (2 right, 4 left, 8 down, 16 up)", "moving_bomb"},
     {0xC5FAE7, 18, "hex", 9, "flags of a bomb in flight, by direction (2 right, 4 left, 8 down, 16 up)", "moving_bomb"},
     {0xC5FB07, 44, "hex", 2, "a player's speed by speed level (0 to 10): pixels a frame, then the fraction in 65536ths", "player_motion"},
-    {0xC5FB33, 28, "hex", 2, "a player on ice, by level (7): drive, step; all rows are equal and the code gives no unit", "player_motion"},
+    {0xC5FB33, 4, "hex", 2, "a player on ice: drive, step (the code gives no unit)", "player_motion"},
     {0xC5FC07, 16, "bytes", 16, "tile a sprite piece is drawn with when its tile is one of the 16 fixed ones", "sprites"},
     {0xC5FC17, 18, "hex", 9, "tile of a face sprite, by the way it faces (2 right, 4 left, 8 down, 16 up)", "sprites"},
     {0xC5FC29, 34, "words", 17, "sprite of a bomb, also when carried, by bomb set (17)", "bombs"},
-    {0xC5FC4B, 18, "words", 9, "sprite of a falling bomb, by bomb kind", "moving_bomb"},
-    {0xC5FC69, 4, "words", 2, "sprite of a falling item (first word; the second is not read)", "moving_bomb"},
+    {0xC5FC4B, 34, "words", 17, "sprite of a falling bomb, by bomb set (17); the one before the last is a falling item's", "moving_bomb"},
     {0xC5FC6D, 32, "words", 8, "direction a thing is scattered in, picked by chance (16)", "moving_bomb"},
     {0xC5FF7D, 15, "kit", 15, "where an item goes back to when it is given back, by item number", "field_items"},
     {0xC77F32, 128, "bytes", 16, "picture of the first boss: 8 rows of 16 numbers into the table of tile words after it", "boss_sun"},
@@ -472,6 +465,7 @@ const std::vector<Table> kTables = {
 
 const std::vector<NamedFile> kTableFiles = {
     {0xC1CDF0, "computer_player"},
+    {0xC1CE54, "computer_player_walks"},
     {0xC1CEB8, "stage_rules"},
     {0xC1D78E, "palette_lists"},
     {0xC1DA86, "mini_boss_colours"},
@@ -502,13 +496,16 @@ const std::vector<NamedFile> kTableFiles = {
     {0xC5DF41, "stage_maps"},
     {0xC5E1C9, "arena_closing_and_blocks"},
     {0xC5E3B6, "arena_gadgets"},
-    {0xC5E817, "arena_floors_springs_and_pushes"},
-    {0xC5ECBF, "bomb_turn_back"},
+    {0xC5E41E, "arena_pipes_doors_and_start_places"},
+    {0xC5E817, "arena_floors"},
+    {0xC5E8B1, "arena_teleport_cells"},
+    {0xC5E8E1, "arena_springs_and_crowds"},
+    {0xC5EB09, "arena_pushes_and_pipe_directions"},
     {0xC5EDDD, "player_items_and_poses"},
     {0xC5F205, "items_and_arena_item_counts"},
     {0xC5F3ED, "flames_and_bomb_animations"},
     {0xC5F643, "stage_tile_lists"},
-    {0xC5FAB5, "directions_speeds_and_screen_modes"},
+    {0xC5FAE7, "player_speeds_and_flights"},
     {0xC5FF7D, "item_return_fields"},
     {0xC6EAA0, "sprites/champion_tie_continue"},
     {0xC77222, "sprites/title"},
@@ -579,6 +576,7 @@ const std::vector<NamedFile> kTableFiles = {
 
 const std::vector<Unused> kUnused = {
     {0xC1623E, 153},     // the original's routine of each enemy type
+    {0xC1CE34, 32},     // the step that goes with a direction: the code says it
     {0xC200E3, 6},
     {0xC200FD, 28},     // lists of bytes
     {0xC47BBF, 6},
@@ -591,6 +589,14 @@ const std::vector<Unused> kUnused = {
     {0xC5DE09, 24},
     {0xC5E392, 36},
     {0xC5E3DA, 18},
+    {0xC5E40C, 18},     // opposite directions: the code says them
+    {0xC5E889, 40},     // more teleports than there are
+    {0xC5E8B9, 40},
+    {0xC5EAF7, 18},     // opposite directions, again
+    {0xC5EB6D, 18},
+    {0xC5ECBF, 34},
+    {0xC5FAB5, 18},
+    {0xC5FB37, 24},     // ice, the same for six more levels
     {0xC5FB4F, 184},     // registers at power on
     {0xC5FC8D, 138},     // registers of the screen modes
     {0xC5FD61, 469},     // the window, for the picture chip

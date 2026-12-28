@@ -1,6 +1,7 @@
 // Bombs and blasts: see bombs.hpp.
 #include "bombs.hpp"
 
+#include <algorithm>
 #include <utility>
 
 #include "items.hpp"
@@ -10,25 +11,7 @@
 #include "sound.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
-#include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// A bomb's animation: the frame table for an animation set (0-0x1F), or the alternate one.
-inline uint32_t bomb_anim_table(uint16_t set) { return data::places_in(data::Name::BombAnimTable)[set]; }
-constexpr data::Ref kBombAnimAlt = data::Name::BombAnimAlt;
-inline uint16_t anim_frame(uint32_t table, uint8_t frame) { return data::words(table)[frame]; }
-// Frames a blast animation step lasts (0xFF ends it).
-inline uint8_t blast_step_length(uint8_t step) { return data::byte(data::Name::BombsBlastStepLength, step); }
-constexpr uint8_t kBlastEnd = 0xFF;
-// Flame graphics: per segment type a table of graphics codes, indexed by 2 * blast step.
-inline uint16_t flame_table(uint16_t segment) { return data::words(data::Name::BombsFlameTable)[segment & 0x7FFF]; }
-inline uint16_t flame_gfx(uint16_t table, uint16_t step_offset) {
-    return data::word(data::beside(data::at(data::Name::BombsFlameTable), table) + step_offset);
-}
-// Stage 5: cells whose flame plays a note (0xFFFF ends the list).
-inline uint16_t stage5_note_cell(uint16_t i) { return data::words(data::Name::BombsStage5NoteCell)[i]; }
-}  // namespace tables
+#include "bomb_tables.hpp"
 
 namespace bombs {
 namespace {
@@ -171,18 +154,14 @@ void Bomb::explode() const {
 void Bomb::animate() const {
     if (state() & state::NoTile) return;
     cells::tile(cell()) = tile::BombTicking;
-    uint32_t frames = (state() & state::AltAnim) ? tables::kBombAnimAlt : tables::bomb_anim_table(state() & state::AnimSet);
+    const auto &pictures = state() & state::AltAnim ? bomb_tables::all().throwers_pictures : bomb_tables::kind(state() & state::AnimSet).pictures;
     timer() = timer() - 1;
     if (timer()) return;
     timer() = 2;
-    uint8_t f = frame();
-    frame() = f + 1;
-    uint16_t gfx_code = tables::anim_frame(frames, f);
-    if (gfx_code & 0x8000) {                        // end of the table: wrap round
-        frame() = 0;
-        gfx_code = tables::anim_frame(frames, 0);
-    }
-    cells::picture(gfx()) = uint16_t(attributes() << 8) | gfx_code;
+    // (Starting over, it shows the first picture twice.)
+    const bool over = frame() >= pictures.size();
+    cells::picture(gfx()) = uint16_t(attributes() << 8) | pictures[over ? 0 : frame()];
+    frame() = over ? 0 : uint8_t(frame() + 1);
     mark_blast(true);
 }
 
@@ -255,8 +234,9 @@ void barrel_explodes(uint16_t cell, uint16_t gfx, uint16_t attr) {
 
 // The graphics code of a flame segment at the current animation frame.
 uint16_t Bomb::flame_code(uint16_t segment) const {
-    uint16_t frames = tables::flame_table(segment);
-    return uint16_t(attributes() << 8) | tables::flame_gfx(frames, uint8_t(frame() << 1));
+    const auto &pictures = bomb_tables::all().flames.at(segment);
+    // (After the last step it is drawn once more, only to be taken away at once.)
+    return uint16_t(attributes() << 8) | pictures[std::min<size_t>(frame(), pictures.size() - 1)];
 }
 
 // Stage 5: a flame on a special floor cell plays a note.
@@ -264,9 +244,8 @@ void Bomb::note_stage5(const Flame &e) const {
     if (g_state->stage.number != kNoteStage) return;
     uint16_t cell = e.cell;
     if (cells::under(cell) != cell_item::Special) return;
-    bool listed = false;
-    for (int i = 0; tables::stage5_note_cell(i) != 0xFFFF; i++)
-        if (tables::stage5_note_cell(i) == cell) { listed = true; break; }
+    const auto &notes = bomb_tables::all().note_cells;
+    const bool listed = std::find(notes.begin(), notes.end(), cell) != notes.end();
     // (a fire that rests starts, and its note is played)
     uint16_t &step = g_state->arena.fires[listed].step;
     if (step & 0x8000) {
@@ -289,7 +268,7 @@ void Bomb::draw_side(Side s) const {
     }
 }
 
-// Each flame frame lasts the time the table says (0xFF ends the blast).
+// Each step of the flames lasts as long as the table says; after the last one the blast is over.
 void Bomb::blast_tick() const {
     uint8_t t = timer();
     if (t) {
@@ -299,9 +278,9 @@ void Bomb::blast_tick() const {
     cells::tile(cell()) = tile::Flame;               // the centre
     cells::picture(gfx()) = flame_code(0);
     for (Side s : {Side::Up, Side::Down, Side::Left, Side::Right}) draw_side(s);
-    uint8_t length = tables::blast_step_length(frame());
-    if (length != tables::kBlastEnd) {
-        timer() = length;
+    const auto &steps = bomb_tables::all().blast_frames;
+    if (frame() < steps.size()) {
+        timer() = steps[frame()];
         frame() = frame() + 1;
         return;
     }
@@ -384,7 +363,7 @@ uint16_t light_cell(Bomb b) {
 
 void light_special_cells() {
     if (!g_state->player.blast_on_special) return;
-    for (int n = 0; tables::stage5_note_cell(n) != 0xFFFF; n++) cells::blast(tables::stage5_note_cell(n)) = kReached;
+    for (uint16_t cell : bomb_tables::all().note_cells) cells::blast(cell) = kReached;
 }
 
 }  // namespace bombs

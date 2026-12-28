@@ -3,11 +3,11 @@
 #include "bombs.hpp"
 #include "enemy_fields.hpp"
 #include "object_list.hpp"
-#include "tables.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
 #include "cells.hpp"
+#include "enemy_tables.hpp"
 
 namespace enemy {
 namespace {
@@ -87,7 +87,7 @@ void Hunt::step() const {
         r_->target = r_->cell;
     } else {
         if (r_->cell != r_->target) return;           // not on its target cell yet
-        if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return;
+        if (!near_cell_centre(enemy::turns_within(r_->speed))) return;
     }
     decide();
     count_to_bomb();

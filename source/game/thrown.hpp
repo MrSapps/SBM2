@@ -7,16 +7,12 @@
 #include <cstdint>
 #include <optional>
 
+#include "by_direction.hpp"
 #include "objects.hpp"
 
 namespace bombs { class Bomb; }
 
 namespace thrown {
-
-// The tile under the bomb that moved last (one that lands in a flame goes off at once).
-
-// The directions a bomb flies in (the same codes as the thrower's `facing`).
-enum Direction : uint16_t { Right = 2, Left = 4, Down = 8, Up = 0x10 };
 
 class Thrown : public Object {
 public:
@@ -74,7 +70,6 @@ private:
     // A new item stands still, but keeps the fraction of the y speed its slot's last object had (the original
     // clears the whole pixels twice instead).
     void stop_new() const;
-    void set_path(uint32_t path) const;
     bool follow_path() const;
     void fall() const;
     bool goes_off() const;

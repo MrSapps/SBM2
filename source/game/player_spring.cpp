@@ -9,20 +9,7 @@
 #include "tiles.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// A spring: the player's pictures by facing (2 right, 4 left, 8 down, 0x10 up) as it sinks in, is thrown up
-// and turns over in the air; the pictures of the spring itself; the shadow the player casts.
-inline uint16_t sinking_sprite(uint16_t facing) { return data::words(data::Name::PlayerSpringSinkingSprite)[facing / 2]; }
-inline uint16_t flying_sprite(uint16_t facing) { return data::words(data::Name::PlayerSpringFlyingSprite)[facing / 2]; }
-inline uint16_t spinning_sprite(uint16_t facing) { return data::words(data::Name::PlayerSpringSpinningSprite)[facing / 2]; }
-inline uint16_t spinning_again_sprite(uint16_t facing) { return data::words(data::Name::PlayerSpringSpinningAgainSprite)[facing / 2]; }
-constexpr data::Ref kSpringFrames = data::Name::PlayerSpringFrames, kSpringFramesInBattle = data::Name::PlayerSpringFramesInBattle;
-constexpr data::Ref kShadowRecord = data::Name::PlayerSpringShadowRecord;
-// One of the four directions (pad bits), by a random number 0-3.
-inline uint16_t random_direction(uint16_t random) { return data::words(data::Name::PlayerSpringRandomDirection)[random]; }
-}  // namespace tables
+#include "player_tables.hpp"
 
 namespace player {
 namespace {
@@ -77,7 +64,7 @@ uint16_t Player::direction_in_mind() const {
     constexpr uint16_t kStageAtRandom = 3;
     const uint16_t in_mind = r_->last_turns & heading::Any;
     if (in_mind && g_state->stage.number != kStageAtRandom) return in_mind;
-    return tables::random_direction(g_state->random.numbers[0] & 3);
+    return player_tables::all().spring_directions[g_state->random.numbers[0] & 3];
 }
 
 // Opposite directions cancel each other out; sideways comes before up and down.
@@ -132,18 +119,18 @@ void OnSpring::sink_into_spring() const {
     stop_in_cell();
     if (r_->status & kCarriesBomb) thrown::Thrown::scatter_from(Object(ptr()));
     pose(kOutOfReach | kStunned, kSpringAnim);
-    r_->animation_set = tables::sinking_sprite(r_->facing);
+    r_->animation_set = player_tables::all().poses.sinks_into_spring[r_->facing];
     restart_animation();
     r_->air_time = 0;
     const uint16_t cell = r_->cell;
     if (!blocks::AnimatedCell::start_over(cell))
         if (const auto spring = blocks::AnimatedCell::allocate())
-            spring->start(cell, r_->place, in_battle() ? tables::kSpringFramesInBattle : tables::kSpringFrames);
+            spring->start(cell, r_->place, data::at(in_battle() ? data::Name::PlayerSpringFramesInBattle : data::Name::PlayerSpringFrames));
 }
 
 // Its shadow stays on the floor.
 Object Player::cast_shadow() const {
-    const auto shadow = Object::spawn_from(tables::kShadowRecord);
+    const auto shadow = Object::spawn_from(data::at(data::Name::PlayerSpringShadowRecord));
     if (!shadow) return Object(kPastLastSlot);
     r_->shadow = shadow->ptr();
     (*shadow)->palette = r_->own_palette;
@@ -196,7 +183,7 @@ void OnSpring::leave_spring() const {
     const uint8_t y = uint8_t(r_->y);
     r_->landing_y = uint8_t(y + jump.lands);
     r_->take_off_y = along_y ? y : 0;
-    r_->animation_set = tables::flying_sprite(r_->facing);
+    r_->animation_set = player_tables::all().poses.flies_off_spring[r_->facing];
 
     const Object shadow = cast_shadow();
     shadow.stop_x();
@@ -290,8 +277,9 @@ void Player::fly_off_spring() const {
     }
     const uint8_t time = ++r_->air_time;
     if (time == kSpins || time == kSpinsAgain) {
+        const player_tables::Poses &poses = player_tables::all().poses;
         const uint16_t facing = r_->facing;
-        r_->animation_set = time == kSpins ? tables::spinning_sprite(facing) : tables::spinning_again_sprite(facing);
+        r_->animation_set = time == kSpins ? poses.spins[facing] : poses.spins_again[facing];
         restart_animation();
     }
     self.steer_in_air();

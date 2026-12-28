@@ -1,9 +1,9 @@
 // The dasher 0x86 and the lurker 0x8B.
 #include "enemy_dasher.hpp"
 #include "enemy_fields.hpp"
-#include "tables.hpp"
 #include "tiles.hpp"
 #include "cells.hpp"
+#include "enemy_tables.hpp"
 
 namespace enemy {
 namespace {
@@ -46,7 +46,7 @@ void Dasher::dash_step() const {
     bool stops = blocked_tile(cells::tile(uint16_t(r_->cell + r_->step))) || blocked_tile(cells::tile(target_cell()));
     if (!stops) {
         if (r_->cell != target_cell()) return;
-        if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return;
+        if (!near_cell_centre(enemy::turns_within(r_->speed))) return;
         uint16_t cells = uint16_t(r_->dashed_cells + 1);
         r_->dashed_cells = cells;
         if (cells < kDashCells && try_continue()) return;

@@ -146,6 +146,7 @@ void gadgets(Tables &t) {
                       ashore = data::words(Name::EnemiesGadgetsLeavingState);
     for (uint32_t heading = 0; heading < kHeadingBits; heading++) t.shuttle[heading] = {pads[heading], aboard[heading], ashore[heading]};
 
+    read(t.turns_within, Name::CentreTolerances);
     read(t.jump_pad_motions, Name::EnemyJumpPadThrowState);
     for (const auto &[axis, table] : {std::pair(&t.jump_across, Name::EnemyJumpPadThrowX), std::pair(&t.jump_down, Name::EnemyJumpPadThrowY)}) {
         data::Reader from(data::at(table));

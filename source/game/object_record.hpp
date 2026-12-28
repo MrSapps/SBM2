@@ -50,7 +50,7 @@ struct ObjectRecord {
         struct {
             uint16_t bomb;                      // the bomb it stands for, or lifts
             uint8_t bomb_kind;                  // of that bomb, or of the last one placed
-            uint32_t path;                      // of a thrown thing: how it flies
+            uint32_t path;                      // of a thrown thing: its place in bomb_tables::Tables::flight_steps
         };
     };
     union {

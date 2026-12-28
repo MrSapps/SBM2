@@ -25,7 +25,6 @@
 #include "enemy_puller.hpp"
 #include "object_kinds.hpp"
 #include "object_list.hpp"
-#include "tables.hpp"
 #include "tiles.hpp"
 #include "shared_constants.hpp"
 #include "state.hpp"

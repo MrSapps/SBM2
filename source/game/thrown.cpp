@@ -5,18 +5,10 @@
 #include "sound.hpp"
 
 #include "enemies_carried.hpp"
-#include "tables.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// Thrown bombs: the record they start from, the object flags a flight direction (2 right, 4
-// left, 8 down, 0x10 up) sets, the direction a dying player's bomb flies off in (picked by the
-// frame's random number), and the path of a throw by direction and distance in cells.
-constexpr data::Ref kThrownRecord = data::Name::ThrownRecord;
-}  // namespace tables
+#include "bomb_tables.hpp"
 
 namespace thrown {
 namespace {
@@ -46,7 +38,7 @@ constexpr uint16_t kDebrisFacingRight = 0, kDebrisFacingLeft = 4, kDebrisFacingO
 uint16_t next_direction() {
     uint16_t roll = (g_state->bombs.random_step + 2) & kRandomMask;
     g_state->bombs.random_step = roll;
-    return tables::scatter_direction(g_state->random.numbers[roll / 2] & kRandomMask);
+    return bomb_tables::all().scatter_directions[(g_state->random.numbers[roll / 2] & kRandomMask) / 2];
 }
 
 bool player_on(uint16_t cell) {
@@ -99,19 +91,19 @@ void Thrown::start_over(Object thrower) {
 // The direction (it goes into the state too) and the path, which depends on it and the distance.
 void Thrown::aim(uint16_t direction, uint16_t distance) {
     r_->facing = direction;
-    r_->state = r_->state | tables::flight_flags(direction);
-    set_path(tables::throw_path(distance, direction));
+    r_->state = r_->state | bomb_tables::all().flight_motions[direction];
+    r_->path = bomb_tables::all().throws.at(distance)[direction];
 }
 
 // A thrown bomb: aimed, with the distance kept and the bomb's own sprite.
 void Thrown::fly(uint16_t direction, uint16_t distance) {
     aim(direction, distance);
     r_->distance = distance;
-    r_->animation_set = tables::bomb_sprite(r_->bomb_kind);
+    r_->animation_set = bomb_tables::kind(r_->bomb_kind).sprite;
 }
 
 std::optional<Thrown> Thrown::throw_from(Object thrower) {
-    auto spawned = Object::spawn_from(tables::kThrownRecord);
+    auto spawned = Object::spawn_from(data::at(data::Name::ThrownRecord));
     if (!spawned) return std::nullopt;
     Thrown t(*spawned);
     t.start_over(thrower);
@@ -127,12 +119,12 @@ std::optional<Thrown> Thrown::throw_from(Object thrower) {
 }
 
 std::optional<Thrown> Thrown::scatter_from(Object dying) {
-    auto spawned = Object::spawn_from(tables::kThrownRecord);
+    auto spawned = Object::spawn_from(data::at(data::Name::ThrownRecord));
     if (!spawned) return std::nullopt;
     Thrown t(*spawned);
     t.start_over(dying);
     t->owner = dying->owner;
-    t.fly(tables::scatter_direction(g_state->random.numbers[0] & kRandomMask), kScatterDistance);
+    t.fly(bomb_tables::all().scatter_directions[(g_state->random.numbers[0] & kRandomMask) / 2], kScatterDistance);
     return t;
 }
 
@@ -156,7 +148,7 @@ void Thrown::land() const {
 std::optional<Thrown> Thrown::slide_from(bombs::Bomb on_belt) {
     on_belt.state() = on_belt.state() | bombs::state::Frozen;
     g_state->player.hazard_cell = on_belt.cell();
-    auto spawned = Object::spawn_from(tables::kThrownRecord);
+    auto spawned = Object::spawn_from(data::at(data::Name::ThrownRecord));
     if (!spawned) return std::nullopt;
     Thrown t(*spawned);
     t->cell_step = g_state->objects.last_step;
@@ -174,7 +166,7 @@ std::optional<Thrown> Thrown::slide_from(bombs::Bomb on_belt) {
     t.stop_y();
     uint8_t set = on_belt.state() & bombs::state::AnimSet;
     t->bomb_kind = set;
-    t->animation_set = tables::bomb_sprite(set);
+    t->animation_set = bomb_tables::kind(set).sprite;
     t->flight_time = 0;
     stage::Map::restore(on_belt.cell(), on_belt.gfx());
     return t;
@@ -182,7 +174,7 @@ std::optional<Thrown> Thrown::slide_from(bombs::Bomb on_belt) {
 
 std::optional<Thrown> Thrown::bounce_off(bombs::Bomb bomb) {
     bomb.state() = bomb.state() | bombs::state::Frozen;
-    auto spawned = Object::spawn_from(tables::kThrownRecord);
+    auto spawned = Object::spawn_from(data::at(data::Name::ThrownRecord));
     if (!spawned) return std::nullopt;
     Thrown t(*spawned);
     t->cell_step = g_state->objects.last_step;
@@ -198,7 +190,7 @@ std::optional<Thrown> Thrown::bounce_off(bombs::Bomb bomb) {
     t.aim(next_direction(), kScatterDistance);
     uint8_t set = bomb.state() & bombs::state::AnimSet;
     t->bomb_kind = set;
-    t->animation_set = tables::bomb_sprite(set);
+    t->animation_set = bomb_tables::kind(set).sprite;
     t->flight_time = 0;
     stage::Map::restore(bomb.cell(), bomb.gfx());
     bomb.clear_blast_map();
@@ -214,7 +206,7 @@ void Thrown::roll_off(Object pusher, uint16_t cell, uint16_t direction, uint16_t
     stop_x();
     stop_y();
     r_->facing = direction;
-    r_->state = r_->state | tables::flight_flags(direction) | (pusher->state & kMotionFlags);
+    r_->state = r_->state | bomb_tables::all().flight_motions[direction] | (pusher->state & kMotionFlags);
     (direction == Right || direction == Left ? r_->x_speed : r_->y_speed) = kRollingSpeed;
     r_->flight_time = 0;
 }
@@ -222,7 +214,7 @@ void Thrown::roll_off(Object pusher, uint16_t cell, uint16_t direction, uint16_t
 std::optional<Thrown> Thrown::roll_from(bombs::Bomb bomb, Object kicker, uint16_t direction, uint16_t step) {
     bomb.state() = bomb.state() | bombs::state::Frozen;
     bomb.clear_blast_map();
-    auto spawned = Object::spawn_from(tables::kThrownRecord);
+    auto spawned = Object::spawn_from(data::at(data::Name::ThrownRecord));
     if (!spawned) return std::nullopt;
     const Thrown t(*spawned);
     t.roll_off(kicker, bomb.cell(), direction, step);
@@ -233,7 +225,7 @@ std::optional<Thrown> Thrown::roll_from(bombs::Bomb bomb, Object kicker, uint16_
     t->mode = 0;
     const uint8_t set = bomb.state() & bombs::state::AnimSet;
     t->bomb_kind = set;
-    t->animation_set = tables::bomb_sprite(set);
+    t->animation_set = bomb_tables::kind(set).sprite;
     stage::Map::restore(bomb.cell(), bomb.gfx());
     sound::play(sound::Effect::BombKicked);
     return t;
@@ -251,7 +243,7 @@ void Thrown::stop_new() const {
 }
 
 std::optional<Thrown> Thrown::debris_of(uint16_t cell, uint16_t gfx) {
-    auto spawned = Object::spawn_from(tables::kDebrisRecord);
+    auto spawned = Object::spawn_from(data::at(data::Name::DebrisRecord));
     if (!spawned) return std::nullopt;
     Thrown t(*spawned);
     stage::CellCentre c = stage::Map::centre(cell);

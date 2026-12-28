@@ -5,12 +5,12 @@
 #include "enemies_carried.hpp"
 #include "enemies_gadgets.hpp"
 #include "enemy_fields.hpp"
-#include "tables.hpp"
 #include "sound.hpp"
 #include "enemy_tables.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "cells.hpp"
+#include "bomb_tables.hpp"
 
 namespace enemy {
 namespace {
@@ -448,7 +448,7 @@ void Machine::spit_out(bombs::Bomb bomb) const {
         spit->use_default_animation();
         (*spit)->pulled_bomb = bomb.ptr();
         (*spit)->carried_set = animations;
-        (*spit)->animation_number = tables::carried_bomb_sprite(animations);
+        (*spit)->animation_number = bomb_tables::kind(animations).sprite;
         (*spit)->spit_count = kSpitFrames;
     }
     uint16_t cell = bomb.cell();

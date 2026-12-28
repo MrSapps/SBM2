@@ -1,7 +1,7 @@
 // The puller 0x8C.
 #include "enemy_puller.hpp"
 #include "enemy_fields.hpp"
-#include "tables.hpp"
+#include "enemy_tables.hpp"
 
 namespace enemy {
 namespace {
@@ -64,7 +64,7 @@ bool Puller::pull_tick() const {
 
 bool Puller::look_to_pull() const {
     if (first_player()->state & player::state::Dying) return false;
-    if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return false;
+    if (!near_cell_centre(enemy::turns_within(r_->speed))) return false;
     auto sight = look_around(kPullRange);
     if (!sight) return false;
     return claim_player(uint16_t(sight->way));

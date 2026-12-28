@@ -6,21 +6,7 @@
 #include "sound.hpp"
 #include "thrown.hpp"
 #include "tiles.hpp"
-#include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// A player thrown off its cell: the animation set of a direction (2 right, 4 left, 8 down, 0x10 up), the
-// speeds and their signs, and where a corner turns it.
-struct FlyingOff { uint16_t signs; uint8_t speed_x, speed_y; };
-inline uint16_t facing_sprite(uint16_t direction) { return data::words(data::Name::PlayerPushedOffFacingSprite)[direction / 2]; }
-inline uint16_t turned_in_flight(uint16_t direction) { return data::words(data::Name::OppositeDirections)[direction / 2]; }
-inline FlyingOff flying_off(uint16_t direction) {
-    const uint32_t entry = data::at(data::Name::PushedOffSpeeds) + uint16_t(direction * 4u);
-    const uint16_t first = data::word(entry);
-    return {uint16_t(first >> 8 & 3), uint8_t(first), data::byte(entry + 2)};
-}
-}  // namespace tables
+#include "player_tables.hpp"
 
 namespace player {
 namespace {
@@ -71,14 +57,14 @@ uint16_t InFlight::way_off(Arena arena) const {
 
 void InFlight::face(uint16_t direction) const {
     r_->facing = direction;
-    r_->animation_set = tables::facing_sprite(direction);
+    r_->animation_set = player_tables::all().poses.pushed_off[direction];
 }
 
 void InFlight::fly_off(uint16_t direction) const {
-    const tables::FlyingOff flight = tables::flying_off(direction);
-    r_->state = uint16_t((r_->state & ~kSignBits) | flight.signs);
-    r_->x_speed = flight.speed_x;
-    r_->y_speed = flight.speed_y;
+    const player_tables::PushedOff &flight = player_tables::all().pushed_off[direction];
+    r_->state = uint16_t((r_->state & ~kSignBits) | flight.motion);
+    r_->x_speed = flight.x_speed;
+    r_->y_speed = flight.y_speed;
     r_->animation = kFlyingAnim;
     r_->animation_frame = r_->flags & kFacesAway ? kFacesAwayFrame : 0;
     r_->control = (r_->control | kTurnBits) & kTurnMask;
@@ -115,7 +101,7 @@ void InFlight::burn_in_flight() const {
 void InFlight::turn_in_flight() const {
     if ((r_->mode & kTurnedAtCorner) || r_->tile != kTurnsRound) return;
     r_->mode |= kTurnedAtCorner;
-    const uint16_t direction = tables::turned_in_flight(r_->facing);
+    const uint16_t direction = thrown::opposite(r_->facing);
     face(direction);
     fly_off(direction);
 }

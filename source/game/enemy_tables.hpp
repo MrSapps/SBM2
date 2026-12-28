@@ -80,6 +80,8 @@ struct Tables {
     Throw jump_across, jump_down;
     std::array<RiderFlight, kSides + 1> rider_flights;      // the last one: to where it is
 
+    std::array<uint16_t, 8> turns_within;       // pixels off the middle of a cell, by speed
+
     // How a bomb shakes once a magnet has it, in pixels, frame by frame.
     std::vector<int16_t> wobble, wobble_back;
 };
@@ -88,6 +90,8 @@ struct Tables {
 bool read_tables(std::string &why);
 const Tables &all();
 inline const Traits &traits(uint16_t kind) { return all().kinds.at(kind); }
+// How far off the middle of a cell an enemy (or a player of the computer's) of a speed may turn.
+inline uint16_t turns_within(uint16_t speed) { return all().turns_within.at(speed); }
 // Gives them to an object: all but the animations and what a mini boss has. (enemy_shared.cpp)
 void set_traits(const Object &o, const Traits &traits);
 

@@ -5,17 +5,7 @@
 #include "player.hpp"
 #include "state.hpp"
 #include "tiles.hpp"
-#include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// Player speeds per speed level: whole pixels and fraction (the pad speeds), and for the eased
-// stage the drive and the step it uses.
-inline uint16_t player_speed(uint16_t level) { return data::words(data::Name::PlayerSpeed)[2u * level]; }
-inline uint16_t player_speed_frac(uint16_t level) { return data::words(data::Name::PlayerSpeedFrac)[2u * level]; }
-inline uint16_t eased_drive(uint16_t level) { return data::words(data::Name::PlayerMotionEasedDrive)[2u * level]; }
-inline uint16_t eased_step(uint16_t level) { return data::words(data::Name::PlayerMotionEasedStep)[2u * level]; }
-}  // namespace tables
+#include "player_tables.hpp"
 
 namespace player {
 namespace {
@@ -134,9 +124,9 @@ bool Player::rides() const { return !(g_state->mode.flags & game_mode::Battle) &
 uint16_t Player::speed_level() const { return rides() ? 1 : r_->kit.level; }
 
 void Player::pick_speed() const {
-    uint16_t level = speed_level();
-    r_->y_fast = r_->x_fast = tables::player_speed(level);
-    r_->y_fast_fraction = r_->x_fast_fraction = tables::player_speed_frac(level);
+    const player_tables::Speed &speed = player_tables::all().speeds.at(speed_level());
+    r_->y_fast = r_->x_fast = speed.whole;
+    r_->y_fast_fraction = r_->x_fast_fraction = speed.fraction;
 }
 
 // The slide works on the speeds the pad asked for.
@@ -167,8 +157,8 @@ void Player::steer() const {
 void Player::eased_motion() const {
     r_->kit.level = uint8_t(kLevelEased);
     pick_speed();
-    r_->y_drive = r_->x_drive = tables::eased_drive(kLevelEased);
-    r_->ease_step = r_->y_pull_fraction = tables::eased_step(kLevelEased);
+    r_->y_drive = r_->x_drive = player_tables::all().ice_drive;
+    r_->ease_step = r_->y_pull_fraction = player_tables::all().ice_step;
     ease_axis(*this, kAxisX);
     ease_axis(*this, kAxisY);
     cap_axis(*this, kAxisX);

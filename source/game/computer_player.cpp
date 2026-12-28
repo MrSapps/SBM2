@@ -6,24 +6,8 @@
 #include "tiles.hpp"
 #include "cells.hpp"
 #include "shared_constants.hpp"
-#include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// The players the game plays itself (computer_player.cpp), by their level: frames on one cell before the route
-// is given up, frames a bomb is held up, how near a rival it walks to, how near one may be for a bomb.
-inline uint16_t ai_patience(uint16_t level) { return data::words(data::Name::ComputerPatience)[level]; }
-inline uint16_t ai_holds_bomb(uint16_t level) { return data::words(data::Name::ComputerHoldsBomb)[level]; }
-inline uint16_t ai_closes_in_to(uint16_t level) { return data::words(data::Name::ComputerClosesInTo)[level]; }
-inline uint16_t ai_bombs_within(uint16_t level) { return data::words(data::Name::ComputerBombsWithin)[level]; }
-// ... by its speed: how near the middle of a cell it turns.
-inline uint16_t ai_turns_within(uint16_t speed) { return data::words(data::Name::CentreTolerances)[speed]; }
-// ... by an even random number below 32: a way, the step to the cell there, and how many cells to go.
-inline uint16_t ai_random_way(uint16_t random) { return data::words(data::Name::ComputerRandomWay)[random / 2]; }
-inline uint16_t ai_random_step(uint16_t random) { return data::words(data::Name::ComputerRandomStep)[random / 2]; }
-inline uint16_t ai_walk(uint16_t random) { return data::words(data::Name::ComputerWalk)[random / 2]; }
-inline uint16_t ai_short_walk(uint16_t random) { return data::words(data::Name::ComputerShortWalk)[random / 2]; }
-}  // namespace tables
+#include "enemy_tables.hpp"
+#include "player_tables.hpp"
 
 namespace player {
 namespace {
@@ -142,7 +126,7 @@ void ComputerPlayer::give_up_if_stuck() const {
         r_->stuck_frames = 0;
         return;
     }
-    if (++r_->stuck_frames <= tables::ai_patience(r_->computer_level)) return;
+    if (++r_->stuck_frames <= player_tables::all().computer_levels.at(r_->computer_level).patience) return;
     r_->stuck_frames = 0;
     drop_plan();
 }
@@ -207,7 +191,7 @@ void ComputerPlayer::go_for_rival() const {
     constexpr uint16_t kCells = 4;
     if (!r_->rival) return;
     const Player rival(r_->rival);
-    const uint16_t near = tables::ai_closes_in_to(r_->computer_level);
+    const uint16_t near = player_tables::all().computer_levels.at(r_->computer_level).closes_in_to;
     struct Axis { ObjectRecord::Word position; uint16_t back, ahead; };
     for (const Axis &axis : {Axis{&ObjectRecord::x, heading::Left, heading::Right}, Axis{&ObjectRecord::y, heading::Up, heading::Down}}) {
         const uint16_t from = r_->*axis.position, to = rival->*axis.position;
@@ -227,15 +211,15 @@ void ComputerPlayer::go_for_rival() const {
 void ComputerPlayer::wander() const {
     constexpr uint16_t kRandomMask = 0x1E, kPause = 0x10;
     core::Random::next_frame();
-    const uint16_t by_chance = g_state->random.numbers[0] & kRandomMask;
-    if (cells::tile(uint16_t(r_->cell + tables::ai_random_step(by_chance))) & tile::Solid) {
+    const player_tables::Tables &t = player_tables::all();
+    const uint16_t way = t.wander_directions[(g_state->random.numbers[0] & kRandomMask) / 2];
+    if (cells::tile(uint16_t(r_->cell + step_along(way))) & tile::Solid) {
         r_->pad &= uint16_t(~heading::Any);
         r_->plan &= kNoPlan;
         route().set(0, 0, kPause);
     } else {
-        const uint16_t length = g_state->random.numbers[1] & kRandomMask;
-        const bool short_walks = g_state->stage.number == kStageWithShortWalks;
-        route().set(0, tables::ai_random_way(by_chance), short_walks ? tables::ai_short_walk(length) : tables::ai_walk(length));
+        const auto &lengths = g_state->stage.number == kStageWithShortWalks ? t.short_wander_cells : t.wander_cells;
+        route().set(0, way, lengths[(g_state->random.numbers[1] & kRandomMask) / 2]);
     }
     route().end_at(1);
     begin(r_->plan | kHasRoute);
@@ -347,7 +331,7 @@ void ComputerPlayer::follow_route() const {
     if (!(r_->plan & kFlees)) stop_before_danger(step);
 
     if (r_->cell == r_->counted_cell) return;
-    const uint16_t tolerance = tables::ai_turns_within(r_->kit.level & 7);
+    const uint16_t tolerance = enemy::turns_within(r_->kit.level & 7);
     g_state->objects.last_step = tolerance;
     if (!Object(ptr()).near_cell_centre(tolerance)) return;
     r_->counted_cell = r_->cell;
@@ -380,7 +364,7 @@ void ComputerPlayer::use_bombs() const {
         ++r_->since_bomb;
         return;
     }
-    const uint16_t reach = tables::ai_bombs_within(r_->computer_level);
+    const uint16_t reach = player_tables::all().computer_levels.at(r_->computer_level).bombs_within;
     for (int n = 0; n < kPlayers; n++) {
         const Player other = numbered(uint8_t(n));
         if (n == number() || is_out(other)) continue;
@@ -390,7 +374,7 @@ void ComputerPlayer::use_bombs() const {
 
 // After a while it turns to somebody and lets go of the buttons.
 void ComputerPlayer::throw_bomb() const {
-    if (++r_->holds_bomb <= tables::ai_holds_bomb(r_->computer_level)) return;
+    if (++r_->holds_bomb <= player_tables::all().computer_levels.at(r_->computer_level).holds_bomb) return;
     aim_at_rivals();
     r_->pad &= heading::Any;
     r_->holds_bomb = 0;

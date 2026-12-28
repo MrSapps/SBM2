@@ -4,7 +4,6 @@
 #include "enemy_fields.hpp"
 #include "enemy_tables.hpp"
 #include "object_list.hpp"
-#include "tables.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "cells.hpp"
@@ -182,7 +181,7 @@ bool World3Enemy::look_to_shoot() const {
         r_->reload = uint16_t(reload + 1);
         return false;
     }
-    if (!near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) return false;
+    if (!near_cell_centre(enemy::turns_within(r_->speed))) return false;
     for (Heading heading : kLookOrder)
         if (player_ahead(heading, kShotReach)) {
             shoot(heading);

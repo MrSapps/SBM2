@@ -12,10 +12,12 @@
 #include "assets/pack.hpp"
 #include "assets/sound_book.hpp"
 #include "game/arena_tables.hpp"
+#include "game/bomb_tables.hpp"
 #include "game/boss_tables.hpp"
 #include "game/data.hpp"
 #include "game/enemy_tables.hpp"
 #include "game/menu_tables.hpp"
+#include "game/player_tables.hpp"
 #include "game/stage_tables.hpp"
 
 namespace game_data {
@@ -51,7 +53,9 @@ bool load(const char *path, audio::Library *sounds) {
     }
     take(image);
     // (The menus are checked against the stages and arenas, so they come last.)
-    return (enemy::read_tables(why) && boss_tables::read(why) && stage_tables::read(why) && arena_tables::read(why) && menu_tables::read(why)) || fail(std::string(path) + ": " + why);
+    return (player_tables::read(why) && bomb_tables::read(why) && enemy::read_tables(why) && boss_tables::read(why) &&
+            stage_tables::read(why) && arena_tables::read(why) && menu_tables::read(why)) ||
+           fail(std::string(path) + ": " + why);
 }
 
 }  // namespace game_data

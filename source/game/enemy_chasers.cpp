@@ -1,7 +1,7 @@
 // The walkers that turn into chasers: 0x85, 0x82, 0x93 and the switch chasers 0x8A / 0x97.
 #include "enemy_chasers.hpp"
 #include "enemy_fields.hpp"
-#include "tables.hpp"
+#include "enemy_tables.hpp"
 
 namespace enemy {
 namespace {
@@ -95,7 +95,7 @@ bool SwitchChaser::chases() const {
 
 void SwitchChaser::update() const {
     // Not hurt and at the centre of its cell: has the panel changed since it last looked?
-    if (!has(Move::Hurt) && near_cell_centre(tables::enemy_centre_tolerance(r_->speed))) {
+    if (!has(Move::Hurt) && near_cell_centre(enemy::turns_within(r_->speed))) {
         uint16_t state = g_state->field.light_switch[0].state;
         if (state != r_->noted_switch) {
             r_->noted_switch = state;

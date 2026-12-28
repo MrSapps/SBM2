@@ -15,6 +15,7 @@
 #include "game/boss_tables.hpp"
 #include "game/data.hpp"
 #include "game/enemy_tables.hpp"
+#include "game/menu_tables.hpp"
 #include "game/stage_tables.hpp"
 
 namespace game_data {
@@ -49,7 +50,8 @@ bool load(const char *path, audio::Library *sounds) {
         assets::fill_library(book, *sounds);
     }
     take(image);
-    return (enemy::read_tables(why) && boss_tables::read(why) && stage_tables::read(why) && arena_tables::read(why)) || fail(std::string(path) + ": " + why);
+    // (The menus are checked against the stages and arenas, so they come last.)
+    return (enemy::read_tables(why) && boss_tables::read(why) && stage_tables::read(why) && arena_tables::read(why) && menu_tables::read(why)) || fail(std::string(path) + ": " + why);
 }
 
 }  // namespace game_data

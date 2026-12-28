@@ -13,6 +13,7 @@
 #include "sound.hpp"
 #include "state.hpp"
 #include "data.hpp"
+#include "menu_tables.hpp"
 
 namespace {
 
@@ -201,14 +202,12 @@ void buttons(Task t) {
 }
 
 // A prize: its picture and its place round the wheel; lit while it is the roll's.
-constexpr data::Ref kPrizeScripts = data::Name::LotteryPrizeScripts, kPrizePlaces = data::Name::LotteryPrizePlaces;
 constexpr uint8_t kDarkLook = 0x02, kLitLook = 0x00;
 
 void prize_open(Task t) {
-    const uint16_t number = t.own<Prize>().number;
-    t.show(data::packed_places(kPrizeScripts)[number]);
-    const data::Pair place = data::pairs(kPrizePlaces)[number];
-    t.place(place.x, place.y);
+    const menu_tables::Prize &prize = menu_tables::all().prizes.at(t.own<Prize>().number);
+    t.show(prize.script);
+    t.place(prize.x, prize.y);
     t.go_on(prize_lit);
 }
 

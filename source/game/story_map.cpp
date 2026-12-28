@@ -13,6 +13,7 @@
 #include "sound.hpp"
 #include "state.hpp"
 #include "data.hpp"
+#include "menu_tables.hpp"
 
 namespace story_map {
 namespace {
@@ -48,8 +49,6 @@ constexpr uint8_t kInFront = 0x30;                    // its look
 constexpr uint16_t kBurnsAfter = 0x80, kStandsFor = 0xFFFF;
 constexpr uint16_t kFireAt = 0x60, kBlinksFrom = 0x20;
 
-// Where the blasts of a fire go (a record of the data: the range and the middle in x, then in y).
-constexpr data::Ref kCastleArea = data::Name::StoryMapCastleArea;
 constexpr uint16_t kFireLasts = 0x60;
 constexpr uint16_t kBlastEvery = 4, kCrackleEvery = 16;
 constexpr uint8_t kBlastPriority = 0x40, kBlastFlags = 0x3E;
@@ -91,8 +90,8 @@ void run_fire(Task t) {
     const auto blast = t.start(start_blast, kBlastPriority);
     if (!blast) return;
     const auto somewhere = [](unsigned axis) {
-        const data::Pair range = data::pairs(kCastleArea)[axis];          // how wide, and how far it starts before the middle
-        return uint16_t(scene_random::below(range.x) - range.y);
+        const auto &range = menu_tables::all().castle_blasts[axis];
+        return uint16_t(scene_random::below(range.width) - range.before);
     };
     const uint16_t x = uint16_t(t->x + somewhere(0));
     blast->place(x, uint16_t(t->y + somewhere(1)));

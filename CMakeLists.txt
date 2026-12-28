@@ -69,7 +69,8 @@ target_link_libraries(assets PRIVATE assets_files ZLIB::ZLIB)
 add_executable(assets_test source/assets/test.cpp)
 target_link_libraries(assets_test PRIVATE assets_files ZLIB::ZLIB)
 add_executable(audio_test source/audio/test.cpp source/app/game_data.cpp source/game/data.cpp
-  source/game/arena_tables.cpp source/game/boss_tables.cpp source/game/enemy_tables.cpp source/game/stage_tables.cpp)
+  source/game/arena_tables.cpp source/game/boss_tables.cpp source/game/enemy_tables.cpp source/game/menu_tables.cpp
+  source/game/stage_tables.cpp)
 target_link_libraries(audio_test PRIVATE audio assets_files ZLIB::ZLIB)
 foreach(name assets assets_test audio_test)
   target_include_directories(${name} PRIVATE source)

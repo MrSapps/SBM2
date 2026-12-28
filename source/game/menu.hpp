@@ -7,6 +7,8 @@
 #pragma once
 #include <cstdint>
 
+namespace menu_tables { struct Option; }
+
 namespace menu {
 
 // The four pointers a menu draws beside its rows (a row's cell is two tiles side by side). The row
@@ -32,19 +34,18 @@ public:
     static void draw(uint16_t offset, uint16_t count);
 };
 
-// The option screens' four rows: each shows its value as a picture of three tiles. A
-// row has a table that starts with its highest value, then the three tiles of every value from 0 up.
+// The option screens' four rows: each shows its value as a picture of three tiles.
 class OptionPictures {
 public:
     static constexpr unsigned kRows = 4;
     // Which of the two screens' cell tables.
     enum class Where { Plain, Shifted };
     struct Rows {
-        uint32_t pictures[kRows];    // a row's table
-        uint16_t *values[kRows];     // ... and where its value is
+        const menu_tables::Option *options[kRows];      // what a row can be set to
+        uint16_t *values[kRows];                        // ... and where its value is
 
         uint16_t &value(unsigned row) const { return *values[row]; }
-        uint8_t highest(unsigned row) const;
+        uint16_t highest(unsigned row) const;
     };
     // Who plays, and what is played for.
     static Rows players(), rules();

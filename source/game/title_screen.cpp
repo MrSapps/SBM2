@@ -18,6 +18,7 @@
 #include "shared_constants.hpp"
 #include "state.hpp"
 #include "data.hpp"
+#include "menu_tables.hpp"
 
 namespace {
 
@@ -46,8 +47,7 @@ constexpr uint16_t kIdleLimit = 0xE0, kConfirming = 0x1000 | 0x0080;   // Start,
 constexpr uint16_t kUp = 0x0040, kWindow = 0x20, kShortest = 7, kLongest = 10, kPressesNeeded = 0x30;
 
 // What the screen shows of the makers: five rows of eight tiles.
-constexpr data::Ref kCreditTiles = data::Name::TitleCreditTiles, kCreditMap = data::Name::TitleCreditMap;
-constexpr uint16_t kCreditsAt = 0x4134, kMapRow = 0x20, kCreditRows = 5, kCreditColumns = 8, kTileRow = 16;
+constexpr uint16_t kCreditsAt = 0x4134, kMapRow = 0x20;
 
 // What the battle menu starts with when the title leads to it.
 constexpr uint16_t kDefaultTimeLimit = 1, kDefaultComputers = 4, kDefaultBattlesToWin = 3;
@@ -63,10 +63,11 @@ void start_tasks(Task t) {
 }
 
 void draw_credits() {
-    for (unsigned row = 0; row < kCreditRows; row++) {
-        core::TileMemory::seek(uint16_t(kCreditsAt + row * kMapRow));
-        for (unsigned i = 0; i < kCreditColumns; i++)
-            core::TileMemory::put(data::words(kCreditMap)[data::byte(kCreditTiles + kTileRow * row + i)]);
+    uint16_t at = kCreditsAt;
+    for (const auto &row : menu_tables::all().title_print) {
+        core::TileMemory::seek(at);
+        for (const uint16_t tile : row) core::TileMemory::put(tile);
+        at += kMapRow;
     }
 }
 

@@ -29,9 +29,4 @@ constexpr data::Ref kDebrisRecord = data::Name::DebrisRecord;
 // pixels per frame).
 inline uint16_t enemy_centre_tolerance(uint16_t speed) { return data::words(data::Name::CentreTolerances)[speed]; }
 
-// The four pointers of a menu or a list: the tile memory word of each row's cell, and the two tile
-// numbers of the pointer's picture (pictures 0-3 animate, 4 is the pointer at rest).
-inline uint16_t menu_pointer_cell(unsigned row) { return data::words(data::Name::MenuPointerCell)[row]; }
-inline uint16_t list_pointer_cell(unsigned row) { return data::words(data::Name::ListPointerCell)[row]; }
-
 }  // namespace tables

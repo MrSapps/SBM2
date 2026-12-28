@@ -3,6 +3,9 @@
 // ending; when the count runs out the game is over. Continuing starts the stage again with four lives, ending goes
 // back to the start.
 #include "menu.hpp"
+
+#include <algorithm>
+
 #include "menu_input.hpp"
 #include "password_screen.hpp"
 #include "scene.hpp"
@@ -11,6 +14,7 @@
 #include "sound.hpp"
 #include "state.hpp"
 #include "data.hpp"
+#include "menu_tables.hpp"
 
 namespace {
 
@@ -31,7 +35,6 @@ Asked &own(Task t) { return t.own<Asked>(); }
 constexpr uint16_t kFrames = 0x02C4, kFadeWait = 0x80, kFadeFrames = 0x20, kRedrawMask = 0x3F, kLives = 4;
 
 // The world's password, shown as the password screen shows what is typed, which starts with it.
-constexpr data::Ref kRowCells = data::Name::ContinueRowCells, kRowTiles = data::Name::ContinueRowTiles;
 constexpr uint16_t kFirstWorld = 0x10, kWorldMask = 0x70;
 
 // "Continue?" at the bottom, which becomes the answer: "game over" stays, "continue" shows and then rises off the screen.
@@ -42,10 +45,9 @@ constexpr uint8_t kTitleLook = 0x30;
 // The password of the world the player lost in: four digits, 4 bytes a world from the second.
 void show_password() {
     const uint16_t world = uint16_t(g_state->stage.number - kFirstWorld);
-    const uint16_t first = uint16_t((world & kWorldMask) >> 2);
-    for (unsigned k = 0; k < password_screen::kDigits; k++)
-        g_state->password.last_entered[k] = data::byte(password_screen::kPasswords + first + k);
-    password_screen::draw_digits(g_state->password.last_entered, kRowCells, kRowTiles);
+    const auto &digits = menu_tables::all().passwords[(world & kWorldMask) >> 4].digits;
+    std::copy(digits.begin(), digits.end(), g_state->password.last_entered);
+    password_screen::draw_digits(g_state->password.last_entered, menu_tables::all().continue_digit_places, menu_tables::all().continue_digits);
 }
 
 void open(Task t) {

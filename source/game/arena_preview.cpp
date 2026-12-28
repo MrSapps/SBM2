@@ -11,7 +11,7 @@
 #include "scene_graphics.hpp"
 #include "scene_screen.hpp"
 #include "state.hpp"
-#include "data.hpp"
+#include "menu_tables.hpp"
 
 namespace arena_preview {
 namespace {
@@ -21,7 +21,6 @@ using scene::Task;
 // The steps that others go on to.
 void blur(Task t), send_block(Task t), scroll_to_arena(Task t), sharpen(Task t), set_palettes(Task t);
 
-constexpr data::Ref kMaps = data::Name::ArenaPreviewMaps, kPalettes = data::Name::ArenaPreviewPalettes, kScrollTargets = data::Name::ArenaPreviewScrollTargets;
 constexpr uint16_t kAwayX = 0x0300, kChangeBase = 0x03E8;
 constexpr uint8_t kFirstMosaic = 0x02, kLargestMosaic = 0xF2, kMosaicStep = 0x10;
 constexpr uint16_t kMapBlockWords = 0x0400, kMapBlocks = 4;
@@ -44,7 +43,7 @@ void nudge_scroll(int by) {
 // The new arena's map is unpacked and the four blocks of it are to be sent.
 void unpack_map(Task t) {
     scene_screen::apply_fade();
-    scene_graphics::Loader::unpack_runs(data::packed_places(kMaps)[arena()]);
+    scene_graphics::Loader::unpack_runs(menu_tables::all().previews[arena()].map);
     g_state->scene.scroll2_y = kAwayX;
     own(t).blocks_left = kMapBlocks;
     own(t).block = 0;
@@ -73,9 +72,9 @@ void send_block(Task t) {
 // ---- the arena's colours and place ----
 
 void set_palettes(Task t) {
-    const data::PackedPlaces rows = data::packed_places(kPalettes);
-    core::Palette::set_row(kFirstRow, rows[2 * arena()]);
-    core::Palette::set_row(kSecondRow, rows[2 * arena() + 1]);
+    const auto &colours = menu_tables::all().previews[arena()].colours;
+    core::Palette::set_row(kFirstRow, colours[0]);
+    core::Palette::set_row(kSecondRow, colours[1]);
     t.go_on(scroll_to_arena);
 }
 
@@ -116,7 +115,7 @@ void block_sent(uint16_t task) {
 }
 
 void aim_scroll(uint16_t arena, uint16_t base) {
-    const data::Pair target = data::pairs(kScrollTargets)[arena];
+    const menu_tables::Preview &target = menu_tables::all().previews.at(arena);
     g_state->scene.scroll2_x = uint16_t(target.x + base);
     g_state->scene.scroll2_y = uint16_t(target.y + base);
 }

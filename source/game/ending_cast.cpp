@@ -4,7 +4,7 @@
 #include "menu.hpp"
 #include "scene.hpp"
 #include "scene_random.hpp"
-#include "data.hpp"
+#include "menu_tables.hpp"
 
 namespace {
 
@@ -15,9 +15,6 @@ void launch(Task t), run(Task t), fly(Task t);
 
 constexpr uint16_t kFrames = 0x30;
 
-// A sprite of the shower: 16 entries of a script and a table of speeds (a pair of words each).
-constexpr data::Ref kCast = data::Name::EndingCast;
-constexpr unsigned kEntries = 16, kEntryBytes = 6;
 constexpr uint16_t kStartX = 0x80, kStartY = 0x70;
 constexpr uint16_t kSpeedPick = 0x3C, kSpreadMask = 0x7F, kSpreadCentre = 0x40;
 constexpr uint16_t kWaitFrames = 0x20;       // (frames it is still hidden)
@@ -32,13 +29,13 @@ void run(Task t) {
     if (t.waited()) t.end();
 }
 
-// The sprite starts in the middle: a script and a table of speeds picked from the cast, a speed picked from the
-// table, a little spread added to the y speed.
+// The sprite starts in the middle: one of the cast, picked by chance, and one of its speeds, a little spread added to the y speed.
 void launch(Task t) {
     t.place(kStartX, kStartY);
-    const uint32_t entry = kCast + kEntryBytes * (scene_random::next() & (kEntries - 1));
-    t.show(data::place(entry));
-    const data::Pair speed = data::pairs(data::place(entry + 3))[(scene_random::next() & kSpeedPick) / 4];
+    const auto &cast = menu_tables::all().cast;
+    const menu_tables::CastMember &member = cast[scene_random::next() % cast.size()];
+    t.show(member.script);
+    const auto &speed = member.speeds[(scene_random::next() & kSpeedPick) / 4];
     own(t).speed_x = speed.x;
     own(t).speed_y = speed.y;
     const uint16_t spread = uint16_t((scene_random::next() & kSpreadMask) - kSpreadCentre);

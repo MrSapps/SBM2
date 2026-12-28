@@ -2,6 +2,8 @@
 #include "password_screen.hpp"
 #include "screens.hpp"
 
+#include <algorithm>
+
 #include "tile_memory.hpp"
 #include "menu_input.hpp"
 #include "scene.hpp"
@@ -10,6 +12,7 @@
 #include "state.hpp"
 #include "scene_tasks.hpp"
 #include "data.hpp"
+#include "menu_tables.hpp"
 
 namespace password_screen {
 namespace {
@@ -39,26 +42,19 @@ constexpr uint16_t kFirstRepeat = 0x24, kNextRepeat = 8;
 constexpr uint16_t kSecretPassword = 10;               // the last one: battles close their arena further
 constexpr uint16_t kAcceptedFrames = 0xC0, kFadeAt = 0x40, kDarkFrames = 0x10;
 
-namespace tables {
-constexpr unsigned kPasswordCount = 11;
-constexpr data::Ref kStages = data::Name::PasswordStages;                 // a word a password
-constexpr data::Ref kDigitCells = data::Name::PasswordDigitCells, kDigitTiles = data::Name::PasswordDigitTiles;
-constexpr data::Ref kCursorCells = data::Name::PasswordCursorCells, kCursorTiles = data::Name::PasswordCursorTiles;
-constexpr data::Ref kTiles = data::Name::SceneTiles;                  // the map words of the screen's tiles
-}  // namespace tables
-
-void draw_cell(uint32_t cells, unsigned place, uint32_t picture) {
-    core::TileMemory::seek(data::words(cells)[place]);
-    core::TileMemory::put(data::words(tables::kTiles)[data::byte(picture)]);
+void draw_tile(uint16_t place, uint16_t tile) {
+    core::TileMemory::seek(place);
+    core::TileMemory::put(tile);
 }
 
-void draw_entry(Task t) { draw_digits(own(t).digits, tables::kDigitCells, tables::kDigitTiles); }
+void draw_entry(Task t) { draw_digits(own(t).digits, menu_tables::all().password_digit_places, menu_tables::all().password_digits); }
 
 // Under the digits; the one the cursor is on moves.
 void draw_cursor(uint16_t at) {
     constexpr uint16_t kPictures = 4, kAtRest = 4;
+    const menu_tables::Tables &tables = menu_tables::all();
     for (unsigned place = 0; place < kDigits; place++)
-        draw_cell(tables::kCursorCells, place, tables::kCursorTiles + (place == at ? scene::frame_count() / 8 % kPictures : kAtRest));
+        draw_tile(tables.password_cursor_places[place], tables.password_cursor[place == at ? scene::frame_count() / 8 % kPictures : kAtRest]);
 }
 
 // Up and down change the digit under the cursor.
@@ -76,10 +72,9 @@ void step_digit(Task t) {
 
 // True when the digits are a password.
 bool check(Task t) {
-    for (unsigned n = 0; n < tables::kPasswordCount; n++) {
-        unsigned right = 0;
-        while (right < kDigits && data::byte(kPasswords + n * kDigits + right) == own(t).digits[right]) right++;
-        if (right < kDigits) continue;
+    const auto &passwords = menu_tables::all().passwords;
+    for (size_t n = 0; n < passwords.size(); n++) {
+        if (!std::equal(passwords[n].digits.begin(), passwords[n].digits.end(), own(t).digits)) continue;
         g_state->password.index = uint16_t(n);
         sound::play(sound::Effect::MenuConfirm);
         return true;
@@ -149,7 +144,7 @@ bool shown(Task t) {
 
 void accepted(Task t) {
     if (!shown(t)) return;
-    g_state->stage.number = data::words(tables::kStages)[g_state->password.index & 0x0F];
+    g_state->stage.number = menu_tables::all().passwords.at(g_state->password.index).stage;
     t.leave_for(scene::Next::NewGame);
 }
 
@@ -204,8 +199,8 @@ void run_right(Task t) {
 
 }  // namespace
 
-void draw_digits(const uint16_t (&digits)[kDigits], uint32_t cells, uint32_t tiles) {
-    for (unsigned place = 0; place < kDigits; place++) draw_cell(cells, place, tiles + digits[place]);
+void draw_digits(const uint16_t (&digits)[kDigits], const std::array<uint16_t, kDigits> &places, const std::array<uint16_t, 10> &tiles) {
+    for (unsigned place = 0; place < kDigits; place++) draw_tile(places[place], tiles.at(digits[place]));
 }
 
 }  // namespace password_screen

@@ -2,33 +2,9 @@
 #include "menu.hpp"
 
 #include "tile_memory.hpp"
-#include "tables.hpp"
+#include "menu_tables.hpp"
 #include "state.hpp"
 #include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// The menus and scenes: the tile words their pictures are made of, by tile number
-// (one table for the menus, one for the continue screen and the others).
-inline uint16_t menu_tile(uint8_t index) { return data::words(data::Name::MenuTiles)[index]; }
-inline uint16_t scene_tile(uint8_t index) { return data::words(data::Name::SceneTiles)[index]; }
-// The four pointers of a menu or a list: the tile memory word of each row's cell, and the two tile
-// numbers of the pointer's picture (pictures 0-3 animate, 4 is the pointer at rest).
-inline uint8_t pointer_tile(uint8_t picture, unsigned half) { return data::byte(data::Name::MenuPointerTile, 2u * picture + half); }
-// The count screen: the count's tile by its value, the cells of its two arrows and the
-// tile of each arrow by the picture it is in.
-inline uint8_t count_tile(uint8_t count) { return data::byte(data::Name::MenuCountTile, count); }
-inline uint16_t count_arrow_cell(unsigned arrow) { return data::words(data::Name::MenuCountArrowCell)[arrow]; }
-inline uint8_t count_arrow_tile(uint16_t index) { return data::byte(data::Name::MenuCountArrowTile, index); }
-// The option rows: the tile memory word of each row's cell on the first and second screen.
-inline uint16_t option_cell(unsigned row) { return data::words(data::Name::MenuOptionCell)[row]; }
-inline uint16_t option_cell_shifted(unsigned row) { return data::words(data::Name::MenuOptionCellShifted)[row]; }
-// The continue screen: the tile memory word of each choice, its tile by row and picture (8 to a
-// row), and the countdown's tiles by the pair the seconds pick.
-inline uint16_t choice_cell(unsigned row) { return data::words(data::Name::MenuChoiceCell)[row]; }
-inline uint8_t choice_tile(unsigned row, uint8_t picture) { return data::byte(data::Name::MenuChoiceTile, 8u * row + picture); }
-inline uint8_t countdown_tile(uint16_t index) { return data::byte(data::Name::MenuCountdownTile, index); }
-}  // namespace tables
 
 namespace menu {
 namespace {
@@ -49,21 +25,12 @@ uint8_t pointer_picture(bool selected) {
 
 constexpr uint16_t kCountPlace = 0x408B;        // the count's own picture ...
 constexpr uint8_t kCountMask = 0x0F;           // ... of the count's low four bits
-constexpr unsigned kCountArrows = 2;
-constexpr unsigned kArrowPeriod = 2;           // the arrows change every 4 frames, through 4 pairs
-constexpr uint16_t kArrowPairMask = 6;
-constexpr uint16_t kArrowTileMask = 0x0F;
-
-// ---- the rows of options ----
-
-constexpr unsigned kRowTiles = 3;
+constexpr unsigned kFramesPerArrows = 8, kArrowPictures = 4;
 
 // ---- the continue screen ----
 
 constexpr uint16_t kCountdownPlace = 0x40C7;
-constexpr unsigned kCountdownTiles = 2;
-constexpr uint16_t kCountdownMask = 0x0FC0;    // of the frames left: the seconds ...
-constexpr unsigned kCountdownShift = 5;        // ... as the table's pair of tiles
+constexpr unsigned kFramesPerSecond = 64;
 
 // ---- the option screens' set-ups ----
 
@@ -80,9 +47,6 @@ constexpr uint8_t kPaletteBits = 0x1C;         // of a tile word's high byte
 constexpr uint8_t kSecondPalette = 0x04;       // the one the winner's colour replaces
 constexpr unsigned kPaletteShift = 2;
 constexpr unsigned kWinnerColours = 4;
-
-// A word of the menus' tile table: the tile and its attributes.
-uint16_t tile_word(uint8_t index) { return tables::menu_tile(index); }
 
 // A table of a picture: a tile number picks a word.
 uint16_t table_word(uint32_t table, uint8_t tile) { return data::words(table)[tile]; }
@@ -105,63 +69,61 @@ void draw_rows(data::Reader &source, unsigned rows, unsigned columns, uint16_t a
 // ---- the pointers ----
 
 void PointerColumn::draw(Where where, uint16_t offset, uint16_t selected) {
+    const menu_tables::Tables &t = menu_tables::all();
+    const auto &places = where == Where::Menu ? t.menu_pointer_places : t.list_pointer_places;
     for (unsigned row = 0; row < kRows; row++) {
-        const uint16_t cell = where == Where::Menu ? tables::menu_pointer_cell(row) : tables::list_pointer_cell(row);
-        TileMemory::seek(uint16_t(cell + offset));
-        const uint8_t picture = pointer_picture(row == selected);
-        TileMemory::put(tile_word(tables::pointer_tile(picture, 0)));
-        TileMemory::put(tile_word(tables::pointer_tile(picture, 1)));
+        TileMemory::seek(uint16_t(places[row] + offset));
+        for (const uint16_t tile : t.pointer[pointer_picture(row == selected)]) TileMemory::put(tile);
     }
 }
 
 void CountColumn::draw(uint16_t offset, uint16_t count) {
+    const menu_tables::Tables &t = menu_tables::all();
     TileMemory::seek(uint16_t(kCountPlace + offset));
-    TileMemory::put(tile_word(tables::count_tile(uint8_t(count & kCountMask))));
-    const uint16_t pair = (g_state->scene.frame >> kArrowPeriod) & kArrowPairMask;
-    for (unsigned arrow = 0; arrow < kCountArrows; arrow++) {
-        TileMemory::seek(uint16_t(tables::count_arrow_cell(arrow) + offset));
-        TileMemory::put(tile_word(tables::count_arrow_tile((pair + arrow) & kArrowTileMask)));
+    TileMemory::put(t.count[count & kCountMask]);
+    const auto &arrows = t.count_arrows[g_state->scene.frame / kFramesPerArrows % kArrowPictures];
+    for (unsigned arrow = 0; arrow < kArrows; arrow++) {
+        TileMemory::seek(uint16_t(t.count_arrow_places[arrow] + offset));
+        TileMemory::put(arrows[arrow]);
     }
 }
 
 void ChoiceColumn::draw(uint16_t selected) {
+    const menu_tables::Tables &t = menu_tables::all();
     for (unsigned row = 0; row < kRows; row++) {
-        TileMemory::seek(tables::choice_cell(row));
-        const uint8_t picture = pointer_picture(row == selected);
-        TileMemory::put(tables::scene_tile(tables::choice_tile(row, picture)));
+        TileMemory::seek(t.choice_places[row]);
+        TileMemory::put(t.choices[row][pointer_picture(row == selected)]);
     }
 }
 
 void draw_countdown(uint16_t frames_left) {
     TileMemory::seek(kCountdownPlace);
-    const uint16_t pair = uint16_t((frames_left & kCountdownMask) >> kCountdownShift);
-    for (unsigned digit = 0; digit < kCountdownTiles; digit++)
-        TileMemory::put(tables::scene_tile(tables::countdown_tile(uint16_t(pair + digit))));
+    for (const uint16_t tile : menu_tables::all().countdown.at(frames_left / kFramesPerSecond)) TileMemory::put(tile);
 }
 
 // ---- the option rows ----
 
 void OptionPictures::draw(Where where, const Rows &rows, uint16_t offset) {
+    const menu_tables::Tables &t = menu_tables::all();
+    const auto &places = where == Where::Plain ? t.option_places : t.second_option_places;
     for (unsigned row = 0; row < kRows; row++) {
-        const uint16_t cell = where == Where::Plain ? tables::option_cell(row) : tables::option_cell_shifted(row);
-        TileMemory::seek(uint16_t(cell + offset));
-        // The row's table: its highest value (a byte), then the tiles of every value.
-        const uint32_t picture = rows.pictures[row] + 1 + uint32_t(kRowTiles) * rows.value(row);
-        for (unsigned tile = 0; tile < kRowTiles; tile++)
-            TileMemory::put(tile_word(data::byte(picture + tile)));
+        TileMemory::seek(uint16_t(places[row] + offset));
+        for (const uint16_t tile : rows.options[row]->values.at(rows.value(row))) TileMemory::put(tile);
     }
 }
 
-uint8_t OptionPictures::Rows::highest(unsigned row) const { return data::byte(pictures[row]); }
+uint16_t OptionPictures::Rows::highest(unsigned row) const { return uint16_t(options[row]->values.size() - 1); }
 
 OptionPictures::Rows OptionPictures::players() {
+    const menu_tables::Option *const people = &menu_tables::all().played_by;
     auto &who = g_state->menu.options.played_by;
-    return {{data::at(data::Name::MenuPlayerChoices), data::at(data::Name::MenuPlayerChoices), data::at(data::Name::MenuPlayerChoices), data::at(data::Name::MenuPlayerChoices)}, {&who[0], &who[1], &who[2], &who[3]}};
+    return {{people, people, people, people}, {&who[0], &who[1], &who[2], &who[3]}};
 }
 
 OptionPictures::Rows OptionPictures::rules() {
+    const menu_tables::Tables &t = menu_tables::all();
     BattleOptions &o = g_state->menu.options;
-    return {{data::at(data::Name::MenuComputerLevels), data::at(data::Name::MenuBattlesToWin), data::at(data::Name::MenuTimeLimits), data::at(data::Name::MenuGoldenBomber)}, {&o.level_of_computers, &o.battles_to_win, &o.time_limit, &o.golden_bomber}};
+    return {{&t.computer_level, &t.battles_to_win, &t.time_limit, &t.golden_bomber}, {&o.level_of_computers, &o.battles_to_win, &o.time_limit, &o.golden_bomber}};
 }
 
 void OptionPictures::draw_first() { draw(Where::Plain, players(), 0x0010); }

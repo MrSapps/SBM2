@@ -14,6 +14,7 @@
 #include "shared_constants.hpp"
 #include "state.hpp"
 #include "data.hpp"
+#include "menu_tables.hpp"
 
 namespace {
 
@@ -38,8 +39,6 @@ constexpr TallyPair kTally[] = {{0x4044, 0x95}, {0x4064, 0x97}, {0x4084, 0x99}, 
                                 {0x40E4, 0x97}, {0x4104, 0x99}, {0x4124, 0x97}, {0x4144, 0x9B}};
 constexpr data::Ref kTallyTiles = data::Name::MenuTiles;
 
-// Where the winner's bomber and its new trophy go: a word a player (a team battle: a team), from the tables.
-constexpr data::Ref kWinnerX = data::Name::ResultsWinnerX, kWinnerY = data::Name::ResultsWinnerY, kWinnerFrames = data::Name::ResultsWinnerFrames;
 constexpr uint16_t kTrophySpacing = 0x20;
 constexpr data::Ref kWinnerScript = data::Name::ResultsWinnerScript, kWinnerLandScript = data::Name::ResultsWinnerLandScript, kSparkScript = data::Name::ResultsSparkScript;
 constexpr data::Ref kPanelScript = data::Name::ResultsPanelScript, kPanelWinnerScript = data::Name::ResultsPanelWinnerScript;
@@ -123,18 +122,17 @@ void leave(Task t) {
 
 // ---- the winner ----
 
-// The table entry of the winner (a team battle: its team, 1 or 2).
-uint16_t winner_entry() {
-    return team_battle() ? (g_state->battle.winner & 1) + 1 : winner();
+// How the winner comes in (a team battle: as player 1 or 2, by its team).
+const menu_tables::WinnerFlight &winner_flight() {
+    return menu_tables::all().winners[team_battle() ? (g_state->battle.winner & 1) + 1 : winner()];
 }
-
-uint16_t from_table(uint32_t table) { return data::words(table)[winner_entry()]; }
 
 void winner_open(Task t) {
     const uint16_t trophies = g_state->battle.wins[winner()];
-    t->x = uint16_t(from_table(kWinnerX) + ((trophies & 7) << 5));
-    t->wait = from_table(kWinnerFrames);
-    t->y = from_table(kWinnerY);
+    const menu_tables::WinnerFlight &flight = winner_flight();
+    t->x = uint16_t(flight.x + ((trophies & 7) << 5));
+    t->wait = flight.frames;
+    t->y = flight.y;
     t->look = kLook;
     t.own<scene::Flight>() = {0, kWinnerPull};
     t.show(kWinnerScript);

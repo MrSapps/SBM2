@@ -91,7 +91,8 @@ void run_fire(Task t) {
     const auto blast = t.start(start_blast, kBlastPriority);
     if (!blast) return;
     const auto somewhere = [](unsigned axis) {
-        return uint16_t(scene_random::below(data::word(kCastleArea + 4 * axis)) - data::word(kCastleArea + 4 * axis + 2));
+        const data::Pair range = data::pairs(kCastleArea)[axis];          // how wide, and how far it starts before the middle
+        return uint16_t(scene_random::below(range.x) - range.y);
     };
     const uint16_t x = uint16_t(t->x + somewhere(0));
     blast->place(x, uint16_t(t->y + somewhere(1)));

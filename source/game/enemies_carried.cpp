@@ -18,7 +18,7 @@ namespace tables {
 inline uint16_t magnet_wobble(uint16_t step) { return data::words(data::Name::EnemiesCarriedMagnetWobble)[step]; }
 inline uint16_t magnet_wobble_back(uint16_t step) { return data::words(data::Name::EnemiesCarriedMagnetWobbleBack)[step]; }
 // The flight path of a hop of one cell towards `heading` (bits).
-inline uint32_t hop_path(uint16_t heading) { return data::place(data::place(data::Name::ThrowPaths) + uint16_t(heading * 4)); }
+inline uint32_t hop_path(uint16_t heading) { return data::places_in(data::place(data::Name::ThrowPaths))[heading]; }
 }  // namespace tables
 
 namespace enemy {
@@ -53,7 +53,6 @@ constexpr uint16_t kWalkingBombAnim = 0x14;
 // The thrown one.
 constexpr uint16_t kLanding = 0x0001;           // `move`
 constexpr uint16_t kPathEnd = 0xFFFF;
-constexpr uint16_t kPathEntry = 6;
 constexpr uint16_t kInvisible = 0x0040;         // Flags
 
 uint8_t type_of(uint16_t tile) { return tile & tile::TypeMask; }
@@ -278,17 +277,17 @@ void MovingBomb::update_walking_bomb() const {
 
 void MovingBomb::follow_flight_path() const {
     if (r_->move & kLanding) return;
-    uint32_t path = r_->flight;
+    data::Reader path(r_->flight);
     r_->flags &= uint16_t(~kInvisible);
-    uint16_t bits = data::word(path);
+    const uint16_t bits = path.word();
     if (bits == kPathEnd) {
         come_down();
         return;
     }
     r_->state = uint16_t((r_->state & 0xFFF0) | bits);
-    r_->x_speed = data::word(path + 2);
-    r_->y_speed = data::word(path + 4);
-    r_->flight += kPathEntry;
+    r_->x_speed = path.word();
+    r_->y_speed = path.word();
+    r_->flight = path.at();
 }
 
 void MovingBomb::come_down() const {

@@ -59,13 +59,13 @@ constexpr Routine kRoutines[] = {
     R::FinalSpawner, R::KickedBomb, R::WalkingBomb, R::ThrownBomb, R::Shot,
 };
 // The list of the types that never hurt on contact (ended by 0xFFFF).
-uint16_t never_hurts_type(uint16_t position) { return data::word(data::Name::EnemyNeverHurts, position); }
+uint16_t never_hurts_type(uint16_t position) { return data::words(data::Name::EnemyNeverHurts)[position]; }
 
 }  // namespace
 
 bool Enemy::never_hurts() const {
     uint16_t type = r_->kind & 0x7F;
-    for (uint16_t position = 0;; position += 2) {
+    for (uint16_t position = 0;; position++) {
         uint16_t entry = never_hurts_type(position);
         if ((entry & 0x8000) || entry == type) return entry == type;
     }

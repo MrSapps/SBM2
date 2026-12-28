@@ -13,8 +13,8 @@ namespace tables {
 // A player thrown off its cell: the animation set of a direction (2 right, 4 left, 8 down, 0x10 up), the
 // speeds and their signs, and where a corner turns it.
 struct FlyingOff { uint16_t signs; uint8_t speed_x, speed_y; };
-inline uint16_t facing_sprite(uint16_t direction) { return data::word(data::Name::PlayerPushedOffFacingSprite, direction); }
-inline uint16_t turned_in_flight(uint16_t direction) { return data::word(data::Name::OppositeDirections, direction); }
+inline uint16_t facing_sprite(uint16_t direction) { return data::words(data::Name::PlayerPushedOffFacingSprite)[direction / 2]; }
+inline uint16_t turned_in_flight(uint16_t direction) { return data::words(data::Name::OppositeDirections)[direction / 2]; }
 inline FlyingOff flying_off(uint16_t direction) {
     const uint32_t entry = data::at(data::Name::PushedOffSpeeds) + uint16_t(direction * 4u);
     const uint16_t first = data::word(entry);

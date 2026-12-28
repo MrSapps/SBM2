@@ -38,10 +38,9 @@ void launch(Task t) {
     t.place(kStartX, kStartY);
     const uint32_t entry = kCast + kEntryBytes * (scene_random::next() & (kEntries - 1));
     t.show(data::place(entry));
-    const uint32_t speeds = data::place(entry + 3);
-    const uint16_t pick = scene_random::next() & kSpeedPick;
-    own(t).speed_x = data::word(speeds + pick);
-    own(t).speed_y = data::word(speeds + pick + 2);
+    const data::Pair speed = data::pairs(data::place(entry + 3))[(scene_random::next() & kSpeedPick) / 4];
+    own(t).speed_x = speed.x;
+    own(t).speed_y = speed.y;
     const uint16_t spread = uint16_t((scene_random::next() & kSpreadMask) - kSpreadCentre);
     own(t).speed_y = uint16_t(spread + own(t).speed_y);
     t->wait = kWaitFrames;

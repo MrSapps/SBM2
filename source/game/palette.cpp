@@ -51,11 +51,11 @@ constexpr uint16_t kExitBlinkFrames = 1, kSickBlinkFrames = 3;
 uint16_t &colour(int index) { return g_state->graphics.colours[index]; }
 
 void copy_rows(int row, uint32_t source, int rows = 1) {
-    for (int i = 0; i < rows * kColoursPerRow; i++) colour(row * kColoursPerRow + i) = data::word(source + i * 2u);
+    for (int i = 0; i < rows * kColoursPerRow; i++) colour(row * kColoursPerRow + i) = data::words(source)[i];
 }
 
 // What entry `index` of a list is.
-uint32_t entry(uint32_t table, uint16_t index) { return data::beside(table, data::word(table + index * 2u)); }
+uint32_t entry(uint32_t table, uint16_t index) { return data::beside(table, data::words(table)[index]); }
 
 bool in_battle() { return g_state->mode.flags & game_mode::Battle; }
 bool in_team_battle() { return g_state->mode.flags & kTeamBattle; }
@@ -103,7 +103,7 @@ void load_text() {
 // The colour of each player's mark in the status bar: its character's.
 void load_player_marks() {
     constexpr int kMarks[kPlayers] = {1, 2, 5, 6};
-    for (int n = 0; n < kPlayers; n++) colour(kMarks[n]) = data::word(kCharacterMarks + character_of(n) * 2u);
+    for (int n = 0; n < kPlayers; n++) colour(kMarks[n]) = data::words(kCharacterMarks)[character_of(n)];
 }
 
 void load_battle_stage() {
@@ -183,7 +183,7 @@ void Palette::load_stage() {
     }
     load_world_stage();
     load_text();
-    if (level() == kLevel7) copy_rows(kLevel7Row, data::place(kLevel7Rows + world() * 4u));
+    if (level() == kLevel7) copy_rows(kLevel7Row, data::places_in(kLevel7Rows)[world()]);
     load_light_switch();
 }
 

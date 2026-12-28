@@ -61,7 +61,7 @@ void reset() {
 
 void start(uint8_t palette, uint32_t to, uint8_t speed) {
     ColourFade &fade = begin(palette, speed);
-    for (uint32_t i = 0; i < 16; i++) fade.to[i] = data::word(to + 2 * i);
+    for (uint32_t i = 0; i < 16; i++) fade.to[i] = data::words(to)[i];
 }
 
 void start(uint8_t palette, const uint16_t (&to)[16], uint8_t speed) {

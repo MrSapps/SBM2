@@ -10,10 +10,10 @@
 namespace tables {
 // Player speeds per speed level: whole pixels and fraction (the pad speeds), and for the eased
 // stage the drive and the step it uses.
-inline uint16_t player_speed(uint16_t level) { return data::word(data::Name::PlayerSpeed, level * 4u); }
-inline uint16_t player_speed_frac(uint16_t level) { return data::word(data::Name::PlayerSpeedFrac, level * 4u); }
-inline uint16_t eased_drive(uint16_t level) { return data::word(data::Name::PlayerMotionEasedDrive, level * 4u); }
-inline uint16_t eased_step(uint16_t level) { return data::word(data::Name::PlayerMotionEasedStep, level * 4u); }
+inline uint16_t player_speed(uint16_t level) { return data::words(data::Name::PlayerSpeed)[2u * level]; }
+inline uint16_t player_speed_frac(uint16_t level) { return data::words(data::Name::PlayerSpeedFrac)[2u * level]; }
+inline uint16_t eased_drive(uint16_t level) { return data::words(data::Name::PlayerMotionEasedDrive)[2u * level]; }
+inline uint16_t eased_step(uint16_t level) { return data::words(data::Name::PlayerMotionEasedStep)[2u * level]; }
 }  // namespace tables
 
 namespace player {

@@ -85,34 +85,15 @@ constexpr unsigned kWinnerColours = 4;
 uint16_t tile_word(uint8_t index) { return tables::menu_tile(index); }
 
 // A table of a picture: a tile number picks a word.
-uint16_t table_word(uint32_t table, uint8_t tile) { return data::word(table + 2u * tile); }
-
-// Bytes of the data, read one after the other.
-class Stream {
-public:
-    explicit Stream(uint32_t at) : at_(at) {}
-    uint8_t u8() { return data::byte(at_++); }
-    uint32_t u24() {
-        const uint32_t low = u8(), mid = u8();
-        return low | mid << 8 | uint32_t(u8()) << 16;
-    }
-    uint16_t u16() {
-        const uint16_t low = u8();
-        return uint16_t(low | u8() << 8);
-    }
-    void skip(uint16_t bytes) { at_ += bytes; }
-
-private:
-    uint32_t at_;
-};
+uint16_t table_word(uint32_t table, uint8_t tile) { return data::words(table)[tile]; }
 
 // A block of tiles written to the map: `rows` rows of `columns` tiles. `take` makes a tile's word.
 template <class Take>
-void draw_rows(Stream &source, unsigned rows, unsigned columns, uint16_t at, Take take) {
+void draw_rows(data::Reader &source, unsigned rows, unsigned columns, uint16_t at, Take take) {
     for (unsigned row = 0; row < rows; row++) {
         TileMemory::seek(at);
         for (unsigned column = 0; column < columns; column++) {
-            const uint16_t word = take(source.u8());
+            const uint16_t word = take(source.byte());
             TileMemory::put(uint8_t(word), uint8_t(word >> 8));
         }
         at = uint16_t(at + kMapWidth);
@@ -195,13 +176,13 @@ void OptionPictures::draw_pointers() {
 // ---- the tile blocks ----
 
 void TileBlocks::draw_plain(const Block &b) {
-    Stream tiles(b.tiles);
+    data::Reader tiles(b.tiles);
     draw_rows(tiles, kBlockSide, kBlockSide, b.at, [&](uint8_t tile) { return table_word(b.table, tile); });
 }
 
 void TileBlocks::draw_coloured(const Block &b) {
     const uint8_t colour = uint8_t((g_state->battle.winner & (kWinnerColours - 1)) + 1);
-    Stream tiles(b.tiles);
+    data::Reader tiles(b.tiles);
     draw_rows(tiles, kBlockSide, kBlockSide, b.at, [&](uint8_t tile) {
         uint16_t word = table_word(b.table, tile);
         uint8_t attributes = uint8_t(word >> 8);
@@ -212,7 +193,7 @@ void TileBlocks::draw_coloured(const Block &b) {
 }
 
 void TileBlocks::draw_small(const Block &b) {
-    Stream tiles(b.tiles);
+    data::Reader tiles(b.tiles);
     uint16_t at = b.at;
     for (unsigned row = 0; row < kSmallBlockSide; row++) {
         draw_rows(tiles, 1, kSmallBlockSide, at, [&](uint8_t tile) { return uint16_t(table_word(b.table, tile) & ~kPriorityBit); });
@@ -222,22 +203,22 @@ void TileBlocks::draw_small(const Block &b) {
 }
 
 void TileBlocks::draw_list_plain(uint32_t list) {
-    Stream s(list);
-    const uint32_t table = s.u24();
-    while (const uint32_t tiles = s.u24()) draw_plain({tiles, table, s.u16()});
+    data::Reader s(list);
+    const uint32_t table = s.place();
+    while (const uint32_t tiles = s.place()) draw_plain({tiles, table, s.word()});
 }
 
 void TileBlocks::draw_list_coloured(uint32_t list) {
-    Stream s(list);
-    const uint32_t table = s.u24();
-    while (const uint32_t tiles = s.u24()) draw_coloured({tiles, table, s.u16()});
+    data::Reader s(list);
+    const uint32_t table = s.place();
+    while (const uint32_t tiles = s.place()) draw_coloured({tiles, table, s.word()});
 }
 
 void TileBlocks::draw_list_small(uint32_t list) {
-    Stream s(list);
-    while (const uint32_t table = s.u24()) {
-        const uint32_t tiles = s.u24();
-        draw_small({tiles, table, s.u16()});
+    data::Reader s(list);
+    while (const uint32_t table = s.place()) {
+        const uint32_t tiles = s.place();
+        draw_small({tiles, table, s.word()});
     }
 }
 

@@ -31,7 +31,7 @@ uint16_t character(Of whose, unsigned place) {
 
 void set(const Set &s, Of whose) {
     for (unsigned place = 0; place < kPlayers; place++) {
-        const uint32_t colours = data::place(s.list + 3u * (character(whose, place) & 0x0F));
+        const uint32_t colours = data::packed_places(s.list)[character(whose, place) & 0x0F];
         scene::copy_colours(colours, s.first + int(place) * s.step, s.count);
     }
 }

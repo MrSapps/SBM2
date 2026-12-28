@@ -37,7 +37,7 @@ constexpr BossRecord::State kSeeker = Boss::state<&Bouncer::let_out_seeker>, kRi
 constexpr BossRecord::State kStops[8] = {kSeeker, kRing, kRing, kSeeker, kRing, kSeeker, kRing, kSeeker};
 // The ring: 8 shots, each with its speed (x, y words) from this table of 8-byte entries.
 constexpr data::Ref kRingSpeeds = data::Name::BossBouncerRingSpeeds;
-constexpr uint16_t kRingShots = 8, kRingSpeedStride = 8;
+constexpr uint16_t kRingShots = 8, kRingSpeedStep = 2;
 // The chase (a seeker sets its timer to 0x180): it shows its chase animation from 0x20 on, moves
 // while the timer is between 0x40 and 0xFF, turning one step towards the player every 16 frames, at
 // the speed of its heading (16 headings, x and y words).
@@ -149,9 +149,9 @@ void Bouncer::let_out_ring() const {
     r_->hold_timer = 0;
     do {
         BossRecord &shot = insert_child(state<&BouncerShot::appear>, kBouncerChildPriority);
-        uint32_t speed = kRingSpeeds + uint16_t((r_->hold_timer & (kRingShots - 1)) * kRingSpeedStride);
-        shot.speed_x = data::word(speed);
-        shot.speed_y = data::word(speed + 2);
+        const data::Pair speed = data::pairs(kRingSpeeds)[(r_->hold_timer & (kRingShots - 1)) * kRingSpeedStep];
+        shot.speed_x = speed.x;
+        shot.speed_y = speed.y;
         ++r_->hold_timer;
     } while (r_->hold_timer < kRingShots);
     r_->hold_timer = kBouncerHoldFrames;
@@ -187,9 +187,7 @@ void Bouncer::chase() const {
                 r_->turn_timer = kChaseTurnFrames;
                 head_for_player();
             }
-            uint32_t speed = kHeadingSpeeds + uint16_t((r_->heading & 0xF) * 4);
-            move_horizontally(data::word(speed));
-            move_vertically(data::word(speed + 2));
+            move_by(data::pairs(kHeadingSpeeds)[r_->heading & 0xF]);
         }
     }
     if (r_->hit) return take_hit();

@@ -9,7 +9,7 @@
 namespace tables {
 namespace {
 constexpr data::Ref kFixedWindow = data::Name::StageWindowFixed;           // of a stage that is just one screen
-inline uint32_t window_record(uint16_t stage) { return data::place(data::Name::StageWindows, 3u * stage); }
+inline uint32_t window_record(uint16_t stage) { return data::packed_places(data::Name::StageWindows)[stage]; }
 }  // namespace
 }  // namespace tables
 
@@ -22,7 +22,7 @@ uint16_t last_origin(uint16_t size) {
 }
 
 void take_window(uint32_t record) {
-    const auto word = [record](unsigned n) { return data::word(record + 2 * n); };   // (0 and 1: the player's start)
+    const auto word = [record](unsigned n) { return data::words(record)[n]; };   // (0 and 1: the player's start)
     g_state->scroll.stage_x = word(2);
     g_state->scroll.layer1_x = word(2);
     g_state->scroll.stage_y = word(3);

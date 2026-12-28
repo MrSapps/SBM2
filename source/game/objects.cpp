@@ -55,14 +55,14 @@ std::optional<Object> Object::spawn_from(uint32_t record) {
 }
 
 void Object::start_from(uint32_t record) const {
-    auto word = [record](int i) { return data::word(record + 2 * i); };
-    r_->state = word(0);
-    r_->flags = word(1);
-    r_->x = word(2);
-    r_->y = word(3);
-    r_->kind = word(4);
-    r_->palette = r_->own_palette = word(5);
-    r_->animation = word(6);
+    const data::Words word = data::words(record);
+    r_->state = word[0];
+    r_->flags = word[1];
+    r_->x = word[2];
+    r_->y = word[3];
+    r_->kind = word[4];
+    r_->palette = r_->own_palette = word[5];
+    r_->animation = word[6];
     r_->timer = r_->picture_flags = r_->status = 0;
     r_->shown_direction = r_->pad = 0;
     start_animation();

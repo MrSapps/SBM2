@@ -16,7 +16,7 @@ inline uint16_t blocks_to_remove(uint16_t arena) { return data::words(data::Name
 inline uint32_t item_counts(uint16_t arena) { return data::places_in(data::Name::StageItemCounts)[arena]; }
 inline uint16_t item_of_kind(uint16_t kind) { return data::words(data::Name::ItemPictures)[kind]; }
 // Of a stage: the items its blocks hide, up to 0xFFFF.
-inline uint32_t stage_items(uint16_t stage) { return data::place(data::Name::StageItems, 3u * stage); }
+inline uint32_t stage_items(uint16_t stage) { return data::packed_places(data::Name::StageItems)[stage]; }
 }  // namespace
 }  // namespace tables
 
@@ -67,7 +67,7 @@ public:
         for (uint16_t kind = 0;; kind++)
             for (uint16_t placed = 0;; placed++) {
                 const uint16_t at = random_free();    // (drawn even when nothing is left to place)
-                const uint16_t wanted = data::word(counts + 2u * kind);
+                const uint16_t wanted = data::words(counts)[kind];
                 if (wanted & 0x8000) return;
                 if (placed == wanted) break;
                 place(at) = tables::item_of_kind(kind);
@@ -129,9 +129,10 @@ void hide_stage_items() {
     Setup::list_soft_blocks();
     list_empty_cells();
     HiddenItems hidden;
-    for (uint32_t at = tables::stage_items(stage); data::word(at) != kListEnd; at += 2) {
+    data::Reader items(tables::stage_items(stage));
+    for (uint16_t item; (item = items.word()) != kListEnd;) {
         draw();
-        hidden.add(data::word(at));
+        hidden.add(item);
     }
 }
 

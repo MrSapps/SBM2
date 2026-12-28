@@ -86,9 +86,9 @@ namespace {
 // To the middle of the cell it starts in.
 void place_at_start(const Player &p) {
     constexpr uint16_t kHalfCell = 8;
-    const uint32_t record = window_record();
-    const uint16_t x = uint16_t(data::word(record) + kHalfCell - g_state->scroll.stage_x);
-    const uint16_t y = uint16_t(data::word(record + 2) + kHalfCell - g_state->scroll.stage_y);
+    const data::Pair start = data::pair(window_record());
+    const uint16_t x = uint16_t(start.x + kHalfCell - g_state->scroll.stage_x);
+    const uint16_t y = uint16_t(start.y + kHalfCell - g_state->scroll.stage_y);
     p->x = x;
     g_state->scroll.seen_x = x;
     p->y = y;
@@ -138,10 +138,10 @@ void award_prize() {
 
 void place_at_corners() {
     constexpr uint16_t kSmallArena = 5;
-    uint32_t place = tables::start_places(mode() & game_mode::TeamBattle, current_stage() == kSmallArena);
-    for (uint8_t n = 0; n < kPlayers; n++, place += 4) {
-        Player::numbered(n)->x = data::word(place);
-        Player::numbered(n)->y = data::word(place + 2);
+    const data::Pairs places = data::pairs(tables::start_places(mode() & game_mode::TeamBattle, current_stage() == kSmallArena));
+    for (uint8_t n = 0; n < kPlayers; n++) {
+        Player::numbered(n)->x = places[n].x;
+        Player::numbered(n)->y = places[n].y;
     }
 }
 

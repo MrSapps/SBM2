@@ -80,8 +80,8 @@ void place_picture() {
     p->x = kStartX;
     p->y = kY;
     const uint16_t stage = g_state->stage.number;
-    p.set_animation(data::place(tables::kAnimations + 3u * stage));
-    p->animation_number = uint16_t(data::word(tables::kNumbers + 2u * stage) << 1);
+    p.set_animation(data::packed_places(tables::kAnimations)[stage]);
+    p->animation_number = uint16_t(data::words(tables::kNumbers)[stage] << 1);
 }
 
 void load_palette() {

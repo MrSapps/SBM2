@@ -26,7 +26,6 @@ constexpr uint16_t kAwayX = 0x0300, kChangeBase = 0x03E8;
 constexpr uint8_t kFirstMosaic = 0x02, kLargestMosaic = 0xF2, kMosaicStep = 0x10;
 constexpr uint16_t kMapBlockWords = 0x0400, kMapBlocks = 4;
 constexpr uint16_t kArenaMask = 0xF, kFirstRow = 6, kSecondRow = 7;
-constexpr uint16_t kPaletteEntryBytes = 6, kScrollEntryBytes = 4;
 
 struct Change {
     uint8_t mosaic;
@@ -45,7 +44,7 @@ void nudge_scroll(int by) {
 // The new arena's map is unpacked and the four blocks of it are to be sent.
 void unpack_map(Task t) {
     scene_screen::apply_fade();
-    scene_graphics::Loader::unpack_runs(data::place(kMaps + 3u * arena()));
+    scene_graphics::Loader::unpack_runs(data::packed_places(kMaps)[arena()]);
     g_state->scene.scroll2_y = kAwayX;
     own(t).blocks_left = kMapBlocks;
     own(t).block = 0;
@@ -74,9 +73,9 @@ void send_block(Task t) {
 // ---- the arena's colours and place ----
 
 void set_palettes(Task t) {
-    const uint32_t rows = kPalettes + kPaletteEntryBytes * arena();
-    core::Palette::set_row(kFirstRow, data::place(rows));
-    core::Palette::set_row(kSecondRow, data::place(rows + 3));
+    const data::PackedPlaces rows = data::packed_places(kPalettes);
+    core::Palette::set_row(kFirstRow, rows[2 * arena()]);
+    core::Palette::set_row(kSecondRow, rows[2 * arena() + 1]);
     t.go_on(scroll_to_arena);
 }
 
@@ -117,9 +116,9 @@ void block_sent(uint16_t task) {
 }
 
 void aim_scroll(uint16_t arena, uint16_t base) {
-    const uint16_t entry = uint16_t(arena * kScrollEntryBytes);
-    g_state->scene.scroll2_x = uint16_t(data::word(kScrollTargets + entry) + base);
-    g_state->scene.scroll2_y = uint16_t(data::word(kScrollTargets + uint16_t(entry + 2)) + base);
+    const data::Pair target = data::pairs(kScrollTargets)[arena];
+    g_state->scene.scroll2_x = uint16_t(target.x + base);
+    g_state->scene.scroll2_y = uint16_t(target.y + base);
 }
 
 }  // namespace arena_preview

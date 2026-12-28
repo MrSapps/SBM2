@@ -14,9 +14,9 @@
 namespace tables {
 // Magnets: for each facing (0, 2, 4, 6 = word index) the gfx index, the tile (0x5C) and the cell
 // step of the scan.
-inline uint16_t magnet_gfx(uint16_t facing) { return data::word(data::Name::MagnetGfx, facing); }
-inline uint16_t magnet_tile(uint16_t facing) { return data::word(data::Name::MagnetTile, facing); }
-inline uint16_t magnet_scan_step(uint16_t facing) { return data::word(data::Name::MagnetScanStep, facing); }
+inline uint16_t magnet_gfx(uint16_t facing) { return data::words(data::Name::MagnetGfx)[facing / 2]; }
+inline uint16_t magnet_tile(uint16_t facing) { return data::words(data::Name::MagnetTile)[facing / 2]; }
+inline uint16_t magnet_scan_step(uint16_t facing) { return data::words(data::Name::MagnetScanStep)[facing / 2]; }
 }  // namespace tables
 
 namespace {

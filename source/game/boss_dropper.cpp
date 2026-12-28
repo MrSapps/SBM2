@@ -96,9 +96,9 @@ void BombDropper::intro() const {
 // worked out so that it arrives after `kDropperTravelFrames`.
 void BombDropper::pick_spot() const {
     for (;;) {
-        uint32_t spot = kDropperSpots + (scene_random::next() & kDropperSpotMask);
-        r_->speed_x = uint16_t((data::word(spot) - r_->x) * 2);
-        r_->speed_y = uint16_t((data::word(spot + 2) - r_->y) * 2);
+        const data::Pair spot = data::pairs(kDropperSpots)[(scene_random::next() & kDropperSpotMask) / 4];
+        r_->speed_x = uint16_t((spot.x - r_->x) * 2);
+        r_->speed_y = uint16_t((spot.y - r_->y) * 2);
         if (r_->speed_x | r_->speed_y) break;
     }
     r_->travel_timer = kDropperTravelFrames;
@@ -221,9 +221,10 @@ void DroppedBomb::pick_cell() const {
     r_->tries = 0;
     uint16_t pick = r_->offset_pick ? r_->offset_pick : uint16_t(scene_random::next() & kLandingRandomMask);
     for (;;) {
-        uint32_t offsets = kLandingOffsets + pick;
-        r_->x = uint16_t(data::word(offsets) + g_state->objects.records[0].x) & kLandingCellMask;
-        r_->y = uint16_t(data::word(offsets + 2) + g_state->objects.records[0].y) & kLandingCellMask;
+        // (`pick` counts bytes, and the next tries go on by one: as in the original, they read across the pairs.)
+        const data::Pair offset = data::pair(kLandingOffsets + pick);
+        r_->x = uint16_t(offset.x + g_state->objects.records[0].x) & kLandingCellMask;
+        r_->y = uint16_t(offset.y + g_state->objects.records[0].y) & kLandingCellMask;
         uint16_t tile = cells::tile(stage::Map::cell_at(r_->x, r_->y));
         if (tile == tile::Flame || tile == 0) break;
         pick = r_->tries;

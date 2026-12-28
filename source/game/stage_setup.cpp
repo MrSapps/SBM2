@@ -21,14 +21,14 @@ namespace tables {
 namespace {
 constexpr data::Ref kIntroTiles = data::Name::StageSetupIntroTiles;
 // Lists of blocks (24-bit pointers).
-inline uint32_t object_tiles(bool battle, uint16_t stage) { return data::place((battle ? data::at(data::Name::BattleObjectTiles) : data::at(data::Name::StageObjectTiles)) + 3u * stage); }
-inline uint32_t background_tiles(bool battle, uint16_t stage) { return data::place((battle ? data::at(data::Name::BattleBackgroundTiles) : data::at(data::Name::StageBackgroundTiles)) + 3u * stage); }
+inline uint32_t object_tiles(bool battle, uint16_t stage) { return data::packed_places(battle ? data::Name::BattleObjectTiles : data::Name::StageObjectTiles)[stage]; }
+inline uint32_t background_tiles(bool battle, uint16_t stage) { return data::packed_places(battle ? data::Name::BattleBackgroundTiles : data::Name::StageBackgroundTiles)[stage]; }
 // Tiles of the world in the place of some of the common ones.
 inline uint32_t world_tiles_upper(uint16_t world) { return data::places_in(data::Name::StageSetupWorldTilesUpper)[world]; }
 inline uint32_t world_tiles_lower(uint16_t world) { return data::places_in(data::Name::StageSetupWorldTilesLower)[world]; }
 constexpr data::Ref kCommonTiles = data::Name::CommonTiles;
 // The field's map, the third layer's, and one nobody reads.
-inline uint32_t stage_header(bool battle, uint16_t stage) { return data::place((battle ? data::at(data::Name::BattleStageHeaders) : data::at(data::Name::StageHeaders)) + 3u * stage); }
+inline uint32_t stage_header(bool battle, uint16_t stage) { return data::packed_places(battle ? data::Name::BattleStageHeaders : data::Name::StageHeaders)[stage]; }
 }  // namespace
 }  // namespace tables
 
@@ -42,7 +42,7 @@ uint16_t current_stage() { return g_state->stage.number; }
 uint16_t world() { return (current_stage() & 0xF0) >> 4; }
 
 void copy_words(uint16_t *to, uint32_t from, int words) {
-    for (int n = 0; n < words; n++) to[n] = data::word(from + 2 * n);
+    for (int n = 0; n < words; n++) to[n] = data::words(from)[n];
 }
 uint16_t *work_tile(int n) { return g_state->graphics.tiles + n * kTileWords; }
 
@@ -113,16 +113,15 @@ public:
     }
 
 private:
-    uint32_t part(int n) const { return data::beside(at_, data::word(at_ + 2 * n)); }
+    uint32_t part(int n) const { return data::beside(at_, data::words(at_)[n]); }
     // The number of cells as a product of two bytes, then words: a length and a piece.
     void expand(std::vector<uint16_t> &pieces) const {
         constexpr int kLengthShift = 10;
-        uint32_t run = part(0);
-        const uint16_t size = data::word(run);
+        data::Reader runs(part(0));
+        const uint16_t size = runs.word();
         const int cells = (size & 0xFF) * (size >> 8);
         for (int cell = 0; cell < cells;) {
-            run += 2;
-            const uint16_t word = data::word(run);
+            const uint16_t word = runs.word();
             for (int left = (word >> kLengthShift) + 1; left && cell < cells; left--, cell++)
                 pieces[size_t(cell)] = word & kPiece;
         }
@@ -138,7 +137,7 @@ private:
                 const int place = screen * kScreen * kScreen + y % kScreen * kScreen + x % kScreen;
                 const uint16_t piece = pieces[size_t(cell)];
                 cells::maps().tiles[cell] = data::byte(types + piece);
-                cells::maps().pictures[place] = data::word(graphics + 2 * piece);
+                cells::maps().pictures[place] = data::words(graphics)[piece];
             }
     }
 
@@ -147,10 +146,10 @@ private:
 
 void build_maps() {
     constexpr uint16_t kLayer3Map = 0x5800, kLayer3Words = 0x400;
-    const uint32_t header = tables::stage_header(in_battle(), current_stage());
-    MapRecord(data::place(header + 3)).build();
+    const data::PackedPlaces layers = data::packed_places(tables::stage_header(in_battle(), current_stage()));
+    MapRecord(layers[1]).build();
     TileMemory::copy_blanked(kLayer3Map, cells::maps().pictures, kLayer3Words);
-    MapRecord(data::place(header)).build();
+    MapRecord(layers[0]).build();
     TileMemory::load_stage_map();
 }
 
@@ -193,7 +192,7 @@ void load_background() {
     constexpr int kBlocks = 5;
     const uint32_t blocks = tables::background_tiles(in_battle(), current_stage());
     for (int n = 0; n < kBlocks; n++)
-        tile_runs::expand_background(data::place(blocks + 3 * n), uint16_t(n * tile_runs::kBackgroundBlock));
+        tile_runs::expand_background(data::packed_places(blocks)[n], uint16_t(n * tile_runs::kBackgroundBlock));
     lay_tiles_on_floor();
     keep_animated_tiles();
     TileMemory::load_stage_tiles();

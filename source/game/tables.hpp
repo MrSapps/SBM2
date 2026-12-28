@@ -13,14 +13,14 @@ inline uint16_t carried_bomb_sprite(uint16_t set) { return data::words(data::Nam
 // Thrown bombs: the record they start from, the object flags a flight direction (2 right, 4
 // left, 8 down, 0x10 up) sets, the direction a dying player's bomb flies off in (picked by the
 // frame's random number), and the path of a throw by direction and distance in cells.
-inline uint16_t flight_flags(uint16_t direction) { return data::word(data::Name::FlightFlags, direction); }
-inline uint16_t scatter_direction(uint16_t random) { return data::word(data::Name::ScatterDirection, random); }
+inline uint16_t flight_flags(uint16_t direction) { return data::words(data::Name::FlightFlags)[direction / 2]; }
+inline uint16_t scatter_direction(uint16_t random) { return data::words(data::Name::ScatterDirection)[random / 2]; }
 inline uint32_t throw_path(uint16_t distance, uint16_t direction) {
-    return data::place(data::places_in(data::Name::BombThrowPaths)[distance] + direction * 2u);
+    return data::places_in(data::places_in(data::Name::BombThrowPaths)[distance])[direction / 2];
 }
 
 // The sprite of a bomb of kind `set` (the original doubles it in 8 bits).
-inline uint16_t bomb_sprite(uint8_t set) { return data::word(data::Name::BombSprites, uint8_t(set << 1)); }
+inline uint16_t bomb_sprite(uint8_t set) { return data::words(data::Name::BombSprites)[set & 0x7F]; }
 
 // The record a dissolving block's debris starts from, and the ember object's table.
 constexpr data::Ref kDebrisRecord = data::Name::DebrisRecord;

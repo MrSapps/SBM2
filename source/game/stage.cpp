@@ -98,24 +98,22 @@ constexpr uint16_t kTileC2 = 0xC2;
 // (the value 16 times) or 16 words as they are.
 class Runs {
 public:
-    explicit Runs(uint32_t at) : at_(at) {}
-    uint32_t at() const { return at_; }
+    explicit Runs(uint32_t at) : from_(at) {}
+    uint32_t at() const { return from_.at(); }
     uint16_t last_head() const { return head_; }     // the first word of the row read last
-    uint16_t word() { uint16_t w = data::word(at_); at_ += 2; return w; }
+    uint16_t word() { return from_.word(); }
     // The next row to `put`.
     template <class Put> void row(uint16_t marker, Put put) {
-        uint16_t w = data::word(at_);
-        head_ = w;
-        if (w == marker) {
-            at_ += 2;
-            uint16_t v = word();
-            for (uint16_t i = 0; i < kRowWords; i++) put(v);
-        } else {
-            for (uint16_t i = 0; i < kRowWords; i++) put(word());
+        head_ = word();
+        const bool run = head_ == marker;
+        uint16_t w = run ? word() : head_;
+        for (uint16_t i = 0; i < kRowWords; i++) {
+            if (i && !run) w = word();
+            put(w);
         }
     }
 private:
-    uint32_t at_;
+    data::Reader from_;
     uint16_t head_ = 0;
 };
 

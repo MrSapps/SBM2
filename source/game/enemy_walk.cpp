@@ -28,9 +28,9 @@ constexpr Move kKeepOnResume = Move(0xC000);  // Moving and the type bit 14: wha
 // The four headings in the order an enemy's random pick numbers them (0 up, 1 down, 2 left, 3
 // right): where the neighbour's tile and cell are kept in the record (`neighbour_tiles` / `neighbour_cells`), the
 // walking animation, the direction bits (`heading`) and the cell step (`step`).
-uint16_t heading_anim(uint16_t h) { return data::word(data::Name::EnemyWalkHeadingAnim, h * 4u); }
-uint16_t heading_bits(uint16_t h) { return data::word(data::Name::EnemyWalkHeadingBits, h * 4u); }
-uint16_t heading_step(uint16_t h) { return data::word(data::Name::EnemyWalkHeadingStep, h * 4u); }
+uint16_t heading_anim(uint16_t h) { return data::words(data::Name::EnemyWalkHeadingAnim)[2u * h]; }
+uint16_t heading_bits(uint16_t h) { return data::words(data::Name::EnemyWalkHeadingBits)[2u * h]; }
+uint16_t heading_step(uint16_t h) { return data::words(data::Name::EnemyWalkHeadingStep)[2u * h]; }
 
 }  // namespace
 

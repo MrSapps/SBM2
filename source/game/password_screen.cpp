@@ -48,8 +48,8 @@ constexpr data::Ref kTiles = data::Name::SceneTiles;                  // the map
 }  // namespace tables
 
 void draw_cell(uint32_t cells, unsigned place, uint32_t picture) {
-    core::TileMemory::seek(data::word(cells + 2 * place));
-    core::TileMemory::put(data::word(tables::kTiles + 2u * data::byte(picture)));
+    core::TileMemory::seek(data::words(cells)[place]);
+    core::TileMemory::put(data::words(tables::kTiles)[data::byte(picture)]);
 }
 
 void draw_entry(Task t) { draw_digits(own(t).digits, tables::kDigitCells, tables::kDigitTiles); }
@@ -149,7 +149,7 @@ bool shown(Task t) {
 
 void accepted(Task t) {
     if (!shown(t)) return;
-    g_state->stage.number = data::word(tables::kStages + 2u * (g_state->password.index & 0x0F));
+    g_state->stage.number = data::words(tables::kStages)[g_state->password.index & 0x0F];
     t.leave_for(scene::Next::NewGame);
 }
 

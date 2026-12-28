@@ -12,11 +12,11 @@
 // The tables that only this file reads.
 namespace tables {
 // A mount's walking animation by the way its rider faces.
-inline uint16_t mount_anim(uint16_t facing) { return data::word(data::Name::EnemiesWorld3MountAnim, facing); }
+inline uint16_t mount_anim(uint16_t facing) { return data::words(data::Name::EnemiesWorld3MountAnim)[facing / 2]; }
 // The rider thrown off a mount, by the side it lands on (0 right, 1 left, 2 down, 3 up, 4 where it
 // is): its x speed and fraction, y speed, and the fraction added to the y speed each frame;
 // and its `state` bits.
-inline uint16_t rider_flight(uint16_t side, uint16_t i) { return data::word(data::Name::EnemiesWorld3RiderFlight, uint16_t(side * 8 + i * 2)); }
+inline uint16_t rider_flight(uint16_t side, uint16_t i) { return data::words(data::Name::EnemiesWorld3RiderFlight)[side * 4u + i]; }
 inline uint16_t rider_flight_state(uint16_t side) { return data::words(data::Name::EnemiesWorld3RiderFlightState)[side]; }
 }  // namespace tables
 
@@ -73,13 +73,14 @@ void World3Enemy::throw_rider() const {
     (*rider)->base_tile = g_state->enemies.rider_frames;
     (*rider)->animations[7] = kRiderPictures;
     rider->set_animation(kRiderAnimation);
-    (*rider)->tile_set = data::byte(kRiderRecord);
-    (*rider)->burst_sound = data::byte(kRiderRecord + 1);
-    (*rider)->palette_id = data::byte(kRiderRecord + 2);
-    (*rider)->hit_points = data::byte(kRiderRecord + 3);
-    (*rider)->kind_index = data::word(kRiderRecord + 4);
-    (*rider)->speed = data::byte(kRiderRecord + 6);
-    (*rider)->speed_fraction = data::word(kRiderRecord + 6) & 0xFF00;
+    data::Reader record(kRiderRecord);
+    (*rider)->tile_set = record.byte();
+    (*rider)->burst_sound = record.byte();
+    (*rider)->palette_id = record.byte();
+    (*rider)->hit_points = record.byte();
+    (*rider)->kind_index = record.word();
+    (*rider)->speed = record.byte();
+    (*rider)->speed_fraction = uint16_t(record.byte() << 8);
 }
 
 void World3Enemy::become_mount() const {

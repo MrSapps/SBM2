@@ -21,31 +21,33 @@
 namespace tables {
 // The arenas: the way a pipe's junction sends a player by a random even number, and the way it came from by
 // the one it faces (2 right, 4 left, 8 down, 0x10 up; so everywhere here).
-inline uint16_t pipe_direction(uint16_t random) { return data::word(data::Name::PlayerArenaPipeDirection, random); }
-inline uint16_t way_back(uint16_t facing) { return data::word(data::Name::PlayerArenaWayBack, facing); }
+inline uint16_t pipe_direction(uint16_t random) { return data::words(data::Name::PlayerArenaPipeDirection)[random / 2]; }
+inline uint16_t way_back(uint16_t facing) { return data::words(data::Name::PlayerArenaWayBack)[facing / 2]; }
 // ... how a door flings it out: the pad it seems to hold, its pictures, its speeds and brakes, their signs and
 // the way it faces then.
 struct FlungOut { uint16_t speed_x, brake_x, speed_y, brake_y; };
-inline uint16_t flung_out_facing(uint16_t facing) { return data::word(data::Name::PlayerArenaFlungOutFacing, facing); }
-inline uint16_t flung_out_pad(uint16_t facing) { return data::word(data::Name::FlungOutPads, facing); }
-inline uint16_t flung_out_sprite(uint16_t facing) { return data::word(data::Name::PlayerArenaFlungOutSprite, facing); }
-inline uint16_t flung_out_flags(uint16_t facing) { return data::word(data::Name::PlayerArenaFlungOutFlags, facing); }
+inline uint16_t flung_out_facing(uint16_t facing) { return data::words(data::Name::PlayerArenaFlungOutFacing)[facing / 2]; }
+inline uint16_t flung_out_pad(uint16_t facing) { return data::words(data::Name::FlungOutPads)[facing / 2]; }
+inline uint16_t flung_out_sprite(uint16_t facing) { return data::words(data::Name::PlayerArenaFlungOutSprite)[facing / 2]; }
+inline uint16_t flung_out_flags(uint16_t facing) { return data::words(data::Name::PlayerArenaFlungOutFlags)[facing / 2]; }
 inline FlungOut flung_out(uint16_t facing) {
-    const uint32_t entry = data::at(data::Name::FlungOutSpeeds) + facing * 4u;
-    return {data::word(entry), data::word(entry + 2), data::word(entry + 4), data::word(entry + 6)};
+    const data::Words of = data::words(data::Name::FlungOutSpeeds);
+    const uint32_t n = 2u * facing;
+    return {of[n], of[n + 1], of[n + 2], of[n + 3]};
 }
 // ... the teleports: graphics index and the cell one arrives on. The holes' cells by a random even number.
 inline uint16_t teleport_gfx(int i) { return data::words(data::Name::PlayerArenaTeleportGfx)[i]; }
 inline uint16_t teleport_cell(int i) { return data::words(data::Name::PlayerArenaTeleportCell)[i]; }
-inline uint16_t hole_cell(uint16_t random) { return data::word(data::Name::PlayerArenaHoleCell, random); }
+inline uint16_t hole_cell(uint16_t random) { return data::words(data::Name::PlayerArenaHoleCell)[random / 2]; }
 // ... the speed floor: the speed level each picture stands for (8: it holds the player), and the next picture.
 inline uint16_t speed_of_picture(uint16_t picture) {
-    uint32_t entry = data::at(data::Name::SpeedFloorPictures);
-    while (data::word(entry) != picture) entry += 4;
-    return data::word(entry + 2);
+    const data::Pairs pictures = data::pairs(data::Name::SpeedFloorPictures);
+    uint32_t n = 0;
+    while (pictures[n].x != picture) n++;
+    return pictures[n].y;
 }
-inline uint16_t speed_floor_picture(uint16_t random) { return data::word(data::Name::PlayerArenaSpeedFloorPicture, random); }
-inline uint16_t jumping_sprite(uint16_t facing) { return data::word(data::Name::PlayerArenaJumpingSprite, facing); }
+inline uint16_t speed_floor_picture(uint16_t random) { return data::words(data::Name::PlayerArenaSpeedFloorPicture)[random / 2]; }
+inline uint16_t jumping_sprite(uint16_t facing) { return data::words(data::Name::PlayerArenaJumpingSprite)[facing / 2]; }
 }  // namespace tables
 
 namespace player {

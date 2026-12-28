@@ -14,10 +14,10 @@
 
 namespace tables {
 namespace {
-inline uint32_t level_objects(uint16_t stage) { return data::place(data::Name::LevelObjects, 3u * stage); }
-inline uint32_t object_properties(uint16_t kind) { return data::place(data::Name::ObjectProperties, 3u * kind); }
-inline uint32_t object_animations(uint16_t kind) { return data::place(data::Name::ObjectAnimations, 3u * kind); }
-inline uint32_t tile_set(uint16_t set) { return data::place(data::Name::StageObjectsTileSet, 3u * set); }
+inline uint32_t level_objects(uint16_t stage) { return data::packed_places(data::Name::LevelObjects)[stage]; }
+inline uint32_t object_properties(uint16_t kind) { return data::packed_places(data::Name::ObjectProperties)[kind]; }
+inline uint32_t object_animations(uint16_t kind) { return data::packed_places(data::Name::ObjectAnimations)[kind]; }
+inline uint32_t tile_set(uint16_t set) { return data::packed_places(data::Name::StageObjectsTileSet)[set]; }
 inline uint32_t palette(uint16_t id) { return data::at(data::Name::StageObjectsPalette) + 0x20u * id; }
 inline uint16_t gate_animation(uint16_t world) { return data::words(data::Name::GateAnimations)[world]; }
 constexpr data::Ref kGateAnimation = data::Name::GateAnimation, kFirstAnimation = data::Name::ObjectPictures;
@@ -166,34 +166,34 @@ void take_animations(const Object &o, uint16_t kind) {
 
 // Speeds, hit points and the like, most of them twice: as they are and as they were.
 void take_properties(const Object &o, uint16_t kind) {
-    const uint32_t record = tables::object_properties(kind);
-    const auto byte = [record](int n) { return data::byte(record + n); };
-    o->tile_set = byte(0);
-    o->burst_sound = byte(1);
-    o->palette_id = byte(2);
-    o->hit_points = o->home_hit_points = byte(3);
-    o->kind_index = data::word(record + 4);
-    o->speed = o->home_speed = byte(6);
-    o->speed_fraction = o->home_speed_fraction = uint16_t(byte(7) << 8);
+    data::Reader record(tables::object_properties(kind));
+    o->tile_set = record.byte();
+    o->burst_sound = record.byte();
+    o->palette_id = record.byte();
+    o->hit_points = o->home_hit_points = record.byte();
+    o->kind_index = record.word();
+    o->speed = o->home_speed = record.byte();
+    o->speed_fraction = o->home_speed_fraction = uint16_t(record.byte() << 8);
     // (of an enemy that places bombs)
-    o->kit.speeds = o->kit.level = byte(8);
-    o->kit.bombs = o->kit.bombs_left = byte(9);
-    o->kit.flames = o->kit.range = byte(10);
-    o->kit.bomb_kind = byte(11);
-    o->bomb_interval = o->bomb_countdown = data::word(record + 12);
+    o->kit.speeds = o->kit.level = record.byte();
+    o->kit.bombs = o->kit.bombs_left = record.byte();
+    o->kit.flames = o->kit.range = record.byte();
+    o->kit.bomb_kind = record.byte();
+    o->bomb_interval = o->bomb_countdown = record.word();
 }
 
 }  // namespace
 
 void spawn_level_objects() {
-    constexpr uint32_t kRecordBytes = 6;              // x, y, kind
     const Loader loader;
-    for (uint32_t at = tables::level_objects(current_stage()); data::word(at) != kListEnd; at += kRecordBytes) {
+    data::Reader list(tables::level_objects(current_stage()));
+    while (data::word(list.at()) != kListEnd) {
         const std::optional<Object> o = Object::allocate();
         if (!o) break;
-        const uint16_t kind = data::word(at + 4);
+        const data::Pair at = list.pair();
+        const uint16_t kind = list.word();
         o->clear();
-        stand(*o, data::word(at), data::word(at + 2), kind);
+        stand(*o, at.x, at.y, kind);
         take_animations(*o, kind);
         take_properties(*o, kind);
         const uint16_t tile = loader.tiles((*o)->tile_set), palette = loader.palette((*o)->palette_id);

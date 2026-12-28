@@ -13,9 +13,9 @@ namespace {
 
 // The score an enemy is worth (in hundreds), the animation of its death and the
 // sound it makes when it falls apart, each by `kind_index` (or `burst_sound`).
-uint16_t death_score(uint16_t kind) { return data::word(data::Name::EnemyDamageDeathScore, uint16_t(kind)); }
-uint16_t death_anim(uint16_t kind) { return data::word(data::Name::EnemyDamageDeathAnim, uint16_t(kind)); }
-uint16_t death_sound(uint16_t index) { return data::word(data::Name::EnemyDamageDeathSound, uint16_t(index)); }
+uint16_t death_score(uint16_t kind) { return data::words(data::Name::EnemyDamageDeathScore)[kind / 2]; }
+uint16_t death_anim(uint16_t kind) { return data::words(data::Name::EnemyDamageDeathAnim)[kind / 2]; }
+uint16_t death_sound(uint16_t index) { return data::words(data::Name::EnemyDamageDeathSound)[index / 2]; }
 // What a carrier carries is dropped with the graphics rows of its heading: a pointer
 // names a table of 4 bytes a heading (the first 3 are used).
 uint32_t carried_tile_table() { return data::place(data::Name::EnemyDamageCarriedTileTable); }
@@ -147,8 +147,7 @@ void Enemy::release_carried(uint16_t heading, uint32_t tiles) const {
     // The dropped object takes the heading and the graphics rows of that heading.
     (*dropped)->heading = heading;
     (*dropped)->carried = r_->carried;
-    uint16_t row = uint16_t(heading << 2);
-    (*dropped)->flight = data::place(tiles + row);
+    (*dropped)->flight = data::places_in(tiles)[heading];
     (*dropped)->own_palette = r_->own_palette;
     (*dropped)->palette = r_->own_palette;
     (*dropped)->kind = kDroppedKind;
@@ -243,8 +242,7 @@ void Enemy::copy_carried_tiles(const Object &dropped) const {
     // (The heading and tiles of an object a carrier has just let go.)
     dropped->heading = r_->heading;
     dropped->carried = r_->carried;
-    uint16_t row = uint16_t(r_->heading << 2);
-    dropped->flight = data::place(carried_tile_table() + row);
+    dropped->flight = data::places_in(carried_tile_table())[r_->heading];
 }
 
 }  // namespace enemy

@@ -26,8 +26,8 @@ inline uint16_t boarding_state(uint16_t heading) { return data::words(data::Name
 inline uint16_t leaving_state(uint16_t heading) { return data::words(data::Name::EnemiesGadgetsLeavingState)[heading]; }
 // A pushed block, by the side it goes to (0 right, 1 left, 2 down, 3 up): State bits, speeds.
 inline uint16_t push_state(uint16_t side) { return data::words(data::Name::EnemiesGadgetsPushState)[side]; }
-inline uint16_t push_speed_x(uint16_t side) { return data::word(data::Name::EnemiesGadgetsPushSpeedX, uint16_t(side * 4)); }
-inline uint16_t push_speed_y(uint16_t side) { return data::word(data::Name::EnemiesGadgetsPushSpeedY, uint16_t(side * 4)); }
+inline uint16_t push_speed_x(uint16_t side) { return data::words(data::Name::EnemiesGadgetsPushSpeedX)[2u * side]; }
+inline uint16_t push_speed_y(uint16_t side) { return data::words(data::Name::EnemiesGadgetsPushSpeedY)[2u * side]; }
 }  // namespace tables
 
 namespace enemy {

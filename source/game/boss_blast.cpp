@@ -14,7 +14,6 @@ constexpr uint8_t kBlastSparkLayer = 0x0C, kBlastSparkSheet = 0x0C;
 constexpr data::Ref kBlastSparkScript = data::Name::BossBlastSparkScript;
 constexpr uint16_t kBlastSkipBits = 0x06;       // frames with both of these bits set make no spark
 constexpr uint16_t kBlastSoundMask = 0x0F;      // a sound every 16 frames
-constexpr uint16_t kBlastAreaOffsets[] = {0, 2, 4, 6};   // range x, offset x, range y, offset y
 constexpr uint16_t kFlashBlinkFrames = 0x40;
 constexpr sound::Music kBossMusicPack = sound::Music::World1;
 constexpr int kClearedTune = 1;
@@ -34,11 +33,11 @@ void Explosion::burst() const {
     if ((left & kBlastSkipBits) == kBlastSkipBits) return;
     if (!(left & kBlastSoundMask)) sound::play(sound::Effect::BlastCrackle);
     BossRecord &spark = insert_child(state<&ExplosionSpark::appear>, kBlastSparkPriority);
-    const uint32_t area = r_->blast_area;
-    uint16_t at_x = scene_random::below(data::word(area + kBlastAreaOffsets[0]));
-    spark.x = uint16_t(at_x - data::word(area + kBlastAreaOffsets[1]) + r_->x);
-    uint16_t at_y = scene_random::below(data::word(area + kBlastAreaOffsets[2]));
-    spark.y = uint16_t(at_y - data::word(area + kBlastAreaOffsets[3]) + r_->y);
+    const data::Words area = data::words(r_->blast_area);      // across: how wide, from where; down: the same
+    uint16_t at_x = scene_random::below(area[0]);
+    spark.x = uint16_t(at_x - area[1] + r_->x);
+    uint16_t at_y = scene_random::below(area[2]);
+    spark.y = uint16_t(at_y - area[3] + r_->y);
     spark.layer = kBlastSparkLayer;
 }
 

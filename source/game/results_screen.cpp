@@ -56,7 +56,7 @@ unsigned winner() { return g_state->battle.winner & 3; }
 void draw_tally_pair(uint16_t to, uint8_t tile) {
     core::TileMemory::seek(to);
     core::TileMemory::put(data::words(kTallyTiles)[tile]);
-    core::TileMemory::put(data::word(kTallyTiles + 2u * uint8_t(tile + 1)));
+    core::TileMemory::put(data::words(kTallyTiles)[uint8_t(tile + 1)]);
 }
 
 // All four players hold a trophy.
@@ -125,10 +125,10 @@ void leave(Task t) {
 
 // The table entry of the winner (a team battle: its team, 1 or 2).
 uint16_t winner_entry() {
-    return uint16_t((team_battle() ? (g_state->battle.winner & 1) + 1 : winner()) << 1);
+    return team_battle() ? (g_state->battle.winner & 1) + 1 : winner();
 }
 
-uint16_t from_table(uint32_t table) { return data::word(table + winner_entry()); }
+uint16_t from_table(uint32_t table) { return data::words(table)[winner_entry()]; }
 
 void winner_open(Task t) {
     const uint16_t trophies = g_state->battle.wins[winner()];

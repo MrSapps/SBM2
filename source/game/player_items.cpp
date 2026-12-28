@@ -12,7 +12,7 @@
 namespace tables {
 // The disease that presses the bomb button: frames pressed (bit 15) or not.
 constexpr uint16_t kRhythmEnd = 0xFFFF, kRhythmPressed = 0x8000, kRhythmFrames = 0x7FFF;
-inline uint16_t press_rhythm(uint8_t step) { return data::word(data::Name::PlayerItemsPressRhythm, uint8_t(step * 2u)); }
+inline uint16_t press_rhythm(uint8_t step) { return data::words(data::Name::PlayerItemsPressRhythm)[step & 0x7F]; }
 // Items: what a player gets from a skull (by a random number under 16; other lists for a player with a
 // heart and for the battle stage without speed), and a dead player's things: the field that counts
 // them (0: none, kReturningEnd: no more) and their picture.

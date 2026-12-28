@@ -19,10 +19,10 @@ inline uint16_t ai_bombs_within(uint16_t level) { return data::words(data::Name:
 // ... by its speed: how near the middle of a cell it turns.
 inline uint16_t ai_turns_within(uint16_t speed) { return data::words(data::Name::CentreTolerances)[speed]; }
 // ... by an even random number below 32: a way, the step to the cell there, and how many cells to go.
-inline uint16_t ai_random_way(uint16_t random) { return data::word(data::Name::ComputerRandomWay, random); }
-inline uint16_t ai_random_step(uint16_t random) { return data::word(data::Name::ComputerRandomStep, random); }
-inline uint16_t ai_walk(uint16_t random) { return data::word(data::Name::ComputerWalk, random); }
-inline uint16_t ai_short_walk(uint16_t random) { return data::word(data::Name::ComputerShortWalk, random); }
+inline uint16_t ai_random_way(uint16_t random) { return data::words(data::Name::ComputerRandomWay)[random / 2]; }
+inline uint16_t ai_random_step(uint16_t random) { return data::words(data::Name::ComputerRandomStep)[random / 2]; }
+inline uint16_t ai_walk(uint16_t random) { return data::words(data::Name::ComputerWalk)[random / 2]; }
+inline uint16_t ai_short_walk(uint16_t random) { return data::words(data::Name::ComputerShortWalk)[random / 2]; }
 }  // namespace tables
 
 namespace player {

@@ -74,9 +74,7 @@ void BouncerSeeker::seek() const {
         r_->turn_timer = kSeekerTurnFrames;
         turn_towards(direction_to_player());
     }
-    uint32_t speed = kHeadingSpeeds + uint16_t((r_->heading & 0xF) * 4);
-    move_horizontally(data::word(speed));
-    move_vertically(data::word(speed + 2));
+    move_by(data::pairs(kHeadingSpeeds)[r_->heading & 0xF]);
     draw();
     if (stage::Map::tile_under(r_->x, r_->y).tile == tile::Flame) {
         start_animation(kSeekerBurstScript);
@@ -110,7 +108,7 @@ void BouncerEye::open() const {
     uint16_t left = r_->open_timer;
     if (left < kEyeOpeningFrom && !(left & kEyeOpeningStep)) {
         uint16_t step = (left & kEyeOpeningMask) >> 3;
-        uint32_t script = data::place(kEyeOpening + uint16_t(3 * step));
+        uint32_t script = data::packed_places(kEyeOpening)[step];
         start_animation(script);
     }
     draw();
@@ -122,7 +120,7 @@ void BouncerEye::watch() const {
     if (!(g_state->frame.count & kEyeLookEvery)) {
         uint16_t look = uint16_t(direction_to_player() + kAngleRound) & kAngleEighths;
         const data::Ref looks = Boss(kBossController).does(state<&Bouncer::chase>) ? kEyeChaseLooks : kEyeLooks;
-        uint32_t script = data::place(looks + uint16_t(look + (look >> 1)));
+        uint32_t script = data::packed_places(looks)[look / 2];
         start_animation(script);
     }
     if (Boss(kBossController)->hurt_timer && !plays(kEyeHurtScript)) start_animation(kEyeHurtScript);

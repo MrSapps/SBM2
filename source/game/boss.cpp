@@ -70,7 +70,7 @@ void Boss::anchor_sprites(uint16_t anchor_x, uint16_t anchor_y) const {
 // A point against a box of 4 words (x1, x2, y1, y2: relative to the body, offset by
 // 0x1000), read from a 24-bit pointer: a table of the data, normally.
 bool Boss::inside(uint32_t box, uint16_t px, uint16_t py) const {
-    auto edge = [&](uint16_t i) { return data::word(box + 2 * i); };
+    auto edge = [&](uint16_t i) { return data::words(box)[i]; };
     px += kBoxBase;
     py += kBoxBase;
     return uint16_t(r_->x + edge(0)) < px && uint16_t(r_->x + edge(1) - 1) >= px
@@ -168,7 +168,11 @@ void Boss::flash_palette(HurtFlash flash) const {
 void Boss::sense_flames(uint32_t points) const {
     if (boss_watch::watcher) boss_watch::watcher->looks_for_flames(place());
     if (r_->hurt_timer) return;
-    for (; data::word(points) != kSenseEnd; points += 4) sense_flame_at(data::word(points), data::word(points + 2));
+    data::Reader list(points);
+    while (data::word(list.at()) != kSenseEnd) {
+        const data::Pair point = list.pair();
+        sense_flame_at(point.x, point.y);
+    }
 }
 
 void Boss::sense_flame_at(uint16_t dx, uint16_t dy) const {

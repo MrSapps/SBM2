@@ -18,19 +18,19 @@
 namespace tables {
 // ... of a bomb that bounces off a player or jumps again, and of an item that flies off.
 inline uint32_t bounce_path(uint16_t distance, uint16_t direction) {
-    return data::place(data::places_in(data::Name::BouncePaths)[distance] + uint16_t(direction * 2u));
+    return data::places_in(data::places_in(data::Name::BouncePaths)[distance])[direction / 2];
 }
 inline uint32_t item_path(uint16_t distance, uint16_t direction) {
-    return data::place(data::places_in(data::Name::ThrowPaths)[distance] + direction * 2u);
+    return data::places_in(data::places_in(data::Name::ThrowPaths)[distance])[direction / 2];
 }
 // A random distance for them (by a random even number), and the ways back: of a rolling bomb, off a
 // player, off a wall that sends things back.
-inline uint16_t flight_distance(uint16_t random) { return data::word(data::Name::MovingBombFlightDistance, random); }
+inline uint16_t flight_distance(uint16_t random) { return data::words(data::Name::MovingBombFlightDistance)[random / 2]; }
 inline uint16_t turned_back(uint16_t direction) { return data::words(data::Name::MovingBombTurnedBack)[direction]; }
-inline uint16_t opposite(uint16_t direction) { return data::word(data::Name::MovingBombOpposite, direction); }
-inline uint16_t sent_back(uint16_t direction) { return data::word(data::Name::OppositeDirections, direction); }
+inline uint16_t opposite(uint16_t direction) { return data::words(data::Name::MovingBombOpposite)[direction / 2]; }
+inline uint16_t sent_back(uint16_t direction) { return data::words(data::Name::OppositeDirections)[direction / 2]; }
 // The animation of a bomb (by its kind) or an item that falls into a pit.
-inline uint16_t falling_bomb(uint8_t kind) { return data::word(data::Name::MovingBombFallingBomb, uint8_t(kind << 1)); }
+inline uint16_t falling_bomb(uint8_t kind) { return data::words(data::Name::MovingBombFallingBomb)[kind & 0x7F]; }
 inline uint16_t falling_item() { return data::word(data::Name::MovingBombFallingItem); }
 }  // namespace tables
 
@@ -136,14 +136,14 @@ void Thrown::set_path(uint32_t path) const {
 
 // One frame of it: {state bits, x speed, y speed}. False: the path is over.
 bool Thrown::follow_path() const {
-    constexpr uint16_t kPathEnd = 0xFFFF, kPathEntry = 6;
-    uint32_t path = r_->path;
-    uint16_t bits = data::word(path);
+    constexpr uint16_t kPathEnd = 0xFFFF;
+    data::Reader path(r_->path);
+    const uint16_t bits = path.word();
     if (bits == kPathEnd) return false;
     r_->state = uint16_t((r_->state & ~kFlightState) | bits);
-    r_->x_speed = data::word(path + 2);
-    r_->y_speed = data::word(path + 4);
-    r_->path += kPathEntry;
+    r_->x_speed = path.word();
+    r_->y_speed = path.word();
+    r_->path = path.at();
     return true;
 }
 

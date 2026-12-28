@@ -10,10 +10,10 @@ namespace boss_shared {
 void add_score(uint16_t hundreds) { g_state->player.score_hundreds += hundreds; }
 
 void expand_scene_map(uint32_t map, uint32_t words) {
+    data::Reader pieces(map);
     for (uint16_t row = 0; row < kSceneRows; ++row)
         for (uint16_t column = 0; column < kSceneColumns; ++column) {
-            const uint8_t index = data::byte(map++);
-            g_state->graphics.boss_map[row * kSceneRowStride + column] = data::word(words + 2 * index);
+            g_state->graphics.boss_map[row * kSceneRowStride + column] = data::words(words)[pieces.byte()];
         }
 }
 

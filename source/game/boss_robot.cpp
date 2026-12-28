@@ -91,17 +91,15 @@ void Robot::step_on_grid() const {
     r_->step_timer = kRobotStepFrames;
     r_->x = uint16_t((r_->x + kGridHalf) & kGridMask);
     r_->y = uint16_t(((r_->y + kGridHalf) & kGridMask) + kGridCentre);
-    r_->direction = data::word(kRobotDirections + 2 * direction_to_player());
-    uint32_t script = data::place(kRobotScripts + 3 * (r_->direction & 3));
+    r_->direction = data::words(kRobotDirections)[direction_to_player()];
+    uint32_t script = data::packed_places(kRobotScripts)[r_->direction & 3];
     if (!plays(script)) start_animation(script);
 }
 
 // It walks one step along its direction, draws, and its feet make a sound on two frames of the
 // animation.
 void Robot::move_and_draw() const {
-    uint32_t speed = kRobotSpeeds + uint16_t(4 * r_->direction);   // (the offset is 16 bits)
-    move_horizontally(data::word(speed));
-    move_vertically(data::word(speed + 2));
+    move_by(data::pairs(kRobotSpeeds)[r_->direction & 0x3FFF]);
     draw_around_player();
 }
 

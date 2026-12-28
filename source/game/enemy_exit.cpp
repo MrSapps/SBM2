@@ -28,7 +28,7 @@ constexpr uint16_t kWakeKeep = 0x1FFF;
 constexpr uint8_t kReleaseFlash = 0x80;
 constexpr uint16_t kListEndMark = 0x8000;       // exit_keeps_kind: the end
 // The kinds a burning exit never lets out (a list ended by 0x8000; `position` in bytes).
-uint16_t exit_keeps_kind(uint16_t position) { return data::word(data::Name::EnemyExitKeepsKind, position); }
+uint16_t exit_keeps_kind(uint16_t position) { return data::words(data::Name::EnemyExitKeepsKind)[position]; }
 
 // 0xB2.
 constexpr uint16_t kFirstEnemyPosition = 5;  // the list position a shot's scan starts at
@@ -103,7 +103,7 @@ void Exit::release_hidden() const {
         uint16_t flags = e->flags;
         if ((flags & kHiddenEnemy) != kHiddenEnemy) continue;
         uint16_t i = 0, kept;
-        while (!((kept = exit_keeps_kind(i)) & kListEndMark) && kept != e->kind) i += 2;
+        while (!((kept = exit_keeps_kind(i)) & kListEndMark) && kept != e->kind) i++;
         if (!(kept & kListEndMark)) continue;               // a kind the exit keeps
         e->flags = uint16_t((flags & kWakeKeep) | kFlashing);
         e->flash_time = kReleaseFlash;

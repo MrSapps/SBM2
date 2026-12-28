@@ -206,8 +206,9 @@ constexpr uint8_t kDarkLook = 0x02, kLitLook = 0x00;
 
 void prize_open(Task t) {
     const uint16_t number = t.own<Prize>().number;
-    t.show(data::place(kPrizeScripts + 3u * number));
-    t.place(data::word(kPrizePlaces + 4u * number), data::word(kPrizePlaces + 4u * number + 2));
+    t.show(data::packed_places(kPrizeScripts)[number]);
+    const data::Pair place = data::pairs(kPrizePlaces)[number];
+    t.place(place.x, place.y);
     t.go_on(prize_lit);
 }
 

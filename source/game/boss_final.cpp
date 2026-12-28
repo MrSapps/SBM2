@@ -389,10 +389,10 @@ void FinalBoss::reform() const {
 // Every 16 frames it aims at its waypoint (the player's position stands in for it while the angle
 // and the box are worked out); within the box of the waypoint it picks another at random.
 void FinalBoss::aim() const {
-    uint32_t point = kWaypoints + uint16_t((r_->waypoint & 0xF) * 4);
+    const data::Pair waypoint = data::pairs(kWaypoints)[r_->waypoint & 0xF];
     uint16_t player_x = player_one().x, player_y = player_one().y;
-    player_one().x = data::word(point);
-    player_one().y = data::word(point + 2);
+    player_one().x = waypoint.x;
+    player_one().y = waypoint.y;
     if (box_has_player(kWaypointBox)) r_->waypoint = scene_random::next() & 0xF;
     r_->heading = uint8_t(direction_to_player());
     player_one().y = player_y;
@@ -405,9 +405,7 @@ void FinalBoss::fly() const {
     if (!(g_state->boss.frames & kAimEvery)) aim();
     data::Ref speeds = r_->hit_points < kForm2FasterBelow ? kForm2Speeds[2]
                       : r_->hit_points < kForm2FastBelow ? kForm2Speeds[1] : kForm2Speeds[0];
-    uint32_t speed = speeds + uint16_t((r_->heading & 0xF) * 4);
-    move_horizontally(data::word(speed));
-    move_vertically(data::word(speed + 2));
+    move_by(data::pairs(speeds)[r_->heading & 0xF]);
     animate_scene(kForm2Scene, kFinalSceneWords);
     anchor_form2();
     sense_flames(kForm2SenseList);

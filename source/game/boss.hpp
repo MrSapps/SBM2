@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "boss_record.hpp"
+#include "data.hpp"
 #include "state.hpp"
 
 class Boss {
@@ -25,6 +26,7 @@ public:
     void move_horizontally(uint16_t speed) const;
     // Move down by the signed `speed` (the same fixed point).
     void move_vertically(uint16_t speed) const;
+    void move_by(data::Pair speed) const { move_horizontally(speed.x); move_vertically(speed.y); }
     // The draw offsets of the sprites round the body: the sprite offsets
     // are set to (anchor - position).
     void anchor_sprites(uint16_t anchor_x = 0x30, uint16_t anchor_y = 0x30) const;

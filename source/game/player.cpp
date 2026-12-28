@@ -14,8 +14,8 @@
 // The tables that only this file reads.
 namespace tables {
 // What a player does with a bomb it throws: its pose by facing, and the one for picking it up.
-inline uint16_t throw_pose(uint16_t facing) { return data::word(data::Name::PlayerThrowPose, facing); }
-inline uint16_t lift_pose(uint16_t facing) { return data::word(data::Name::PlayerLiftPose, facing); }
+inline uint16_t throw_pose(uint16_t facing) { return data::words(data::Name::PlayerThrowPose)[facing / 2]; }
+inline uint16_t lift_pose(uint16_t facing) { return data::words(data::Name::PlayerLiftPose)[facing / 2]; }
 }  // namespace tables
 
 namespace player {

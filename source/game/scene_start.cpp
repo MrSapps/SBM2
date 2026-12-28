@@ -167,7 +167,7 @@ void start_demo() {
     const uint16_t next = uint16_t(g_state->title.demo_on + 1);
     const uint16_t demo = next < tables::kDemos ? next : 0;
     g_state->title.demo_on = demo;
-    g_state->stage.number = data::word(tables::kDemoArenas + 2u * (demo & 3));
+    g_state->stage.number = data::words(tables::kDemoArenas)[demo & 3];
     start_play(game_mode::Battle | game_mode::Demo);
 }
 

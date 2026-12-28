@@ -88,6 +88,7 @@ void let_out(const Pair &tunnel) {
 // ---------------------------------------------------------------------------------------------
 // Doors: each has its own pictures, one list of them per step, and its own cells.
 
+constexpr uint16_t kLastCell = 0x8000;           // ends a list of cells
 struct DoorPictures { data::Ref pictures, cells; };
 constexpr DoorPictures kDoors[] = {
     {data::Name::ArenaDoorSteps1, data::Name::ArenaDoorCells1},
@@ -101,9 +102,9 @@ void move_door(const DoorPictures &door, StepCounter &counter) {
     if (idle(counter)) return;
     const uint16_t step = counter.step;
     if (!step_is_due(counter.frames_left, data::words(kFramesOfStep)[step])) return;
-    uint32_t picture = data::place(door.pictures + step * 4u);
-    for (uint32_t cell = door.cells; !(data::word(cell) & 0x8000); cell += 2, picture += 2)
-        cells::picture(data::word(cell)) = data::word(kPictureCodes + uint16_t(data::word(picture) * 2));
+    data::Reader door_cells(door.cells), pictures(data::places_in(door.pictures)[step]);
+    for (uint16_t cell; !((cell = door_cells.word()) & kLastCell);)
+        cells::picture(cell) = data::words(kPictureCodes)[pictures.word() & 0x7FFF];
     advance(counter);
 }
 
@@ -142,11 +143,11 @@ void burn_group(int number) {
     if (idle(counter) || !step_is_due(counter.frames_left, kFrames)) return;
     const uint16_t step = counter.step;
     for (const Place &place : group.places) {
-        uint32_t code = data::place(place.pictures + step * 4u);
-        for (uint32_t at = place.cells; !(data::word(at) & 0x8000); at += 4, code += 2) {
-            const uint16_t gfx = data::word(at), cell = data::word(at + 2);
+        data::Reader fire_cells(place.cells), codes(data::places_in(place.pictures)[step]);
+        for (uint16_t gfx; !((gfx = fire_cells.word()) & kLastCell);) {
+            const uint16_t cell = fire_cells.word();
             drive_out_skull(cell, gfx);
-            const uint16_t picture = data::word(kPictureCodes + uint16_t(data::word(code) * 2));
+            const uint16_t picture = data::words(kPictureCodes)[codes.word() & 0x7FFF];
             burn(cell, gfx, uint16_t((picture & kWithoutPalette) | g_state->arena.fire_colours[number]), step == kLastFireStep, number == 1);
         }
     }
@@ -180,7 +181,7 @@ void move_lever(const Lever &lever, StepCounter &counter) {
     if (step == 0) g_state->arena.belts ^= lever.switches;
     if (!step_is_due(counter.frames_left, lever.frames)) return;
     const bool on = g_state->arena.belts & lever.switches;
-    const uint16_t picture = data::word((on ? lever.pictures_on : lever.pictures_off) + step * 2u);
+    const uint16_t picture = data::words(on ? lever.pictures_on : lever.pictures_off)[step];
     if (picture & 0x8000) {
         counter.step = kIdle;
         counter.frames_left = 0;
@@ -230,16 +231,15 @@ void change_glow() {
     constexpr uint16_t kCallsBetween = 0x0280;
     constexpr data::Ref kDim = data::Name::BattleArenaDim, kLit = data::Name::BattleArenaLit;
     constexpr int kSpots = 4;
-    constexpr uint32_t kSource = 8;
     if (++g_state->arena.lights_calls < kCallsBetween) return;
     g_state->arena.lights_calls = 0;
     g_state->arena.lights_bright ^= 1;
-    const uint32_t records = g_state->arena.lights_bright & 1 ? kLit : kDim;
+    data::Reader records(g_state->arena.lights_bright & 1 ? kLit : kDim);
     for (int i = 0; i < kSpots; i++) {
-        const uint32_t from = records + i * kSource;
         AnimatedTile &tile = g_state->graphics.animated[i];
-        tile = {data::byte(from), data::byte(from + 1), data::byte(from + 2), data::byte(from + 2)};
-        for (uint32_t k = 0; k < 5; k++) tile.pictures[k] = data::byte(from + 3 + k);
+        const uint8_t flags = records.byte(), period = records.byte(), wait = records.byte();
+        tile = {flags, period, wait, wait};
+        for (uint32_t k = 0; k < 5; k++) tile.pictures[k] = records.byte();
     }
     g_state->graphics.animated[kSpots].flags = AnimatedTile::kEnd;
 }

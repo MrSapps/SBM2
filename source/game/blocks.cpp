@@ -19,24 +19,24 @@ namespace tables {
 constexpr uint16_t kDissolved = 0xFFFF;
 inline uint16_t dissolving_block_gfx(uint8_t type, uint8_t offset) {
     const uint32_t types = data::at(data::Name::DissolvingBlockPictures);
-    return data::word(data::beside(types, data::word(types + uint8_t(type << 1))) + offset);
+    return data::words(data::beside(types, data::words(types)[type & 0x7F]))[offset / 2];
 }
 // The picture of an item lying on the floor.
-inline uint16_t item_gfx(uint16_t item) { return data::word(data::Name::ItemPictures, uint16_t(item << 1)); }
+inline uint16_t item_gfx(uint16_t item) { return data::words(data::Name::ItemPictures)[item]; }
 // Soft blocks that grow back: whether a stage has them, the pictures by byte offset (kGrown: the last
 // one was shown), and the frames to the next block by a random even number.
 constexpr uint16_t kGrown = 0x8000;
-inline bool blocks_grow_back(uint16_t stage) { return data::word(data::Name::BlocksGrowBack, uint16_t(stage << 1)); }
-inline uint16_t growing_block_gfx(uint16_t offset) { return data::word(data::Name::BlocksGrowingBlockGfx, offset); }
-inline uint16_t regrowth_delay(uint16_t random) { return data::word(data::Name::BlocksRegrowthDelay, random); }
+inline bool blocks_grow_back(uint16_t stage) { return data::words(data::Name::BlocksGrowBack)[stage]; }
+inline uint16_t growing_block_gfx(uint16_t offset) { return data::words(data::Name::BlocksGrowingBlockGfx)[offset / 2]; }
+inline uint16_t regrowth_delay(uint16_t random) { return data::words(data::Name::BlocksRegrowthDelay)[random / 2]; }
 // The closing arena: the order its places are filled in, the pictures of a falling block (kLanded: the
 // last one was shown), and the floor cells of arena 3 that change.
 constexpr uint8_t kLastPlace = 0xFF, kSecretOnly = 0xFE;
 constexpr uint16_t kLanded = 0x8000;
 inline uint8_t closing_place(uint16_t i) { return data::byte(data::Name::BlocksClosingPlace, i); }
-inline uint16_t falling_block_gfx(uint16_t i) { return data::word(data::Name::BlocksFallingBlockGfx, uint16_t(i << 1)); }
+inline uint16_t falling_block_gfx(uint16_t i) { return data::words(data::Name::BlocksFallingBlockGfx)[i]; }
 // Every cell of the arena, by byte offset (bit 15 ends the list).
-inline uint16_t arena_cell(uint16_t offset) { return data::word(data::Name::BlocksArenaCell, offset); }
+inline uint16_t arena_cell(uint16_t offset) { return data::words(data::Name::BlocksArenaCell)[offset / 2]; }
 // Arena 2: which players belong together, by the pairs that touch: four bits a player, 0 alone, 1 or 2 its crowd.
 constexpr data::Ref kClosingFloorFrames = data::Name::BlocksClosingFloorFrames;
 inline uint16_t closing_floor_cell(uint16_t i) { return data::words(data::Name::BlocksClosingFloorCell)[i]; }
@@ -287,8 +287,8 @@ std::optional<AnimatedCell::Frame> AnimatedCell::next_frame() const {
     constexpr int kFrameSize = 8;
     for (;;) {
         const uint32_t at = r_.frames + uint16_t(r_.frame * kFrameSize);
-        const uint16_t picture = data::word(at);
-        if (picture != kListEnd) return Frame{picture, data::word(at + 2), data::word(at + 4)};
+        const data::Words frame = data::words(at);
+        if (frame[0] != kListEnd) return Frame{frame[0], frame[1], frame[2]};
         if (!(r_.state & kLoops)) return std::nullopt;
         r_.wait = 0;
         r_.frame = 0;

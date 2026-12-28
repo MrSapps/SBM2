@@ -17,7 +17,7 @@ namespace tables {
 // A bomb's animation: the frame table for an animation set (0-0x1F), or the alternate one.
 inline uint32_t bomb_anim_table(uint16_t set) { return data::places_in(data::Name::BombAnimTable)[set]; }
 constexpr data::Ref kBombAnimAlt = data::Name::BombAnimAlt;
-inline uint16_t anim_frame(uint32_t table, uint8_t frame) { return data::word(table + frame * 2u); }
+inline uint16_t anim_frame(uint32_t table, uint8_t frame) { return data::words(table)[frame]; }
 // Frames a blast animation step lasts (0xFF ends it).
 inline uint8_t blast_step_length(uint8_t step) { return data::byte(data::Name::BombsBlastStepLength, step); }
 constexpr uint8_t kBlastEnd = 0xFF;

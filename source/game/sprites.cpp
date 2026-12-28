@@ -117,7 +117,7 @@ uint8_t own_attributes(const Object &o, const Piece &piece) {
 // Where a tile that is always in tile memory lies.
 uint8_t fixed_tile(const Object &o, uint16_t listed) {
     const bool face = (listed & kPictureTile) < kFirstPlainFixedTile;
-    const uint16_t tile = face ? data::word(kFaceTiles + uint8_t(o->bomb_kind << 1)) : listed;
+    const uint16_t tile = face ? data::words(kFaceTiles)[o->bomb_kind & 0x7F] : listed;
     const uint8_t at = data::byte(kFixedTiles + (tile & kFixedTileMask));
     return listed & kFixedLowerRow ? uint8_t((at & 0x0F) | kLowerRowTiles) : at;
 }
@@ -187,7 +187,7 @@ void copy_tiles(const Object &o) {
         uint16_t *const to = g_state->graphics.players_tiles + (listed >> kBufferTileShift) * GraphicsState::kTileWords;
         for (int row : {0, 16})
             for (int i = 0; i < 2 * GraphicsState::kTileWords; i++)
-                to[row * GraphicsState::kTileWords + i] = data::word(from + row * kTileBytes + 2 * i);
+                to[row * GraphicsState::kTileWords + i] = data::words(from + row * kTileBytes)[i];
     }
     g_state->graphics.players_tiles_changed = true;
 }
@@ -248,7 +248,7 @@ void draw_player(const Object &o) {
 void draw_enemy(const Object &o) {
     const uint16_t state = o->state;
     if (!(state & kLive) || (state & kOffScreen)) return;
-    int slot = data::word(kFirstSlots + uint16_t(o->slot_group * 2));
+    int slot = data::words(kFirstSlots)[o->slot_group];
     Picture(o).for_each([&](const Piece &piece) {
         slot = take_free_slot(slot);
         draw_enemy_piece(o, slot, piece);

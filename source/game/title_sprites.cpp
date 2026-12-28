@@ -125,7 +125,7 @@ void title_screen::cursor_follows(Task t) {
 
 void title_screen::cursor_flashes(Task t) {
     t.show(kMoveScript);
-    palette_fades::start(kFlashPalette, data::place(kRowFades + 3 * row()), kFlashSpeed);
+    palette_fades::start(kFlashPalette, data::packed_places(kRowFades)[row()], kFlashSpeed);
     t.go_on(go_on_flashing);
     flash(t, row());
 }

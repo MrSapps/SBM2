@@ -152,24 +152,23 @@ void Object::choose_animation() const {
 
 // Runs steps up to the next wait.
 void Object::run_script() const {
-    uint32_t at = r_->script;
+    data::Reader script(r_->script);
     for (;;) {
-        const uint16_t step = data::word(at);
+        const uint16_t step = script.word();
         switch (Step(step >> 12)) {
         case Step::Wait:
             r_->timer = step & kStepValue;
-            at += 2;
-            r_->script = at;
+            r_->script = script.at();
             return;
-        case Step::Picture:
-            r_->picture = data::beside(at, data::word(at + 2));
-            at += 4;
+        case Step::Picture: {
+            const uint32_t here = script.at();
+            r_->picture = data::beside(here, script.word());
             break;
+        }
         case Step::Jump:                              // (its other uses, and the other commands, are in no script)
-            at = data::place(at + 2);
+            script = data::Reader(script.place());
             break;
         case Step::Skip:
-            at += 2;
             break;
         default:
             return;

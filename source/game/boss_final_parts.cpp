@@ -46,7 +46,7 @@ constexpr uint16_t kBallStuck = 0xFFFF;
 constexpr uint16_t kHardBlockTiles[] = {0xC6, 0xC5};
 bool final_boss_does(BossRecord::State what) { return Boss(kBossController).does(what); }
 uint16_t volley_left() { return Boss(kBossController)->volley_timer; }
-uint32_t ball_script(uint16_t direction) { return data::place(kBallScripts + uint16_t((direction & 3) * 3)); }
+uint32_t ball_script(uint16_t direction) { return data::packed_places(kBallScripts)[direction & 3]; }
 }  // namespace
 
 void FinalBossArm::appear() const {
@@ -254,9 +254,7 @@ void FinalBall::take_over() const {
 }
 
 void FinalBall::move() const {
-    uint32_t speed = kBallSpeeds + uint16_t((r_->direction & 3) * 4);
-    move_horizontally(data::word(speed));
-    move_vertically(data::word(speed + 2));
+    move_by(data::pairs(kBallSpeeds)[r_->direction & 3]);
 }
 
 // The tile under the point is a lit bomb or a hard block.
@@ -271,9 +269,9 @@ void FinalBall::avoid_obstacles() const {
     r_->turns_left = kBallTurns;
     for (;;) {
         uint16_t keep_x = r_->x, keep_y = r_->y;
-        uint32_t ahead = kBallAhead + uint16_t((r_->direction & 3) * 4);
-        r_->x += data::word(ahead);
-        r_->y += data::word(ahead + 2);
+        const data::Pair ahead = data::pairs(kBallAhead)[r_->direction & 3];
+        r_->x += ahead.x;
+        r_->y += ahead.y;
         bool blocked = blocked_ahead();
         r_->y = keep_y;
         r_->x = keep_x;

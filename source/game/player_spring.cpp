@@ -14,10 +14,10 @@
 namespace tables {
 // A spring: the player's pictures by facing (2 right, 4 left, 8 down, 0x10 up) as it sinks in, is thrown up
 // and turns over in the air; the pictures of the spring itself; the shadow the player casts.
-inline uint16_t sinking_sprite(uint16_t facing) { return data::word(data::Name::PlayerSpringSinkingSprite, facing); }
-inline uint16_t flying_sprite(uint16_t facing) { return data::word(data::Name::PlayerSpringFlyingSprite, facing); }
-inline uint16_t spinning_sprite(uint16_t facing) { return data::word(data::Name::PlayerSpringSpinningSprite, facing); }
-inline uint16_t spinning_again_sprite(uint16_t facing) { return data::word(data::Name::PlayerSpringSpinningAgainSprite, facing); }
+inline uint16_t sinking_sprite(uint16_t facing) { return data::words(data::Name::PlayerSpringSinkingSprite)[facing / 2]; }
+inline uint16_t flying_sprite(uint16_t facing) { return data::words(data::Name::PlayerSpringFlyingSprite)[facing / 2]; }
+inline uint16_t spinning_sprite(uint16_t facing) { return data::words(data::Name::PlayerSpringSpinningSprite)[facing / 2]; }
+inline uint16_t spinning_again_sprite(uint16_t facing) { return data::words(data::Name::PlayerSpringSpinningAgainSprite)[facing / 2]; }
 constexpr data::Ref kSpringFrames = data::Name::PlayerSpringFrames, kSpringFramesInBattle = data::Name::PlayerSpringFramesInBattle;
 constexpr data::Ref kShadowRecord = data::Name::PlayerSpringShadowRecord;
 // One of the four directions (pad bits), by a random number 0-3.

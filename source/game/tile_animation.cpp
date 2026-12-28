@@ -13,7 +13,6 @@ constexpr uint8_t kDue = 0x80, kHeld = 0x02, kFuses = 0x01, kLoopFrom = 0xF0, kP
 
 // (data) The lists: a record's flags, slot and period, then its pictures up to kNextRecord or kEnd.
 constexpr data::Ref kWorldLists = data::Name::TileAnimationWorldLists, kArenaLists = data::Name::TileAnimationArenaLists, kBossList = data::Name::TileAnimationBossList;
-constexpr uint32_t kListPointerBytes = 4;
 constexpr uint16_t kBossLevel = 7;
 constexpr uint8_t kNextRecord = 0xFE, kEnd = 0xFF;
 
@@ -41,21 +40,22 @@ void TileAnimation::clear() {
 void TileAnimation::load_for_stage() {
     const uint16_t stage = g_state->stage.number;
     const bool boss = (stage & 0x0F) == kBossLevel;
-    load(boss ? kBossList : data::place(kWorldLists + ((stage & 0xF0) >> 4) * kListPointerBytes));
+    load(boss ? kBossList : data::places_in(kWorldLists)[(stage & 0xF0) >> 4]);
 }
 
 void TileAnimation::load_for_battle() {
-    load(data::place(kArenaLists + (g_state->stage.number & 0x0F) * kListPointerBytes));
+    load(data::places_in(kArenaLists)[g_state->stage.number & 0x0F]);
 }
 
-void TileAnimation::load(uint32_t source) {
+void TileAnimation::load(uint32_t list) {
+    data::Reader source(list);
     clear();
     g_state->graphics.animated_next.ready = false;
-    for (AnimatedTile *tile = g_state->graphics.animated; data::byte(source) != kEnd; tile++) {
-        *tile = {data::byte(source), data::byte(source + 1), data::byte(source + 2)};
-        source += 3;
+    for (AnimatedTile *tile = g_state->graphics.animated; data::byte(source.at()) != kEnd; tile++) {
+        const uint8_t flags = source.byte(), period = source.byte();
+        *tile = {flags, period, source.byte()};
         uint8_t *picture = tile->pictures;
-        do *picture = data::byte(source++);
+        do *picture = source.byte();
         while (*picture != kNextRecord && *picture++ != kEnd);
         if (picture != tile->pictures && picture[-1] == kEnd) return;
     }

@@ -106,7 +106,7 @@ bool confirmed_on_any_pad() { return g_state->scene.pressed_on_any_pad & (kStart
 uint16_t frame_count() { return g_state->scene.frame; }
 
 void copy_colours(uint32_t from, int first, int count) {
-    for (int i = 0; i < count; i++) g_state->graphics.colours[first + i] = data::word(from + 2u * i);
+    for (int i = 0; i < count; i++) g_state->graphics.colours[first + i] = data::words(from)[i];
 }
 
 }  // namespace scene

@@ -22,7 +22,7 @@ constexpr data::Ref kDefaultAnimation = data::Name::ObjectDefaultAnimation;   //
 std::optional<Object> Object::allocate() {
     for (int i = 0; i < kSpawnSlots; i++) {
         Object o(uint16_t(kFirstSpawnSlot + i * 0x100));
-        if (!(o->state & 0x8000)) {
+        if (!(o->state & Live)) {
             return o;
         }
     }
@@ -39,7 +39,7 @@ constexpr uint16_t kNextSetStep = 0x20;               // the table entry of the 
 std::optional<Object> Object::spawn_slot() {
     for (int i = 0; i < kEffectSlots; i++) {
         Object o(uint16_t(kFirstEffectSlot + i * 0x100));
-        if (!(o->state & 0x8000)) {
+        if (!(o->state & Live)) {
             o->cell &= 0xFF00;
             o->place &= 0xFF00;
             return o;

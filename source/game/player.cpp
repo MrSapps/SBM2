@@ -335,7 +335,7 @@ void Player::lose_mount() const {
     louie->animation = 0;
     louie->animation_set = kSpriteHurt;
     louie->timer = kLouieFreed;
-    louie->animation_flags = (louie->animation_flags & 0x7FFF) | 3;
+    louie->animation_flags = (louie->animation_flags & ~Object::AnimationRuns) | 3;
     louie->x_speed = louie->x_speed_fraction = 0;
     louie->y_speed = louie->y_speed_fraction = 0;
     louie->plan = kLouieRunsAway;

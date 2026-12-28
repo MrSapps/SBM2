@@ -48,6 +48,7 @@ struct SpecialCell {
     uint16_t drawn = 0;                                // the picture the light switch was last given
 
     bool is_end() const { return state == kEnd; }
+    bool is_none() const { return state & 0x8000; }    // a list's end, or done with
 };
 
 // A soft block or an item that burns away.
@@ -74,6 +75,8 @@ struct AnimatedFloor {
 struct MagnetRecord {
     uint16_t state = 0, cell = 0, picture = 0, tile = 0;
     uint16_t facing = 0;                               // 0, 2, 4, 6: clockwise quarter turns
+
+    bool is_none() const { return state & 0x8000; }
 };
 
 struct FieldState {

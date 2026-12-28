@@ -65,7 +65,7 @@ constexpr FloorSwitch kFurnaceButton{&FieldState::button, 0x1CC8, 0x0001}, kShut
 
 bool goes_down(const FloorSwitch &s) {
     const SpecialCell &cell = (g_state->field.*s.cell)[0];
-    if (cell.state & 0x8000) return false;   // (none in this stage)
+    if (cell.is_none()) return false;   // (none in this stage)
     if (g_state->stage.switches_done & s.done) return false;
     if (cells::picture(cell.picture) != s.pressed_picture) return false;
     g_state->stage.switches_done |= s.done;

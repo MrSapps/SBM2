@@ -19,6 +19,7 @@ constexpr uint16_t kNewPicture = 0x0001, kWalks = 0x1000, kTurned = 0x2000, kSta
 // kBlockedAxes
 constexpr uint16_t kAcrossBlocked = 0x0100, kDownBlocked = 0x0200;
 
+constexpr uint16_t kAway = 0x8000;                    // `mode` of a player: it rides or flies
 constexpr uint16_t kWhitePalette = 7;
 constexpr uint8_t kFlashesForever = 0xFF;
 constexpr uint16_t kTurningStage = 2;                 // CurrentStage: the players turn by kBlockedAxes
@@ -130,7 +131,7 @@ void Object::track_direction() const {
     // (The original means to test the status' lock here, but reads these flags again.)
     if (flags & kNewPicture) return;
     const bool battle = g_state->mode.flags & game_mode::Battle;
-    if (!battle && (r_->mode & 0x8000)) return;
+    if (!battle && (r_->mode & kAway)) return;
     const uint16_t blocked = g_state->stage.number == kTurningStage ? r_->blocked_axes : 0;
     if (!(blocked & kAcrossBlocked)) head(held, heading::Right, heading::Left, RunsLeft);
     if (!(blocked & kDownBlocked)) head(held, heading::Down, heading::Up, RunsUp);
@@ -186,11 +187,11 @@ void Object::animate() const {
 
 void Object::restart_own_animation() const {
     uint16_t &flags = r_->animation_flags;
-    if (flags & 0x8000) return;
+    if (flags & AnimationRuns) return;
     const uint32_t list = r_->animations[r_->animation];
     r_->script = data::beside(list, data::word(list + r_->animation_number));
     r_->timer = 0;
-    flags |= 0x8000;
+    flags |= AnimationRuns;
 }
 
 void Object::animate_own() const {
@@ -198,7 +199,7 @@ void Object::animate_own() const {
     if (timer == kAnimationOver) {
         const uint16_t n = r_->animation_number;
         const bool walking = n >= kFirstWalkingAnimation && n <= kLastWalkingAnimation;
-        if (!(r_->kind & kItemKind) && walking) r_->animation_flags &= uint16_t(~0x8000);
+        if (!(r_->kind & kItemKind) && walking) r_->animation_flags &= uint16_t(~AnimationRuns);
         return;
     }
     if (timer == 0 || --timer == 0) run_script();

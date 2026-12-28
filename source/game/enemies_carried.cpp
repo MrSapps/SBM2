@@ -284,7 +284,7 @@ void MovingBomb::follow_flight_path() const {
         come_down();
         return;
     }
-    r_->state = uint16_t((r_->state & 0xFFF0) | bits);
+    r_->state = uint16_t((r_->state & ~Object::Motion) | bits);
     r_->x_speed = path.word();
     r_->y_speed = path.word();
     r_->flight = path.at();
@@ -314,7 +314,7 @@ void MovingBomb::come_down() const {
 }
 
 void MovingBomb::update_thrown_bomb() const {
-    if (!(r_->state & 0x8000)) return;
+    if (!(r_->state & Object::Live)) return;
     follow_flight_path();
     common_tick();
     g_state->bombs.tile_under = cells::tile(r_->cell);

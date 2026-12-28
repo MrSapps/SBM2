@@ -63,7 +63,7 @@ void list_free_cells() {
 void show_appearing(const stage::CellCentre &at) {
     for (int i = 0; i < kSlots; i++) {
         const Object o(uint16_t(kFirstSlot + i * 0x100));
-        if (o->state & 0x8000) continue;
+        if (o->state & Object::Live) continue;
         o.clear();
         o->state = kAppearing;
         o->flags = kAppearingFlags;

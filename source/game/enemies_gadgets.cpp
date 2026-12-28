@@ -97,7 +97,7 @@ void set_speed(const Object &o, bool along_x) {
 }
 void player_walks(uint16_t heading, uint16_t state_bits) {
     Object p = first_player();
-    p->state = uint16_t((p->state & 0xFFFC) | state_bits);
+    p->state = uint16_t((p->state & ~Object::Runs) | state_bits);
     stop_speeds(p);
     set_speed(p, horizontal(heading));
 }
@@ -528,7 +528,7 @@ void Machine::start_pushing() const {
     cells::picture(gfx) = kFloorGfx;
     cells::first_picture(gfx) = kFloorGfx;
     uint16_t side = r_->push_side;
-    r_->state = uint16_t((r_->state & 0xFFF0) | tables::push_state(side));
+    r_->state = uint16_t((r_->state & ~Object::Motion) | tables::push_state(side));
     r_->x_speed_fraction = tables::push_speed_x(side);
     r_->y_speed_fraction = tables::push_speed_y(side);
 }

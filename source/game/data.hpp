@@ -21,7 +21,8 @@ constexpr size_t kNames = 0
 extern uint32_t places[kNames];            // filled in by the loader
 inline uint32_t at(Name name) { return places[size_t(name)]; }
 
-// All of them, one after another: `at` is where one of its bytes is, as the tables themselves say it.
+// All of them, one after another: `at` is where one of its bytes is, as the tables themselves say it. The first is
+// far from 0, so that no place looks like a small number (lists of pictures tell a wait from a place by that).
 constexpr uint32_t kFirst = 0xC00000;
 extern const uint8_t *bytes;               // (set by the loader too)
 extern uint32_t size;

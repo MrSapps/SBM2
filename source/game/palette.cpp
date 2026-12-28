@@ -126,7 +126,7 @@ void load_world_stage() {
 void load_light_switch() {
     if (stage() != kLightSwitchStage) return;
     stage::find_light_switch();
-    if (!(g_state->field.light_switch[0].state & 0x8000)) copy_rows(kLightRow, kLightsOutColours, kLightRows);
+    if (!g_state->field.light_switch[0].is_none()) copy_rows(kLightRow, kLightsOutColours, kLightRows);
 }
 
 // The exit's colour changes every other time.

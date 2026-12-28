@@ -4,6 +4,7 @@
 #include "objects.hpp"
 #include "player.hpp"
 #include "state.hpp"
+#include "tiles.hpp"
 #include "data.hpp"
 
 // The tables that only this file reads.
@@ -128,7 +129,7 @@ void Player::save_motion() const {
 }
 
 // The speeds the player moves at: from the table, by its level (a rider moves at level 1).
-bool Player::rides() const { return !(g_state->mode.flags & 0x8000) && (r_->mount & 0x8000); }
+bool Player::rides() const { return !(g_state->mode.flags & game_mode::Battle) && (r_->mount & 0x8000); }
 
 uint16_t Player::speed_level() const { return rides() ? 1 : r_->kit.level; }
 

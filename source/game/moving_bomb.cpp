@@ -46,6 +46,7 @@ constexpr uint16_t kTurnedRound = 0x1000;         // it has come off a wall that
 constexpr uint16_t kFalls = 0x2000;               // it fell into a pit
 // Status.
 constexpr uint16_t kFlying = 0x0010, kRolling = 0x0020;
+constexpr uint16_t kStartsAnew = 0x2000;          // `control`: a new picture
 constexpr uint16_t kOutOfReach = 0x0800;          // (a player's:) dead
 // Flags.
 constexpr uint16_t kAbsent = 0x8000, kInvisible = 0x0040;
@@ -57,7 +58,7 @@ constexpr uint16_t kKindMask = 0x1F;
 constexpr uint16_t kTurnedByArrow = 0x0001, kIgnoresArrows = 0x8000;
 constexpr uint16_t kClassMask = 0x0F00, kIntangible = 0x0400;   // Kind: things a bomb rolls through
 constexpr uint16_t kDebris = 0x0200;              // Kind of an item that flies
-constexpr uint16_t kFlightState = 0x000F, kSigns = 0x0003;      // State bits a flight sets
+constexpr uint16_t kFlightState = Object::Motion, kSigns = Object::Runs, kStateKept = 0xFF00;      // State bits: a flight sets them
 
 // Tiles.
 constexpr uint16_t kBeltsEnd = 0x1B;
@@ -269,7 +270,7 @@ void Thrown::be_pulled() const {
 bool Thrown::rides_belt() const { return r_->mode & kOnBelt; }
 
 void Thrown::roll_off_belt(uint16_t cell, uint16_t direction) const {
-    constexpr uint16_t kStateKept = 0xFF00, kRollingState = 0x0400;
+    constexpr uint16_t kRollingState = 0x0400;
     r_->mode = 0;
     r_->cell_step = step_along(direction);
     r_->status = kRolling;
@@ -303,7 +304,7 @@ void Thrown::ride_belt() const {
 // Somebody else is heading for `cell`: the bomb no longer counts as being anywhere.
 bool Thrown::someone_heads_for(uint16_t cell) const {
     bool taken = any_listed(0, [&](const object_list::Listed &o) {
-        return o.ptr() != ptr() && (o->state & 0x8000) && o.target() == cell;
+        return o.ptr() != ptr() && (o->state & Object::Live) && o.target() == cell;
     });
     if (taken)
         any_listed(0, [&](const object_list::Listed &o) {
@@ -435,7 +436,7 @@ void Thrown::fall_into_pit() const {
     uint16_t animation = r_->kind == kDebris ? tables::falling_item() : tables::falling_bomb(r_->bomb_kind);
     r_->animation_set = animation;
     r_->pad = animation;
-    r_->control = uint16_t((r_->control | 0x2000) & 0x3FFF);
+    r_->control = uint16_t((r_->control | kStartsAnew) & player::ctrl::Mask);
     r_->timer = 0;
     r_->flags &= uint16_t(~kInvisible);
     stop_x();
@@ -486,7 +487,7 @@ void Thrown::hop_on() const {
 void Thrown::face_anywhere() const {
     uint16_t direction = tables::scatter_direction(g_state->random.numbers[4] & kRandomMask);
     r_->facing = direction;
-    r_->state = uint16_t((r_->state & 0xFF00) | tables::flight_flags(direction));
+    r_->state = uint16_t((r_->state & kStateKept) | tables::flight_flags(direction));
 }
 
 // Somebody or something is where it comes down.
@@ -572,7 +573,7 @@ bool Thrown::cell_is_taken() const {
     if (!in_battle()) return false;
     const uint16_t cell = r_->cell;
     return any_listed(kPlayers, [&](const object_list::Listed &o) {
-        if (o.ptr() == ptr() || !(o->state & 0x8000) || (o->status & kFlying)) return false;
+        if (o.ptr() == ptr() || !(o->state & Object::Live) || (o->status & kFlying)) return false;
         return o.target() == cell || o->cell == cell;
     });
 }

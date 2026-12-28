@@ -154,7 +154,7 @@ void Player::knock_down() const {
     r_->animation_set = kStunnedSprite;
     r_->animation = kStunnedAnim;
     r_->animation_frame = r_->flags & kFacesAway ? kFacesAwayFrame : 0;
-    r_->control = (r_->control | 0x3000) & 0x3FFF;
+    r_->control = (r_->control | ctrl::NewAnimation) & ctrl::Mask;
     r_->timer = 0;
     r_->pad = 0;
     bool battle = g_state->mode.flags & game_mode::Battle;

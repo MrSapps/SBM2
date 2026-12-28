@@ -1,4 +1,4 @@
-// Game objects: the 256-byte records of the players, enemies, carried things and effects in
+// Game objects: the records of the players, enemies, carried things and effects in
 // the object table.
 #pragma once
 #include <cstdint>
@@ -13,9 +13,12 @@ constexpr uint16_t Right = 0x0100, Left = 0x0200, Down = 0x0400, Up = 0x0800, An
 
 class Object {
 public:
-    // Bits of `state`: which way it runs.
-    static constexpr uint16_t RunsLeft = 0x0001;
-    static constexpr uint16_t RunsUp = 0x0002;
+    // Bits of `state`: the slot is in use; which way it runs, all that says how it moves.
+    static constexpr uint16_t Live = 0x8000;
+    static constexpr uint16_t RunsLeft = 0x0001, RunsUp = 0x0002, Runs = RunsLeft | RunsUp;
+    static constexpr uint16_t Motion = 0x000F;
+    // ... of `animation_flags`: the animation was started.
+    static constexpr uint16_t AnimationRuns = 0x8000;
 
     explicit Object(uint16_t id) : r_(&g_state->objects.record(id)), id_(id) {}
     uint16_t ptr() const { return id_; }

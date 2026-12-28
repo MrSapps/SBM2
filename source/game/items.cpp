@@ -47,7 +47,7 @@ bool push_target_free(uint16_t target) {
 
 void toggle_switch_panel(uint16_t cell) {
     SpecialCell &panel = g_state->field.light_switch[0];
-    if ((panel.state & 0x8000) || panel.cell != cell) return;
+    if (panel.is_none() || panel.cell != cell) return;
     const uint16_t picture = (panel.state & 1) ? kSwitchOn : kSwitchOff;
     cells::picture(panel.picture) = picture;
     panel.drawn = picture;
@@ -55,7 +55,7 @@ void toggle_switch_panel(uint16_t cell) {
 }
 
 void toggle_gold_panels(uint16_t cell) {
-    if (g_state->field.gold_panels[0].state & 0x8000) return;           // none on this stage
+    if (g_state->field.gold_panels[0].is_none()) return;           // none on this stage
     const uint16_t mode = g_state->exit.panels;
     if ((mode & 0x8000) || !(mode & 1)) return;
     const uint16_t t = cells::tile(cell);
@@ -85,12 +85,13 @@ constexpr data::Ref kEmberFrames = data::Name::ObjectPictures, kEmberAnimation =
 }  // namespace
 
 void push_block(uint16_t cell, uint16_t dir, uint16_t step) {
+    constexpr uint16_t kPushedState = 0x9000, kPushedFlags = 0x0C00;
     if (!push_target_free(uint16_t(cell + step))) return;
     auto o = Object::allocate();
     if (!o) return;
     o->clear();
-    (*o)->state = 0x9000;
-    (*o)->flags = 0x0C00;
+    (*o)->state = kPushedState;
+    (*o)->flags = kPushedFlags;
     (*o)->push_side = dir;
     (*o)->push_step = step;
     (*o)->cell = cell;

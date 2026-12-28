@@ -47,7 +47,7 @@ constexpr uint16_t kPlayerBusyBits = 0x0003;    // ObjectRecord::status: it cann
 inline void hold_player_in_pose(ObjectRecord::Word pose_field, uint16_t pose) {
     Object p = first_player();
     (*p).*pose_field = pose;
-    p->control = uint16_t((p->control | 0x3000) & 0x3FFF);
+    p->control = uint16_t((p->control | player::ctrl::NewAnimation) & player::ctrl::Mask);
     p->timer = kAnimationOver;
     p->pad = 0;
 }

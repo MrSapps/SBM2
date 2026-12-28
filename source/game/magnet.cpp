@@ -38,7 +38,7 @@ constexpr uint16_t AnimSet = 0xC6;
 
 std::optional<Magnet> Magnet::slot(int i) {
     MagnetRecord &record = g_state->field.magnets[i];
-    if (record.state & 0x8000) return std::nullopt;
+    if (record.is_none()) return std::nullopt;
     return Magnet(record);
 }
 
@@ -51,7 +51,7 @@ void Magnet::find_all() {
         CellPlaces found;
         stage::Map::find(stage::Layer::Floor, tile, found);
         for (const CellPlace &place : found) {
-            MagnetRecord *free = std::find_if(std::begin(magnets), std::end(magnets), [](const MagnetRecord &m) { return m.state & 0x8000; });
+            MagnetRecord *free = std::find_if(std::begin(magnets), std::end(magnets), [](const MagnetRecord &m) { return m.is_none(); });
             if (free == std::end(magnets)) return;
             const uint16_t shown = cells::tile(place.cell);
             uint16_t facing = 0;                  // (what the map shows there decides; anything else faces left)

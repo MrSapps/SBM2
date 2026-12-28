@@ -8,9 +8,9 @@ files you can edit, and the game plays from those.
 
 ## Build and play
 
-Needs a C++17 compiler, make, zlib and the SDL2 development files.
+Needs a C++17 compiler, CMake, zlib and the SDL2 development files.
 
-    make                                    # the game, the bot and the program that makes the asset files
+    cmake -B build && cmake --build build  # the game, the bot and the program that makes the asset files
     build/bin/assets baserom.sfc assets    # once; the USA version, SHA-1 14e4d0b3d00fd04f996eea86daa485a35e501853
     build/bin/sbm2                         # plays from ./assets, or name another folder
 
@@ -53,7 +53,7 @@ what to do in the stage (source/bot/goap.hpp), and tries each move on a copy of 
 
 ## Tests
 
-    make test               # the bot's unit tests
+    ctest --test-dir build  # the bot's unit tests
     tools/check.sh quick    # everything but the bot's whole game
     tools/check.sh          # everything, about ten minutes
 

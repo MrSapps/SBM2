@@ -2,7 +2,7 @@
 
 The game needs no ROM to run: it plays from a folder of files, made from the ROM once.
 
-    make build/bin/assets build/bin/sbm2
+    cmake -B build && cmake --build build
     build/bin/assets baserom.sfc assets       # 0.3 seconds
     build/bin/sbm2                            # plays from ./assets (or name another folder)
 

@@ -8,7 +8,6 @@
 #include "tiles.hpp"
 #include "shared_constants.hpp"
 #include "cells.hpp"
-#include "data.hpp"
 
 namespace enemy {
 namespace {
@@ -26,11 +25,9 @@ constexpr Move kKeepAfterStop = Move(0x7F00);
 constexpr Move kKeepOnResume = Move(0xC000);  // Moving and the type bit 14: what a hurt enemy keeps
 
 // The four headings in the order an enemy's random pick numbers them (0 up, 1 down, 2 left, 3
-// right): where the neighbour's tile and cell are kept in the record (`neighbour_tiles` / `neighbour_cells`), the
-// walking animation, the direction bits (`heading`) and the cell step (`step`).
-uint16_t heading_anim(uint16_t h) { return data::words(data::Name::EnemyWalkHeadingAnim)[2u * h]; }
-uint16_t heading_bits(uint16_t h) { return data::words(data::Name::EnemyWalkHeadingBits)[2u * h]; }
-uint16_t heading_step(uint16_t h) { return data::words(data::Name::EnemyWalkHeadingStep)[2u * h]; }
+// right), which is also the order of `neighbour_tiles` and `neighbour_cells`.
+constexpr Heading kByNumber[kHeadings] = {Heading::Up, Heading::Down, Heading::Left, Heading::Right};
+constexpr HeadingAnims kWalkAnims{0x0A, 0x0E, 0x0C, 0x08};
 
 }  // namespace
 
@@ -64,7 +61,7 @@ void Enemy::read_neighbours() const {
     uint16_t cell = r_->cell;
     if (uint16_t(cell - kTopRowEnd) >= kMapSize) return;   // the top row has no row above
     for (uint16_t h = 0; h < kHeadings; h++) {
-        uint16_t next = uint16_t(cell + heading_step(h));
+        uint16_t next = uint16_t(cell + step_towards(kByNumber[h]));
         r_->neighbour_cells[h] = next;
         r_->neighbour_tiles[h] = cells::tile(next);
     }
@@ -123,9 +120,10 @@ bool Enemy::take_heading(uint16_t h) const {
     if (cell_taken(cell)) return false;
     r_->action = 0;
     r_->target = cell;
-    r_->animation_number = heading_anim(h);
-    r_->step = heading_step(h);
-    r_->heading = heading_bits(h);
+    const Heading way = kByNumber[h];
+    r_->animation_number = kWalkAnims.of(way);
+    r_->step = step_towards(way);
+    r_->heading = uint16_t(way);
     return true;
 }
 

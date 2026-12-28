@@ -1,6 +1,9 @@
 // The entry points of the rest of the game: the frame of every live object, the dispatch to
 // the routine of a type, and the contact between enemies and players.
 #include "enemies.hpp"
+
+#include <algorithm>
+
 #include "player.hpp"
 
 #include "boss_engine.hpp"
@@ -12,6 +15,7 @@
 #include "enemy_dasher.hpp"
 #include "enemy_exit.hpp"
 #include "enemy_fields.hpp"
+#include "enemy_tables.hpp"
 #include "enemies_carried.hpp"
 #include "enemies_gadgets.hpp"
 #include "enemies_hunters.hpp"
@@ -25,7 +29,6 @@
 #include "tiles.hpp"
 #include "shared_constants.hpp"
 #include "state.hpp"
-#include "data.hpp"
 
 namespace enemy {
 namespace {
@@ -58,17 +61,12 @@ constexpr Routine kRoutines[] = {
     R::Juggler, R::PulledBomb, R::SunSpawner, R::DropperSpawner, R::BouncerSpawner, R::RobotSpawner,
     R::FinalSpawner, R::KickedBomb, R::WalkingBomb, R::ThrownBomb, R::Shot,
 };
-// The list of the types that never hurt on contact (ended by 0xFFFF).
-uint16_t never_hurts_type(uint16_t position) { return data::words(data::Name::EnemyNeverHurts)[position]; }
 
 }  // namespace
 
 bool Enemy::never_hurts() const {
-    uint16_t type = r_->kind & 0x7F;
-    for (uint16_t position = 0;; position++) {
-        uint16_t entry = never_hurts_type(position);
-        if ((entry & 0x8000) || entry == type) return entry == type;
-    }
+    const std::vector<uint16_t> &types = all().harmless;
+    return std::find(types.begin(), types.end(), r_->kind & 0x7F) != types.end();
 }
 
 bool Enemy::hurts_on(uint16_t cell) const {

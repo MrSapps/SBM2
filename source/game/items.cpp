@@ -9,12 +9,7 @@
 #include "tiles.hpp"
 #include "cells.hpp"
 #include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// One of the four directions (pad bits), by a random number 0-3.
-inline uint16_t ember_data(uint16_t i) { return data::words(data::Name::ItemsEmberData)[i]; }
-}  // namespace tables
+#include "enemy_tables.hpp"
 
 namespace items {
 namespace {
@@ -79,7 +74,7 @@ namespace ember {
 constexpr uint16_t Owner = 0x06, OwnerCopy = 0x2A, Timer = 0x08, Script = 0x40, ScriptLow = 0x46,
                    ScriptHigh = 0x48, Heat = 0x88, FramePointer = 0xA5;
 }
-constexpr uint16_t kEmberState = 0x9000, kEmberFlags = 0x0C00, kEmberOwner = 5, kEmberKind = 0xDE;
+constexpr uint16_t kEmberState = 0x9000, kEmberFlags = 0x0C00, kEmberOwner = 5, kEmberKind = 0xDE, kEmberTraits = 30;
 constexpr data::Ref kEmberFrames = data::Name::ObjectPictures, kEmberAnimation = data::Name::EmberAnimation;
 
 }  // namespace
@@ -122,13 +117,7 @@ void flame_over_ember(uint16_t cell) {
     (*o)->started = 1;
     (*o)->animations[7] = kEmberFrames;
     o->set_animation(kEmberAnimation);
-    (*o)->tile_set = uint8_t(tables::ember_data(0));
-    (*o)->burst_sound = uint8_t(tables::ember_data(0) >> 8);
-    (*o)->palette_id = uint8_t(tables::ember_data(1));
-    (*o)->hit_points = uint8_t(tables::ember_data(1) >> 8);
-    (*o)->kind_index = tables::ember_data(2);
-    (*o)->speed = tables::ember_data(3) & 0x00FF;
-    (*o)->speed_fraction = tables::ember_data(3) & 0xFF00;
+    enemy::set_traits(*o, enemy::traits(kEmberTraits));
 }
 
 void flame_left_cell(uint16_t cell) {

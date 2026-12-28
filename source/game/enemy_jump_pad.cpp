@@ -1,19 +1,12 @@
 // The jump pads 0xA0 / 0xE0.
 #include "enemy_jump_pad.hpp"
 #include "enemy_fields.hpp"
+#include "enemy_tables.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
-#include "data.hpp"
 
 namespace enemy {
 namespace {
-
-// The state bits (the low byte of `state`) of a player a jump pad throws: [0] a right pad, [1] a left one
-// and its motion words (along y, along x): [0] the speed, [1] its
-// fraction, [2] / [3] what changes them each frame.
-uint16_t throw_state(uint16_t i) { return data::words(data::Name::EnemyJumpPadThrowState)[i]; }
-uint16_t throw_y(uint16_t i) { return data::words(data::Name::EnemyJumpPadThrowY)[i]; }
-uint16_t throw_x(uint16_t i) { return data::words(data::Name::EnemyJumpPadThrowX)[i]; }
 
 constexpr uint16_t kPadFlying = 0x8000;           // `move`: it threw the player
 constexpr uint16_t kPadHolding = 0x0001;          // `move`: it holds the player
@@ -30,7 +23,6 @@ constexpr uint16_t kFrozenCtrl = 0x3000, kCtrlKeep = 0x3FFF;   // the player's c
 constexpr uint16_t kThrowCells = 0x10, kThrowCellsLeft = 0xFFF0;   // 8 cells right / left
 constexpr uint16_t kFacingRight = 2, kFacingLeft = 4;
 constexpr uint16_t kStateLowByte = 0x00FF;
-// The player's fields (beyond player::off): the motion words of each axis.
 
 // |a - b| (the sign of the 16-bit difference dropped).
 uint16_t distance(uint16_t a, uint16_t b) {
@@ -89,20 +81,21 @@ bool JumpPad::land_player() const {
 void JumpPad::throw_player() const {
     Object p = first_player();
     r_->move = uint16_t(r_->move | kPadFlying);
-    p->y_speed = throw_y(0);
-    p->x_speed = throw_x(0);
-    p->y_speed_fraction = throw_y(1);
-    p->x_speed_fraction = throw_x(1);
-    p->y_acceleration = throw_y(2);
-    p->x_acceleration = throw_x(2);
-    p->y_acceleration_fraction = throw_y(3);
-    p->x_acceleration_fraction = throw_x(3);
+    const Throw &across = all().jump_across, &down = all().jump_down;
+    p->x_speed = across.speed.whole;
+    p->x_speed_fraction = across.speed.fraction;
+    p->x_acceleration = across.change.whole;
+    p->x_acceleration_fraction = across.change.fraction;
+    p->y_speed = down.speed.whole;
+    p->y_speed_fraction = down.speed.fraction;
+    p->y_acceleration = down.change.whole;
+    p->y_acceleration_fraction = down.change.fraction;
     p->x = r_->x;
     p->y = r_->y;
     p->x_fraction = 0;
     p->y_fraction = 0;
     bool right = throws_right(*this);
-    p->state = uint16_t((p->state & ~kStateLowByte) | throw_state(right ? 0 : 1));
+    p->state = uint16_t((p->state & ~kStateLowByte) | all().jump_pad_motions[right ? 0 : 1]);
     r_->pad_landing = uint16_t(r_->cell + (right ? kThrowCells : kThrowCellsLeft));
     p->mode = uint16_t(p->mode & ~player::mode::Absent);
     p->facing = right ? kFacingRight : kFacingLeft;

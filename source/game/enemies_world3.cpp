@@ -2,23 +2,13 @@
 // ride, and the rider (0x99) such a blast throws off.
 #include "enemies_world3.hpp"
 #include "enemy_fields.hpp"
+#include "enemy_tables.hpp"
 #include "object_list.hpp"
 #include "tables.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "cells.hpp"
 #include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// A mount's walking animation by the way its rider faces.
-inline uint16_t mount_anim(uint16_t facing) { return data::words(data::Name::EnemiesWorld3MountAnim)[facing / 2]; }
-// The rider thrown off a mount, by the side it lands on (0 right, 1 left, 2 down, 3 up, 4 where it
-// is): its x speed and fraction, y speed, and the fraction added to the y speed each frame;
-// and its `state` bits.
-inline uint16_t rider_flight(uint16_t side, uint16_t i) { return data::words(data::Name::EnemiesWorld3RiderFlight)[side * 4u + i]; }
-inline uint16_t rider_flight_state(uint16_t side) { return data::words(data::Name::EnemiesWorld3RiderFlightState)[side]; }
-}  // namespace tables
 
 namespace enemy {
 namespace {
@@ -55,7 +45,7 @@ constexpr int16_t kLandings[] = {4, -4, 0x100, -0x100};  // two cells right, lef
 constexpr uint16_t kRiseFrom = 0x10;            // pixels above the mount
 constexpr uint16_t kRunAnim = 0x0C, kBounceAnim = 0x12;
 constexpr data::Ref kRiderPictures = data::Name::ObjectPictures, kRiderAnimation = data::Name::RiderAnimation;
-constexpr data::Ref kRiderRecord = data::Name::EnemiesWorld3RiderRecord;     // hit points, kind and speed of the rider
+constexpr uint16_t kRiderTraits = 25;
 
 uint16_t distance(uint16_t a, uint16_t b) {
     uint16_t d = uint16_t(a - b);
@@ -73,14 +63,7 @@ void World3Enemy::throw_rider() const {
     (*rider)->base_tile = g_state->enemies.rider_frames;
     (*rider)->animations[7] = kRiderPictures;
     rider->set_animation(kRiderAnimation);
-    data::Reader record(kRiderRecord);
-    (*rider)->tile_set = record.byte();
-    (*rider)->burst_sound = record.byte();
-    (*rider)->palette_id = record.byte();
-    (*rider)->hit_points = record.byte();
-    (*rider)->kind_index = record.word();
-    (*rider)->speed = record.byte();
-    (*rider)->speed_fraction = uint16_t(record.byte() << 8);
+    set_traits(*rider, traits(kRiderTraits));
 }
 
 void World3Enemy::become_mount() const {
@@ -146,7 +129,7 @@ void World3Enemy::follow_player() const {
     uint16_t facing = p->facing;
     if (facing == r_->facing_seen) return;
     r_->facing_seen = facing;
-    r_->animation_number = tables::mount_anim(facing);
+    r_->animation_number = all().mount_animations.at(facing / 2);
     r_->timer = 0;
     r_->animation_flags &= uint16_t(~uint16_t(AnimFlag::Restart));
 }
@@ -334,12 +317,12 @@ void World3Enemy::pick_landing() const {
 void World3Enemy::fly_off() const {
     r_->busy |= kLaunchedBit;
     pick_landing();
-    uint16_t side = r_->landing_side;
-    r_->x_speed = tables::rider_flight(side, 0);
-    r_->x_speed_fraction = tables::rider_flight(side, 1);
-    r_->y_speed = tables::rider_flight(side, 2);
-    r_->y_acceleration_fraction = tables::rider_flight(side, 3);
-    r_->state = uint16_t((r_->state & 0xFF00) | tables::rider_flight_state(side));
+    const RiderFlight &flight = all().rider_flights.at(r_->landing_side);
+    r_->x_speed = flight.x.whole;
+    r_->x_speed_fraction = flight.x.fraction;
+    r_->y_speed = flight.y_speed;
+    r_->y_acceleration_fraction = flight.fall_fraction;
+    r_->state = uint16_t((r_->state & 0xFF00) | flight.motion);
     r_->y -= kRiseFrom;
 }
 

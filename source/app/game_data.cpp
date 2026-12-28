@@ -12,6 +12,7 @@
 #include "assets/pack.hpp"
 #include "assets/sound_book.hpp"
 #include "game/data.hpp"
+#include "game/enemy_tables.hpp"
 
 namespace game_data {
 namespace {
@@ -45,7 +46,7 @@ bool load(const char *path, audio::Library *sounds) {
         assets::fill_library(book, *sounds);
     }
     take(image);
-    return true;
+    return enemy::read_tables(why) || fail(std::string(path) + ": " + why);
 }
 
 }  // namespace game_data

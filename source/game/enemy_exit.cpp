@@ -1,12 +1,15 @@
 // The exit 0x80.
 #include "enemy_exit.hpp"
+
+#include <algorithm>
+
 #include "enemy_fields.hpp"
+#include "enemy_tables.hpp"
 #include "object_list.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
 #include "shared_constants.hpp"
 #include "cells.hpp"
-#include "data.hpp"
 
 namespace enemy {
 namespace {
@@ -26,9 +29,6 @@ constexpr uint8_t kGateFlash = 0xC0;
 constexpr uint16_t kHiddenEnemy = 0xA000;       // Flags: asleep (bit 15) and hidden (bit 13)
 constexpr uint16_t kWakeKeep = 0x1FFF;
 constexpr uint8_t kReleaseFlash = 0x80;
-constexpr uint16_t kListEndMark = 0x8000;       // exit_keeps_kind: the end
-// The kinds a burning exit never lets out (a list ended by 0x8000; `position` in bytes).
-uint16_t exit_keeps_kind(uint16_t position) { return data::words(data::Name::EnemyExitKeepsKind)[position]; }
 
 // 0xB2.
 constexpr uint16_t kFirstEnemyPosition = 5;  // the list position a shot's scan starts at
@@ -98,13 +98,12 @@ void Exit::release_hidden() const {
     Object gate(kGateObject);
     gate->flags = uint16_t(gate->flags | kFlashing);
     gate->flash_time = kGateFlash;
+    const std::vector<uint16_t> &kept = all().stay_hidden;
     for (const Object &o : object_list::all()) {
         const Enemy e(o.ptr());
         uint16_t flags = e->flags;
         if ((flags & kHiddenEnemy) != kHiddenEnemy) continue;
-        uint16_t i = 0, kept;
-        while (!((kept = exit_keeps_kind(i)) & kListEndMark) && kept != e->kind) i++;
-        if (!(kept & kListEndMark)) continue;               // a kind the exit keeps
+        if (std::find(kept.begin(), kept.end(), e->kind) != kept.end()) continue;
         e->flags = uint16_t((flags & kWakeKeep) | kFlashing);
         e->flash_time = kReleaseFlash;
         e->clear_own_fields();

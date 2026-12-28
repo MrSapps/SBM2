@@ -3,6 +3,7 @@
 #include "bombs.hpp"
 #include "enemies_carried.hpp"
 #include "enemy_fields.hpp"
+#include "enemy_tables.hpp"
 #include "magnet.hpp"
 #include "object_list.hpp"
 #include "cells.hpp"
@@ -13,10 +14,6 @@
 
 // The tables that only this file reads.
 namespace tables {
-// How a bomb shakes once a magnet has it, a frame at a time (0x8000 ends it): up / right,
-// down / left.
-inline uint16_t magnet_wobble(uint16_t step) { return data::words(data::Name::EnemiesCarriedMagnetWobble)[step]; }
-inline uint16_t magnet_wobble_back(uint16_t step) { return data::words(data::Name::EnemiesCarriedMagnetWobbleBack)[step]; }
 // The flight path of a hop of one cell towards `heading` (bits).
 inline uint32_t hop_path(uint16_t heading) { return data::places_in(data::place(data::Name::ThrowPaths))[heading]; }
 }  // namespace tables
@@ -37,14 +34,13 @@ constexpr uint16_t kPulledKind = 0xE9;
 constexpr uint16_t kClaimed = 0x0001, kCaught = 0x8000, kSettled = 0x4000;
 constexpr int kMagnets = 4, kMagnetReach = 4;
 struct MagnetSide { Heading heading; uint16_t tile; };
-constexpr MagnetSide kSides[kMagnets] = {
+constexpr MagnetSide kMagnetSides[kMagnets] = {
     {Heading::Up, 0xE0},
     {Heading::Right, 0xE1},
     {Heading::Down, 0xD2},
     {Heading::Left, 0xD5},
 };
 constexpr uint16_t kNoMagnet = 0xFFFF;
-constexpr uint16_t kWobbleEnd = 0x8000;
 constexpr uint16_t kPullSpeed = 2;
 constexpr uint16_t kPullTolerance = 2;
 
@@ -119,7 +115,7 @@ bool MovingBomb::reached_pull_cell() const {
 
 void MovingBomb::look_for_magnets() const {
     for (int i = 0; i < kMagnets; i++) {
-        const MagnetSide &side = kSides[i];
+        const MagnetSide &side = kMagnetSides[i];
         uint16_t cell = r_->cell;
         r_->magnet_distances[i] = kNoMagnet;
         for (uint16_t between = 0; between < kMagnetReach; between++) {
@@ -141,9 +137,9 @@ void MovingBomb::wobble() const {
     uint16_t by = r_->caught_by, step = r_->wobble_step;
     r_->wobble_step = uint16_t(step + 1);
     bool forward = by == 0 || by == 1;                      // towards the magnet above / at the right
-    uint16_t offset = forward ? tables::magnet_wobble(step) : tables::magnet_wobble_back(step);
-    if (offset == kWobbleEnd) r_->move |= kSettled;
-    else (by == 0 || by == 2 ? r_->y : r_->x) += offset;
+    const std::vector<int16_t> &wobble = forward ? all().wobble : all().wobble_back;
+    if (step >= wobble.size()) r_->move |= kSettled;
+    else (by == 0 || by == 2 ? r_->y : r_->x) += uint16_t(wobble[step]);
 }
 
 bool MovingBomb::caught_by_magnet() const {
@@ -160,7 +156,7 @@ bool MovingBomb::caught_by_magnet() const {
 
 void MovingBomb::pull_towards(int side) const {
     if (!(r_->move & kClaimed) && !Magnet::claim(r_->magnet_cells[side])) return;
-    Heading heading = kSides[side].heading;
+    Heading heading = kMagnetSides[side].heading;
     bool along_x = heading == Heading::Right || heading == Heading::Left;
     bool back = heading == Heading::Left || heading == Heading::Up;
     r_->target += step_towards(heading);

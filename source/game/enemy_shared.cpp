@@ -2,11 +2,22 @@
 // animation, move with the tile update, and look for the player in line.
 #include "enemies.hpp"
 #include "enemy_fields.hpp"
+#include "enemy_tables.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "cells.hpp"
 
 namespace enemy {
+
+void set_traits(const Object &o, const Traits &traits) {
+    o->tile_set = traits.tile_set;
+    o->burst_sound = traits.burst_sound;
+    o->palette_id = traits.palette;
+    o->hit_points = traits.hit_points;
+    o->score_class = traits.score_class;
+    o->speed = traits.speed.whole;
+    o->speed_fraction = traits.speed.fraction;
+}
 
 std::optional<Object> Enemy::launch(uint16_t kind) const {
     auto o = Object::allocate();

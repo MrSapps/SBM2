@@ -45,7 +45,7 @@ struct ObjectRecord {
             uint8_t burst_sound;                // bit 7: it hurts nobody
             uint8_t palette_id;
             uint8_t hit_points;                 // 0xFF: flames do nothing
-            uint16_t kind_index;                // in the tables of scores and animations
+            uint16_t score_class;               // in enemy::Tables::deaths
         };
         struct {
             uint16_t bomb;                      // the bomb it stands for, or lifts

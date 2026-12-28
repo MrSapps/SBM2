@@ -2,6 +2,7 @@
 // carrier does with what it carries when it is hurt.
 #include "enemies.hpp"
 #include "enemy_fields.hpp"
+#include "enemy_tables.hpp"
 #include "tables.hpp"
 #include "sound.hpp"
 #include "tiles.hpp"
@@ -11,11 +12,6 @@
 namespace enemy {
 namespace {
 
-// The score an enemy is worth (in hundreds), the animation of its death and the
-// sound it makes when it falls apart, each by `kind_index` (or `burst_sound`).
-uint16_t death_score(uint16_t kind) { return data::words(data::Name::EnemyDamageDeathScore)[kind / 2]; }
-uint16_t death_anim(uint16_t kind) { return data::words(data::Name::EnemyDamageDeathAnim)[kind / 2]; }
-uint16_t death_sound(uint16_t index) { return data::words(data::Name::EnemyDamageDeathSound)[index / 2]; }
 // What a carrier carries is dropped with the graphics rows of its heading: a pointer
 // names a table of 4 bytes a heading (the first 3 are used).
 uint32_t carried_tile_table() { return data::place(data::Name::EnemyDamageCarriedTileTable); }
@@ -204,7 +200,7 @@ void Enemy::die() const {
         cells::tile(r_->cell) = cells::under(r_->cell);       // the floor it stood on comes back
     } else {
         g_state->player.score_hundreds =
-            uint16_t(g_state->player.score_hundreds + death_score(r_->kind_index));
+            uint16_t(g_state->player.score_hundreds + all().deaths.at(r_->score_class).score);
     }
 }
 
@@ -212,7 +208,7 @@ void Enemy::start_death_animation() const {
     r_->action = kLastAction;
     r_->animation_flags = uint16_t((r_->animation_flags & ~kRestartAnim) | uint16_t(AnimFlag::Gone));
     r_->base_tile = 0;
-    r_->animation_number = death_anim(r_->kind_index);
+    r_->animation_number = all().deaths.at(r_->score_class).animation;
 }
 
 void Enemy::end_dying() const {
@@ -229,9 +225,9 @@ void Enemy::end_dying() const {
         return;
     }
     r_->action = kLastAction;
-    uint16_t index = uint16_t((r_->burst_sound << 1) & 0xFF);
-    r_->animation_number = index;
-    sound::play_code(uint8_t(death_sound(index)));
+    const uint16_t burst = r_->burst_sound & 0x7F;
+    r_->animation_number = uint16_t(2 * burst);
+    sound::play_code(uint8_t(all().burst_sounds.at(burst)));
     r_->animation_flags = uint16_t((r_->animation_flags & ~kRestartAnim) | uint16_t(AnimFlag::Bursting));
     r_->base_tile = 0;
     r_->flags = uint16_t(r_->flags & ~kFlashing);

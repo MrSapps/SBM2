@@ -1,5 +1,6 @@
 #include "stage_objects.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 
@@ -11,15 +12,11 @@
 #include "state.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
+#include "enemy_tables.hpp"
 
 namespace tables {
 namespace {
-inline uint32_t level_objects(uint16_t stage) { return data::packed_places(data::Name::LevelObjects)[stage]; }
-inline uint32_t object_properties(uint16_t kind) { return data::packed_places(data::Name::ObjectProperties)[kind]; }
-inline uint32_t object_animations(uint16_t kind) { return data::packed_places(data::Name::ObjectAnimations)[kind]; }
-inline uint32_t tile_set(uint16_t set) { return data::packed_places(data::Name::StageObjectsTileSet)[set]; }
 inline uint32_t palette(uint16_t id) { return data::at(data::Name::StageObjectsPalette) + 0x20u * id; }
-inline uint16_t gate_animation(uint16_t world) { return data::words(data::Name::GateAnimations)[world]; }
 constexpr data::Ref kGateAnimation = data::Name::GateAnimation, kFirstAnimation = data::Name::ObjectPictures;
 }  // namespace
 }  // namespace tables
@@ -87,7 +84,7 @@ public:
             tile_sets_.add(n, set);
             tile_sets_.got(n) = first;
             tell_others(set, first);
-            g_state->stage.tiles_end = uint16_t(offset + tile_runs::expand_objects(tables::tile_set(set), offset));
+            g_state->stage.tiles_end = uint16_t(offset + tile_runs::expand_objects(enemy::all().tile_sets.at(set), offset));
         }
         return tile_sets_.got(n);
     }
@@ -139,10 +136,11 @@ uint16_t first_animation(uint16_t kind) {
     return kind >= Kind::FirstLate && kind <= Kind::LastLate ? kLate : 0;
 }
 
-void stand(const Object &o, uint16_t cell_x, uint16_t cell_y, uint16_t kind) {
+void stand(const Object &o, const enemy::Placed &placed) {
     constexpr uint16_t kHalfCell = 8;
-    const uint16_t x = uint16_t(cell_x + kHalfCell - g_state->scroll.stage_x);
-    const uint16_t y = uint16_t(cell_y + kHalfCell - g_state->scroll.stage_y);
+    const uint16_t kind = placed.kind;
+    const uint16_t x = uint16_t(placed.x + kHalfCell - g_state->scroll.stage_x);
+    const uint16_t y = uint16_t(placed.y + kHalfCell - g_state->scroll.stage_y);
     o->state = kStarts;
     o->flags = kStartFlags;
     o->x = x;
@@ -157,45 +155,30 @@ void stand(const Object &o, uint16_t cell_x, uint16_t cell_y, uint16_t kind) {
     if (kind == Kind::Rider || kind == Kind::Embers || kind == Kind::PushBlock) o->state = 0;
 }
 
-// Its animations, one place after the other.
-void take_animations(const Object &o, uint16_t kind) {
-    uint32_t *animation = o->animations;
-    for (uint32_t at = tables::object_animations(kind); data::word(at) != kListEnd; at += 3)
-        *animation++ = data::place(at);
-}
-
-// Speeds, hit points and the like, most of them twice: as they are and as they were.
-void take_properties(const Object &o, uint16_t kind) {
-    data::Reader record(tables::object_properties(kind));
-    o->tile_set = record.byte();
-    o->burst_sound = record.byte();
-    o->palette_id = record.byte();
-    o->hit_points = o->home_hit_points = record.byte();
-    o->kind_index = record.word();
-    o->speed = o->home_speed = record.byte();
-    o->speed_fraction = o->home_speed_fraction = uint16_t(record.byte() << 8);
-    // (of an enemy that places bombs)
-    o->kit.speeds = o->kit.level = record.byte();
-    o->kit.bombs = o->kit.bombs_left = record.byte();
-    o->kit.flames = o->kit.range = record.byte();
-    o->kit.bomb_kind = record.byte();
-    o->bomb_interval = o->bomb_countdown = record.word();
+// Its animations, speeds, hit points and the like, most of them twice: as they are and as they were.
+void take_traits(const Object &o, const enemy::Traits &traits) {
+    std::copy(traits.animations.begin(), traits.animations.end(), o->animations);
+    enemy::set_traits(o, traits);
+    o->home_hit_points = traits.hit_points;
+    o->home_speed = traits.speed.whole;
+    o->home_speed_fraction = traits.speed.fraction;
+    o->kit.speeds = o->kit.level = traits.bomber.speeds;
+    o->kit.bombs = o->kit.bombs_left = traits.bomber.bombs;
+    o->kit.flames = o->kit.range = traits.bomber.flames;
+    o->kit.bomb_kind = traits.bomber.bomb_kind;
+    o->bomb_interval = o->bomb_countdown = traits.bomber.interval;
 }
 
 }  // namespace
 
 void spawn_level_objects() {
     const Loader loader;
-    data::Reader list(tables::level_objects(current_stage()));
-    while (data::word(list.at()) != kListEnd) {
+    for (const enemy::Placed &placed : enemy::all().stages.at(current_stage())) {
         const std::optional<Object> o = Object::allocate();
         if (!o) break;
-        const data::Pair at = list.pair();
-        const uint16_t kind = list.word();
         o->clear();
-        stand(*o, at.x, at.y, kind);
-        take_animations(*o, kind);
-        take_properties(*o, kind);
+        stand(*o, placed);
+        take_traits(*o, enemy::traits(placed.kind));
         const uint16_t tile = loader.tiles((*o)->tile_set), palette = loader.palette((*o)->palette_id);
         (*o)->base_tile = tile;
         (*o)->base_tile_kept = tile;
@@ -224,7 +207,7 @@ void place_exit_gate() {
     gate->picture_flags = 0;
     gate->status = 0;
     gate->slot_group = kGateSlots;
-    gate->animation_number = tables::gate_animation((current_stage() & 0xF0) >> 4);
+    gate->animation_number = enemy::all().gate_animations.at((current_stage() & 0xF0) >> 4);
     gate->animations[0] = tables::kGateAnimation;
 }
 

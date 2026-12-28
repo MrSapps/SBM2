@@ -7,28 +7,10 @@
 #include "enemy_fields.hpp"
 #include "tables.hpp"
 #include "sound.hpp"
+#include "enemy_tables.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "cells.hpp"
-#include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// A track cart, by the side it came from: its picture in the open and on tile 0x66
-//, and the player's on it.
-inline uint16_t cart_tunnel_anim(uint16_t side) { return data::words(data::Name::EnemiesGadgetsCartTunnelAnim)[side]; }
-inline uint16_t cart_anim(uint16_t side) { return data::words(data::Name::EnemiesGadgetsCartAnim)[side]; }
-inline uint16_t cart_player_sprite(uint16_t side) { return data::words(data::Name::EnemiesGadgetsCartPlayerSprite)[side]; }
-// The shuttle platform, by the heading (bits) it came with: the pad direction that boards it (the
-// way back), the player's `state` bits on the way aboard and ashore.
-inline uint16_t boarding_direction(uint16_t heading) { return data::words(data::Name::FlungOutPads)[heading]; }
-inline uint16_t boarding_state(uint16_t heading) { return data::words(data::Name::EnemiesGadgetsBoardingState)[heading]; }
-inline uint16_t leaving_state(uint16_t heading) { return data::words(data::Name::EnemiesGadgetsLeavingState)[heading]; }
-// A pushed block, by the side it goes to (0 right, 1 left, 2 down, 3 up): State bits, speeds.
-inline uint16_t push_state(uint16_t side) { return data::words(data::Name::EnemiesGadgetsPushState)[side]; }
-inline uint16_t push_speed_x(uint16_t side) { return data::words(data::Name::EnemiesGadgetsPushSpeedX)[2u * side]; }
-inline uint16_t push_speed_y(uint16_t side) { return data::words(data::Name::EnemiesGadgetsPushSpeedY)[2u * side]; }
-}  // namespace tables
 
 namespace enemy {
 namespace {
@@ -165,12 +147,12 @@ void Machine::follow_track() const {
 }
 
 void Machine::face_cart() const {
-    uint16_t side = r_->way_back;
-    uint16_t anim = cells::tile(r_->cell) == kTunnel ? tables::cart_tunnel_anim(side) : tables::cart_anim(side);
+    const CartLook &look = all().carts.at(r_->way_back);
+    uint16_t anim = cells::tile(r_->cell) == kTunnel ? look.in_tunnel : look.in_the_open;
     if (r_->animation_number == anim) return;
     r_->animation_number = anim;
     restart_animation();
-    hold_player_in_pose(&ObjectRecord::animation_set, tables::cart_player_sprite(side));
+    hold_player_in_pose(&ObjectRecord::animation_set, look.player);
 }
 
 void Machine::cart_ride() const {
@@ -274,7 +256,7 @@ void Machine::arrive() const {
 
 void Machine::walk_aboard() const {
     Object p = first_player();
-    uint16_t way = tables::boarding_direction(r_->heading);
+    uint16_t way = all().shuttle.at(r_->heading).pad;
     bool there = way & 0x100   ? p->x >= r_->x
                  : way & 0x200 ? r_->x >= p->x
                  : way & 0x400 ? p->y >= r_->y
@@ -316,19 +298,19 @@ void Machine::passenger_tick() const {
         if (!(uint16_t(pad >> 8 | pad << 8) & heading)) return;
         r_->move = uint16_t((r_->move & ~kCarrying) | kLeaving);
         r_->count = kForever;
-        player_walks(heading, tables::leaving_state(heading));
+        player_walks(heading, all().shuttle.at(heading).motion_ashore);
         return;
     }
     if (r_->move & kBoarding) walk_aboard();
     if (p->mount & kRides) return;
     if (p->status & 1) return;
     if (uint16_t(r_->cell + r_->step) != p->cell) return;
-    if (!(tables::boarding_direction(heading) & p->pad)) return;
+    if (!(all().shuttle.at(heading).pad & p->pad)) return;
     p->pad &= uint16_t(~kPadDirections);
     r_->move |= kBoarding;
     r_->count = kForever;
     p->mode |= player::mode::Absent;
-    player_walks(heading, tables::boarding_state(heading));
+    player_walks(heading, all().shuttle.at(heading).motion_aboard);
     if (horizontal(heading)) p->y = r_->y;
     else p->x = r_->x;
 }
@@ -527,10 +509,10 @@ void Machine::start_pushing() const {
     uint16_t gfx = note_gfx_cell();
     cells::picture(gfx) = kFloorGfx;
     cells::first_picture(gfx) = kFloorGfx;
-    uint16_t side = r_->push_side;
-    r_->state = uint16_t((r_->state & ~Object::Motion) | tables::push_state(side));
-    r_->x_speed_fraction = tables::push_speed_x(side);
-    r_->y_speed_fraction = tables::push_speed_y(side);
+    const PushedBlock &way = all().pushed_blocks.at(r_->push_side);
+    r_->state = uint16_t((r_->state & ~Object::Motion) | way.motion);
+    r_->x_speed_fraction = way.x_speed_fraction;
+    r_->y_speed_fraction = way.y_speed_fraction;
 }
 
 void Machine::settle_block() const {

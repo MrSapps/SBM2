@@ -68,7 +68,8 @@ target_link_libraries(assets PRIVATE assets_files ZLIB::ZLIB)
 # The tests. assets_test and audio_test need asset files: tools/check.sh runs them.
 add_executable(assets_test source/assets/test.cpp)
 target_link_libraries(assets_test PRIVATE assets_files ZLIB::ZLIB)
-add_executable(audio_test source/audio/test.cpp source/app/game_data.cpp source/game/data.cpp)
+add_executable(audio_test source/audio/test.cpp source/app/game_data.cpp source/game/data.cpp
+  source/game/enemy_tables.cpp)
 target_link_libraries(audio_test PRIVATE audio assets_files ZLIB::ZLIB)
 foreach(name assets assets_test audio_test)
   target_include_directories(${name} PRIVATE source)

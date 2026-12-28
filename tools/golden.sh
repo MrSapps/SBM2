@@ -20,13 +20,25 @@ RUNS=(
   "menus2 test/menus/menus2.txt 3"
   "menus6 test/menus/menus6.txt 3"
   "battle_pause test/pause/battle_pause.txt 3"
+  "continue test/menus/continue.txt 11"
+  "teams test/battle/teams.txt 11"
+  "champion test/battle/champion.txt 11"
 )
+for place in {1..12}; do RUNS+=("arena$place test/battle/arena$place.txt 11"); done
 export HEAVY_TIMEOUT=${HEAVY_TIMEOUT:-600} HEAVY_POLL=0.3   # (short jobs)
 
+# Two arenas are in no menu: for them, places 1 and 2 of the menu stand for arenas 4 and 3.
+hidden_arenas() {
+  mkdir -p "$OUT/hidden_arenas" && cp -r "$DATA/." "$OUT/hidden_arenas/" &&
+    sed -i 's/^bytes,SceneStartArenas,0,1,/bytes,SceneStartArenas,4,3,/' "$OUT/hidden_arenas/tables/menu_arena_order.csv" &&
+    grep -q ',4,3,2,' "$OUT/hidden_arenas/tables/menu_arena_order.csv"
+}
+
 one() {
-  local name=$1 file=$2 every=$3 to
+  local name=$1 file=$2 every=$3 data=$DATA to
+  [[ $name == arena11 || $name == arena12 ]] && data=$OUT/hidden_arenas
   [ "$MODE" = record ] && to=$REF/$name || to=$OUT/$name
-  tools/heavy.sh "$BIN/sbm2" "$DATA" --replay "$file" --golden --every "$every" > "$to" 2> "$OUT/$name.err" ||
+  tools/heavy.sh "$BIN/sbm2" "$data" --replay "$file" --golden --every "$every" > "$to" 2> "$OUT/$name.err" ||
     { echo "golden FAIL $name: $(tail -1 "$OUT/$name.err")"; return 1; }
   [ "$MODE" = record ] && { echo "recorded    $name ($(wc -l < "$to") frames)"; return 0; }
   if [ -s "$REF/$name" ] && cmp -s "$REF/$name" "$to"; then echo "golden OK   $name ($(wc -l < "$to") frames)"; return 0; fi
@@ -38,6 +50,7 @@ one() {
   return 1
 }
 
+hidden_arenas || { echo "FAILED (golden $MODE): no folder with the hidden arenas"; exit 1; }
 pids=(); fail=0
 for run in "${RUNS[@]}"; do
   read -r name file every <<< "$run"
@@ -48,6 +61,6 @@ for run in "${RUNS[@]}"; do
   one "$name" "$file" "$every" & pids+=($!)
 done
 for p in "${pids[@]}"; do wait "$p" || fail=1; done
-if [ "$MODE" = record ] && [ $# = 0 ] && [ $fail = 0 ]; then (cd "$REF" && md5sum whole_game battle1 battle2 battle3 menus1 menus2 menus6 battle_pause) > "$SUMS"; fi
+if [ "$MODE" = record ] && [ $# = 0 ] && [ $fail = 0 ]; then (cd "$REF" && md5sum "${RUNS[@]%% *}") > "$SUMS"; fi
 [ $fail = 0 ] && echo "ALL GREEN (golden $MODE)" || echo "FAILED (golden $MODE)"
 exit $fail

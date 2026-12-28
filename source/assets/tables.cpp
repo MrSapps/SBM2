@@ -183,7 +183,7 @@ const std::vector<Table> kTables = {
     {0xC5EAF7, 18, "words", 9, "direction a bomb in flight is turned to or sent back in, by its direction", "moving_bomb"},
     {0xC5EB09, 68, "bytes", 4, "a player pushed off, at index direction x 4: speed across, sign bits, speed down, 0", "player_pushed_off"},
     {0xC5EB4D, 32, "words", 8, "direction a pipe of arena 2 or 3 sends the player in, picked by chance (16)", "player_arena"},
-    {0xC5EB6D, 6, "words", 3, "the way back for a player, by facing; only three words", "player_arena"},
+    {0xC5EB6D, 18, "words", 9, "the way back for a player in a pipe, by the way he faces (2 right, 4 left, 8 down, 16 up)", "player_arena"},
     {0xC5ECBF, 34, "words", 17, "direction a bomb in flight turns back in, at index direction x 2", "moving_bomb"},
     {0xC5EDDD, 34, "hex", 17, "order in which a dead player's items are thrown out, by turn (the value / 4 is used); 65535 ends", "player_items"},
     {0xC5EDFF, 16, "bytes", 16, "how many items a dead player loses, by turn (low four bits)", "player_items"},

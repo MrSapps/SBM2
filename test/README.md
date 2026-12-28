@@ -3,7 +3,7 @@
 | File | What |
 |---|---|
 | `game/whole_game.txt` | the bot's game from the title to the end of the ending |
-| `battle/`, `menus/`, `pause/` | battles, menus and pauses, made by hand or by `gen.py` |
+| `battle/`, `menus/`, `pause/` | battles (one in each of the 12 arenas), menus and pauses, made by hand or by `gen.py` |
 | `golden.md5` | checksums of the references `tools/golden.sh` compares the pictures and sounds with |
 | `views.md5` | checksum of what the bot sees in the whole game (`bot --views 11`) |
 | `sounds.txt` | what every tune and effect sounds like, in numbers (source/audio/test.cpp) |

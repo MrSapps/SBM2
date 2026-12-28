@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Writes a battle-mode input script (video frames, bot/harness.lua format; port/hybrid
-reads it as <input>) from power-on through the title to BATTLE GAME, then plays pad 1
-with pseudo-random moves and bombs.
+"""Writes a replay for `sbm2 --replay`: from power-on through the title to BATTLE GAME, then pad 1 plays
+with pseudo-random moves and bombs. (arenaN.txt: gen.py 7N N --style bomber --level 7)
 
 usage: gen.py SEED STAGE [options] > script.txt
   --tag            TAG MATCH instead of SINGLE MATCH
@@ -69,7 +68,7 @@ if a.gbomber == 'off':
     press('right', 5, 12)
 press('a', 10, 290)                # -> stage select
 for _ in range(a.stage - 1):
-    press('right', 5, 12)
+    press('right', 5, 95)          # (the picture has to turn; battle1 to 3 were made with 12, too few to get there)
 press('a', 10, 400)                # start
 end = t + a.frames
 dirs = ['up', 'down', 'left', 'right']

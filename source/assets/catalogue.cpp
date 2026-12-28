@@ -214,10 +214,13 @@ private:
         colours(0xC1D9A6, 7, "colours/lights_on");
     }
 
+    static constexpr uint32_t kEmptyPicture = 0xCB0000, kEmptyPictureSize = 1024 + 2;
+
     // The screens' lists: six tile blocks, sixteen palette rows, and the pictures made of 16 by 16 tiles.
     void scenes() {
-        // Several of them have these. The first is an empty picture, and a block of empty tiles.
-        add({Kind::Grid8, 0xCB0000, 1024, "maps/scenes/blank.csv", {16}, {}, {}});
+        // Several of them have these. The first is an empty picture, and a block of empty tiles;
+        // as tiles, its last row is of the word after the picture: a tile of stripes, seen for a moment in the menus.
+        add({Kind::Grid8, kEmptyPicture, kEmptyPictureSize, "maps/scenes/blank.csv", {16}, {}, {}});
         // (Of these the pictures use only the first part: lines of text are made of the others.)
         add({Kind::Grid16, 0xC7C89A, 166, "maps/scenes/menu_pieces.csv", {16}, {}, {}});
         add({Kind::Grid16, 0xCBE9E2, 352, "maps/scenes/title_pieces.csv", {16}, {}, {}});
@@ -416,12 +419,13 @@ private:
 
     // ---- the whole ----
 
-    // The game reads some blocks past their end, into whatever is next: a thing ends where the next one starts.
+    // The game reads some blocks past their end, into whatever is next: a thing ends where the next one starts. (But for
+    // the empty picture: what is read past its end is seen.)
     void fit_together() {
         for (auto it = found_.begin(); it != found_.end();) {
             Asset &a = it->second;
             const auto next = std::next(it);
-            if (next == found_.end() || a.at + a.size <= next->first) { it = next; continue; }
+            if (next == found_.end() || a.at + a.size <= next->first || a.at == kEmptyPicture) { it = next; continue; }
             const uint32_t limit = next->first;
             switch (a.kind) {
             case Kind::PackedTiles: case Kind::PackedGrid: {

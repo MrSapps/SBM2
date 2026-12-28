@@ -21,6 +21,12 @@ they are in the ROM, the bot reads `GameState` and plays from the asset files, a
 sound commands with references made by the last build that still had the emulated machine (tag `emulated-machine`).
 It knows nothing of how the program is built inside. `tools/check.sh` runs everything.
 
+The references of the 12 arenas, the continue screen, the team battle and the champion were made later, by c82a2a6, and
+compared with a78d011, which still had the emulated machine: the sounds and what the rules decide are the same in every
+frame, and so is the picture but for its lowest line, where the original shows a line of sprites it does not use.
+They found two tables that were cut short when the files stopped having addresses: the way back in a pipe, and the
+word after the empty picture.
+
 ## Stages
 
 Each one is a series of small steps; a step is merged when the referee and the bot's checks are green.

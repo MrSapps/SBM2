@@ -460,12 +460,14 @@ and P1 is alive.
 ## 8. Boss engine in general (all bosses)
 
 Every boss runs on the boss engine of section 7.1 (`GameState::boss.records`, x/y in `x`/`y`, HP in `hit_points`).
+The boxes, speeds, places and hurt colours of the bosses are in `boss_tables::Tables` (boss_tables.hpp), read once from
+`tables/boss_*.csv` when the asset files are loaded; hit points and timers are constants in boss_*.cpp.
 Two shared routines give the bot all it needs without knowing a boss's states:
 
-* **Contact.** A killing record calls `Boss::touch_player(box)`, with a box of four words (x1, x2, y1, y2), each offset
-  by 0x1000. P1 is caught when x + a < P1 x <= x + b - 1 and the same for y (`Boss::inside`, half-open).
+* **Contact.** A killing record calls `Boss::touch_player(box)`, with a `boss_tables::Box` (its edges, from the record's
+  place). P1 is caught when x + left < P1 x <= x + right - 1 and the same for y (`Boss::inside`, half-open).
   `Boss::box_has_player` is also called on its own with sight boxes that never kill (for example
-  `BossSunSightBoxLeft`), so only calls through `touch_player` count.
+  `boss_tables::Sun::beside_left`), so only calls through `touch_player` count.
 
   | box | dx | dy | used by |
   |---|---|---|---|

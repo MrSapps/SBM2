@@ -170,6 +170,7 @@ public:
         if (!read_sound_files(folder_, book_, notes, why)) { std::printf("%s\n", why.c_str()); return false; }
         check(notes.empty(), "nothing is odd about the sounds");
         if (part != "sounds") {
+            addresses();
             paint();
             maps();
             colours();
@@ -227,6 +228,21 @@ private:
         return true;
     }
 
+    // A number that is a place in the ROM: a table that something needs was left out.
+    void addresses() {
+        std::string found;
+        for (const Entry &e : index_) {
+            if (e.kind != "listing") continue;
+            const std::string text = text_in(e.file);
+            for (size_t at = text.find(",0x"); at != std::string::npos; at = text.find(",0x", at + 1)) {
+                const std::string number = text.substr(at + 1, text.find_first_of(",\n", at + 1) - at - 1);
+                const unsigned long value = std::stoul(number, nullptr, 16);
+                if (value >= kRomBase && value < kRomBase + kRomSize) found += " " + number + " in " + e.file;
+            }
+        }
+        check(found.empty(), "no table has an address of the ROM" + found);
+    }
+
     // Every packed block in turn: all its even tiles are painted, so it needs the most room it can.
     void paint() {
         int blocks = 0, wrong = 0;
@@ -274,7 +290,7 @@ private:
         }
     }
 
-    // An enemy's hit points, another enemy in a stage, and one there is none of.
+    // An enemy's hit points, another enemy in a stage, one there is none of, and a boss's speed.
     void tables() {
         constexpr int kHitPoints = 3;
         const std::string file = "tables/enemies.csv";
@@ -296,8 +312,20 @@ private:
             Image other;
             return with("tables/stage_objects_and_windows.csv", Bytes(stage.begin(), stage.end()), other, why);
         };
-        check(with_kind("dasher"), "another enemy in a stage " + why);
-        check(!with_kind("dragon"), "an enemy there is none of is refused: " + why);
+        check(with_kind("dasher"), "another enemy in a stage");
+        const bool dragon = with_kind("dragon");
+        check(!dragon, "an enemy there is none of is refused: " + why);
+
+        const auto with_speed = [&](const std::string &speed) {
+            std::string robot = text_in("tables/boss_robot.csv");
+            const size_t end = robot.find('\n', robot.find("\nspeed,") + 1), from = robot.rfind(',', end) + 1;
+            robot.replace(from, end - from, speed);
+            Image other;
+            return with("tables/boss_robot.csv", Bytes(robot.begin(), robot.end()), other, why);
+        };
+        check(with_speed("-1.5"), "a faster boss");
+        const bool too_fast = with_speed("200");
+        check(!too_fast, "a boss that is too fast is refused: " + why);
     }
 
     std::string text_in(const std::string &file) const {

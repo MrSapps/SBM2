@@ -33,7 +33,7 @@ game again. docs/assets.md says what is where.
 
 ## The bot
 
-    build/bin/bot assets --after test/game/whole_game.txt --take 1928 --until 58 --frames 400000
+    build/bin/bot assets --after test/game/whole_game.txt --take 1928 --until 60 --frames 400000
 
 It takes over where the recorded menus end and plays from 1-1 to the ending. It looks at the game's state, plans
 what to do in the stage (source/bot/goap.hpp), and tries each move on a copy of the game before it makes it

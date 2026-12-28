@@ -5,4 +5,3 @@ lives 2
 random 14779
 until 4-8
 within 21600
-lost

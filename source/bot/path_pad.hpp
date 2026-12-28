@@ -64,7 +64,10 @@ inline uint16_t pathPad(const GameState &g, const int16_t *wp, int n, int *at, i
     /* (and just off one: the bit is still set on the far end's cell, 4-2:
      * stood on (16,9) for 4000 frames, the path read as over) */
     int lane = (wp[2 * *at] & PP_LANE) != 0 || (*at > 0 && (wp[2 * (*at - 1)] & PP_LANE));
-    if ((p1.mode & 0x8000) && !(lock & 1) && !lane) {
+    /* (let off a ride the bit is set a while longer: the path goes on. 3-5:
+     * read as over, the bomb for the panel went down where the ride ended) */
+    const int landed = *at > 0 && (wp[2 * (*at - 1)] & PP_RIDE);
+    if ((p1.mode & 0x8000) && !(lock & 1) && !lane && !landed) {
         int k = *at;
         while (k < n && !(wp[2 * k] & PP_RIDE)) k++;
         *at = k;

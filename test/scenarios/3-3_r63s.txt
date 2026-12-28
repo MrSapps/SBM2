@@ -6,7 +6,6 @@ lives 4
 random 37921
 until 3-4
 within 21600
-lost
 late 1653
 late 1658
 late 1681

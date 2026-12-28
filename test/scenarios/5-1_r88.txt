@@ -6,7 +6,6 @@ lives 4
 random 29337
 until 5-2
 within 21600
-lost
 pads
 0 right
 3 right+a

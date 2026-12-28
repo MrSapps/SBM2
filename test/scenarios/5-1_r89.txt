@@ -8,5 +8,3 @@ lives 4
 random 6611
 until 5-2
 within 21600
-lost
-slow

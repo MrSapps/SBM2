@@ -143,6 +143,7 @@ class Player {
   // A frame before the bot's.
   void skip(uint16_t pad) {
     bosses_.nextFrame();
+    agent_.watch(state_);
     next(pad);
   }
 

@@ -1,4 +1,5 @@
 # This found BossHurtTick writing bank CA instead of CC (sims that hit the boss jumped into CA:A920).
+# Can't be won: this stage goes on into the last boss, whose second form is hurt only by thrown bombs, and P1 has no glove.
 stage 5-8
 carries speeds 1, bombs 1, flames 1, pierce_bombs 1, remote_bombs 1
 places remote

@@ -3,6 +3,7 @@
 # flames (countdown $5D0A out), and the $8A/$97 in the row kill every cover (all options "dead", the way to push 26,8 never opens).
 # The cut starts 1000 frames before the timer, so it also dies by the clock. Whole game (4 hearts, fire 10) clears 5-2 in 5700 frames.
 # 5-2 in agent_world5: the bot looped on survive (way to push 26,8 / panel 28,11) and died at 26872
+# Can't be won from here: there are 15 on the clock (about 1,000 frames), too few for what is left of the stage.
 stage 5-2
 carries speeds 2, bombs 2
 lives 4

@@ -6,7 +6,6 @@ lives 2
 random 47955
 until 4-4
 within 21600
-lost
 pads
 0 down
 6 none

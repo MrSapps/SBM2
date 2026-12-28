@@ -5,5 +5,3 @@ lives 3
 random 10889
 until 2-5
 within 30000
-lost
-slow

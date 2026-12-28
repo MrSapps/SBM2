@@ -5,4 +5,4 @@ lives 4
 random 0
 until 4-1
 within 172800
-lost
+slow

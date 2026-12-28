@@ -6,5 +6,3 @@ lives 4
 random 64379
 until 2-3
 within 21600
-lost
-slow

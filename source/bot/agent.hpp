@@ -104,6 +104,9 @@ class Agent {
   uint16_t frame(const GameState& g, int frame, Oracle& o, const char* extra = nullptr);
   // Decide from a world view (tests call this directly with a fake oracle).
   void decide(const World& w, const Live& live, Oracle& o);
+  // A frame that someone else plays: what the agent has to have seen from
+  // the stage's start (placeDormant).
+  void watch(const GameState& g);
   // Fill in a boss's sense points from memory while it senses nothing
   // (frame() calls it before decide; senseStale() then says so).
   void noteBosses(World& w);
@@ -151,11 +154,17 @@ class Agent {
     // after they break. 0: the whole commit.
     int afterA = 0, afterB = 0;
     bool holdB = false;
+    bool extra = false;  // only for when P1 is stuck
+    Cand after(int wait) const;  // the same after standing still that long
     int landC = -1, landR = -1;  // a kick or throw: the run must show a blast of P1's there (else it landed elsewhere)  // end before the run's first B (a remote bomb left out for the next move)
   };
   // waits: if every option died, try the best two again after 32/64/128
   // frames standing still.
   bool tryCands(std::vector<Cand>& cs, const Live& live, Oracle& o, size_t maxRuns, bool waits = true);
+  bool tryHarder(const std::vector<Cand>& all, std::vector<Cand>& extra, const Live& live, Oracle& o, size_t maxRuns);
+  bool cornered(Oracle& o);
+  void newStage(int stage);
+  void placeDormant(World& w);
   void survive(const World& w, const Live& live, Oracle& o, const char* why);
   // While decide() tries a later plan step, a step whose options all die
   // gives up (deferWhy_ set) instead of surviving.
@@ -213,6 +222,10 @@ class Agent {
   bool holdsRemote_ = false;
   std::vector<int> remoteOrder_;
   int trapB_ = 0, trapCool_ = 0, trapSince_ = -100000, lastEnemies_ = -1;
+  int movedAt_ = 0, longWaitAt_ = 0;  // the last decision that was not a survive; the last long waits
+  bool switchDone_ = false;  // the light switch was flipped at the cost of a panel this stage
+  bool stuck_ = false;                // nothing but survive for a while: look further
+  bool hitOk_ = false;                // ... for longer, and P1 has hearts to spare
   int stayCell_ = -1, staySince_ = 0, lastSurvive_ = -100000;  // survive: the cell P1 keeps to, since
   int lastBossHp_ = -1;  // (logged when it changes)
   int tail_ = 60;  // frames past a move's end its run must live (kTail; kBossTail with a boss)

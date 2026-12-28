@@ -2,7 +2,9 @@
 
 | File | What |
 |---|---|
-| `game/whole_game.txt` | the bot's game from the title to the end of the ending |
+| `game/whole_game.txt` | a game of the bot's from the title to the end of the ending; the game is held to it, so it stays |
+| `bot/whole_game.txt` | the game the bot plays now; a bot that decides otherwise needs a new one (`bot --record`) |
+| `bot/` | the tests of the bot's parts, and the worlds they use |
 | `battle/`, `menus/`, `pause/` | battles (one in each of the 12 arenas), menus and pauses, made by hand or by `gen.py` |
 | `golden.md5` | checksums of the references `tools/golden.sh` compares the pictures and sounds with |
 | `views.md5` | checksum of what the bot sees in the whole game (`bot --views 11`) |
@@ -26,7 +28,7 @@ and shows what the bot thinks.
     random 1561         the random numbers' seed: where the items are, and what the enemies do
     until 4-3           or "ending"
     within 21600        frames for the bot (a stage's clock is about 15,700)
-    lost                it does not get through yet
+    lost                it does not get through; the three that say so can't be won
     slow                only played with "all": more than about 5 seconds
     late 4386           this frame was on the screen for two (the old machine was busy), which bombs count
     pads                what was pressed since the stage began, as in a recording; the bot goes on from its end

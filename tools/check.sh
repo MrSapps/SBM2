@@ -9,6 +9,7 @@ MODE=${1:-full}
 export ROM=${ROM:-baserom.sfc} BIN=${BIN:-build/bin} OUT=${OUT:-build/scratch/check}
 export HEAVY_TIMEOUT=${HEAVY_TIMEOUT:-1500}   # a hang fails the check and does not hold a slot
 GAME=test/game/whole_game.txt
+BOT_GAME=test/bot/whole_game.txt              # what the bot plays now
 BOT_STARTS=1928                               # the frames before the bot takes over in it (the menus)
 mkdir -p "$OUT"
 
@@ -44,8 +45,8 @@ check_sounds() {
 # The bot, from the asset files too, presses the buttons it pressed when it recorded its game.
 check_bot() {
   local frames=400000; [ "$MODE" = quick ] && frames=38000
-  tools/heavy.sh "$BIN/bot" "$OUT/assets" --after $GAME --take $BOT_STARTS --expect $GAME --frames $frames \
-    --until 58 --tail 20000 > "$OUT/bot.log" 2>&1
+  tools/heavy.sh "$BIN/bot" "$OUT/assets" --after $BOT_GAME --take $BOT_STARTS --expect $BOT_GAME --frames $frames \
+    --until 60 --tail 20000 > "$OUT/bot.log" 2>&1
   say $? bot "$(grep -E 'DIFFERENT|DEATH|SAME|END' "$OUT/bot.log" | tail -2 | tr -s ' ' | tr '\n' ';')"
 }
 

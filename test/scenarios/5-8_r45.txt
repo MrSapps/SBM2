@@ -1,4 +1,5 @@
 # 5-8 from seed-3 run S (speed 1, no remote): loops dying at px(224,94) ~950 frames in, dodging down column 14 into a ball
+# Can't be won: this stage goes on into the last boss, whose second form is hurt only by thrown bombs, and P1 has no glove.
 stage 5-8
 carries speeds 1, bombs 9, flames 9
 lives 2

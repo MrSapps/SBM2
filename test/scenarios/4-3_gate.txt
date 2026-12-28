@@ -6,8 +6,6 @@ lives 3
 random 45051
 until 4-4
 within 21600
-lost
-slow
 late 740
 pads
 0 down

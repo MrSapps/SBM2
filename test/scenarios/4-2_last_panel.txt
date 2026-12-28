@@ -5,7 +5,6 @@ lives 4
 random 15035
 until 4-3
 within 21600
-lost
 late 2240
 late 2573
 late 3880

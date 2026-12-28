@@ -4,16 +4,16 @@ The goal: a repository of plain C++ that reads as if it had been written for the
 to extract the game's data to files that can be edited (docs/assets.md). No emulated memory, processor, video or
 sound chip, no ROM addresses. The game plays exactly as before, and so does the bot.
 
-## What is still in the way (2026-12-27)
+## What is still in the way (2026-12-28)
 
 | What | Where |
 | --- | --- |
-| Tables are read as bytes and words at an offset from a name instead of as typed records | source/game |
-| An object's record has one place with several names where kinds of objects share it | source/game/object_record.hpp |
-| Notes that speak of the original's routines and memory | docs |
+| Tables are read as numbers from one block of bytes (`data::words`, `data::Reader`) instead of as typed records | source/game/data.hpp |
+| A few fields of an object's record have a name for each kind of object that uses them | source/game/object_record.hpp |
+| Flags without a name: plain numbers such as `state = 0x9000` | source/game |
 
 Done: all state is `GameState`, the code knows its tables by name (source/game/data.hpp), only source/assets says where
-they are in the ROM, and the bot reads `GameState` and plays from the asset files.
+they are in the ROM, the bot reads `GameState` and plays from the asset files, and the documents describe this code.
 
 ## The referee
 
@@ -45,8 +45,8 @@ Each one is a series of small steps; a step is merged when the referee and the b
      shrink. References within a group are offsets from its start. An untouched folder gives the layout the original
      had, which keeps the referee exact. A test that shifts every group finds references that nobody marked.
   3. (Done.) The index has no addresses, checksums, fillers or left-over code. The list of moved files goes.
-  4. The readers in source/game become typed tables, file by file.
-- **F. Bot and clean-up.** (Done but for the documents.) The bot reads `GameState`. The interpreter, comparison tools,
+  4. The readers in source/game become typed tables, file by file. (Done: by number or one after the other, no offsets.)
+- **F. Bot and clean-up.** (Done.) The bot reads `GameState`. The interpreter, comparison tools,
   old Lua bot and disassembly tools are removed, the directories are laid out as a game's, and the documents are rewritten.
 
 ## Rules

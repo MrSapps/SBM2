@@ -66,7 +66,7 @@ constexpr uint16_t kSoftBlockPicture = 0x1C02, kGoneX = 0x1FF, kGoneY = 0xF0;
 constexpr uint16_t kWalkableOccupied = 0x50, kBouncer = 0xC0;
 constexpr uint16_t kSendsBack = 0xCA, kPit = 0xC8;
 constexpr uint16_t kArrowUp = 0x3C, kArrowDown = 0x3D, kArrowRight = 0x3E, kArrowLeft = 0x3F;
-constexpr uint16_t kPictureMask = 0x03FF;         // TileGfxMap: 0 = no floor there
+constexpr uint16_t kPictureMask = 0x03FF;         // 0 = no floor there
 
 constexpr uint16_t kRollTolerance = 4, kArrowTolerance = 6, kBeltTolerance = 2;
 constexpr uint16_t kRollSpeed = 2;

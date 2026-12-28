@@ -8,9 +8,9 @@ Claims marked **measured** were checked by running the game with a scripted inpu
 every tile change and the code that wrote it. The rest comes from reading the code.
 
 Notation: cell `(r,c)` = row r, column c. A cell is a number (field.hpp) used as an index into the maps:
-`cells::tile(cell)` is TileMap (what is on the cell now), `cells::under(cell)` is CellItems (what lies under it),
-`cells::picture(n)` and `cells::first_picture(n)` are the pictures of the cell now and as they were (TileGfxMap and
-TileGfxMap2 in older notes). "type" = `tile & tile::TypeMask` (0x3F). `GameState::stage.number` = world << 4 |
+`cells::tile(cell)` is the tile map (what is on the cell now), `cells::under(cell)` the floor map (what lies under it),
+`cells::picture(n)` and `cells::first_picture(n)` are the pictures of the cell now and as they were.
+"type" = `tile & tile::TypeMask` (0x3F). `GameState::stage.number` = world << 4 |
 (stage - 1) with world **1-based** (0x20 is stage 2-1, 0x52 is stage 5-3). Tile and enemy codes are written 0xC2.
 
 ## 0. General rules that explain most gimmicks
@@ -21,12 +21,12 @@ TileGfxMap2 in older notes). "type" = `tile & tile::TypeMask` (0x3F). `GameState
   (`tile_type::Item`), 0x0B (`tile_type::Trap`) and 0x26 (`tile_type::Stairs`, tile 0x66); see
   `Bomb::flame_reaches` (bombs.cpp). Types 0x0F (`tile_type::FlamePasses`) and 0x09 (`tile_type::ExitOpen`) let
   flames through.
-* **TileMap vs CellItems.** CellItems is the "floor underneath". When a blast ends (`Bomb::finish_blast`,
-  `Bomb::restore_side` in bombs.cpp), every flamed cell gets **TileMap := CellItems** and its picture back from
+* **Tile map and floor map.** The floor map is what lies underneath. When a blast ends (`Bomb::finish_blast`,
+  `Bomb::restore_side` in bombs.cpp), every flamed cell gets **the floor map's tile** and its picture back from
   `cells::first_picture`, and then `items::flame_left_cell` (items.cpp) runs for that cell: it flips the light switch
   (`toggle_switch_panel`) and the gold panels (`toggle_gold_panels`). So "bombing" a tile turns it into whatever
-  CellItems holds there: 0x6B -> 0x72, 0x68 -> 0x6F, 0x69 -> 0x70 **measured**. To predict the result of bombing a
-  cell, read CellItems at that cell.
+  the floor map holds there: 0x6B -> 0x72, 0x68 -> 0x6F, 0x69 -> 0x70 **measured**. To predict the result of bombing a
+  cell, read the floor map at that cell.
 * **Per-tile player handler.** `Player::feel_floor` (player_floor.cpp) runs every frame for P1 and switches on the
   type of the cell it stands on. Only these types do anything:
 
@@ -57,7 +57,7 @@ Rows of 0xE2/0xD3 that separate map areas are a Sokoban puzzle, not a switch.
   (tile 0x00, so no bomb, item or block there), is not one of the cells in `FieldState::grow_places` (a soft block
   would grow back there, section 9b) and no live object (enemy or player) is on it. Otherwise nothing moves.
 * While it moves, a block object (kind 0xE2, `Machine::update_push_block` in enemies_gadgets.cpp, started by
-  `Machine::start_pushing`) stamps 0xC5 on both the source and the target cell, in TileMap and in CellItems. Once
+  `Machine::start_pushing`) stamps 0xC5 on both the source and the target cell, in both maps. Once
   the block is in the target cell the source becomes 0x00. When the block has settled (`Machine::settle_block`) the
   target becomes **0x00 if it was a hole 0xD3** (the block fills it), or 0xE2 again if it was floor. One push =
   exactly one cell.
@@ -100,7 +100,7 @@ crumbled hole can be refilled with a push block (section 1).
 ## 3. Traps 0x63 and 0x4B (world 5)
 
 * Types 0x0B/0x23 share `OnStageFloor::spring_trap` (player_floor.cpp). Unless P1 is stunned (`player::status::Stunned`),
-  it clears CellItems, starts a "break" animation on the cell (`blocks::DissolvingBlock::start_trap`, record type 4)
+  it clears the cell's floor, starts a "break" animation on the cell (`blocks::DissolvingBlock::start_trap`, record type 4)
   and checks `survives_trap`. With a heart (`PlayerKit::hearts` != 0, values 0x80 and up are endless) P1 loses it and
   flashes (`player::flag::Flashing`, `flash_time` = 0xC0). With no heart, P1 **dies** (`Player::die`).
   **measured**: 5-3, P1 (no heart) walked onto 0x63 at (8,4) and `Player::die` ran on that frame. Lives went 3 -> 2. The tile
@@ -110,7 +110,7 @@ crumbled hole can be refilled with a push block (section 1).
   0x63** **measured**: 5-5, the bomb at (4,10) with fire 2 went off at f115; the flame wrote 0x01 on (4,10), (5,10)
   and (6,10), and the trap at (5,10) read 0x00 from then on (P1 walked over it at f223 with its heart kept). The
   mechanism: type 0x23 is not one that stops a flame, so the flame passes over it, writes `tile::Flame`, and when
-  the blast ends the cell gets CellItems back, which is 0x00.
+  the blast ends the cell gets its floor back, which is 0x00.
 * 0x4B (type 0x0B) is the visible kind. A blast destroys it like a soft block (`items::flame_meets_item` turns it
   into a burning item, break kind 4, the flame stops there) and leaves floor.
 * `survives_trap` does nothing while P1 flashes: after a heart is spent `flash_time` = 0xC0 counts down once a frame
@@ -144,7 +144,7 @@ does that when no bomb will. Chain traps that lie close together inside one flas
 
 ## 4. Gold panels and the light switch
 
-* Mode 0 (0x69, worlds 1-2): bombing a panel makes it 0x70 (from CellItems). The exit opens when every listed cell
+* Mode 0 (0x69, worlds 1-2): bombing a panel makes it 0x70 (from the floor map). The exit opens when every listed cell
   reads 0x70 (`stage::Exit::check_gold_panels`, stage.cpp; `GameState::exit.panels` bit 15 = all done, bit 0 = mode 1).
 * Mode 1 (0x74/0x73, worlds 3-5): **every flame cleanup over a panel toggles it** (`toggle_gold_panels` in items.cpp,
   called from `items::flame_left_cell`): the entry's state bit 0 flips, picture 0x1246 <-> 0x1248. The exit opens when
@@ -211,7 +211,7 @@ nudge; a tolerance of 2 px is needed.
 
 ## 6. Crystals 0x68 (world 3)
 
-Bombing a 0x68 makes it 0x6F (CellItems). When every 0x68 of the stage is 0x6F, all 0x8F enemies (otherwise immune)
+Bombing a 0x68 makes it 0x6F (from the floor map). When every 0x68 of the stage is 0x6F, all 0x8F enemies (otherwise immune)
 die (`stage::SwitchPanels::check_lit`, `finish_when_all_lit` and `strike_all` in switch_panels.cpp; details in
 `docs/enemies.md`). Stepping on 0x68 does nothing **measured**. 0x66 (stairs) is walkable floor that stops blasts
 **measured**.
@@ -283,8 +283,8 @@ lines. To aim a magnet, bomb it (each hit turns it a quarter turn clockwise).
   blast over it just sets `GameState::player.blast_on_special` (`bombs::light_special_cells`) **measured**.
   `update_world2` lists the 0xE7 furnace cells (`FieldState::special`) and the 0x0E cells (`FieldState::fuses`). When a
   bomb **explodes while its cell is an 0xE7 cell**, `start_machine` sets bit 0 of `GameState::stage.furnace`.
-  64 frames later, and then every 640 frames, `light_fuses` gives every fuse cell TileMap = `tile::Flame` and
-  CellItems = `cell_item::Fire` (sound `Effect::FuseLit`). `Bomb::update` explodes any bomb lying on a
+  64 frames later, and then every 640 frames, `light_fuses` makes every fuse cell `tile::Flame` with the floor
+  `cell_item::Fire` (sound `Effect::FuseLit`). `Bomb::update` explodes any bomb lying on a
   `cell_item::Fire` cell immediately. This was not observed. Getting a bomb into the furnace cell involves the 0xDF
   furnace object (see `docs/enemies.md`); it is not needed to clear 2-2, which only needs the gold panels (sections 1
   and 4).
@@ -294,7 +294,7 @@ lines. To aim a magnet, bomb it (each hit turns it a quarter turn clockwise).
 ## 9b. Soft blocks that grow back (blocks.cpp, namespace `regrowth`)
 
 On stages for which the `BlocksGrowBack` table is non-zero (0x0B, 0x20-0x25, 0x50-0x55), the stage start
-(`regrowth::list_blocks`) lists every 0xC2 cell with no item under it (CellItems 0) in `FieldState::grow_places`.
+(`regrowth::list_blocks`) lists every 0xC2 cell with no item under it (floor 0) in `FieldState::grow_places`.
 Each frame `regrowth::update`:
 
 * World 2 (stage number & 0xF0 == 0x20, `grows_in_rushes`, a "rush"): every 0x140 frames (`kRushPause`) a rush starts:

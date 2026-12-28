@@ -1,11 +1,11 @@
-// Names for the numbers of the TileMap / CellItems maps and a few other game constants
+// Names for the numbers of the tile and floor maps and a few other game constants
 // (docs/mechanics.md, docs/worldview.md). Each value is written once, here.
 #pragma once
 #include <cstdint>
 
 namespace tile {
 
-// TileMap codes. Bit 7 = solid (a blast stops on it); bit 6 = something stands on it that a
+// Tile map codes. Bit 7 = solid (a blast stops on it); bit 6 = something stands on it that a
 // blast stops on (bombs, items); `code & TypeMask` is the "type" most of the game switches on.
 constexpr uint16_t Empty = 0x00;           // bare floor
 constexpr uint16_t Flame = 0x01;           // a flame is on the cell
@@ -42,7 +42,7 @@ constexpr uint16_t MagnetC = 0x20;
 constexpr uint16_t MagnetD = 0x21;
 }  // namespace tile_type
 
-// CellItems codes (the floor under a cell).
+// Floor map codes (what is under a cell).
 namespace cell_item {
 constexpr uint16_t Fire = 0x01;            // set the bomb on it off (outside battle)
 constexpr uint16_t Special = 0x0E;         // special cell: a blast over it lights the cell list
@@ -51,7 +51,7 @@ constexpr uint16_t BeltRight = 0x17, BeltLeft = 0x18, BeltUp = 0x19, BeltDown = 
 constexpr uint16_t BeltEnd = 0x1F;
 }  // namespace cell_item
 
-// The items' pictures (TileGfxMap codes of a cell an item lies on).
+// The items' pictures (picture codes of a cell an item lies on).
 namespace item_picture {
 constexpr uint16_t ExtraBomb = 0x1600, LongerFlame = 0x1602, PierceBomb = 0x1604, FullFlame = 0x1606, BombPass = 0x1608;
 constexpr uint16_t Skull = 0x160A, RemoteBomb = 0x160E, BlockPass = 0x1620, Speed = 0x1622, Kick = 0x1624;

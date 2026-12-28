@@ -325,7 +325,7 @@ constexpr uint16_t kRushPause = 0x140;          // frames between two rushes
 constexpr uint16_t kRandomMask = 0x1E;
 
 bool grows_here() { return tables::blocks_grow_back(stage_number()); }
-bool grows_in_rushes() { return (stage_number() & 0xF0) == 0x20; }   // world 3
+bool grows_in_rushes() { return (stage_number() & 0xF0) == 0x20; }   // world 2
 
 // Whether something stands on `cell` or right beside it.
 bool occupied(uint16_t cell) {

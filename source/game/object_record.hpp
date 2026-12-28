@@ -1,8 +1,7 @@
 // What the game knows about one object: a player, an enemy, a thing that moves or an effect.
 //
 // All kinds of objects share the first part (what they are, where they are, how they move, how they look). In
-// the rest a kind keeps what only it needs, so one place has a name for each kind that uses it. Some code
-// treats every object alike (a player's step is taken by anything that walks), so the places are fixed.
+// the rest a kind keeps what only it needs.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -88,19 +87,11 @@ struct ObjectRecord {
     uint32_t frames;
     uint32_t picture;                       // its pieces
     uint16_t kind;
-    union {
-        uint16_t picture_tiles[9];              // of a player: the tiles of its picture, negative after the last
-        struct {
-            uint16_t base_tile, base_tile_kept; // of an enemy
-            uint32_t animations[8];         // by `animation`
-        };
-        struct {
-            uint16_t unused_88[9];
-            uint16_t last_turns;                // the directions a computer player had in mind
-            uint16_t unused_9C[2];
-            uint16_t y_fast, y_fast_fraction, x_fast, x_fast_fraction;   // the speeds a player can move at
-        };
-    };
+    uint16_t picture_tiles[9];                  // of a player: the tiles of its picture, negative after the last
+    uint16_t base_tile, base_tile_kept;         // of an enemy: where its pictures' tiles start
+    uint32_t animations[8];                     // of an enemy, by `animation`
+    uint16_t last_turns;                        // the directions a computer player had in mind
+    uint16_t y_fast, y_fast_fraction, x_fast, x_fast_fraction;   // the speeds a player can move at
     uint16_t cell;
     uint16_t place;                             // the number of the cell's picture
     union {
@@ -113,27 +104,25 @@ struct ObjectRecord {
     uint8_t tile_right, tile_left, tile_above, tile_below;
     uint8_t flash_time;                         // frames of flashing left; 0xFF: until it is stopped
 
-    // What one kind of object keeps for itself.
+    // What one kind of object keeps for itself, from here to `counted_cell`: a place has a name for each kind
+    // that uses it. Parts of it are cleared together (`clear`), so the order matters.
     union {
         uint16_t random_number;                 // of a player
         uint16_t away_frames;                   // of the shooter
         uint16_t lifted_animation;              // of the lifter
-        struct { uint8_t unused_BA, kept_hit_points; };
+        struct { uint8_t : 8, kept_hit_points; };
     };
     union {
         uint16_t carried;                       // the bomb a carrier holds or a moving bomb stands for
         uint16_t walked_frames, warm_count, lunge_count, blast_countdown;
-        // Of the bomb eater: how far off it smells bombs.
-        struct { uint8_t bomb_distance_right, bomb_distance_left, bomb_distance_up, bomb_distance_down; };
-        struct {
-            uint16_t unused_BC;
-            union {
-                uint16_t plan;                  // of a computer player
-                uint16_t mount_state;           // of the shooter and the teleporter; see enemy::mount
-                uint16_t attack, attack_count, moves_counted, hits_taken, noted_switch, dashed_cells, lunge_step;
-                uint16_t pull_frames, leaves;
-            };
-        };
+        struct { uint8_t bomb_distance_right, bomb_distance_left; };    // of the bomb eater: how far off it smells bombs
+    };
+    union {
+        uint16_t plan;                          // of a computer player
+        uint16_t mount_state;                   // of the shooter and the teleporter; see enemy::mount
+        uint16_t attack, attack_count, moves_counted, hits_taken, noted_switch, dashed_cells, lunge_step;
+        uint16_t pull_frames, leaves;
+        struct { uint8_t bomb_distance_up, bomb_distance_down; };
     };
     union {
         uint16_t move;                          // of an enemy: see enemy::Move
@@ -141,73 +130,44 @@ struct ObjectRecord {
         uint16_t jumps_from;                    // the height a player comes down to
         uint16_t progress;                      // of the walk into a stage
     };
+    uint16_t neighbour_cells[4];                // of an enemy, by heading
     union {
-        uint16_t neighbour_cells[4];            // of an enemy, by heading
-        struct {
-            union {
-                uint16_t sent_to;               // the direction a player is sent in
-                uint16_t count;                 // frames left of what a machine does
-                uint16_t facing_seen, landing_side, pad_landing, mounted_on, pad_copy, frames_held, push_side;
-            };
-            union {
-                uint16_t landing_cell, pulled_bomb, way_back, push_step;
-                struct { uint8_t pushes, turned_to; };       // of a player: at a door; in the air
-            };
-            union {
-                uint16_t carried_set, cart_step, push_to;
-                struct { uint8_t spring, air_time; };        // of a player: how far the spring is; frames in the air
-            };
-            union {
-                uint16_t shadow;                // of a player in the air: that object
-                uint16_t spit_count, push_from;
-            };
-        };
-        struct {
-            uint16_t unused_C2[3];
-            uint16_t magnet_distances[4];       // up, right, down, left
-        };
-        struct {
-            uint16_t unused_C2_too[4];
-            union { uint16_t hindered, blocked_axes, leave_count, covered, charge_wait; };
-            union {
-                uint16_t arrival_cell;          // of a player on its way through a tunnel or the air
-                uint16_t detour_legs, charge_x_speed;
-                struct { uint16_t bomb_right, bomb_left; };    // of the bomb eater
-                struct { uint8_t landing_y, take_off_y; };
-                struct {
-                    uint16_t unused_CC;
-                    union { uint16_t held_frames, aim_copy, charge_x_speed_fraction, y_saved_direction; };
-                };
-            };
-        };
+        uint16_t sent_to;                       // the direction a player is sent in
+        uint16_t count;                         // frames left of what a machine does
+        uint16_t facing_seen, landing_side, pad_landing, mounted_on, pad_copy, frames_held, push_side;
     };
+    union {
+        uint16_t landing_cell, pulled_bomb, way_back, push_step;
+        struct { uint8_t pushes, turned_to; };  // of a player: at a door; in the air
+    };
+    union {
+        uint16_t carried_set, cart_step, push_to;
+        struct { uint8_t spring, air_time; };   // of a player: how far the spring is; frames in the air
+    };
+    union {
+        uint16_t shadow;                        // of a player in the air: that object
+        uint16_t spit_count, push_from;
+    };
+    uint16_t magnet_distances[4];               // of a walking bomb: up, right, down, left
+    union { uint16_t hindered, blocked_axes, leave_count, covered, charge_wait; };
+    union {
+        uint16_t arrival_cell;                  // of a player on its way through a tunnel or the air
+        uint16_t detour_legs, charge_x_speed;
+        uint16_t bomb_right;                    // of the bomb eater: the bombs it smells
+        struct { uint8_t landing_y, take_off_y; };
+    };
+    union { uint16_t held_frames, aim_copy, charge_x_speed_fraction, y_saved_direction, bomb_left; };
     union {
         uint16_t chase;                         // of an enemy: bit 7: it chases for good
         uint16_t busy, rider_state, caught_by, lunge_state, stun_guard;
     };
-    union {
-        uint16_t neighbour_tiles[4];            // of an enemy, by heading
-        struct {
-            union { uint16_t computer_level, wobble_step; };
-            uint16_t rival, holds_bomb, since_bomb;          // of a computer player
-        };
-        struct {
-            uint16_t unused_D2[3];
-            uint16_t magnet_cells[4];
-        };
-        struct {
-            uint16_t unused_D2_too[4];
-            union { uint16_t facing_shown, lunge_frames, step_ahead; };
-            union {
-                uint16_t row_side, struck_tile, charge_y_speed, step_frames;
-                struct { uint16_t bomb_up, bomb_down; };
-                struct {
-                    uint16_t unused_DC;
-                    union { uint16_t reload, column_side, struck_cell, charge_y_speed_fraction, counted_cell; };
-                };
-            };
-        };
-    };
+    uint16_t neighbour_tiles[4];                // of an enemy, by heading
+    union { uint16_t computer_level, wobble_step; };
+    uint16_t rival, holds_bomb, since_bomb;     // of a computer player
+    uint16_t magnet_cells[4];                   // of a walking bomb, as the distances
+    union { uint16_t facing_shown, lunge_frames, step_ahead; };
+    union { uint16_t row_side, struck_tile, charge_y_speed, step_frames, bomb_up; };
+    union { uint16_t reload, column_side, struck_cell, charge_y_speed_fraction, counted_cell, bomb_down; };
 
     PlayerKit kit;
     uint8_t owner_copy;                         // of a bomb on a belt

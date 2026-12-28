@@ -15,7 +15,7 @@ constexpr uint16_t kCarries = 1;                // `action`: a bomb in its hands
 constexpr uint16_t kThrowKeep = 0xFFF0;         // the move flags a throw keeps (bit 0 set)
 constexpr HeadingAnims kLiftAnims{0x12, 0x16, 0x14, 0x10};
 constexpr HeadingAnims kThrowAnims{0x1A, 0x1E, 0x1C, 0x18};
-constexpr uint16_t kBorderItem = 0xC6;          // CellItems: the stage's border stops a look
+constexpr uint16_t kBorderItem = 0xC6;          // a floor: the stage's border stops a look
 constexpr uint16_t kBlindThrow = 3;             // cells it throws when it does not see the player
 constexpr Heading kThrowLooks[] = {Heading::Right, Heading::Left, Heading::Up, Heading::Down};
 constexpr uint16_t kNotLiftable = 0x5100;       // bomb state: exploding, frozen, ...

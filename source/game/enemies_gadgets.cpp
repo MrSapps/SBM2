@@ -40,7 +40,7 @@ constexpr uint16_t kMoves = 2;                  // ... it moves
 // The track carts.
 constexpr uint16_t kCartBoarded = 0x0001, kCartEndOfTrack = 0x0002, kCartRuns = 0x0008;
 constexpr uint16_t kTypeIndex = 0x003F, kCartA = 0x1A;
-constexpr uint16_t kTrackA = 0xEC, kTrackB = 0xED;   // CellItems: the two carts' tracks
+constexpr uint16_t kTrackA = 0xEC, kTrackB = 0xED;   // floors: the two carts' tracks
 constexpr uint16_t kCartTolerance = 4;          // pixels round a cell's centre it turns in
 constexpr uint16_t kCartRest = 0x20, kCartLeave = 0x10;
 constexpr uint16_t kCartIdleAnim = 4;

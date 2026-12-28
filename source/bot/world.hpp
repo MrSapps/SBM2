@@ -107,7 +107,7 @@ struct World {
   }
   std::vector<char> map, under;  // cell classes, rows * cols
   std::vector<uint8_t> raw;      // tile codes (empty if the snapshot has none)
-  std::vector<uint8_t> rawUnder; // CellItems codes (empty if none)
+  std::vector<uint8_t> rawUnder; // floor codes (empty if none)
   // Traps the agent shows as soft blocks (agent.cpp): a blast clears one,
   // but P1 never walks one, softpass or not (empty: none marked). 1: a
   // 0x63, the flame goes on past it; 2: a 0x4B, the flame stops there

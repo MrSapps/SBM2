@@ -5,14 +5,8 @@
 #include "hud.hpp"
 #include "tiles.hpp"
 #include "state.hpp"
-#include "data.hpp"
-
-namespace tables {
-namespace {
-inline uint16_t stage_minutes(uint16_t stage) { return data::words(data::Name::StageMinutes)[stage]; }
-inline uint16_t battle_minutes(uint16_t option) { return data::words(data::Name::BattleMinutes)[option]; }
-}  // namespace
-}  // namespace tables
+#include "arena_tables.hpp"
+#include "stage_tables.hpp"
 
 namespace stage {
 namespace {
@@ -59,7 +53,7 @@ void clear_for_stage() {
 
 void clear_for_battle() {
     GameState &s = *g_state;
-    s.blocks.sweep_offset = s.blocks.floor_state = 0;
+    s.blocks.next_swept = s.blocks.floor_state = 0;
     s.arena.lights_calls = s.arena.lights_bright = 0;
     s.clock.warning = 0;
 }
@@ -80,7 +74,7 @@ void darken_screen() {
 }
 
 void start_stage_clock() {
-    const uint16_t minutes = tables::stage_minutes(g_state->stage.number);
+    const uint16_t minutes = stage_tables::stage(g_state->stage.number).minutes;
     g_state->clock.minutes = minutes;
     g_state->battle.options.time_limit = minutes;
     g_state->clock.seconds = 0;
@@ -89,7 +83,7 @@ void start_stage_clock() {
 }
 
 void start_battle_clock() {
-    const uint16_t minutes = tables::battle_minutes(g_state->battle.options.time_limit);
+    const uint16_t minutes = arena_tables::all().minutes.at(g_state->battle.options.time_limit);
     g_state->clock.minutes = minutes;
     g_state->clock.minute_digit = minutes;
     g_state->clock.ten_digit = 0;

@@ -13,12 +13,7 @@
 #include "cells.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// The cell of world 4 where the second shuttle appears.
-inline uint16_t second_shuttle_cell(uint16_t number) { return data::words(data::Name::StageWorldSecondShuttleCell)[number]; }
-}  // namespace tables
+#include "stage_tables.hpp"
 
 namespace stage_world {
 namespace {
@@ -175,7 +170,7 @@ void add_shuttle() {
         (*shuttle)->speed_fraction = first->speed_fraction;
         (*shuttle)->state = kState;
         (*shuttle)->flags = kFlags;
-        const stage::CellCentre at = stage::Map::centre(tables::second_shuttle_cell(number_in_world()));
+        const stage::CellCentre at = stage::Map::centre(stage_tables::stage(g_state->stage.number).second_shuttle_cell);
         (*shuttle)->x = at.x;
         (*shuttle)->y = at.y;
         (*shuttle)->kind = kShuttle;

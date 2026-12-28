@@ -12,36 +12,7 @@
 #include "tiles.hpp"
 #include "shared_constants.hpp"
 #include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// Dissolving blocks: the pictures of a type, by byte offset; kDissolved ends them.
-constexpr uint16_t kDissolved = 0xFFFF;
-inline uint16_t dissolving_block_gfx(uint8_t type, uint8_t offset) {
-    const uint32_t types = data::at(data::Name::DissolvingBlockPictures);
-    return data::words(data::beside(types, data::words(types)[type & 0x7F]))[offset / 2];
-}
-// The picture of an item lying on the floor.
-inline uint16_t item_gfx(uint16_t item) { return data::words(data::Name::ItemPictures)[item]; }
-// Soft blocks that grow back: whether a stage has them, the pictures by byte offset (kGrown: the last
-// one was shown), and the frames to the next block by a random even number.
-constexpr uint16_t kGrown = 0x8000;
-inline bool blocks_grow_back(uint16_t stage) { return data::words(data::Name::BlocksGrowBack)[stage]; }
-inline uint16_t growing_block_gfx(uint16_t offset) { return data::words(data::Name::BlocksGrowingBlockGfx)[offset / 2]; }
-inline uint16_t regrowth_delay(uint16_t random) { return data::words(data::Name::BlocksRegrowthDelay)[random / 2]; }
-// The closing arena: the order its places are filled in, the pictures of a falling block (kLanded: the
-// last one was shown), and the floor cells of arena 3 that change.
-constexpr uint8_t kLastPlace = 0xFF, kSecretOnly = 0xFE;
-constexpr uint16_t kLanded = 0x8000;
-inline uint8_t closing_place(uint16_t i) { return data::byte(data::Name::BlocksClosingPlace, i); }
-inline uint16_t falling_block_gfx(uint16_t i) { return data::words(data::Name::BlocksFallingBlockGfx)[i]; }
-// Every cell of the arena, by byte offset (bit 15 ends the list).
-inline uint16_t arena_cell(uint16_t offset) { return data::words(data::Name::BlocksArenaCell)[offset / 2]; }
-// Arena 2: which players belong together, by the pairs that touch: four bits a player, 0 alone, 1 or 2 its crowd.
-constexpr data::Ref kClosingFloorFrames = data::Name::BlocksClosingFloorFrames;
-inline uint16_t closing_floor_cell(uint16_t i) { return data::words(data::Name::BlocksClosingFloorCell)[i]; }
-inline uint16_t closing_floor_gfx(uint16_t i) { return data::words(data::Name::BlocksClosingFloorGfx)[i]; }
-}  // namespace tables
+#include "stage_tables.hpp"
 
 namespace blocks {
 namespace {
@@ -167,9 +138,10 @@ void DissolvingBlock::update() const {
     if (cells::under(r_.cell) == kSolidBlock) { gone(); return; }
     if (r_.wait > 1) { --r_.wait; return; }
     r_.wait = r_.delay;
-    const uint16_t picture = tables::dissolving_block_gfx(r_.type, r_.frame);
-    r_.frame += 2;
-    if (picture == tables::kDissolved) { gone(); return; }
+    constexpr uint8_t kKind = 0x7F;
+    const auto &pictures = stage_tables::all().dissolving_pictures.at(r_.type & kKind);
+    if (r_.frame >= pictures.size()) { gone(); return; }
+    const uint16_t picture = pictures[r_.frame++];
     const uint16_t attr = r_.attributes;
     cells::picture(r_.picture) = uint16_t(picture | attr << 8 | attr >> 8);
 }
@@ -211,7 +183,7 @@ void DissolvingBlock::show_hidden_item() const {
     entry[1] = item | kItemTaken;
     cells::tile(r_.cell) = tile::Item;
     const stage::CellCentre at = stage::Map::centre(r_.cell);
-    cells::picture(stage::Map::gfx_index_at(at.x, at.y)) = tables::item_gfx(item);
+    cells::picture(stage::Map::gfx_index_at(at.x, at.y)) = stage_tables::all().item_pictures.at(item);
 }
 
 void DissolvingBlock::let_hidden_object_out() const {
@@ -322,9 +294,11 @@ constexpr uint8_t kPictureFrames = 4;
 constexpr uint16_t kRushing = 0x8000;
 constexpr uint16_t kRushPause = 0x140;          // frames between two rushes
 
-constexpr uint16_t kRandomMask = 0x1E;
+constexpr uint16_t kRandomMask = 0x1E;          // an even number
 
-bool grows_here() { return tables::blocks_grow_back(stage_number()); }
+bool grows_here() {
+    return in_battle() ? stage_tables::arena(stage_number()).blocks_grow_back : stage_tables::stage(stage_number()).blocks_grow_back;
+}
 bool grows_in_rushes() { return (stage_number() & 0xF0) == 0x20; }   // world 2
 
 // Whether something stands on `cell` or right beside it.
@@ -351,10 +325,9 @@ void grow() {
     auto &growing = g_state->field.growing;
     if (growing.wait > 1) { --growing.wait; return; }
     growing.wait = growing.delay;
-    const uint16_t picture = tables::growing_block_gfx(growing.frame);
-    growing.frame += 2;
-    if (picture & tables::kGrown) { growing.picture = 0; return; }
-    cells::picture(growing.picture) = picture;
+    const auto &pictures = stage_tables::all().growing_pictures;
+    if (growing.frame >= pictures.size()) { growing.picture = 0; return; }
+    cells::picture(growing.picture) = pictures[growing.frame++];
     cells::tile(growing.cell) = tile::SoftBlock;
     cells::blast(growing.cell) = 0;
 }
@@ -383,7 +356,7 @@ void grow_at_random() {
         return;
     }
     if (!can_grow_on(cell)) return;
-    g_state->blocks.frames_to_next = tables::regrowth_delay(g_state->random.numbers[0] & kRandomMask);
+    g_state->blocks.frames_to_next = stage_tables::all().regrowth_delays[(g_state->random.numbers[0] & kRandomMask) / 2];
     start_growing();
 }
 }  // namespace
@@ -432,7 +405,7 @@ constexpr uint16_t kNoTimeLimit = 4;
 
 constexpr uint16_t kFloorStage = 2;             // the arena whose floor changes too
 constexpr uint16_t kFloorChanged = 0x8000;
-constexpr int kFloorCells = 8;
+constexpr data::Ref kFloorFrames = data::Name::BlocksClosingFloorFrames;
 
 constexpr uint16_t kLit = 0xFFFF;
 constexpr uint16_t kRight = 2, kLeft = 0xFFFE, kDown = 0x80, kUp = 0xFF80;
@@ -444,10 +417,10 @@ constexpr data::Ref kDustAnimations = data::Name::EffectAnimations;
 void change_floor() {
     if (stage_number() != kFloorStage || (g_state->blocks.floor_state & kFloorChanged)) return;
     g_state->blocks.floor_state |= kFloorChanged;
-    for (int i = 0; i < kFloorCells; i++) {
+    for (const stage_tables::Place &place : stage_tables::all().closing_floor) {
         const auto record = AnimatedCell::allocate();
         if (!record) return;
-        record->start(tables::closing_floor_cell(i), tables::closing_floor_gfx(i), tables::kClosingFloorFrames);
+        record->start(place.cell, place.picture, kFloorFrames);
     }
 }
 
@@ -488,19 +461,14 @@ void raise_dust(uint16_t cell) {
 
 // Picks the next place; false when there is none left.
 bool pick_place() {
-    for (;;) {
-        const uint8_t place = tables::closing_place(g_state->blocks.next_place);
-        ++g_state->blocks.next_place;
-        if (place == tables::kLastPlace) return false;
-        if (place == tables::kSecretOnly) {       // the arena closes further only with the secret password
-            if (!g_state->password.secret_found) return false;
-            continue;
-        }
-        const CellPlace &next = g_state->field.arena_places[place];
-        g_state->blocks.cell = next.cell;
-        g_state->blocks.gfx = next.picture;
-        return true;
-    }
+    const auto &order = stage_tables::all().closing_order, &secret = stage_tables::all().secret_closing_order;
+    const size_t n = g_state->blocks.next_place++;
+    const bool further = n >= order.size();       // the arena closes further only with the secret password
+    if (further && (!g_state->password.secret_found || n - order.size() >= secret.size())) return false;
+    const CellPlace &next = g_state->field.arena_places[further ? secret[n - order.size()] : order[n]];
+    g_state->blocks.cell = next.cell;
+    g_state->blocks.gfx = next.picture;
+    return true;
 }
 
 void drop_blocks() {
@@ -512,12 +480,13 @@ void drop_blocks() {
         g_state->blocks.state |= kBlockFalls;
         if (!pick_place()) { g_state->blocks.state |= kFinished; return; }
     }
-    const uint16_t picture = tables::falling_block_gfx(g_state->blocks.picture);
-    if (picture & tables::kLanded) {
+    const auto &pictures = stage_tables::all().falling_pictures;
+    if (g_state->blocks.picture >= pictures.size()) {
         g_state->blocks.picture = 0;
         g_state->blocks.state &= uint16_t(~kBlockFalls);
         return;
     }
+    const uint16_t picture = pictures[g_state->blocks.picture];
     const uint16_t cell = g_state->blocks.cell, gfx = g_state->blocks.gfx;
     swallow_bomb(cell);
     regrowth::stop_on(cell);
@@ -553,10 +522,10 @@ void list_places() {
 
 void sweep_blast_marks() {
     if (bombs::listed(0)) return;
-    const uint16_t cell = tables::arena_cell(g_state->blocks.sweep_offset);
-    if (cell & 0x8000) { g_state->blocks.sweep_offset = 0; return; }
-    cells::blast(cell) = 0;
-    g_state->blocks.sweep_offset += 2;
+    const auto &swept = stage_tables::all().arena_cells;
+    uint16_t &next = g_state->blocks.next_swept;
+    if (next >= swept.size()) { next = 0; return; }
+    cells::blast(swept[next++]) = 0;
 }
 
 void update() {

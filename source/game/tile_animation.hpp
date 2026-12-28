@@ -2,6 +2,10 @@
 // each a picture that changes every few frames. A change is sent to tile memory, one a frame.
 #pragma once
 #include <cstdint>
+#include <vector>
+
+namespace stage_tables { struct MovingTile; }
+struct AnimatedTile;
 
 namespace stage {
 
@@ -20,12 +24,14 @@ public:
     // The list of a stage's world (the boss's level has its own), or of a battle's arena.
     static void load_for_stage();
     static void load_for_battle();
+    // One at its first picture.
+    static AnimatedTile start(const stage_tables::MovingTile &tile);
     // The picture made ready goes to tile memory, in two parts (0x40 bytes at the place and at
     // 0x100 words on).
     static void send();
 
 private:
-    static void load(uint32_t source);
+    static void load(const std::vector<stage_tables::MovingTile> &tiles);
 };
 
 }  // namespace stage

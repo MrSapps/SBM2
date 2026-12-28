@@ -11,7 +11,9 @@
 #include "palette.hpp"
 #include "cells.hpp"
 #include "shared_constants.hpp"
+#include "arena_tables.hpp"
 #include "data.hpp"
+#include "tile_animation.hpp"
 
 namespace battle_arena {
 namespace {
@@ -32,9 +34,8 @@ bool step_is_due(uint16_t &frames_left, uint16_t frames) {
 
 // The next step of an animation; after the last one it rests.
 void advance(StepCounter &counter) {
-    constexpr uint16_t kSteps = 11;
     const uint16_t next = uint16_t(counter.step + 1);
-    counter.step = next == kSteps ? kIdle : next;
+    counter.step = next == arena_tables::kSteps ? kIdle : next;
 }
 
 // A row of the background's palette goes through its versions in the data.
@@ -86,38 +87,20 @@ void let_out(const Pair &tunnel) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Doors: each has its own pictures, one list of them per step, and its own cells.
+// Doors
 
-constexpr uint16_t kLastCell = 0x8000;           // ends a list of cells
-struct DoorPictures { data::Ref pictures, cells; };
-constexpr DoorPictures kDoors[] = {
-    {data::Name::ArenaDoorSteps1, data::Name::ArenaDoorCells1},
-    {data::Name::ArenaDoorSteps2, data::Name::ArenaDoorCells2},
-    {data::Name::ArenaDoorSteps3, data::Name::ArenaDoorCells3},
-    {data::Name::ArenaDoorSteps4, data::Name::ArenaDoorCells4},
-};
-
-void move_door(const DoorPictures &door, StepCounter &counter) {
-    constexpr data::Ref kFramesOfStep = data::Name::BattleArenaFramesOfStep, kPictureCodes = data::Name::DoorPictures;
+void move_door(const arena_tables::Door &door, StepCounter &counter) {
     if (idle(counter)) return;
     const uint16_t step = counter.step;
-    if (!step_is_due(counter.frames_left, data::words(kFramesOfStep)[step])) return;
-    data::Reader door_cells(door.cells), pictures(data::places_in(door.pictures)[step]);
-    for (uint16_t cell; !((cell = door_cells.word()) & kLastCell);)
-        cells::picture(cell) = data::words(kPictureCodes)[pictures.word() & 0x7FFF];
+    if (!step_is_due(counter.frames_left, arena_tables::all().door_frames[step])) return;
+    for (size_t n = 0; n < door.places.size(); n++) cells::picture(door.places[n]) = door.steps[step][n];
     advance(counter);
 }
 
 // ---------------------------------------------------------------------------------------------
-// Fire out of the floor: two groups of four places, each of which burns as a note is struck (bombs.cpp).
+// Fire out of the floor: two groups of four, each of which burns as a note is struck (bombs.cpp).
 
-struct Place { data::Ref pictures, cells; };       // pictures: a list per step; cells: {graphics index, cell}
-struct FireGroup { Place places[4]; };
-constexpr FireGroup kFireGroups[] = {
-    {{{data::Name::ArenaFireSteps1, data::Name::ArenaFireCells1}, {data::Name::ArenaFireSteps2, data::Name::ArenaFireCells2}, {data::Name::ArenaFireSteps3, data::Name::ArenaFireCells3}, {data::Name::ArenaFireSteps4, data::Name::ArenaFireCells4}}},
-    {{{data::Name::ArenaFireSteps5, data::Name::ArenaFireCells5}, {data::Name::ArenaFireSteps6, data::Name::ArenaFireCells6}, {data::Name::ArenaFireSteps7, data::Name::ArenaFireCells7}, {data::Name::ArenaFireSteps8, data::Name::ArenaFireCells8}}},
-};
-constexpr uint16_t kLastFireStep = 10;
+constexpr uint16_t kLastFireStep = arena_tables::kSteps - 1;
 
 // A skull in the fire flies off.
 void drive_out_skull(uint16_t cell, uint16_t gfx) {
@@ -136,19 +119,15 @@ void burn(uint16_t cell, uint16_t gfx, uint16_t picture, bool last, bool second_
 }
 
 void burn_group(int number) {
-    const FireGroup &group = kFireGroups[number];
     StepCounter &counter = g_state->arena.fires[number];
     constexpr uint16_t kFrames = 3, kWithoutPalette = 0xE3FF;
-    constexpr data::Ref kPictureCodes = data::Name::BurningPictures;
     if (idle(counter) || !step_is_due(counter.frames_left, kFrames)) return;
     const uint16_t step = counter.step;
-    for (const Place &place : group.places) {
-        data::Reader fire_cells(place.cells), codes(data::places_in(place.pictures)[step]);
-        for (uint16_t gfx; !((gfx = fire_cells.word()) & kLastCell);) {
-            const uint16_t cell = fire_cells.word();
+    for (const arena_tables::Fire &fire : arena_tables::all().fires[size_t(number)]) {
+        for (size_t n = 0; n < fire.places.size(); n++) {
+            const auto [gfx, cell] = fire.places[n];
             drive_out_skull(cell, gfx);
-            const uint16_t picture = data::words(kPictureCodes)[codes.word() & 0x7FFF];
-            burn(cell, gfx, uint16_t((picture & kWithoutPalette) | g_state->arena.fire_colours[number]), step == kLastFireStep, number == 1);
+            burn(cell, gfx, uint16_t((fire.steps[step][n] & kWithoutPalette) | g_state->arena.fire_colours[number]), step == kLastFireStep, number == 1);
         }
     }
     advance(counter);
@@ -170,25 +149,23 @@ void move_belts() {
     show_colours(kColours, version, kRow);
 }
 
-struct Lever { uint16_t frames, switches, gfx; data::Ref pictures_on, pictures_off; };
-constexpr Lever kDirectionLever{4, kReversed, 0x0210, data::Name::DirectionLeverOn, data::Name::DirectionLeverOff};
-constexpr Lever kSpeedLever{5, kFast, 0x0290, data::Name::SpeedLeverOn, data::Name::SpeedLeverOff};
+struct Lever { uint16_t frames, switches, gfx; };
+constexpr Lever kDirectionLever{4, kReversed, 0x0210}, kSpeedLever{5, kFast, 0x0290};
 
 // The lever moves over; the belts switch as it starts.
-void move_lever(const Lever &lever, StepCounter &counter) {
+void move_lever(const Lever &lever, const arena_tables::Lever &looks, StepCounter &counter) {
     if (idle(counter)) return;
     const uint16_t step = counter.step;
     if (step == 0) g_state->arena.belts ^= lever.switches;
     if (!step_is_due(counter.frames_left, lever.frames)) return;
-    const bool on = g_state->arena.belts & lever.switches;
-    const uint16_t picture = data::words(on ? lever.pictures_on : lever.pictures_off)[step];
-    if (picture & 0x8000) {
+    const auto &pictures = g_state->arena.belts & lever.switches ? looks.on : looks.off;
+    if (step >= pictures.size()) {
         counter.step = kIdle;
         counter.frames_left = 0;
         return;
     }
-    cells::picture(lever.gfx) = picture;
-    cells::first_picture(lever.gfx) = picture;
+    cells::picture(lever.gfx) = pictures[step];
+    cells::first_picture(lever.gfx) = pictures[step];
     counter.step = uint16_t(step + 1);
 }
 
@@ -229,19 +206,17 @@ void switch_belt_speed() { g_state->arena.speed_lever.step = 0; }
 
 void change_glow() {
     constexpr uint16_t kCallsBetween = 0x0280;
-    constexpr data::Ref kDim = data::Name::BattleArenaDim, kLit = data::Name::BattleArenaLit;
-    constexpr int kSpots = 4;
     if (++g_state->arena.lights_calls < kCallsBetween) return;
     g_state->arena.lights_calls = 0;
     g_state->arena.lights_bright ^= 1;
-    data::Reader records(g_state->arena.lights_bright & 1 ? kLit : kDim);
-    for (int i = 0; i < kSpots; i++) {
-        AnimatedTile &tile = g_state->graphics.animated[i];
-        const uint8_t flags = records.byte(), period = records.byte(), wait = records.byte();
-        tile = {flags, period, wait, wait};
-        for (uint32_t k = 0; k < 5; k++) tile.pictures[k] = records.byte();
+    const arena_tables::Tables &t = arena_tables::all();
+    AnimatedTile *tile = g_state->graphics.animated;
+    for (const stage_tables::MovingTile &spot : g_state->arena.lights_bright & 1 ? t.lit_floor : t.dim_floor) {
+        *tile = stage::TileAnimation::start(spot);
+        tile->wait = tile->period;
+        tile++;
     }
-    g_state->graphics.animated[kSpots].flags = AnimatedTile::kEnd;
+    tile->flags = AnimatedTile::kEnd;
 }
 
 void update() {
@@ -253,7 +228,7 @@ void update() {
         crowd::move_players();
         break;
     case Id::Doors:
-        for (int i = 0; i < 4; i++) move_door(kDoors[i], g_state->arena.doors[i]);
+        for (int i = 0; i < 4; i++) move_door(arena_tables::all().doors[size_t(i)], g_state->arena.doors[i]);
         break;
     case Id::FloorFire:
         for (int i = 0; i < 2; i++) burn_group(i);
@@ -265,8 +240,8 @@ void update() {
         g_state->stage.belts_run = 0xFFFF;
         move_belts();
         cycle_colours(4, 2, data::at(data::Name::LampColours), kLampRow);
-        move_lever(kDirectionLever, g_state->arena.belt_lever);
-        move_lever(kSpeedLever, g_state->arena.speed_lever);
+        move_lever(kDirectionLever, arena_tables::all().direction_lever, g_state->arena.belt_lever);
+        move_lever(kSpeedLever, arena_tables::all().speed_lever, g_state->arena.speed_lever);
         break;
     case Id::Holes:
         cycle_colours(6, 4, data::at(data::Name::GlitterColours), kGlitterRow);

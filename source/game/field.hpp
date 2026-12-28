@@ -108,7 +108,7 @@ struct FieldState {
     CellPlace grow_places[CellMaps::kCells / 2 + 16];
     struct {
         uint16_t picture = 0, cell = 0;                // picture 0: none
-        uint16_t frame = 0;                            // offset into its pictures
+        uint16_t frame = 0;                            // which of its pictures is next
         uint8_t delay = 0, wait = 0;
     } growing;
     CellPlace arena_places[11 * 13];                   // of a battle, row by row

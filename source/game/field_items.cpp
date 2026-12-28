@@ -9,16 +9,7 @@
 #include "tiles.hpp"
 #include "cells.hpp"
 #include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// Items: what a player gets from a skull (by a random number under 16; other lists for a player with a
-// heart and for the battle stage without speed), and a dead player's things: the field that counts
-// them (0: none, kReturningEnd: no more) and their picture.
-constexpr uint8_t kReturningEnd = 0x80;
-inline uint8_t returning_field(uint16_t number) { return data::byte(data::Name::ItemReturningField, number); }
-inline uint16_t returning_picture(uint16_t number) { return data::words(data::Name::ItemPictures)[number]; }
-}  // namespace tables
+#include "stage_tables.hpp"
 
 namespace field_items {
 namespace {
@@ -79,7 +70,7 @@ void show_appearing(const stage::CellCentre &at) {
 
 void put(uint16_t number) {
     if (number == kSpeedNumber && g_state->stage.number == kStageKeepsSpeed) return;
-    const uint16_t picture = tables::returning_picture(number);
+    const uint16_t picture = stage_tables::all().item_pictures.at(number);
     g_state->objects.last_step = picture;
     const uint16_t cell = g_state->field.free_cells[g_state->random.numbers[0] / 2 % FieldState::kListed];
     if (cell >= kCellsEnd || in_the_way(cells::tile(cell))) return;
@@ -97,9 +88,9 @@ void give_back(const player::Player &p) {
     if (g_state->field.free_cells[0] & 0x8000) return;
     p.uncover_flames();
     g_state->objects.last_step = 0;
-    for (uint16_t number = 0;; number++) {
-        const uint8_t field = tables::returning_field(number);
-        if (field == tables::kReturningEnd) return;
+    uint16_t next = 0;
+    for (const uint8_t field : stage_tables::all().returning_fields) {
+        const uint16_t number = next++;
         if (!field) continue;
         uint8_t count = p->kit.numbered(field);
         if (count && field < kFirstCountedFromNone) count--;

@@ -1,9 +1,11 @@
 // The animated background tiles: see tile_animation.hpp.
 #include "tile_animation.hpp"
 
+#include <algorithm>
+
 #include "tile_memory.hpp"
 #include "cells.hpp"
-#include "data.hpp"
+#include "stage_tables.hpp"
 
 namespace stage {
 namespace {
@@ -11,10 +13,7 @@ namespace {
 // The flags: due to be sent, held; and when its pictures are through, the fuses burn out.
 constexpr uint8_t kDue = 0x80, kHeld = 0x02, kFuses = 0x01, kLoopFrom = 0xF0, kPictureMask = 0x7F;
 
-// (data) The lists: a record's flags, slot and period, then its pictures up to kNextRecord or kEnd.
-constexpr data::Ref kWorldLists = data::Name::TileAnimationWorldLists, kArenaLists = data::Name::TileAnimationArenaLists, kBossList = data::Name::TileAnimationBossList;
 constexpr uint16_t kBossLevel = 7;
-constexpr uint8_t kNextRecord = 0xFE, kEnd = 0xFF;
 
 // A picture of 16 x 16 pixels: two tiles, and the two a row of 16 tiles further on.
 constexpr int kPartWords = 32, kNextRow = 0x100;
@@ -40,25 +39,24 @@ void TileAnimation::clear() {
 void TileAnimation::load_for_stage() {
     const uint16_t stage = g_state->stage.number;
     const bool boss = (stage & 0x0F) == kBossLevel;
-    load(boss ? kBossList : data::places_in(kWorldLists)[(stage & 0xF0) >> 4]);
+    load(boss ? stage_tables::all().boss_moving_tiles : stage_tables::world_of(stage).moving_tiles);
 }
 
 void TileAnimation::load_for_battle() {
-    load(data::places_in(kArenaLists)[g_state->stage.number & 0x0F]);
+    load(stage_tables::arena(g_state->stage.number & 0x0F).moving_tiles);
 }
 
-void TileAnimation::load(uint32_t list) {
-    data::Reader source(list);
+AnimatedTile TileAnimation::start(const stage_tables::MovingTile &tile) {
+    constexpr uint8_t kLastPicture = 0xFF;
+    AnimatedTile out{tile.flags, tile.place, tile.period};
+    *std::copy(tile.pictures.begin(), tile.pictures.end(), out.pictures) = kLastPicture;
+    return out;
+}
+
+void TileAnimation::load(const std::vector<stage_tables::MovingTile> &tiles) {
     clear();
     g_state->graphics.animated_next.ready = false;
-    for (AnimatedTile *tile = g_state->graphics.animated; data::byte(source.at()) != kEnd; tile++) {
-        const uint8_t flags = source.byte(), period = source.byte();
-        *tile = {flags, period, source.byte()};
-        uint8_t *picture = tile->pictures;
-        do *picture = source.byte();
-        while (*picture != kNextRecord && *picture++ != kEnd);
-        if (picture != tile->pictures && picture[-1] == kEnd) return;
-    }
+    std::transform(tiles.begin(), tiles.end(), g_state->graphics.animated, start);
 }
 
 void TileAnimation::tick() {

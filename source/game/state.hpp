@@ -289,7 +289,7 @@ struct GameState {
         uint16_t cell = 0;                 // where it falls
         uint16_t gfx = 0;
         uint16_t rush = 0;                 // bit 15: the next one grows at once
-        uint16_t sweep_offset = 0;
+        uint16_t next_swept = 0;
         uint16_t floor_state = 0;
         uint16_t fall_wait = 0;            // frames until the next picture of the block that falls
         uint16_t picture = 0;              // ... its number

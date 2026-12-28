@@ -11,6 +11,7 @@
 #include "stage_start.hpp"
 #include "state.hpp"
 #include "data.hpp"
+#include "stage_tables.hpp"
 
 namespace stage::intro {
 namespace {
@@ -33,8 +34,6 @@ constexpr uint16_t kColumn = 0x01F0, kGoneColumn = 0x01A0;
 constexpr int kPictureRow = 8;
 
 namespace tables {
-constexpr data::Ref kAnimations = data::Name::StageIntroAnimations;   // 3 bytes a stage: its picture's list of animations
-constexpr data::Ref kNumbers = data::Name::StageIntroNumbers;      // a word a stage: the number in it
 constexpr data::Ref kColours = data::Name::StageIntroColours;
 }  // namespace tables
 
@@ -79,9 +78,9 @@ void place_picture() {
     p->flags = kFlags;
     p->x = kStartX;
     p->y = kY;
-    const uint16_t stage = g_state->stage.number;
-    p.set_animation(data::packed_places(tables::kAnimations)[stage]);
-    p->animation_number = uint16_t(data::words(tables::kNumbers)[stage] << 1);
+    const auto &intro = stage_tables::stage(g_state->stage.number).intro;
+    p.set_animation(intro.animations);
+    p->animation_number = uint16_t(intro.number << 1);
 }
 
 void load_palette() {

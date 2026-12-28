@@ -9,14 +9,10 @@
 #include "tiles.hpp"
 #include "state.hpp"
 #include "shared_constants.hpp"
-#include "data.hpp"
+#include "stage_tables.hpp"
 
 namespace object_list {
 namespace {
-
-// What a stage starts with: a list of record numbers for each stage, and the records.
-constexpr data::Ref kBattleStageLists = data::Name::BattleStageObjectLists, kStageLists = data::Name::ObjectListStageLists, kRecords = data::Name::ObjectListRecords;
-constexpr uint8_t kEndOfStageList = 0x80;
 
 constexpr int kStageSlots = 29, kBattleSlots = 32, kAllSlots = 32;
 constexpr int kFirstEnemyEntry = 5;
@@ -65,14 +61,10 @@ void reset() {
 }
 
 void create_stage_objects() {
+    const uint16_t number = g_state->stage.number;
     const bool battle = g_state->mode.flags & game_mode::Battle;
-    const uint32_t lists = battle ? kBattleStageLists : kStageLists;
-    data::Reader list(data::beside(lists, data::words(lists)[g_state->stage.number]));
-    for (int n = 0;; n++) {
-        const uint8_t number = list.byte();
-        if (number & kEndOfStageList) return;
-        slot(n).start_from(data::beside(kRecords, data::words(kRecords)[number]));
-    }
+    int n = 0;
+    for (const uint32_t record : battle ? stage_tables::arena(number).start_objects : stage_tables::stage(number).start_objects) slot(n++).start_from(record);
 }
 
 void rebuild() {

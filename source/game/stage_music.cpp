@@ -3,16 +3,7 @@
 
 #include "sound.hpp"
 #include "state.hpp"
-#include "data.hpp"
-
-namespace tables {
-namespace {
-// The tables count from the title's.
-inline sound::Music music(uint16_t n) { return sound::Music(int(sound::Music::Title) + n); }
-inline sound::Music battle_music(uint16_t arena) { return music(data::words(data::Name::BattleMusic)[arena]); }
-inline sound::Music world_music(uint16_t world) { return music(data::words(data::Name::WorldMusic)[world]); }
-}  // namespace
-}  // namespace tables
+#include "stage_tables.hpp"
 
 namespace stage {
 namespace {
@@ -22,7 +13,10 @@ constexpr int kFirstTune = 0, kStageTune = 2;
 
 uint16_t current_stage() { return g_state->stage.number; }
 uint16_t level() { return current_stage() & 0x0F; }
-uint16_t world() { return (current_stage() & 0xF0) >> 4; }
+
+// The tables count from the title's.
+sound::Music music(uint16_t number) { return sound::Music(int(sound::Music::Title) + number); }
+sound::Music world_music() { return music(stage_tables::world_of(current_stage()).music); }
 
 void play(sound::Music music, int tune) {
     sound::load_music(music);
@@ -34,9 +28,9 @@ void play(sound::Music music, int tune) {
 void play_stage_music() {
     if (level() == kMiniBossLevel) play(sound::Music::MiniBoss, kFirstTune);
     else if (level() == kBossLevel) play(sound::Music::Boss, kFirstTune);
-    else play(tables::world_music(world()), kStageTune);
+    else play(world_music(), kStageTune);
 }
-void play_intro_music() { play(tables::world_music(world()), kFirstTune); }
-void play_battle_music() { play(tables::battle_music(level()), kFirstTune); }
+void play_intro_music() { play(world_music(), kFirstTune); }
+void play_battle_music() { play(music(stage_tables::arena(level()).music), kFirstTune); }
 
 }  // namespace stage

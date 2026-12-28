@@ -7,14 +7,7 @@
 #include "sprites.hpp"
 #include "stage_world.hpp"
 #include "state.hpp"
-#include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// Stages: the frames the player waits before stage x-7 lets it go, by world; the cell of world 4 where the
-// second shuttle appears.
-inline uint16_t entrance_frames(uint16_t world) { return data::words(data::Name::StageFrameEntranceFrames)[world]; }
-}  // namespace tables
+#include "stage_tables.hpp"
 
 namespace stage_frame {
 namespace {
@@ -31,8 +24,7 @@ bool waits_at_entrance() {
     if (g_state->stage.progress & kIsOver) return false;
     if (number_in_world() >= kFirstBossStage) {
         const uint16_t frames = ++g_state->stage.wait;
-        const uint16_t world = (g_state->stage.number & 0xF0) >> 4;
-        const bool over = number_in_world() == kLastStage ? frames > tables::entrance_frames(world) : frames >= kMiniBossFrames;
+        const bool over = number_in_world() == kLastStage ? frames > stage_tables::world_of(g_state->stage.number).entrance_frames : frames >= kMiniBossFrames;
         if (!over) {
             g_state->player.held = kLocked;
             return true;

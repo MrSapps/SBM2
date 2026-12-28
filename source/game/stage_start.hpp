@@ -13,7 +13,6 @@ void reset_for_battle();
 
 // How far the stage scrolls, and where it starts.
 void load_window();
-uint32_t window_record();            // (data) of the stage: the player's start, then the window
 
 // The players at their places, with what they own.
 void place_player();

@@ -11,13 +11,7 @@
 #include "tiles.hpp"
 #include "cells.hpp"
 #include "shared_constants.hpp"
-#include "data.hpp"
-
-// The tables that only this file reads.
-namespace tables {
-// Arena 2: which players belong together, by the pairs that touch: four bits a player, 0 alone, 1 or 2 its crowd.
-inline uint16_t crowds(uint16_t contacts) { return data::words(data::Name::CrowdOrders)[contacts]; }
-}  // namespace tables
+#include "arena_tables.hpp"
 
 namespace crowd {
 namespace {
@@ -240,7 +234,7 @@ void move_crowd() {
 // The contacts say who is in which crowd.
 void share_out(uint16_t contacts) {
     constexpr uint16_t kSecond = 2;
-    const uint16_t crowds = tables::crowds(contacts);   // four bits a player: 0 = alone
+    const uint16_t crowds = arena_tables::all().crowds.at(contacts);   // four bits a player: 0 alone, 1 or 2 its crowd
     g_state->battle.two_crowds = 0;
     auto &crowd = g_state->battle.crowds;
     for (auto &members : crowd) std::fill(std::begin(members), std::end(members), uint16_t(0));

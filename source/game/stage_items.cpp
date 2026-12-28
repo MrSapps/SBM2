@@ -1,24 +1,14 @@
 #include "stage_items.hpp"
 
 #include <cstdint>
+#include <vector>
 
 #include "random.hpp"
 #include "stage.hpp"
 #include "tiles.hpp"
 #include "cells.hpp"
 #include "shared_constants.hpp"
-#include "data.hpp"
-
-namespace tables {
-namespace {
-inline uint16_t blocks_to_remove(uint16_t arena) { return data::words(data::Name::StageItemsBlocksToRemove)[arena]; }
-// Of an arena: how many of each kind of item its blocks hide, negative after the last kind.
-inline uint32_t item_counts(uint16_t arena) { return data::places_in(data::Name::StageItemCounts)[arena]; }
-inline uint16_t item_of_kind(uint16_t kind) { return data::words(data::Name::ItemPictures)[kind]; }
-// Of a stage: the items its blocks hide, up to 0xFFFF.
-inline uint32_t stage_items(uint16_t stage) { return data::packed_places(data::Name::StageItems)[stage]; }
-}  // namespace
-}  // namespace tables
+#include "stage_tables.hpp"
 
 namespace stage {
 namespace {
@@ -63,15 +53,13 @@ public:
         for (uint16_t n = 0; n < kPlaces; n++) place(n) = kNothing;
         place(kPlaces) = kListEnd;
     }
-    void fill(uint32_t counts) {
-        for (uint16_t kind = 0;; kind++)
-            for (uint16_t placed = 0;; placed++) {
-                const uint16_t at = random_free();    // (drawn even when nothing is left to place)
-                const uint16_t wanted = data::words(counts)[kind];
-                if (wanted & 0x8000) return;
-                if (placed == wanted) break;
-                place(at) = tables::item_of_kind(kind);
-            }
+    // (After each kind, and at the end, a number is drawn for nothing.)
+    void fill(const std::vector<uint16_t> &counts) {
+        for (size_t item = 0; item < counts.size(); item++) {
+            for (uint16_t left = counts[item]; left; left--) place(random_free()) = stage_tables::all().item_pictures[item];
+            random_free();
+        }
+        random_free();
     }
 
 private:
@@ -129,8 +117,7 @@ void hide_stage_items() {
     Setup::list_soft_blocks();
     list_empty_cells();
     HiddenItems hidden;
-    data::Reader items(tables::stage_items(stage));
-    for (uint16_t item; (item = items.word()) != kListEnd;) {
+    for (const uint16_t item : stage_tables::stage(stage).items) {
         draw();
         hidden.add(item);
     }
@@ -141,7 +128,7 @@ void hide_stage_items() {
 void thin_out_blocks() {
     if (!in_battle()) return;
     Sweep sweep;
-    uint16_t left = tables::blocks_to_remove(current_stage());
+    uint16_t left = stage_tables::arena(current_stage()).blocks_to_remove;
     while (left) {
         const TileUnder block = sweep.under();
         if ((block.tile & kTileType) == kSoftBlock) {
@@ -157,7 +144,7 @@ void thin_out_blocks() {
 }
 
 void hide_items() {
-    if (in_battle()) BattlePool().fill(tables::item_counts(current_stage()));
+    if (in_battle()) BattlePool().fill(stage_tables::arena(current_stage()).item_counts);
     else hide_stage_items();
 }
 

@@ -5,20 +5,10 @@
 #include "tiles.hpp"
 #include "state.hpp"
 #include "shared_constants.hpp"
-#include "data.hpp"
+#include "arena_tables.hpp"
+#include "stage_tables.hpp"
 
 using player::Player;
-
-namespace tables {
-namespace {
-// Of a battle: four players' x and y.
-inline uint32_t start_places(bool teams, bool small_arena) {
-    return teams ? (small_arena ? data::at(data::Name::StartPlacesTeamsSmallArena) : data::at(data::Name::StartPlacesTeams)) : (small_arena ? data::at(data::Name::StartPlacesSmallArena) : data::at(data::Name::StartPlaces));
-}
-// Which of the player's fields a prize of the lottery changes.
-inline uint8_t prize_field(uint16_t prize, int n) { return data::byte(data::Name::PlayerStartPrizeField, 4u * prize + 2u * n); }
-}  // namespace
-}  // namespace tables
 
 namespace stage {
 namespace {
@@ -86,9 +76,9 @@ namespace {
 // To the middle of the cell it starts in.
 void place_at_start(const Player &p) {
     constexpr uint16_t kHalfCell = 8;
-    const data::Pair start = data::pair(window_record());
-    const uint16_t x = uint16_t(start.x + kHalfCell - g_state->scroll.stage_x);
-    const uint16_t y = uint16_t(start.y + kHalfCell - g_state->scroll.stage_y);
+    const stage_tables::Stage &stage = stage_tables::stage(current_stage());
+    const uint16_t x = uint16_t(stage.start_x + kHalfCell - g_state->scroll.stage_x);
+    const uint16_t y = uint16_t(stage.start_y + kHalfCell - g_state->scroll.stage_y);
     p->x = x;
     g_state->scroll.seen_x = x;
     p->y = y;
@@ -130,7 +120,7 @@ void award_prize() {
     const uint16_t prize = g_state->battle.options.prize;
     const int fields = prize < kDoublePrizes || prize == kSetback ? 2 : 1;
     for (int n = 0; n < fields; n++) {
-        uint8_t &count = winner->kit.numbered(tables::prize_field(prize, n));
+        uint8_t &count = winner->kit.numbered(arena_tables::all().prizes.at(prize)[size_t(n)]);
         if (prize == kSetback) --count;
         else ++count;
     }
@@ -138,7 +128,10 @@ void award_prize() {
 
 void place_at_corners() {
     constexpr uint16_t kSmallArena = 5;
-    const data::Pairs places = data::pairs(tables::start_places(mode() & game_mode::TeamBattle, current_stage() == kSmallArena));
+    const arena_tables::Tables &t = arena_tables::all();
+    const bool small = current_stage() == kSmallArena, teams = mode() & game_mode::TeamBattle;
+    const arena_tables::StartPlaces &places = teams ? (small ? t.small_arena_team_start_places : t.team_start_places)
+                                                    : (small ? t.small_arena_start_places : t.start_places);
     for (uint8_t n = 0; n < kPlayers; n++) {
         Player::numbered(n)->x = places[n].x;
         Player::numbered(n)->y = places[n].y;

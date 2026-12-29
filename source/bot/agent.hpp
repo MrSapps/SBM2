@@ -224,6 +224,9 @@ class Agent {
   int trapB_ = 0, trapCool_ = 0, trapSince_ = -100000, lastEnemies_ = -1;
   int movedAt_ = 0, longWaitAt_ = 0;  // the last decision that was not a survive; the last long waits
   bool switchDone_ = false;  // the light switch was flipped at the cost of a panel this stage
+  int hearts_ = 0, lives_ = -1;
+  int secondsLeft_ = 10000;           // on the stage's clock
+  bool usualFailed_ = false;          // in this stage: stuck once, a life lost, or most of the clock gone
   bool stuck_ = false;                // nothing but survive for a while: look further
   bool hitOk_ = false;                // ... for longer, and P1 has hearts to spare
   int stayCell_ = -1, staySince_ = 0, lastSurvive_ = -100000;  // survive: the cell P1 keeps to, since

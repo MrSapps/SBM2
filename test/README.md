@@ -2,8 +2,7 @@
 
 | File | What |
 |---|---|
-| `game/whole_game.txt` | a game of the bot's from the title to the end of the ending; the game is held to it, so it stays |
-| `bot/whole_game.txt` | the game the bot plays now; a bot that decides otherwise needs a new one (`bot --record`) |
+| `game/whole_game.txt` | the bot's game from the title to the end of the ending; the game is held to it, and the bot plays it again |
 | `bot/` | the tests of the bot's parts, and the worlds they use |
 | `battle/`, `menus/`, `pause/` | battles (one in each of the 12 arenas), menus and pauses, made by hand or by `gen.py` |
 | `golden.md5` | checksums of the references `tools/golden.sh` compares the pictures and sounds with |

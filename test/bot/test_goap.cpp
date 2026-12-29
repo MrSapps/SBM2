@@ -1015,3 +1015,36 @@ TEST("goap: throw: bounces off a wall onto the cell past it") {
   CHECK(n >= 2);
 }
 
+// After the last life the title's demo battle has things off its map: no task,
+// and no crash (the search wrote past its cell lists).
+TEST("goap: what lies off the map is no task") {
+  World w = mk({"#####",
+                "#..%#",
+                "#.###",
+                "#####"}, 1, 1);
+  Panel off;
+  off.c = 40, off.r = 40;
+  w.panels.push_back(off);
+  Item far;
+  far.c = 2, far.r = 9, far.kind = kItemSpeed;
+  w.items.push_back(far);
+  for (const Task& t : worldTasks(w)) CHECK(w.inside(t.c, t.r));
+  CHECK(run(w, "blocks").ok);
+}
+
+// A dock whose object another ride would bring is a way on, unless only the
+// rides that are there now are asked for (World::ridesHere; 3-5).
+TEST("goap: rides: an empty dock can be left out") {
+  World w = mk({"#######",
+                "#..#..#",
+                "#######"}, 1, 1, "enemy type=DA x=40 y=24");
+  Ride there;  // on (2,1) now, over to (5,1); it docks at (4,1)
+  there.c = 2, there.r = 1, there.tc = 5, there.tr = 1, there.dc = 4, there.dr = 1;
+  w.rides.push_back(there);
+  CHECK(rideableAt(w, 2, 1) && !rideableAt(w, 4, 1));
+  CHECK(rideDock(w, 4, 1));
+  w.ridesHere = true;
+  CHECK(!rideDock(w, 4, 1));
+  int out[kMaxJumps][2];
+  CHECK(jumps(w, 2, 1, out) == 1 && out[0][0] == 5);
+}

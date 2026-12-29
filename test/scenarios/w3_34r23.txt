@@ -6,3 +6,4 @@ lives 1
 random 47497
 until 3-6
 within 21600
+slow

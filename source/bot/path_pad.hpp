@@ -15,14 +15,14 @@ enum { PP_HOLD = 0x4000 };
  * (docs/mechanics.md 5b) nothing is pressed (a press steps off) and the
  * path skips to that waypoint; with none ahead the path is over (the ride
  * goes where it goes: the agent learns where). */
-enum { PP_RIDE = 0x2000 };
+enum { PP_RIDE = 0x2000, PP_ON = 0x0800 };  /* PP_ON with it (kRideOn): the path goes on at once */
 /* PP_LANE (planner kLaneEnd): the far end of a world 4 platform lane
  * (docs/mechanics.md 7). Held toward it from the near end, P1 boards the
  * platform when it waits there, rides it (back and forth) and steps off
  * when it waits by the far end: press only that way, by the lane and on
  * the platform, never the other axis. */
 enum { PP_LANE = 0x1000 };
-#define PP_X(wp, i) ((wp)[2 * (i)] & ~(PP_HOLD | PP_RIDE | PP_LANE))
+#define PP_X(wp, i) ((wp)[2 * (i)] & ~(PP_HOLD | PP_RIDE | PP_ON | PP_LANE))
 
 /* P1 on a spring pad: held there it is not dead (docs/mechanics.md 5). */
 inline bool onSpringPad(const GameState &g)
@@ -66,7 +66,7 @@ inline uint16_t pathPad(const GameState &g, const int16_t *wp, int n, int *at, i
     int lane = (wp[2 * *at] & PP_LANE) != 0 || (*at > 0 && (wp[2 * (*at - 1)] & PP_LANE));
     /* (let off a ride the bit is set a while longer: the path goes on. 3-5:
      * read as over, the bomb for the panel went down where the ride ended) */
-    const int landed = *at > 0 && (wp[2 * (*at - 1)] & PP_RIDE);
+    const int landed = *at > 0 && (wp[2 * (*at - 1)] & PP_ON);
     if ((p1.mode & 0x8000) && !(lock & 1) && !lane && !landed) {
         int k = *at;
         while (k < n && !(wp[2 * k] & PP_RIDE)) k++;

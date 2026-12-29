@@ -27,10 +27,9 @@ frame, and so is the picture but for its lowest line, where the original shows a
 They found two tables that were cut short when the files stopped having addresses: the way back in a pipe, and the
 word after the empty picture.
 
-The bot's own game (`test/bot/whole_game.txt`, 204,003 frames) was played on the original's code too, by the last build
-that could run it: the sounds and what the rules decide are the same in every frame, and so is the picture, drawn every
-13th. All that differs is what the original leaves in the bomb list and does not read: remains of a scene's tiles while
-one is loaded or shown, and in a bomb's list of flames before it goes off. A new recording of the bot's needs this again.
+The bot plays `test/game/whole_game.txt` again, button for button. What it does where its usual way fails (source/bot/agent.cpp,
+`usualFailed_`) stays off until then, for any other move makes another game of all that follows. One run says little about
+such a change: `bot --seed 1` to `--seed 12` are other whole games, and it should reach the ending in all of them.
 
 ## Stages
 

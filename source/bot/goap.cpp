@@ -845,6 +845,7 @@ bool rideableAt(const World& w, int c, int r) {
 }
 
 bool rideDock(const World& w, int c, int r) {
+  if (w.ridesHere) return false;
   // Rides boardable now (an object on their cell), then those boardable
   // where one of those docks (taking it brings the object there), ... Only
   // rides P1 can get to count: walking, and by the rides counted so far
@@ -1086,6 +1087,10 @@ std::vector<Task> worldTasks(const World& w) {
     out.push_back({TaskKind::HurtBoss, c, r, int(i), false, true});
   }
   if (w.hasGate) out.push_back({TaskKind::EnterGate, w.gateC, w.gateR, -1, false, false});
+  // (what lies off the map, as in the title's demo battles, is out of reach)
+  out.erase(std::remove_if(out.begin(), out.end(),
+                           [&w](const Task& t) { return t.kind != TaskKind::KillEnemy && !w.inside(t.c, t.r); }),
+            out.end());
   return out;
 }
 

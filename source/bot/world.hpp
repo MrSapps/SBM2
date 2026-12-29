@@ -85,6 +85,7 @@ struct World {
   std::vector<Bomb> bombs;
   std::vector<Enemy> enemies;
   std::vector<Panel> panels;
+  bool ridesHere = false;  // routes take only rides whose object is there now (rideDock)
   std::vector<Ride> rides;
   std::vector<Item> items;
   std::vector<Item> hidden;  // items still inside an unbroken soft block

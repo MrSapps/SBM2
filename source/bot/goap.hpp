@@ -180,10 +180,11 @@ bool jumpHeld(const World& w, int c, int r, int lc, int lr);
 constexpr int16_t kJumpHold = 0x4000;
 // Waypoint flag (on x): a ride lets P1 off here (path_pad.hpp PP_RIDE).
 constexpr int16_t kRideEnd = 0x2000;
+constexpr int16_t kRideOn = 0x0800;  // ... and the path goes on at once (PP_ON)
 // Waypoint flag (on x): a platform lane ride ends here (path_pad.hpp
 // PP_LANE): held toward it, waiting by the lane and riding.
 constexpr int16_t kLaneEnd = 0x1000;
-constexpr int16_t kWpFlags = kJumpHold | kRideEnd | kLaneEnd;
+constexpr int16_t kWpFlags = kJumpHold | kRideEnd | kRideOn | kLaneEnd;
 // World 4 platform lanes (docs/mechanics.md 7): a board cell 'L' (0x36),
 // a straight run of walls, a board cell at the far end, and a 0xDC
 // platform on the run. P1 held toward the far end boards the platform when
